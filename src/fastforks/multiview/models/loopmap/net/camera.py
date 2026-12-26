@@ -12,32 +12,6 @@ from __future__ import annotations
 import math
 
 import torch
-from torch import Tensor
-
-
-def pixel_rays(intrinsics: Tensor, height: int, width: int) -> Tensor:
-    """``(..., H, W, 3)`` rays ``K^-1 [u, v, 1]`` for pinhole intrinsics.
-
-    ``K`` is upper triangular with bottom row ``(0, 0, 1)`` and nonzero
-    focal lengths; ``K[0, 1]`` is the skew. Pixel centers are at integers.
-    """
-    v, u = torch.meshgrid(
-        torch.arange(height, device=intrinsics.device, dtype=intrinsics.dtype),
-        torch.arange(width, device=intrinsics.device, dtype=intrinsics.dtype),
-        indexing="ij",
-    )
-    fx, fy = (
-        intrinsics[..., 0, 0, None, None],
-        intrinsics[..., 1, 1, None, None],
-    )
-    cx, cy = (
-        intrinsics[..., 0, 2, None, None],
-        intrinsics[..., 1, 2, None, None],
-    )
-    y = (v - cy) / fy
-    skew = intrinsics[..., 0, 1, None, None]
-    x = (u - cx - skew * y) / fx
-    return torch.stack([x, y, torch.ones_like(x)], dim=-1)
 
 
 def quat_to_mat(quaternions: torch.Tensor) -> torch.Tensor:
@@ -117,32 +91,3 @@ def encoding_to_camera(
         intrinsics[..., 1, 2] = height / 2
         intrinsics[..., 2, 2] = 1.0
     return extrinsics, intrinsics
-
-
-def closed_form_inverse_se3(se3, R=None, T=None):
-    """Invert a batch ``(N, 3|4, 4)`` of rigid transforms (torch or numpy);
-    returns ``(N, 4, 4)``."""
-    import numpy as np
-
-    is_numpy = isinstance(se3, np.ndarray)
-    if se3.shape[-2:] != (4, 4) and se3.shape[-2:] != (3, 4):
-        raise ValueError(
-            f"se3 must have shape (N, 4, 4) or (N, 3, 4), got {se3.shape}"
-        )
-    if R is None:
-        R = se3[:, :3, :3]
-    if T is None:
-        T = se3[:, :3, 3:]
-    if is_numpy:
-        R_t = np.transpose(R, (0, 2, 1))
-        top_right = -np.matmul(R_t, T)
-        inverted = np.tile(np.eye(4), (len(R), 1, 1))
-    else:
-        R_t = R.transpose(1, 2)
-        top_right = -torch.bmm(R_t, T)
-        inverted = torch.eye(4, device=R.device, dtype=R.dtype)[None].repeat(
-            len(R), 1, 1
-        )
-    inverted[:, :3, :3] = R_t
-    inverted[:, :3, 3:] = top_right
-    return inverted

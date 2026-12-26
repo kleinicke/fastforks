@@ -4,7 +4,6 @@
 import math
 import torch
 import torch.nn as nn
-import torch.utils.checkpoint as checkpoint
 
 from fastforks._core.memory import window_chunks  # fastforks: window chunks when the scores won't fit
 from fastforks.shared.swin_sr import to_2tuple, trunc_normal_  # fastforks: BasicSR-free (registry, einops unused)
@@ -755,14 +754,6 @@ class DRCT(nn.Module):
             nn.init.constant_(m.weight, 1.0)
 
    
-
-    @torch.jit.ignore
-    def no_weight_decay(self):
-        return {'absolute_pos_embed'}
-
-    @torch.jit.ignore
-    def no_weight_decay_keywords(self):
-        return {'relative_position_bias_table'}
 
     def forward_features(self, x):
         x_size = (x.shape[2], x.shape[3])

@@ -7,10 +7,9 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
 
-import torch,pdb,os,sys
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch import einsum
 from .submodule import EdgeNextConvEncoder
 
 class DispHead(nn.Module):
@@ -67,9 +66,6 @@ class BasicMotionEncoder(nn.Module):
 
 def pool2x(x):
     return F.avg_pool2d(x, 3, stride=2, padding=1)
-
-def pool4x(x):
-    return F.avg_pool2d(x, 5, stride=4, padding=1)
 
 def interp(x, dest):
     interp_args = {'mode': 'bilinear', 'align_corners': True}

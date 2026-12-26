@@ -7,4 +7,6 @@ upstream (PyTorch warns without it).
 instead of materialising the `[L, L]` scores; the same maths, fewer kernels, no score matrix.
 
 `position.py` (DETR) and `trident_conv.py` (detectron2) carry their own headers (Apache-2.0, ../LICENSE-Apache-2.0).
+
+Definitions of upstream that nothing here uses are left out.
 """

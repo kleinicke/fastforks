@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from .update import BasicMultiUpdateBlock, ScaleBasicMultiUpdateBlock
-from .extractor import BasicEncoder, MultiBasicEncoder, ResidualBlock, DefomEncoder
+from .extractor import BasicEncoder, MultiBasicEncoder, DefomEncoder
 from .corr import CorrBlock1D
 from .utils import coords_grid, upflow, get_danv2_io_size
 from fastforks._core.upload import to_device  # fastforks
@@ -36,11 +36,6 @@ class DEFOMStereo(nn.Module):
         
         self.cnet = MultiBasicEncoder(self.defomencoder.out_dim, output_dim=[args.hidden_dims, context_dims],
                                       norm_fn=args.context_norm, downsample=args.n_downsample)
-
-    def freeze_bn(self):
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.eval()
 
     def initialize_coords(self, img):
         """ Disparity is represented as difference between two vertical coordinate grids disp

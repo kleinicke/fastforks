@@ -114,26 +114,6 @@ class BasicMotionEncoder(nn.Module):
         out = F.relu(self.conv(cor_flo))
         return torch.cat([out, flow], dim=1)
 
-class MFMotionEncoder(nn.Module):
-    def __init__(self, corr_channels, dim=128):
-        super(MFMotionEncoder, self).__init__()
-        cor_planes = corr_channels * 2
-        self.convc1 = nn.Conv2d(cor_planes, dim * 2, 1, padding=0)
-        self.convc2 = nn.Conv2d(dim * 2, dim + dim // 2, 3, padding=1)
-        self.convf1 = nn.Conv2d(2 * 2, dim, 7, padding=3)
-        self.convf2 = nn.Conv2d(dim, dim // 2, 3, padding=1)
-        self.conv = nn.Conv2d(dim * 2, dim - 2 * 2, 3, padding=1)
-
-    def forward(self, flow, corr):
-        cor = F.relu(self.convc1(corr))
-        cor = F.relu(self.convc2(cor))
-        flo = F.relu(self.convf1(flow))
-        flo = F.relu(self.convf2(flo))
-
-        cor_flo = torch.cat([cor, flo], dim=1)
-        out = F.relu(self.conv(cor_flo))
-        return torch.cat([out, flow], dim=1)
-    
 class RAFTUpdateBlock(nn.Module):
     def __init__(self, corr_channels=324, hdim=128, cdim=128, downsample_factor=8, num_blocks=2, predict_visconf=False, iter_visconf=False,
                  use_temporal_attn=False,

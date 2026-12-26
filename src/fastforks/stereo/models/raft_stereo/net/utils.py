@@ -51,12 +51,3 @@ def coords_grid(batch, ht, wd, device=None):
 def upflow8(flow, mode='bilinear'):
     new_size = (8 * flow.shape[2], 8 * flow.shape[3])
     return  8 * F.interpolate(flow, size=new_size, mode=mode, align_corners=True)
-
-def gauss_blur(input, N=5, std=1):
-    B, D, H, W = input.shape
-    x, y = torch.meshgrid(torch.arange(N).float() - N//2, torch.arange(N).float() - N//2)
-    unnormalized_gaussian = torch.exp(-(x.pow(2) + y.pow(2)) / (2 * std ** 2))
-    weights = unnormalized_gaussian / unnormalized_gaussian.sum().clamp(min=1e-4)
-    weights = weights.view(1,1,N,N).to(input)
-    output = F.conv2d(input.reshape(B*D,1,H,W), weights, padding=N//2)
-    return output.view(B, D, H, W)

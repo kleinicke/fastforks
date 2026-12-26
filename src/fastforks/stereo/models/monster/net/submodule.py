@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import numpy as np
 
 
 
@@ -272,25 +271,6 @@ class Propagation(nn.Module):
         return aggregated_disparity_samples
         
 
-class Propagation_prob(nn.Module):
-    def __init__(self):
-        super(Propagation_prob, self).__init__()
-        self.replicationpad = nn.ReplicationPad3d((1, 1, 1, 1, 0, 0))
-
-    def forward(self, prob_volume):
-        one_hot_filter = torch.zeros(5, 1, 1, 3, 3, device=prob_volume.device).float()
-        one_hot_filter[0, 0, 0, 0, 0] = 1.0
-        one_hot_filter[1, 0, 0, 1, 1] = 1.0
-        one_hot_filter[2, 0, 0, 2, 2] = 1.0
-        one_hot_filter[3, 0, 0, 2, 0] = 1.0
-        one_hot_filter[4, 0, 0, 0, 2] = 1.0
-
-        prob_volume = self.replicationpad(prob_volume)
-        prob_volume_propa = F.conv3d(prob_volume, one_hot_filter,padding=0)
-
-
-        return prob_volume_propa
-
 # fastforks: inference-only addition (from our IGEV / MonSter forks), not upstream
 def build_gwc_volume_fast(refimg_fea, targetimg_fea, maxdisp, num_groups, channels_last=True):
     """Same values as build_gwc_volume: disparity i correlates ref with the target shifted right by i and zero-filled
@@ -303,5 +283,3 @@ def build_gwc_volume_fast(refimg_fea, targetimg_fea, maxdisp, num_groups, channe
             for i in range(maxdisp)]
     volume = torch.stack(vols, 2)
     return volume.contiguous(memory_format=torch.channels_last_3d) if channels_last else volume
-
-

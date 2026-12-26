@@ -66,47 +66,6 @@ class MultiScaleFlow(nn.Module):
             flow = F.interpolate(flow, scale_factor=0.5, mode="bilinear", align_corners=False, recompute_scale_factor=False) * 0.5
         return y0, y1
 
-    def calculate_flow(self, imgs, timestep, af=None, mf=None):
-        img0, img1 = imgs[:, :3], imgs[:, 3:6]
-        B = img0.size(0)
-        flow, mask = None, None
-        # appearence_features & motion_features
-        if (af is None) or (mf is None):
-            af, mf = self.feature_bone(img0, img1)
-        for i in range(self.flow_num_stage):
-            t = torch.full(mf[-1-i][:B].shape, timestep, dtype=torch.float, device=mf[-1-i].device)  # fastforks: was .cuda()
-            if flow != None:
-                warped_img0 = warp(img0, flow[:, :2])
-                warped_img1 = warp(img1, flow[:, 2:4])
-                flow_, mask_ = self.block[i](
-                    torch.cat([t*mf[-1-i][:B],(1-t)*mf[-1-i][B:],af[-1-i][:B],af[-1-i][B:]],1),
-                    torch.cat((img0, img1, warped_img0, warped_img1, mask), 1),
-                    flow
-                    )
-                flow = flow + flow_
-                mask = mask + mask_
-            else:
-                flow, mask = self.block[i](
-                    torch.cat([t*mf[-1-i][:B],(1-t)*mf[-1-i][B:],af[-1-i][:B],af[-1-i][B:]],1),
-                    torch.cat((img0, img1), 1),
-                    None
-                    )
-
-        return flow, mask
-
-    def coraseWarp_and_Refine(self, imgs, af, flow, mask):
-        img0, img1 = imgs[:, :3], imgs[:, 3:6]
-        warped_img0 = warp(img0, flow[:, :2])
-        warped_img1 = warp(img1, flow[:, 2:4])
-        c0, c1 = self.warp_features(af, flow)
-        tmp = self.unet(img0, img1, warped_img0, warped_img1, mask, flow, c0, c1)
-        res = tmp[:, :3] * 2 - 1
-        mask_ = torch.sigmoid(mask)
-        merged = warped_img0 * mask_ + warped_img1 * (1 - mask_)
-        pred = torch.clamp(merged + res, 0, 1)
-        return pred
-
-
     # Actually consist of 'calculate_flow' and 'coraseWarp_and_Refine'
     def forward(self, x, timestep=0.5):
         img0, img1 = x[:, :3], x[:, 3:6]

@@ -275,39 +275,6 @@ class KeyValueMemoryStore:
 
         return k, sk, ek, value, usage
 
-    def purge_except(self, obj_keep_idx: List[int]):
-        # purge certain objects from the memory except the one listed
-        obj_keep_idx = set(obj_keep_idx)
-
-        # remove objects that are not in the keep list from the buckets
-        buckets_to_remove = []
-        for bucket_id, object_ids in self.buckets.items():
-            self.buckets[bucket_id] = [obj_id for obj_id in object_ids if obj_id in obj_keep_idx]
-            if len(self.buckets[bucket_id]) == 0:
-                buckets_to_remove.append(bucket_id)
-
-        # remove object values that are not in the keep list
-        self.v = {k: v for k, v in self.v.items() if k in obj_keep_idx}
-
-        # remove buckets that are empty
-        for bucket_id in buckets_to_remove:
-            del self.buckets[bucket_id]
-            del self.k[bucket_id]
-            del self.s[bucket_id]
-            if self.save_selection:
-                del self.e[bucket_id]
-            if self.save_usage:
-                del self.use_cnt[bucket_id]
-                del self.life_cnt[bucket_id]
-
-    def clear_non_permanent_memory(self):
-        # clear all non-permanent memory
-        for bucket_id in self.buckets:
-            self.sieve_by_range(bucket_id, 0, 0, 0)
-
-    def get_v_size(self, obj_id: int) -> int:
-        return self.v[obj_id].shape[-1]
-
     def size(self, bucket_id: int) -> int:
         if bucket_id not in self.k:
             return 0

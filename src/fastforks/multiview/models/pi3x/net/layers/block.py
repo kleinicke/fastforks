@@ -7,15 +7,12 @@
 #   https://github.com/facebookresearch/dino/blob/master/vision_transformer.py
 #   https://github.com/rwightman/pytorch-image-models/tree/master/timm/layers/patch_embed.py
 
-import logging
-import os
 from typing import Callable, List, Any, Tuple, Dict
-import warnings
 
 import torch
 from torch import nn, Tensor
 
-from .attention import Attention, MemEffAttention, CrossAttentionRope, MemEffCrossAttentionRope, FlashAttentionRope
+from .attention import Attention, MemEffAttention, CrossAttentionRope
 from fastforks.shared.pi3.net.dinov2.layers.drop_path import DropPath
 from fastforks.shared.pi3.net.dinov2.layers.layer_scale import LayerScale
 from fastforks.shared.pi3.net.dinov2.layers.mlp import Mlp
@@ -321,78 +318,6 @@ class BlockRope(nn.Module):
             x = x + attn_residual_func(x)
             x = x + ffn_residual_func(x)
         return x
-
-
-class CrossBlockRope(nn.Module):
-    def __init__(
-        self,
-        dim: int,
-        num_heads: int,
-        mlp_ratio: float = 4.0,
-        qkv_bias: bool = False,
-        proj_bias: bool = True,
-        ffn_bias: bool = True,
-        act_layer: Callable[..., nn.Module] = nn.GELU,
-        norm_layer: Callable[..., nn.Module] = nn.LayerNorm,
-        attn_class: Callable[..., nn.Module] = Attention,
-        cross_attn_class: Callable[..., nn.Module] = CrossAttentionRope,
-        ffn_layer: Callable[..., nn.Module] = Mlp,
-        init_values=None,
-        qk_norm: bool=False,
-        rope=None
-    ) -> None:
-        super().__init__()
-        # print(f"biases: qkv: {qkv_bias}, proj: {proj_bias}, ffn: {ffn_bias}")
-        self.ls1 = LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
-        self.norm1 = norm_layer(dim)
-        self.attn = attn_class(
-            dim,
-            num_heads=num_heads,
-            qkv_bias=qkv_bias,
-            proj_bias=proj_bias,
-            rope=rope,
-            qk_norm=qk_norm
-        )
-
-        self.ls2 = LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
-        self.ls_y = LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
-        self.norm2 = norm_layer(dim)
-        self.norm_y = norm_layer(dim)
-        self.cross_attn = cross_attn_class(
-            dim,
-            num_heads=num_heads,
-            qkv_bias=qkv_bias,
-            proj_bias=proj_bias,
-            rope=rope,
-            qk_norm=qk_norm
-        )
-
-        self.norm3 = norm_layer(dim)
-        mlp_hidden_dim = int(dim * mlp_ratio)
-        self.mlp = ffn_layer(
-            in_features=dim,
-            hidden_features=mlp_hidden_dim,
-            act_layer=act_layer,
-            bias=ffn_bias,
-        )
-
-    def forward(self, x: Tensor, y: Tensor, xpos=None, ypos=None) -> Tensor:
-        def attn_residual_func(x: Tensor) -> Tensor:
-            return self.ls1(self.attn(self.norm1(x), xpos=xpos))
-
-        def cross_attn_residual_func(x: Tensor, y: Tensor) -> Tensor:
-            return self.ls_y(self.cross_attn(self.norm2(x), y, y, qpos=xpos, kpos=ypos))
-
-        def ffn_residual_func(x: Tensor) -> Tensor:
-            return self.ls2(self.mlp(self.norm3(x)))
-
-        x = x + attn_residual_func(x)
-        y_ = self.norm_y(y)
-        x = x + cross_attn_residual_func(x, y_)
-        x = x + ffn_residual_func(x)
-
-        return x
-    
 
 
 from .attention import PRopeFlashAttention

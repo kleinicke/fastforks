@@ -7,9 +7,9 @@ from ...ffops import Rearrange  # modified: torch-only inference helper
 from ...ffops import rearrange  # modified: torch-only inference helper
 
 from ...utils import coords_grid, bilinear_sampler, upflow8
-from ..common import FeedForward, pyramid_retrieve_tokens, sampler, sampler_gaussian_fix, retrieve_tokens, MultiHeadAttention, MLP
-from ..encoders import twins_svt_large_context, twins_svt_large
-from ...position_encoding import PositionEncodingSine, LinearPositionEncoding
+from ..common import FeedForward, sampler, MultiHeadAttention, MLP
+from ..encoders import twins_svt_large
+from ...position_encoding import PositionEncodingSine
 from .twins import PosConv
 from .encoder import MemoryEncoder
 from .decoder import MemoryDecoder

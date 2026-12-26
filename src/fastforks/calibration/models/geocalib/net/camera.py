@@ -1,16 +1,14 @@
 """Implementation of the pinhole, simple radial, and simple divisional camera models."""
 
 from abc import abstractmethod
-from typing import Dict, Optional, Tuple, Union
+from typing import Dict, Tuple, Union
 
 import torch
 from torch.func import jacfwd, vmap
 from torch.nn import functional as F
 
-from .gravity import Gravity
 from .misc import TensorWrapper, autocast
-from .utils import deg2rad, focal2fov, fov2focal, rad2rotmat
-from fastforks._core.sampling import grid_sample
+from .utils import deg2rad, focal2fov, fov2focal
 from ..small_einsum import einsum  # fastforks: broadcast products, not per-pixel bmm
 
 # flake8: noqa: E741
@@ -171,13 +169,6 @@ class BaseCamera(TensorWrapper):
         return self.__class__(torch.cat([size, self.f, c, dist], -1))
 
     @autocast
-    def in_image(self, p2d: torch.Tensor):
-        """Check if 2D points are within the image boundaries."""
-        assert p2d.shape[-1] == 2
-        size = self.size.unsqueeze(-2)
-        return torch.all((p2d >= 0) & (p2d <= (size - 1)), -1)
-
-    @autocast
     def project(self, p3d: torch.Tensor) -> Tuple[torch.Tensor]:
         """Project 3D points into the self plane and check for visibility.
         2D point [x', y']
@@ -189,21 +180,6 @@ class BaseCamera(TensorWrapper):
         z = z.clamp(min=self.eps)
         p2d = p3d[..., :-1] / z.unsqueeze(-1)
         return p2d, valid
-
-    def J_project(self, p3d: torch.Tensor):
-        """Jacobian of the projection function.
-        2D point [x', y']
-        3D point [x, y, z]
-        [x', y'] = [x/z, y/z]
-        J = [dx'/dx, dx'/dy, dx'/dz] = [1/z, 0, -x/z^2]
-            [dy'/dx, dy'/dy, dy'/dx] = [0, 1/z, -y/z^2]
-        """
-        x, y, z = p3d[..., 0], p3d[..., 1], p3d[..., 2]
-        zero = torch.zeros_like(z)
-        z = z.clamp(min=self.eps)
-        J = torch.stack([1 / z, zero, -x / z**2, zero, 1 / z, -y / z**2], dim=-1)
-        J = J.reshape(p3d.shape[:-1] + (2, 3))
-        return J  # N x 2 x 3
 
     def undo_scale_crop(self, data: Dict[str, torch.Tensor]):
         """Undo transforms done during scaling and cropping."""
@@ -299,15 +275,6 @@ class BaseCamera(TensorWrapper):
             raise NotImplementedError(f"Jacobian not implemented for wrt={wrt}")
 
     @autocast
-    def denormalize(self, p2d: torch.Tensor) -> torch.Tensor:
-        """Convert normalized 2D coordinates into pixel coordinates."""
-        return p2d * self.f.unsqueeze(-2) + self.c.unsqueeze(-2)
-
-    def J_denormalize(self):
-        """Jacobian of the denormalization function."""
-        return torch.diag_embed(self.f)  # ..., 2 x 2
-
-    @autocast
     def normalize(self, p2d: torch.Tensor) -> torch.Tensor:
         """Convert pixel coordinates into normalized 2D coordinates."""
         return (p2d - self.c.unsqueeze(-2)) / (self.f.unsqueeze(-2))
@@ -357,27 +324,6 @@ class BaseCamera(TensorWrapper):
         return F.normalize(p3d, dim=-1)
 
     @autocast
-    def world2image(self, p3d: torch.Tensor) -> Tuple[torch.Tensor]:
-        """Transform 3D points into 2D pixel coordinates."""
-        p2d, visible = self.project(p3d)
-        p2d, mask = self.distort(p2d)
-        p2d = self.denormalize(p2d)
-        valid = visible & mask & self.in_image(p2d)
-        return p2d, valid
-
-    @autocast
-    def J_world2image(self, p3d: torch.Tensor):
-        """Jacobian of the world2image function."""
-        p2d_proj, valid = self.project(p3d)
-
-        J_dnorm = self.J_denormalize()
-        J_dist = self.J_distort(p2d_proj)
-        J_proj = self.J_project(p3d)
-
-        J = einsum("...ij,...jk,...kl->...il", J_dnorm, J_dist, J_proj)
-        return J, valid
-
-    @autocast
     def image2world(self, p2d: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """Transform point in the image plane to 3D world coordinates."""
         p2d = self.normalize(p2d)
@@ -400,127 +346,6 @@ class BaseCamera(TensorWrapper):
             return einsum("...ij,...jk->...ik", J_dist2norm, J_norm2f)
         else:
             raise ValueError(f"Unknown wrt: {wrt}")
-
-    @autocast
-    def undistort_image(self, img: torch.Tensor) -> torch.Tensor:
-        """Undistort an image using the distortion model."""
-        assert self.shape[0] == 1, "Batch size must be 1."
-        W, H = self.size.unbind(-1)
-        H, W = H.int().item(), W.int().item()
-
-        x, y = torch.meshgrid(torch.arange(0, W), torch.arange(0, H), indexing="xy")
-        coords = torch.stack((x, y), dim=-1).reshape(-1, 2)
-
-        p3d, _ = self.pinhole().image2world(coords.to(self.device).to(self.dtype))
-        p2d, _ = self.world2image(p3d)
-
-        mapx, mapy = p2d[..., 0].reshape((1, H, W)), p2d[..., 1].reshape((1, H, W))
-        grid = torch.stack((mapx, mapy), dim=-1)
-        grid = 2.0 * grid / torch.tensor([W - 1, H - 1]).to(grid) - 1
-        return grid_sample(img, grid, align_corners=True)
-
-    def get_img_from_pano(
-        self,
-        pano_img: torch.Tensor,
-        gravity: Gravity,
-        yaws: torch.Tensor = 0.0,
-        resize_factor: Optional[torch.Tensor] = None,
-    ) -> torch.Tensor:
-        """Render an image from a panorama.
-
-        Args:
-            pano_img (torch.Tensor): Panorama image of shape (3, H, W) in [0, 1].
-            gravity (Gravity): Gravity direction of the camera.
-            yaws (torch.Tensor | list, optional): Yaw angle in radians. Defaults to 0.0.
-            resize_factor (torch.Tensor, optional): Resize the panorama to be a multiple of the
-            field of view. Defaults to 1.
-
-        Returns:
-            torch.Tensor: Image rendered from the panorama.
-        """
-        B = self.shape[0]
-        if B > 0:
-            assert self.size[..., 0].unique().shape[0] == 1, "All images must have the same width."
-            assert self.size[..., 1].unique().shape[0] == 1, "All images must have the same height."
-
-        w, h = self.size[0].unbind(-1)
-        h, w = h.round().to(int), w.round().to(int)
-
-        if isinstance(yaws, (int, float)):
-            yaws = [yaws]
-        if isinstance(resize_factor, (int, float)):
-            resize_factor = [resize_factor]
-
-        yaws = (
-            yaws.to(self.dtype).to(self.device)
-            if isinstance(yaws, torch.Tensor)
-            else self.new_tensor(yaws)
-        )
-
-        if isinstance(resize_factor, torch.Tensor):
-            resize_factor = resize_factor.to(self.dtype).to(self.device)
-        elif resize_factor is not None:
-            resize_factor = self.new_tensor(resize_factor)
-
-        assert isinstance(pano_img, torch.Tensor), "Panorama image must be a torch.Tensor."
-        pano_img = pano_img if pano_img.dim() == 4 else pano_img.unsqueeze(0)  # B x 3 x H x W
-
-        pano_imgs = []
-        for i, yaw in enumerate(yaws):
-            if resize_factor is not None:
-                # resize the panorama such that the fov of the panorama has the same height as the
-                # image
-                vfov = self.vfov[i] if B != 0 else self.vfov
-                scale = torch.pi / float(vfov) * float(h) / pano_img.shape[-2] * resize_factor[i]
-                pano_shape = (int(pano_img.shape[-2] * scale), int(pano_img.shape[-1] * scale))
-
-                mode = "bicubic" if scale >= 1 else "area"
-                resized_pano = F.interpolate(pano_img, size=pano_shape, mode=mode)
-                # clamp as bicubic interpolation can over- or under-shoot
-                resized_pano = resized_pano.clamp(pano_img.min(), pano_img.max())
-            else:
-                # make sure to copy: resized_pano = pano_img
-                resized_pano = pano_img
-                pano_shape = pano_img.shape[-2:][::-1]
-
-            pano_imgs.append((resized_pano, pano_shape))
-
-        xy = self.pixel_coordinates()
-        uv1, _ = self.image2world(xy)
-        bearings = self.pixel_bearing_many(uv1)
-
-        # rotate bearings
-        R_yaw = rad2rotmat(self.new_zeros(yaw.shape), self.new_zeros(yaw.shape), yaws)
-        rotated_bearings = bearings @ gravity.R @ R_yaw
-
-        # spherical coordinates
-        lon = torch.atan2(rotated_bearings[..., 0], rotated_bearings[..., 2])
-        lat = torch.atan2(
-            rotated_bearings[..., 1], torch.norm(rotated_bearings[..., [0, 2]], dim=-1)
-        )
-
-        images = []
-        for idx, (resized_pano, pano_shape) in enumerate(pano_imgs):
-            min_lon, max_lon = -torch.pi, torch.pi
-            min_lat, max_lat = -torch.pi / 2.0, torch.pi / 2.0
-            min_x, max_x = 0, pano_shape[0] - 1.0
-            min_y, max_y = 0, pano_shape[1] - 1.0
-
-            # map Spherical Coordinates to Panoramic Coordinates
-            nx = (lon[idx] - min_lon) / (max_lon - min_lon) * (max_x - min_x) + min_x
-            ny = (lat[idx] - min_lat) / (max_lat - min_lat) * (max_y - min_y) + min_y
-
-            # reshape and cast to numpy for remap
-            mapx, mapy = nx.reshape((1, h, w)), ny.reshape((1, h, w))
-
-            grid = torch.stack((mapx, mapy), dim=-1)  # Add batch dimension
-            # Normalize to [-1, 1]
-            grid = 2.0 * grid / torch.tensor([pano_shape[-2] - 1, pano_shape[-1] - 1]).to(grid) - 1
-            # Apply grid sample
-            image = grid_sample(resized_pano, grid, align_corners=True)
-            images.append(image)
-
-        return torch.concatenate(images, 0) if B > 0 else images[0]
 
     def __repr__(self):
         """Print the Camera object."""

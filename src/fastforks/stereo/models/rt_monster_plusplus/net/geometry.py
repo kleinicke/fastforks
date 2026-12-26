@@ -1,9 +1,7 @@
 # ruff: noqa: RUF002, RUF003  (fastforks: upstream Chinese comments / docstrings with full-width commas)
 import torch
 from fastforks._core.upload import to_device  # fastforks
-import torch.nn.functional as F
 from .utils import bilinear_sampler  # fastforks: was core.utils.utils (only this function is vendored)
-from .submodule import get_warped_feats  # fastforks: relative import (was core.submodule)
 
 class Combined_Geo_Encoding_Volume:
     def __init__(self, init_fmap1, init_fmap2, geo_volume, radius=4):  #init_corr, 
@@ -62,21 +60,3 @@ class Combined_Geo_Encoding_Volume:
         corr = torch.einsum('aijk,aijh->ajkh', fmap1, fmap2)
         corr = corr.reshape(B, H, W1, 1, W2).contiguous()
         return corr
-
-    @staticmethod
-    def corr_selective(ref_fea, tgt_fea, disp_samples):
-        """
-        ref_fea: (B, C, H, W)
-        tgt_fea: (B, C, H, W)
-        disp_samples: (B, D, H, W)  每个像素的可行视差采样，单位像素
-        Return:
-            cost_volume: (B, D, H, W)
-        """
-        B, C, H, W = ref_fea.shape
-        D = disp_samples.shape[1]
-
-        x_warped, y_warped = get_warped_feats(ref_fea, tgt_fea, disp_samples, D)  # (B, C, D, H, W)
-
-        cost = (x_warped * y_warped).sum(dim=1)  # 点乘后在通道维求和，(B, D, H, W)
-
-        return cost.contiguous()

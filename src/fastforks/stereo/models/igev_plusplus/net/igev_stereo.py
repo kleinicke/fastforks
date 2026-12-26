@@ -139,11 +139,6 @@ class IGEVStereo(nn.Module):
             nn.Conv2d(128, 3, 3, 1, 1, bias=False),
             )
 
-    def freeze_bn(self):
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.eval()
-
     def upsample_disp(self, disp, mask_feat_4, stem_2x):
         with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
             xspx = self.spx_2_gru(mask_feat_4, stem_2x)

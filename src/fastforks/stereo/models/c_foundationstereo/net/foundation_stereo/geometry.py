@@ -7,7 +7,6 @@
 import torch
 import torch.nn.functional as F
 from fastforks._core.mlx_cast import to_run_dtype
-from ..foundation_stereo.utils import bilinear_sampler
 
 
 def _halve_last_dim(x: torch.Tensor) -> torch.Tensor:
@@ -129,24 +128,6 @@ class CombinedGeoEncodingVolume:
         for _ in range(self.num_levels - 1):
             init_corr = _halve_last_dim(init_corr)
             self.init_corr_pyramid.append(init_corr)
-
-    def make_ignore_mask(self, width: int):
-        """
-        Creates an ignore mask for self-attention.
-
-        This method generates a lower triangular matrix where the lower triangle
-        is set to 0 and the upper triangle is 1. This can be used to mask out
-        future disparities in a disparity-attention mechanism, enforcing a causal
-        relationship.
-
-        Args:
-            width (int): The width of the square mask.
-        """
-        # Create an identity matrix and set the lower triangle to zero.
-        self.ignore_mask = torch.ones((width, width), dtype=torch.bool,
-                                      device='cuda', requires_grad=False)
-        for w in range(width):
-            self.ignore_mask[w][:w + 1] = False
 
     def __call__(self, disp: torch.Tensor, coords: torch.Tensor, low_memory: bool = False) -> torch.Tensor:
         """

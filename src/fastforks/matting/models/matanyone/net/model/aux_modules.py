@@ -28,17 +28,6 @@ class LinearPredictor(nn.Module):
         return logits
 
 
-class DirectPredictor(nn.Module):
-    def __init__(self, x_dim: int):
-        super().__init__()
-        self.projection = GConv2d(x_dim, 1, kernel_size=1)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: B*num_objects*x_dim*H*W
-        logits = self.projection(x).squeeze(2)
-        return logits
-
-
 class AuxComputer(nn.Module):
     def __init__(self, cfg: DictConfig):
         super().__init__()

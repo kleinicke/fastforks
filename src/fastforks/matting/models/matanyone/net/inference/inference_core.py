@@ -2,11 +2,9 @@
 # fastforks: imports `matanyone.*` -> the vendored `fastforks.matting.models.matanyone.net.*`; other changes are marked `fastforks:`.
 import logging
 from typing import Any as DictConfig  # fastforks: omegaconf only annotated the config
-from typing import List, Optional, Iterable, Union,Tuple
+from typing import List, Optional, Iterable, Union
 
-import os  # fastforks: cv2, imageio, tqdm, PIL and the inference_utils imports dropped with process_video
 import torch
-import tempfile
 import numpy as np
 import torch.nn.functional as F
 
@@ -15,7 +13,7 @@ from fastforks.matting.models.matanyone.net.inference.object_manager import Obje
 from fastforks.matting.models.matanyone.net.inference.image_feature_store import ImageFeatureStore
 from fastforks.matting.models.matanyone.net.model.matanyone import MatAnyone
 from fastforks.matting.models.matanyone.net.utils.tensor_utils import pad_divide_by, unpad, aggregate
-from fastforks.matting.models.matanyone.net.utils.device import get_default_device, safe_autocast
+from fastforks.matting.models.matanyone.net.utils.device import get_default_device
 
 
 log = logging.getLogger()
@@ -71,25 +69,6 @@ class InferenceCore:
         self.last_pix_feat = None
         self.last_msk_value = None
 
-    def clear_memory(self):
-        self.curr_ti = -1
-        self.last_mem_ti = 0
-        self.memory = MemoryManager(cfg=self.cfg, object_manager=self.object_manager)
-
-    def clear_non_permanent_memory(self):
-        self.curr_ti = -1
-        self.last_mem_ti = 0
-        self.memory.clear_non_permanent_memory()
-
-    def clear_sensory_memory(self):
-        self.curr_ti = -1
-        self.last_mem_ti = 0
-        self.memory.clear_sensory_memory()
-
-    def update_config(self, cfg):
-        self.mem_every = cfg['mem_every']
-        self.memory.update_config(cfg)
-    
     def clear_temp_mem(self):
         self.memory.clear_work_mem()
         # self.object_manager = ObjectManager()
@@ -205,18 +184,6 @@ class InferenceCore:
             self.memory.update_sensory(sensory, self.object_manager.all_obj_ids)
         return pred_prob_with_bg
     
-    def pred_all_flow(self, images):
-        self.total_len = images.shape[0]
-        images, self.pad = pad_divide_by(images, 16)
-        images = images.unsqueeze(0)  # add the batch dimension: (1,t,c,h,w)
-        
-        self.flows_forward, self.flows_backward = self.network.pred_forward_backward_flow(images)
-
-    def encode_all_images(self, images):
-        images, self.pad = pad_divide_by(images, 16)
-        self.image_feature_store.get_all_features(images) # t c h w
-        return images
-
     def step(self,
              image: torch.Tensor,
              mask: Optional[torch.Tensor] = None,
@@ -404,13 +371,6 @@ class InferenceCore:
                                         align_corners=False)[0]
 
         return output_prob
-
-    def delete_objects(self, objects: List[int]) -> None:
-        """
-        Delete the given objects from the memory.
-        """
-        self.object_manager.delete_objects(objects)
-        self.memory.purge_except(self.object_manager.all_obj_ids)
 
     def output_prob_to_mask(self, output_prob: torch.Tensor, matting: bool = True) -> torch.Tensor:
         if matting:

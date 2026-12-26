@@ -7,7 +7,7 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
 
-import torch,pdb,os,sys
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
@@ -249,26 +249,6 @@ class FlashAttentionTransformerEncoderLayer(nn.Module):
         src = self.norm2(src)
 
         return src
-
-
-
-class UpsampleConv(nn.Module):
-    def __init__(self, C_in, C_out, is_3d=False, kernel_size=3, bias=True, stride=1, padding=1):
-        super().__init__()
-        self.is_3d = is_3d
-        if is_3d:
-          self.conv = nn.Conv3d(C_in, C_out, kernel_size=kernel_size, stride=1, padding=kernel_size//2, bias=bias)
-        else:
-          self.conv = nn.Conv2d(C_in, C_out, kernel_size=kernel_size, stride=1, padding=kernel_size//2, bias=bias)
-
-    def forward(self, x):
-        if self.is_3d:
-          mode = 'trilinear'
-        else:
-          mode = 'bilinear'
-        x = F.interpolate(x, size=None, scale_factor=2, align_corners=False, mode=mode)
-        x = self.conv(x)
-        return x
 
 
 

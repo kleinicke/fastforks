@@ -37,76 +37,6 @@ def named_apply(
     return module
 
 
-def get_parameter_groups(model, lr, wd=1e-5, ld=0.9, skip_list=()):
-    parameter_group_names = {}
-    parameter_group_vars = {}
-    skip = {}
-    if skip_list is not None:
-        skip = skip_list
-    elif hasattr(model, "no_weight_decay"):
-        skip = model.no_weight_decay()
-
-    num_layers = model.n_blocks
-    layer_scale = list(ld ** (num_layers - i) for i in range(num_layers))
-
-    for name, param in model.named_parameters():
-        if not param.requires_grad:
-            continue
-
-        if len(param.shape) == 1:  # norm
-            group_name = "no_decay"
-            this_wd = 0.0
-        # layer scale, bias beta?
-        elif (
-            name in skip  # noqa: PIE810 - upstream
-            or name.endswith(".gamma")
-            or name.endswith(".beta")
-            or name.endswith(".bias")
-        ):
-            group_name = "no_decay"
-            this_wd = 0.0
-        elif "cls_token" in name or "pos_embed" in name or "mask_token" in name:
-            group_name = "no_decay"
-            this_wd = 0.0
-        else:
-            group_name = "decay"
-            this_wd = wd
-
-        if name.startswith("blocks"):
-            layer_id = int(name.split(".")[1])
-        elif name.startswith("patch_embed"):
-            layer_id = 0
-        else:
-            layer_id = 0
-
-        group_name = f"layer_{layer_id}_{group_name}"
-
-        if group_name not in parameter_group_names:
-            scale = layer_scale[layer_id]
-            cur_lr = lr * scale
-
-            parameter_group_names[group_name] = {
-                "weight_decay": this_wd,
-                "params": [],
-                "lr_init": cur_lr,
-                "lr_base": lr,
-                "lr": cur_lr,
-            }
-            parameter_group_vars[group_name] = {
-                "weight_decay": this_wd,
-                "params": [],
-                "lr_init": cur_lr,
-                "lr_base": lr,
-                "lr": cur_lr,
-            }
-        parameter_group_vars[group_name]["params"].append(param)
-        parameter_group_names[group_name]["params"].append(name)
-
-    return list(parameter_group_vars.values()), [
-        v["lr"] for k, v in parameter_group_vars.items()
-    ]
-
-
 class BlockChunk(nn.ModuleList):
     def forward(self, x):
         for b in self:
@@ -347,10 +277,6 @@ class DinoVisionTransformer(nn.Module):
         outputs = [out.reshape(batch_size, *shapes, -1) for out in outputs]
 
         return (outputs, class_tokens)
-
-    def get_params(self, lr, wd, ld, *args, **kwargs):
-        encoder_p, encoder_lr = get_parameter_groups(self, lr, wd, ld)
-        return encoder_p, encoder_lr
 
     def freeze(self) -> None:
         for module in self.modules():

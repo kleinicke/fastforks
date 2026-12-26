@@ -50,11 +50,6 @@ class CREStereo(nn.Module):
         self.range_16 = 1
         self.range_8 = 1
 
-    def freeze_bn(self):
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.eval()
-
     def unfold(self, x, kernel_size, dilation=1, padding=0, stride=1):
         n, c, h, w = x.shape
         if isinstance(kernel_size, tuple) or isinstance(kernel_size, list):

@@ -8,7 +8,6 @@
 # only the functions CoTracker3 inference uses (get_points_on_a_grid, bilinear_sampler (its second, effective
 # definition), sample_features4d / 5d); the training / sampling helpers are left out.
 import torch
-import torch.nn.functional as F
 from typing import Optional, Tuple
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor  # fastforks
@@ -71,41 +70,6 @@ def get_points_on_a_grid(
         indexing="ij",
     )
     return torch.stack([grid_x, grid_y], dim=-1).reshape(1, -1, 2)
-
-
-def sample_features4d(input, coords):
-    r"""Sample spatial features
-
-    `sample_features4d(input, coords)` samples the spatial features
-    :attr:`input` represented by a 4D tensor :math:`(B, C, H, W)`.
-
-    The field is sampled at coordinates :attr:`coords` using bilinear
-    interpolation. :attr:`coords` is assumed to be of shape :math:`(B, R,
-    3)`, where each sample has the format :math:`(x_i, y_i)`. This uses the
-    same convention as :func:`bilinear_sampler` with `align_corners=True`.
-
-    The output tensor has one feature per point, and has shape :math:`(B,
-    R, C)`.
-
-    Args:
-        input (Tensor): spatial features.
-        coords (Tensor): points.
-
-    Returns:
-        Tensor: sampled features.
-    """
-
-    B, _, _, _ = input.shape
-
-    # B R 2 -> B R 1 2
-    coords = coords.unsqueeze(2)
-
-    # B C R 1
-    feats = bilinear_sampler(input, coords)
-
-    return feats.permute(0, 2, 1, 3).view(
-        B, -1, feats.shape[1] * feats.shape[3]
-    )  # B C R 1 -> B R C
 
 
 def sample_features5d(input, coords):
@@ -206,5 +170,3 @@ def bilinear_sampler(input, coords, align_corners=True, padding_mode="border"):
     return grid_sample(
         input, coords, align_corners=align_corners, padding_mode=padding_mode
     )
-
-

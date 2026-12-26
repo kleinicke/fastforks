@@ -443,13 +443,6 @@ class BasicLayer(nn.Module):
             flops += self.downsample.flops()
         return flops
 
-    def _init_respostnorm(self):
-        for blk in self.blocks:
-            nn.init.constant_(blk.norm1.bias, 0)
-            nn.init.constant_(blk.norm1.weight, 0)
-            nn.init.constant_(blk.norm2.bias, 0)
-            nn.init.constant_(blk.norm2.weight, 0)
-            
 class PatchEmbed(nn.Module):
     r""" Image to Patch Embedding
     Args:
@@ -878,14 +871,6 @@ class Swin2SR(nn.Module):
         elif isinstance(m, nn.LayerNorm):
             nn.init.constant_(m.bias, 0)
             nn.init.constant_(m.weight, 1.0)
-
-    @torch.jit.ignore
-    def no_weight_decay(self):
-        return {'absolute_pos_embed'}
-
-    @torch.jit.ignore
-    def no_weight_decay_keywords(self):
-        return {'relative_position_bias_table'}
 
     def check_image_size(self, x):
         _, _, h, w = x.size()

@@ -3,7 +3,7 @@ from fastforks._core.upload import to_device  # fastforks
 import torch.nn as nn
 import torch.nn.functional as F
 # fastforks: relative imports (were core.* / nets.*; nets/MCCV.py is mccv.py), the unused `import time` dropped
-from .update import BasicMultiUpdateBlock, LSTMMultiUpdateBlock
+from .update import LSTMMultiUpdateBlock
 from .extractor import MultiBasicEncoder, Feature
 from .geometry import Combined_Geo_Encoding_Volume
 from .submodule import *
@@ -132,11 +132,6 @@ class Mocha(nn.Module):
         self.mccv = Mca_Camp()
 
         self.REMP = REMP()
-
-    def freeze_bn(self):
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.eval()
 
     def upsample_disp(self, disp, mask_feat_4, stem_2x):
 

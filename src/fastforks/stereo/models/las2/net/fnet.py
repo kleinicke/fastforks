@@ -1,41 +1,8 @@
-import torch
 import torch.nn as nn
-from torch.nn import ReLU6
 # fastforks: timm's `fasternet_t0` features_only model is replaced by the timm-free re-implementation (same module
 # names, so the checkpoints load unchanged); `import timm` removed.
 from fastforks.shared.fasternet import FasterNetFeatures
 from .submodule import *
-
-
-class DeconvLayer(nn.Module):
-    def __init__(self, in_channels, out_channels):
-        super().__init__()
-        self.deconv = BasicConv(
-            in_channels,
-            out_channels,
-            deconv=True,
-            bn=True,
-            relu=True,
-            kernel_size=3,
-            stride=2,
-            padding=1,
-            output_padding=1,
-        )
-        self.concat = BasicConv(
-            out_channels * 2,
-            out_channels * 2,
-            bn=True,
-            relu=True,
-            kernel_size=3,
-            stride=1,
-            padding=1,
-        )
-
-    def forward(self, x, y):
-        x = self.deconv(x)
-        xy = torch.cat([x, y], 1)
-        out = self.concat(xy)
-        return out
 
 
 FASTERNET_T0_MODEL = "fasternet_t0"

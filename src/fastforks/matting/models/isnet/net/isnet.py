@@ -324,30 +324,6 @@ class RSU4F(nn.Module):
         return hx1d + hxin
 
 
-class myrebnconv(nn.Module):
-    def __init__(self, in_ch=3,
-                       out_ch=1,
-                       kernel_size=3,
-                       stride=1,
-                       padding=1,
-                       dilation=1,
-                       groups=1):
-        super(myrebnconv,self).__init__()
-
-        self.conv = nn.Conv2d(in_ch,
-                              out_ch,
-                              kernel_size=kernel_size,
-                              stride=stride,
-                              padding=padding,
-                              dilation=dilation,
-                              groups=groups)
-        self.bn = nn.BatchNorm2d(out_ch)
-        self.rl = nn.ReLU(inplace=True)
-
-    def forward(self,x):
-        return self.rl(self.bn(self.conv(x)))
-
-
 class ISNetDIS(nn.Module):
 
     def __init__(self,in_ch=3,out_ch=1):

@@ -1,6 +1,6 @@
 # Vendored from pq-yang/MatAnyone e5ddc534c1fff9bb9e54cf476095d29071b7cb4f, matanyone/utils/tensor_utils.py (S-Lab License 1.0, ../../LICENSE).
 # fastforks: imports `matanyone.*` -> the vendored `fastforks.matting.models.matanyone.net.*`; other changes are marked `fastforks:`.
-from typing import List, Iterable
+from typing import Iterable
 import torch
 import torch.nn.functional as F
 from fastforks.matting.models.matanyone.net.utils.device import safe_autocast
@@ -54,11 +54,3 @@ def aggregate(prob: torch.Tensor, dim: int) -> torch.Tensor:
         logits = torch.log((new_prob / (1 - new_prob)))  # (0, 1) --> (-inf, inf)
 
         return logits
-
-
-# @torch.jit.script
-def cls_to_one_hot(cls_gt: torch.Tensor, num_objects: int) -> torch.Tensor:
-    # cls_gt: B*1*H*W
-    B, _, H, W = cls_gt.shape
-    one_hot = torch.zeros(B, num_objects + 1, H, W, device=cls_gt.device).scatter_(1, cls_gt, 1)
-    return one_hot

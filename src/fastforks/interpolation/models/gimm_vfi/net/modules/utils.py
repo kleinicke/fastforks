@@ -17,14 +17,6 @@ import torch.nn as nn
 from .layers import Sine, Damping
 
 
-def convert_int_to_list(size, len_list=2):
-    if isinstance(size, int):
-        return [size] * len_list
-    else:
-        assert len(size) == len_list
-        return size
-
-
 def initialize_params(params, init_type, **kwargs):
     fan_in, fan_out = params.shape[0], params.shape[1]
     if init_type is None or init_type == "normal":

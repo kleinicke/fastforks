@@ -612,10 +612,6 @@ class TinyViT(nn.Module):
             nn.init.constant_(m.bias, 0)
             nn.init.constant_(m.weight, 1.0)
 
-    @torch.jit.ignore
-    def no_weight_decay_keywords(self):
-        return {'attention_biases'}
-
     def forward_features(self, x):
         # x: (N, C, H, W)
         x = self.patch_embed(x)

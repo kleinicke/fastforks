@@ -91,14 +91,6 @@ class Pinhole(BaseCamera):
             raise ValueError(f"'max_fov' must be in (0, 180) but got: {max_fov}.")
         self.max_fov = max_fov
 
-    @classmethod
-    def create_from_params(cls, params: Tensor | None = None) -> BaseCamera:
-        return cls()
-
-    @classmethod
-    def create_from_id(cls, id_: str | None = None) -> BaseCamera:
-        return cls()
-
     @property
     def id(self) -> str:
         return self.NAME
@@ -112,11 +104,6 @@ class Pinhole(BaseCamera):
                 f"and {total} intrinsic parameters per camera: {params_str}. However, "
                 f"got: {params.shape=}."
             )
-
-    @staticmethod
-    def get_min_sample_size(with_cxcy: bool) -> int:
-        """Minimal number of 2D-3D samples needed to fit the intrinsics."""
-        return 1 if with_cxcy else 2
 
     def project(self, params: Tensor, points_3d: Tensor) -> tuple[Tensor, Tensor]:
         """Project 3D points in the reference of the camera to image coordinates.
@@ -156,50 +143,6 @@ class Pinhole(BaseCamera):
         # bearing vectors
         bearings = torch.cat((unproj, unproj.new_ones((*unproj.shape[:-1], 1))), dim=-1)
         return F.normalize(bearings, dim=-1), None
-
-    def fit_minimal(
-        self, im_coords: Tensor, bearings: Tensor, cxcy: Tensor | None = None
-    ) -> Tensor:
-        """Fit instrinsics with a minimal set of 2D-bearing correspondences.
-
-        The pinhole projection in the x-image direction is:
-            u = fx * (X/Z) + cx
-        Thus, we can recover the focal length fx and principal point (cx) by
-            fx = (u0 - u1) / (X0/Z0 - X1/Z1)
-            cx = u0 - fx*X0/Z0
-        The same applies for the y-image direction.
-        When cxcy is given, the equations are simplified further but care should be
-        taken with its input shape: In RANSAC, tipically, im_coords and bearings will
-        have a shape of (..., N_samples, 1, 2) and (..., N_samples, 1, 3), respectively.
-        Thus, cxcy should have a shape of
-            a) (..., 1, 2) to allow broadcasting across all samples, or
-            b) should be expanded: (..., N_samples, 2) for the same purpose.
-
-        Args:
-            im_coords: (..., MIN_SIZE, 2) image coordinates.
-            bearings: (..., MIN_SIZE, 3) unit bearing vectors in the camera frame.
-            cxcy: (..., 2) known principal points.
-
-        Returns:
-            (..., 4) fitted intrinsic parameters: fx, fy, cx, cy.
-        """
-        eps = torch.finfo(bearings.dtype).eps
-        assert (
-            self.get_min_sample_size(cxcy is not None)
-            == im_coords.shape[-2]
-            == bearings.shape[-2]
-        ), "Input sizes do not match the minimal sample size."
-
-        if cxcy is None:
-            proj = bearings[..., :2] / bearings[..., 2:].clamp(eps)
-            proj_diff = proj.diff(dim=-2).abs().clamp(eps)
-            f = (im_coords.diff(dim=-2) / proj_diff).squeeze(-2).abs()
-            c = im_coords[..., 0, :] - f * proj[..., 0, :]
-            return torch.cat((f, c), dim=-1)
-
-        iproj = bearings[..., 2:] / bearings[..., :2].abs().clamp(eps)  # (Z/XY)
-        f = ((im_coords - cxcy[..., None, :]) * iproj).squeeze(-2).abs()  # (..., 2)
-        return torch.cat((f, cxcy.expand_as(f)), dim=-1)
 
     def fit(
         self,
@@ -291,28 +234,3 @@ class Pinhole(BaseCamera):
             dim=-1,
         )  # (..., N, 2, 4)
         return ut.fast_small_matmul(db_dmxy, dmxy_dfc)
-
-    def jac_bearings_wrt_imcoords(
-        self, params: Tensor, bearings: Tensor, im_coords: Tensor
-    ) -> Tensor:
-        """Jacobian of the bearings w.r.t. the intrinsic image coordinates.
-
-        Args:
-            params: (..., {3, 4}) intrinsic parameters ({f, (fx, fy)}, cx, cy).
-            bearings: (..., N, 3) unit bearing vectors.
-            im_coords: (..., N, 2) image coordinates.
-
-        Returns:
-            (..., N, 3, 2) Jacobians.
-        """
-        self.validate_params(params)
-        eps = torch.finfo(bearings.dtype).eps
-        x = bearings / bearings[..., 2:].clamp(eps)
-        proj = x[..., :2]  # (..., N, 2)
-        x_inorm = 1 / torch.linalg.norm(x, dim=-1, keepdim=True)[..., None]
-        db_dmxy = x_inorm * (
-            torch.eye(3, 2, device=x.device, dtype=x.dtype)
-            - x_inorm**2 * x[..., None] * proj[..., None, :]
-        )  # (..., N, 3, 2)
-        db_dim = db_dmxy / params[..., None, None, : self.NUM_F]
-        return db_dim

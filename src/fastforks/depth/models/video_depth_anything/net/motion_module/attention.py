@@ -111,12 +111,6 @@ class CrossAttention(nn.Module):
         tensor = tensor.reshape(batch_size, seq_len, dim * head_size).contiguous()
         return tensor
 
-    def set_attention_slice(self, slice_size):
-        if slice_size is not None and slice_size > self.sliceable_head_dim:
-            raise ValueError(f"slice_size {slice_size} has to be smaller or equal to {self.sliceable_head_dim}.")
-
-        self._slice_size = slice_size
-
     def forward(self, hidden_states, encoder_hidden_states=None, attention_mask=None):
         batch_size, sequence_length, _ = hidden_states.shape
 

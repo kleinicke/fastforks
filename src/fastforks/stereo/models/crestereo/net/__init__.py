@@ -36,6 +36,8 @@ change. The upstream package `__init__` (`from .crestereo import CREStereo as Mo
 Kept as upstream, quirks included: `PositionEncodingSine`'s `div_term` exponent `-math.log(10000.0) / d_model // 2`
 (= -1.0), the positions starting at 1, and `AGCL.get_correlation`'s `reshape(1, -1, H, W)`, which only supports
 batch 1 (the forward passes in `portable.py` and `max/` have their own correlation). Every modified file carries a notice naming its original.
+
+Definitions of upstream that nothing here uses are left out.
 """
 
 from .crestereo import CREStereo as Model

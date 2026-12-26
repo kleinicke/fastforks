@@ -105,10 +105,6 @@ class Gravity(TensorWrapper):
         """Return the rotation matrix from the gravity vector."""
         return rad2rotmat(roll=self.roll, pitch=self.pitch)
 
-    def J_R(self) -> torch.Tensor:
-        """Return the Jacobian of the rotation matrix from the gravity vector."""
-        raise NotImplementedError
-
     def update(self, delta: torch.Tensor, spherical: bool = False) -> "Gravity":
         """Update the gravity vector by adding a delta."""
         if spherical:

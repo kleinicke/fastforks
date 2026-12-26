@@ -8,12 +8,6 @@ class ObjectInfo:
         self.id = id
         self.poke_count = 0  # count number of detections missed
 
-    def poke(self) -> None:
-        self.poke_count += 1
-
-    def unpoke(self) -> None:
-        self.poke_count = 0
-
     def __hash__(self):
         return hash(self.id)
 

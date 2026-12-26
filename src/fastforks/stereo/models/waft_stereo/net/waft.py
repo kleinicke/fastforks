@@ -4,19 +4,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 from fastforks._core.upload import device_tensor  # fastforks
 
-from copy import deepcopy
 # fastforks: timm's Mlp is a small local copy (fastforks.shared.timm_blocks); the unused einops import is dropped; sibling modules are relative
 from fastforks.shared.timm_blocks import Mlp
 
 from .vit import fetch_iterative_module
 from .dav2 import fetch_feature_encoder
 from .utils import Padder, disp_warp, gaussian_weights
-
-def freeze_module(module):
-    for p in module.parameters():
-        p.requires_grad = False
-    for p in module.buffers():
-        p.requires_grad = False
 
 class WAFT(nn.Module):
     def __init__(self, cfg):
@@ -213,11 +206,3 @@ class WAFT(nn.Module):
         
         return output
     
-    def heirarchical_inference(self, sample, size=None, factor_list=None):
-        output = {}
-        disp_init = None
-        for i in range(len(factor_list)):
-            output = self.inference(sample, size=size, factor=factor_list[i], disp_init=disp_init)
-            disp_init = output['disp_pred']
-
-        return output

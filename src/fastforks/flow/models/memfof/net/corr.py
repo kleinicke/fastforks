@@ -3,16 +3,6 @@ import torch.nn.functional as F
 from .utils import bilinear_sampler  # fastforks: relative import
 
 
-def coords_feature(fmap, b, x, y):
-    H, W = fmap.shape[2:]
-    mask = (x >= 0) & (x < W) & (y >= 0) & (y < H)
-    b = b.long()
-    x = torch.clamp(x, 0, W - 1).long()
-    y = torch.clamp(y, 0, H - 1).long()
-    res = fmap[b, :, y, x] * mask.float().unsqueeze(1)
-    return res
-
-
 class CorrBlock:
     def __init__(self, fmap1, fmap2, corr_levels, corr_radius):
         self.num_levels = corr_levels

@@ -7,7 +7,7 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
 
-import torch,pdb,logging
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from .update import BasicSelectiveMultiUpdateBlock
@@ -19,9 +19,7 @@ from .submodule import (
     ResnetBasicBlock3D, build_gwc_volume, build_concat_volume, disparity_regression,
     context_upsample
 )
-from .utils import InputPadder
 # from Utils import *
-import time
 
 
 # fastforks: the non-deprecated spelling of `torch.cuda.amp.autocast`
@@ -250,24 +248,3 @@ class FoundationStereo(nn.Module):
             return disp_up
 
         return init_disp, disp_preds
-
-
-    def run_hierachical(self, image1, image2, iters=12, test_mode=False, low_memory=False, small_ratio=0.5):
-      B,_,H,W = image1.shape
-      img1_small = F.interpolate(image1, scale_factor=small_ratio, align_corners=False, mode='bilinear')
-      img2_small = F.interpolate(image2, scale_factor=small_ratio, align_corners=False, mode='bilinear')
-      padder = InputPadder(img1_small.shape[-2:], divis_by=32, force_square=False)
-      img1_small, img2_small = padder.pad(img1_small, img2_small)
-      disp_small = self.forward(img1_small, img2_small, test_mode=True, iters=iters, low_memory=low_memory)
-      disp_small = padder.unpad(disp_small.float())
-      disp_small_up = F.interpolate(disp_small, size=(H,W), mode='bilinear', align_corners=True) * 1/small_ratio
-      disp_small_up = disp_small_up.clip(0, None)
-
-      padder = InputPadder(image1.shape[-2:], divis_by=32, force_square=False)
-      image1, image2, disp_small_up = padder.pad(image1, image2, disp_small_up)
-      disp_small_up += padder._pad[0]
-      init_disp = F.interpolate(disp_small_up, scale_factor=0.25, mode='bilinear', align_corners=True) * 0.25   # Init disp will be 1/4
-      disp = self.forward(image1, image2, iters=iters, test_mode=test_mode, low_memory=low_memory, init_disp=init_disp)
-      disp = padder.unpad(disp.float())
-      return disp
-
