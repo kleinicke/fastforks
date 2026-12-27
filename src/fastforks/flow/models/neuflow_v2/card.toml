@@ -37,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "gmflow_match", "cudnn_hacc", "fvm_conv", "torch_resize", "flash_hacc"]  # correlation windows on the fly, the global matching in one pass, convs
+kernels = ["raft_flow", "gmflow_match", "cudnn_hacc", "fvm_conv", "torch_resize", "flash_hacc", "gmflow", "torch_ln", "flow_upsample"]  # correlation windows on the fly, the global matching in one pass, convs
 # CUDA graphs (kernels): the ~900-kernel pass is launch-bound on small inputs; batch x padded H x W <= 1M replays a
 # CUDA graph, captured on a shape's 2nd call, at most 2 shapes per model (Windows RTX 5060 Ti, ms: 375x1242 22.4 -> 12.9,
 # 544x960 27.4 -> 14.1, 720x1280 28.5 -> 26.7). The graph pool stays reserved (375x1242 224 vs 182 MiB eager) until
