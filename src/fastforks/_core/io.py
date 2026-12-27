@@ -303,14 +303,15 @@ FLOW_SUFFIXES = (".flo", ".npy")
 _FLO_TAG = 202021.25  # Middlebury .flo magic ("PIEH")
 
 
-def _rgb8(a: torch.Tensor | np.ndarray) -> np.ndarray:
-    """`[3, H, W]` in `[0, 1]` as `[H, W, 3]` uint8 (rounded, clipped, NaN is 0), plane by plane where `a` is."""
+def rgb8(a: torch.Tensor | np.ndarray) -> torch.Tensor | np.ndarray:
+    """`[..., 3, H, W]` in `[0, 1]` as `[..., H, W, 3]` uint8 (rounded, clipped, NaN is 0), by planes, where `a` is."""
     if isinstance(a, np.ndarray):
-        return np.stack([(np.nan_to_num(p).clip(0.0, 1.0) * 255.0 + 0.5).astype(np.uint8) for p in a], -1)
+        planes = np.moveaxis(a, -3, 0)
+        return np.stack([(np.nan_to_num(p).clip(0.0, 1.0) * 255.0 + 0.5).astype(np.uint8) for p in planes], -1)
     import torch  # noqa: PLC0415 - a tensor: it is loaded
 
-    planes = [p.float().clamp(0, 1).nan_to_num_(0).mul_(255).add_(0.5).to(torch.uint8) for p in a.detach()]
-    return torch.stack(planes, -1).cpu().numpy()
+    planes = a.detach().unbind(-3)
+    return torch.stack([p.float().clamp(0, 1).nan_to_num_(0).mul_(255).add_(0.5).to(torch.uint8) for p in planes], -1)
 
 
 def write_rgb(path: str | Path, a: torch.Tensor | np.ndarray) -> None:
@@ -323,7 +324,7 @@ def write_rgb(path: str | Path, a: torch.Tensor | np.ndarray) -> None:
     from PIL import Image  # noqa: PLC0415 - only for this format
 
     options: dict[str, Any] = {"compress_level": _PNG_LEVEL} if path.suffix.lower() == ".png" else {"quality": 95}
-    Image.fromarray(_rgb8(a)).save(path, **options)
+    Image.fromarray(arrays.to_numpy(rgb8(a))).save(path, **options)
 
 
 def write_flow(path: str | Path, a: torch.Tensor | np.ndarray) -> None:

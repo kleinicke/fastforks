@@ -21,14 +21,12 @@ from fastforks._core.image import (
     unbatch,
     video_frames,
 )
-from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
-from fastforks._core.outputs import NumpyOutputs, save_images
+from fastforks._core.outputs import ImageOutput, one_ahead
 from fastforks.interpolation._runner import Runner, crop, scale, scale_host
 
 if TYPE_CHECKING:
-    import os
     from collections.abc import Iterator, Mapping
 
     import torch
@@ -45,7 +43,7 @@ _HALVINGS = 3  # middle frames towards another time, for a model trained for the
 
 
 @dataclass(frozen=True)
-class InterpolationResult(NumpyOutputs):
+class InterpolationResult(ImageOutput):
     """Output of a frame-interpolation model: float32 on the model's device, the size of the inputs.
 
     Attributes:
@@ -55,20 +53,12 @@ class InterpolationResult(NumpyOutputs):
         options: Load options that differ from the validated defaults (they change the numerics).
     """
 
+    _image = "frame"
+
     frame: torch.Tensor
     model: str
     backend: Backend
     options: Mapping[str, Any] = field(default_factory=dict)
-
-    def save(self, path: str | os.PathLike[str]) -> None:
-        """Write `frame` as `.png` / `.jpg` (8-bit) or `.npy` (float32 `[3, H, W]`); the suffix selects the format.
-
-        A batch writes one file per image: put `{i}` in the path (`"out_{i}.png"`).
-
-        Raises:
-            InputError: Unknown suffix, or a batch and a path without `{i}`.
-        """
-        save_images(path, self.frame, type(self).__name__, IMAGE_SUFFIXES, write_rgb)
 
 
 def _timestep(value: float) -> float:
@@ -195,7 +185,7 @@ class InterpolationModel(core.Model):
         if len(clip) < 2:  # noqa: PLR2004 - a pair
             msg = f"a video needs at least 2 frames, got {len(clip)}"
             raise InputError(msg)
-        return self._video(read_ahead(clip), times)
+        return one_ahead(self._video(read_ahead(clip), times))
 
     def _video(self, clip: Sequence[ImageLike], times: tuple[float, ...]) -> Iterator[InterpolationResult]:
         previous = None

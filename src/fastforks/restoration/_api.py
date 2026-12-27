@@ -29,10 +29,9 @@ from fastforks._core.image import (
     unbatch,
     video_frames,
 )
-from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
-from fastforks._core.outputs import NumpyOutputs, save_images
+from fastforks._core.outputs import ImageOutput, one_ahead
 from fastforks._core.preprocess import scale_host
 from fastforks.restoration._runner import Crop, crop, scale
 from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_tile
@@ -63,7 +62,7 @@ OVERLAP = 32  # tile overlap in input pixels, as ComfyUI's "Upscale Image (using
 
 
 @dataclass(frozen=True)
-class RestorationResult(NumpyOutputs):
+class RestorationResult(ImageOutput):
     """Output of a restoration model: float32 on the model's device, `model.scale` x the input size.
 
     Attributes:
@@ -73,20 +72,12 @@ class RestorationResult(NumpyOutputs):
         options: Load options that differ from the validated defaults (they change the numerics).
     """
 
+    _image = "image"
+
     image: torch.Tensor
     model: str
     backend: Backend
     options: Mapping[str, Any] = field(default_factory=dict)
-
-    def save(self, path: str | os.PathLike[str]) -> None:
-        """Write `image` as `.png` / `.jpg` (8-bit) or `.npy` (float32 `[3, H, W]`); the suffix selects the format.
-
-        A batch writes one file per image: put `{i}` in the path (`"out_{i}.png"`).
-
-        Raises:
-            InputError: Unknown suffix, or a batch and a path without `{i}`.
-        """
-        save_images(path, self.image, type(self).__name__, IMAGE_SUFFIXES, write_rgb)
 
 
 class RestorationModel(core.Model):
@@ -176,25 +167,30 @@ class RestorationModel(core.Model):
         return RestorationResult(maps["image"], self.variant.ref, self.backend, self.options)
 
     def video(
-        self, frames: VideoLike, *, window: int = 21, overlap: int = 5, tile: int | None = None
+        self, frames: VideoLike, *, window: int | None = None, overlap: int | None = None, tile: int | None = None
     ) -> Iterator[RestorationResult]:
-        """Restore the frames of a video together (SeedVR2): one result per frame, with less flicker than single calls.
+        """Restore the frames of a video: one result per frame.
 
         ```python
         for i, result in enumerate(model.video("clip/frames")):
-            result.save(f"restored/{i:05d}.png")
+            result.save(f"restored/{i:05d}.png")  # or result.uint8() for a video writer
         ```
 
-        The network sees `window` consecutive frames at once. Two windows share `overlap` frames, which are blended
-        from one to the other. The colours of every frame are matched to the input. Only one window is on the GPU at a
-        time, so a long video needs no more memory than a short one.
+        Most models restore each frame by itself, as `model(frame)` does. The GPU works on the next frame while the
+        caller uses this one, so two results are on the GPU at a time.
+
+        SeedVR2 restores the frames together, with less flicker than single calls: the network sees `window`
+        consecutive frames at once. Two windows share `overlap` frames, which are blended from one to the other. The
+        colours of every frame are matched to the input. Only one window is on the GPU at a time, so a long video
+        needs no more memory than a short one.
 
         Args:
             frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
                 `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images.
-            window: Frames restored together, a multiple of 4 plus 1. More frames cost less time per frame, a little
-                more memory.
-            overlap: Frames two windows share, a multiple of 4 plus 1. More are smoother and slower.
+            window: SeedVR2: frames restored together (default 21), a multiple of 4 plus 1. More frames cost less time
+                per frame, a little more memory.
+            overlap: SeedVR2: frames two windows share (default 5), a multiple of 4 plus 1. More are smoother and
+                slower.
             tile: As for an image: tiles of this size in input pixels, for less memory. Each tile is restored over the
                 whole window.
 
@@ -202,13 +198,24 @@ class RestorationModel(core.Model):
             An iterator of `RestorationResult` (no batch dimension), in the order of the frames.
 
         Raises:
-            InputError: A model that restores single images only, invalid `window`, `overlap` or `tile`, or (while
-                iterating) frames of different sizes or too small ones.
+            InputError: An inpainting model, `window` or `overlap` for a model that restores single images, an invalid
+                value of them or `tile`, or (while iterating) too small frames or, with SeedVR2, different sizes.
         """
         step = self._runner.clip_step
-        if not step:
-            msg = f"{self.variant.ref} restores single images: call the model with each frame"
+        if self._runner.mask == "required":
+            msg = (
+                f"{self.variant.ref} needs a mask per frame: call it with each frame, or use restoration.remove_objects"
+            )
             raise InputError(msg)
+        if tile is not None:
+            self._check_tile(tile)
+        clip = read_ahead(video_frames(frames))
+        if not step:
+            if window is not None or overlap is not None:
+                msg = f"{self.variant.ref} restores each frame by itself: window and overlap are for SeedVR2"
+                raise InputError(msg)
+            return one_ahead(self(clip[i], tile=tile) for i in range(len(clip)))
+        window, overlap = 21 if window is None else window, 5 if overlap is None else overlap
         for name, value, low in (("window", window, step + 1), ("overlap", overlap, 1)):
             if not isinstance(value, int) or isinstance(value, bool) or value < low or value % step != 1:
                 msg = f"{name} must be a multiple of {step} plus 1, at least {low}, got {value!r}"
@@ -216,9 +223,7 @@ class RestorationModel(core.Model):
         if overlap >= window:
             msg = f"overlap ({overlap}) must be smaller than window ({window})"
             raise InputError(msg)
-        if tile is not None:
-            self._check_tile(tile)
-        return self._video(read_ahead(video_frames(frames)), window, overlap, tile)
+        return self._video(clip, window, overlap, tile)
 
     def _video(
         self, clip: Sequence[ImageLike], window: int, overlap: int, tile: int | None

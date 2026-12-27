@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### After 0.5.1
+
+- `restoration`: `video()` works with every model except the inpainting ones, and restoration and interpolation results have
+  `uint8()` next to `save()`: the image as 8-bit RGB, for a video writer. 1080p to 4K with `span-x2`: 43 ms per frame, 155 ms when the float
+  result is copied and converted on the CPU (RTX 5060 Ti).
+
 The main change is speed: `kernels` mode takes 21 % less time and 2 % less memory than the numbers published with 0.5.0
 (medians of 623 models, float16, RTX 5060 Ti). There are also 25 new models. Read "Results that change" and "Removed and
 renamed" before you update.

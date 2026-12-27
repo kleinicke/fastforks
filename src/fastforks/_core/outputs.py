@@ -10,17 +10,25 @@ import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
-from fastforks._core.io import MAP_SUFFIXES, atomic_write, check_suffix, write_map
+from fastforks._core.io import (
+    IMAGE_SUFFIXES,
+    MAP_SUFFIXES,
+    atomic_write,
+    check_suffix,
+    rgb8,
+    write_map,
+    write_rgb,
+)
 from fastforks._core.lazy import after_import
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Iterator
 
     import torch
 
@@ -247,3 +255,70 @@ def save_images(
         raise InputError(msg)
     for i, item in enumerate(a):
         atomic_write(os.fspath(path).replace("{i}", str(i)), lambda tmp, item=item: write(tmp, item))
+
+
+class ImageOutput(NumpyOutputs):
+    """Mixin of the results whose output is one RGB image in the field `_image`."""
+
+    _image: ClassVar[str]
+
+    def uint8(self) -> np.ndarray:
+        """The image as 8-bit RGB `[H, W, 3]` (a batch: `[B, H, W, 3]`) on the host, as OpenCV and Pillow take it.
+
+        Rounded on the model's device, so four times less is copied from the GPU than with `numpy()`.
+        """
+        pending = self.__dict__.get("_pending")
+        if pending is None:
+            return _array(rgb8(getattr(self, self._image)))
+        host, copied = pending
+        copied.synchronize()
+        return host.numpy().copy()  # an array of its own: page-locked memory is scarce
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write the image as `.png` / `.jpg` (8-bit) or `.npy` (float32 `[3, H, W]`); the suffix selects the format.
+
+        A batch writes one file per image: put `{i}` in the path (`"out_{i}.png"`).
+
+        Raises:
+            InputError: Unknown suffix, or a batch and a path without `{i}`.
+        """
+        save_images(path, getattr(self, self._image), type(self).__name__, IMAGE_SUFFIXES, write_rgb)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Without the running copy (`one_ahead`)."""
+        return {k: v for k, v in self.__dict__.items() if k != "_pending"}
+
+    def _start_uint8(self, stream: torch.cuda.Stream) -> None:
+        """Start the copy `uint8` returns, on a stream of its own next to the network of the following frame."""
+        import torch  # noqa: PLC0415 - a CUDA result: it is loaded
+
+        image = cast("torch.Tensor", rgb8(getattr(self, self._image)))
+        host = torch.empty(image.shape, dtype=image.dtype, pin_memory=True)
+        stream.wait_stream(torch.cuda.current_stream(image.device))
+        with torch.cuda.stream(stream):
+            host.copy_(image, non_blocking=True)
+        image.record_stream(stream)
+        self.__dict__["_pending"] = (host, stream.record_event())
+
+
+_Image = TypeVar("_Image", bound=ImageOutput)
+
+
+def one_ahead(results: Iterable[_Image]) -> Iterator[_Image]:
+    """`results` of a video in order, each once the GPU works on the next one, with the copy for `uint8` under way."""
+    stream = before = None
+    try:
+        for result in results:
+            image = getattr(result, result._image)  # noqa: SLF001 - the mixin of this module
+            if arrays.is_tensor(image) and image.device.type == "cuda":
+                stream = stream or sys.modules["torch"].cuda.Stream(image.device)
+                result._start_uint8(stream)  # noqa: SLF001 - the mixin of this module
+            ready, before = before, result
+            if ready is not None:
+                yield ready
+    except Exception:  # a bad frame does not take the finished one before it away
+        if before is not None:
+            yield before
+        raise
+    if before is not None:
+        yield before

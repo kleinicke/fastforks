@@ -29,6 +29,18 @@ for i, result in enumerate(model.video("clip/frames")):  # a folder of frames, a
     result.save(f"restored/{i:05d}.png")  # twice the size of the input
 ```
 
+`video` works with every restoration model except the inpainting ones, for example to upscale a film to 4K. The GPU then
+works on the next frame while you store this one, and `result.uint8()` is the frame as OpenCV and Pillow take it (RGB):
+
+```python
+model = restoration.load("span-x2")
+for result in model.video(frames):
+    writer.write(result.uint8()[..., ::-1])  # a cv2.VideoWriter, which takes BGR
+```
+
+On an RTX 5060 Ti a 1920 x 1080 frame becomes a 3840 x 2160 one in 43 ms, 41 ms of it the network. Copying the float
+result to the CPU and converting it there takes 155 ms per frame.
+
 SeedVR2 restores windows of consecutive frames together, so the detail it adds changes less from frame to frame than when
 it is called with single images. It also matches the colours to the input.
 

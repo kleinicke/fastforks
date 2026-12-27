@@ -3,6 +3,7 @@ class fastforks._core.export.TensorRTEngine(builtins.object)
 class fastforks._core.instances.Instances(fastforks._core.outputs.NumpyOutputs)
 class fastforks._core.model.Backend(builtins.object)
 class fastforks._core.model.Model(builtins.object)
+class fastforks._core.outputs.ImageOutput(fastforks._core.outputs.NumpyOutputs)
 class fastforks._core.outputs.MapOutputs(fastforks._core.outputs.NumpyOutputs)
 class fastforks._core.outputs.NumpyOutputs(builtins.object)
 class fastforks._core.sizes.SizeRange(builtins.object)
@@ -51,7 +52,7 @@ class fastforks.flow._api.FlowModel(fastforks._core.model.Model)
 class fastforks.flow._api.FlowResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.flow.stabilize.StabilizedVideo(builtins.object)
 class fastforks.interpolation._api.InterpolationModel(fastforks._core.model.Model)
-class fastforks.interpolation._api.InterpolationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.interpolation._api.InterpolationResult(fastforks._core.outputs.ImageOutput)
 class fastforks.matching._api.MatchingModel(fastforks._core.model.Model)
 class fastforks.matching._api.MatchingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.SparseMatchingResult(fastforks._core.outputs.NumpyOutputs)
@@ -109,7 +110,7 @@ class fastforks.promptable_segmentation._api.VideoEmbeddings(builtins.object)
 class fastforks.promptable_segmentation._api.VideoSegmentationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.promptable_segmentation.video_instances.VideoInstances(builtins.object)
 class fastforks.restoration._api.RestorationModel(fastforks._core.model.Model)
-class fastforks.restoration._api.RestorationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.restoration._api.RestorationResult(fastforks._core.outputs.ImageOutput)
 class fastforks.restoration.burst.MergedBurst(builtins.object)
 class fastforks.restoration.exposure.MergedExposures(builtins.object)
 class fastforks.restoration.focus.FocusStack(builtins.object)
@@ -256,6 +257,8 @@ def fastforks._core.model.Model.size_range(self) -> 'SizeRange'
 def fastforks._core.model.Model.tune_cuda_graphs(self, height: 'int', width: 'int') -> 'bool'
 def fastforks._core.model.Model.tune_cuda_graphs_for(self, *images: 'Any', **kwargs: 'Any') -> 'bool'
 def fastforks._core.model.Model.warmup(self, sizes: 'Sequence[tuple[int, int]]', *, views: 'int' = 8) -> 'Self'
+def fastforks._core.outputs.ImageOutput.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks._core.outputs.ImageOutput.uint8(self) -> 'np.ndarray'
 def fastforks._core.outputs.MapOutputs.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None) -> 'None'
 def fastforks._core.outputs.NumpyOutputs.cpu(self) -> 'Self'
 def fastforks._core.outputs.NumpyOutputs.numpy(self) -> 'dict[str, Any]'
@@ -357,7 +360,6 @@ def fastforks.interpolation._api.InterpolationModel.__call__(self, image1: 'Imag
 def fastforks.interpolation._api.InterpolationModel.interpolate_many(self, image1: 'ImageLike', image2: 'ImageLike', *, timesteps: 'Sequence[float]') -> 'list[InterpolationResult]'
 def fastforks.interpolation._api.InterpolationModel.module(self) -> 'torch.nn.Module'
 def fastforks.interpolation._api.InterpolationModel.video(self, frames: 'VideoLike', *, timesteps: 'Sequence[float]' = (0.5,)) -> 'Iterator[InterpolationResult]'
-def fastforks.interpolation._api.InterpolationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
 def fastforks.interpolation.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.interpolation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.interpolation._api.InterpolationModel
 def fastforks.interpolation.model_card(model: 'str') -> 'ModelCard'
@@ -475,8 +477,7 @@ def fastforks.read_images(sources: 'Iterable[str | os.PathLike[str] | bytes | by
 def fastforks.restoration._api.RestorationModel.__call__(self, image: 'ImageLike', *, mask: 'ImageLike | None' = None, tile: 'int | None' = None) -> 'RestorationResult'
 def fastforks.restoration._api.RestorationModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.restoration._api.RestorationModel.module(self) -> 'torch.nn.Module'
-def fastforks.restoration._api.RestorationModel.video(self, frames: 'VideoLike', *, window: 'int' = 21, overlap: 'int' = 5, tile: 'int | None' = None) -> 'Iterator[RestorationResult]'
-def fastforks.restoration._api.RestorationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.restoration._api.RestorationModel.video(self, frames: 'VideoLike', *, window: 'int | None' = None, overlap: 'int | None' = None, tile: 'int | None' = None) -> 'Iterator[RestorationResult]'
 def fastforks.restoration.clean_plate(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, align: "Literal['homography', 'none']" = 'homography', reference: 'int | None' = None, exclude: 'torch.Tensor | np.ndarray | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'CleanPlate'
 def fastforks.restoration.exposure.MergedExposures.save_hdr(self, path: 'str | Path') -> 'Path'
 def fastforks.restoration.focus_stack(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, align: "Literal['similarity', 'homography', 'none']" = 'similarity', reference: 'int | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'FocusStack'

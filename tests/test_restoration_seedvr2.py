@@ -313,7 +313,7 @@ def test_video_blends_overlapping_windows(frames: int, starts: list[int]) -> Non
         return {"image": x * 255 + 100 * clip[0]}
 
     model._run = run
-    model._runner = SimpleNamespace(clip_step=4)
+    model._runner = SimpleNamespace(clip_step=4, mask=None)
     clip = [np.full((4, 6, 3), i, np.uint8) for i in range(frames)]
     out = [float(r.image.mean()) for r in model.video(clip, window=9, overlap=5)]
     assert calls == [((s, 9), min(9, frames - s)) for s in starts]
@@ -328,9 +328,6 @@ def test_video_blends_overlapping_windows(frames: int, starts: list[int]) -> Non
             model.video(clip, **bad)
     with pytest.raises(InputError, match="frame 1 is"):
         next(model.video([clip[0], np.zeros((5, 6, 3), np.uint8)]))
-    model._runner = SimpleNamespace(clip_step=0)
-    with pytest.raises(InputError, match="single images"):
-        model.video(clip)
 
 
 @pytest.mark.gpu
