@@ -233,3 +233,91 @@ def test_spx_deconv_upsample(dev, c, h2, w2):
     unf = F.unfold(low, 3, 1, 1).reshape(2, 9, h2 // 2, w2 // 2)
     want = 4.0 * (F.interpolate(unf, (h2 * 2, w2 * 2), mode="nearest") * F.softmax(logits, 1)).sum(1)
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-5)
+
+
+def _identity_attention(attn: Any) -> Any:
+    """`attn` in fp64 without its projections, a random table of relative positions."""
+    for name in ("qkv", "projq", "projkv", "proj"):
+        if hasattr(attn, name):
+            setattr(attn, name, torch.nn.Identity())
+    torch.nn.init.normal_(attn.relative_position_enc_table, std=0.3)
+    return attn.double()
+
+
+@pytest.mark.parametrize(("ws", "n", "shift", "size"), [(6, 2, 0, (13, 20)), (4, 1, 2, (8, 11)), (1, 2, 0, (5, 7))])
+def test_window_attention_fills_its_last_windows(
+    dev: torch.device, ws: int, n: int, shift: int, size: tuple[int, int]
+) -> None:
+    """`fastbb.win_rpe_attn` with `pad` against BridgeDepth's module on the padded, shifted and partitioned map."""
+    from fastforks.kernels import fastbb  # noqa: PLC0415
+    from fastforks.stereo.models.bridgedepth.net import nmp  # noqa: PLC0415
+
+    torch.manual_seed(ws)
+    c, (h, w) = 64, size
+    attn = _identity_attention(nmp.WindowAttention(c, 3 * c, (ws, ws), shift, 2).to(dev))
+    qkv = torch.randn(2, h, w, n, 3 * c, device=dev).half()
+    pad = torch.randn(3 * c, device=dev).half()
+    full = -(-h // ws) * ws, -(-w // ws) * ws
+    x = pad.expand(2, *full, n, 3 * c).clone()
+    x[:, :h, :w] = qkv
+    gen = nmp.WindowAttention
+    mask = gen.gen_shift_window_attn_mask(full, (ws, ws, n), shift, dev) if shift else None
+    x = nmp.window_partition(x.double().roll((-shift, -shift), (1, 2)), ws)
+    want = attn(x, gen.gen_window_attn_mask((ws, ws, n), dev)[None].double() if mask is None else mask.double())
+    want = nmp.window_reverse(want.view(-1, ws, ws, n, c), ws, *full, n).roll((shift, shift), (1, 2))[:, :h, :w]
+    mask = gen.gen_window_attn_mask((ws, ws, n), dev)[None] if mask is None else mask
+    table = attn.relative_position_enc_table.half().contiguous()
+    at = {"heads": 2, "ws": ws, "n": n, "grid": size, "shift": shift, "scale": attn.scale}
+    got = fastbb.win_rpe_attn(qkv, table, mask.contiguous(), **at, pad=pad)
+    torch.testing.assert_close(got.double(), want, rtol=0, atol=4e-3)
+
+
+@pytest.mark.parametrize(("ws", "stride", "m", "n"), [(6, 1, 2, 1), (6, 1, 1, 2), (4, 0.5, 1, 1), (2, 2, 1, 1)])
+def test_cross_window_attention(dev: torch.device, ws: int, stride: float, m: int, n: int) -> None:
+    """`fastbb.win_rpe_cross` against BridgeDepth's module: finer, equal and coarser keys, filled last windows."""
+    from fastforks.kernels import fastbb  # noqa: PLC0415
+    from fastforks.stereo.models.bridgedepth.net.blocks import CrossAttention  # noqa: PLC0415
+
+    torch.manual_seed(ws)
+    c, wk = 64, int(ws * stride)
+    attn = _identity_attention(CrossAttention(c, c, c, (ws, ws), stride, 2).to(dev))
+    size = (2 * ws, 3 * ws) if stride != 1 else (2 * ws - 1, 3 * ws - 2)  # upstream fills equal maps only
+    q = torch.randn(2, *size, m, c, device=dev).half()
+    kv = torch.randn(2, *(int(s * stride) for s in size), n, 2 * c, device=dev).half()
+    table = attn.relative_position_enc_table.half().contiguous()
+    got = fastbb.win_rpe_cross(q, kv, table, ws=(ws, wk), scale=attn.scale)
+    torch.testing.assert_close(got.double(), attn(q.double(), kv.double()), rtol=0, atol=4e-3)
+
+
+def test_hypotheses_are_the_upstream_features(dev: torch.device) -> None:
+    """`stereo_ops.hypotheses` against BridgeDepth's `sample_fmap`, `corr` and join, disparities beyond the map too."""
+    from fastforks.kernels import stereo_ops  # noqa: PLC0415
+    from fastforks.stereo.models.bridgedepth.net.nmrf import NMRF  # noqa: PLC0415
+
+    torch.manual_seed(3)
+    b, h, w, n = 2, 5, 19, 3
+    maps = [torch.randn(b, c, h, w, device=dev).half() for c in (64, 64, 256, 256)]
+    disp = torch.rand(b * h * w, n, device=dev) * 40 - 10
+    disp[0] = 1e30
+    net: Any = NMRF.__new__(NMRF)
+    torch.nn.Module.__init__(net)
+    net.ffn = torch.nn.Identity()
+    want, _ = net.construct_hypothesis_embedding(disp, *(m.float() for m in maps))
+    got = stereo_ops.hypotheses(stereo_ops.load(dev), (maps[0], maps[1]), (maps[2], maps[3]), disp)
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)
+
+
+def test_refine_input_is_the_warp(dev: torch.device) -> None:
+    """`stereo_ops.refine_input` against DLNR's `disp_warp`; the disparity keeps the precision of fp32."""
+    from fastforks.kernels import stereo_ops  # noqa: PLC0415
+    from fastforks.stereo.models.dlnr.net.refinement import disp_warp as dlnr_warp  # noqa: PLC0415
+
+    torch.manual_seed(4)
+    left, right = torch.randn(2, 2, 3, 33, 70, device=dev)
+    disp = torch.rand(2, 1, 33, 70, device=dev) * 100 - 10
+    got = stereo_ops.refine_input(stereo_ops.load(dev), left, right, disp, 7.3).float()
+    want = torch.cat((dlnr_warp(right, disp) - left, left, torch.zeros_like(left[:, :2])), 1)
+    torch.testing.assert_close(got[:, :8], want, rtol=0, atol=4e-3)
+    torch.testing.assert_close(got[:, 8:9] + got[:, 9:10], disp * 7.3, rtol=0, atol=2e-3)
+    assert torch.equal(got[:, 10], got[:, 8])
+    assert not got[:, 11:].any()

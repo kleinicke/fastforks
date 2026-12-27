@@ -21,6 +21,8 @@ SIGNATURES = {
     "spx_upsample": "pppliiillllf",
     "spx_deconv_upsample": "pppppliiiiiif",
     "norm_pad_pair": "ppppliiiiiifi",
+    "hypotheses": "ppppppiiiiil",
+    "refine_input": "ppppiifl",
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -103,6 +105,58 @@ def dw_line(  # noqa: PLR0913 - input, the conv's weights, axis and the optional
     g = 8 if vec else 1
     k.launch("dw_line", *linear(n * h * wd * c // g), x, w, b, res, y, n * h * wd, h, wd, c, w.shape[0], axis, int(vec))
     return y
+
+
+def hypotheses(
+    k: CubinModule,
+    maps: tuple[torch.Tensor, torch.Tensor],
+    groups: tuple[torch.Tensor, torch.Tensor],
+    disp: torch.Tensor,
+) -> torch.Tensor:
+    """The features of `n` disparity hypotheses a pixel: fp16 `[N, H, W, n, 2C + G]` (NMRF's, BridgeDepth's).
+
+    `left(x) | right(x - d) | mean of left(x) * right(x - d) over each of the G = 32 groups`, linear along the row,
+    zeros outside. `maps`, `groups`: fp16 `[N, C, H, W]` and `[N, 32 K, H, W]` pairs (made channels-last), C and K
+    multiples of 8; `disp`: fp32 `[N * H * W, n]`.
+
+    Raises:
+        RuntimeError: Not fp16, or shapes that do not fit.
+    """
+    left, right, gl, gr = (_nhwc(t) for t in (*maps, *groups))
+    b, c, h, w = left.shape
+    n, g = disp.shape[-1], 32
+    fits = left.shape == right.shape and gl.shape == gr.shape == (b, gl.shape[1], h, w) and disp.dtype is torch.float32
+    if not fits or c % 8 or gl.shape[1] % (8 * g) or disp.numel() != b * h * w * n:
+        msg = f"hypotheses: maps {tuple(left.shape)}, groups {tuple(gl.shape)}, disparities {tuple(disp.shape)}"
+        raise RuntimeError(msg)
+    out = torch.empty((b, h, w, n, 2 * c + g), device=disp.device, dtype=torch.float16)
+    total = out.numel() // 8
+    at = w, n, c, g, gl.shape[1] // g, total
+    k.launch("hypotheses", *linear(total), left, right, gl, gr, disp.contiguous(), out, *at)
+    return out
+
+
+def refine_input(
+    k: CubinModule, left: torch.Tensor, right: torch.Tensor, disp: torch.Tensor, mul: float = 1.0
+) -> torch.Tensor:
+    """The inputs of a refinement network's convolutions of the images and of the disparity: fp16 `[N, 16, H, W]`.
+
+    The first 8 channels are `disp_warp(right, disp) - left | left | 0 0` (DLNR's, AANet's warp), the others
+    `m | disp * mul - m | m | 0 ...` with `m` the fp16 `disp * mul`. `left`, `right`: fp32 `[N, 3, H, W]`, `disp`: fp32
+    `[N, 1, H, W]`.
+
+    Raises:
+        RuntimeError: Not fp32, or shapes that do not fit.
+    """
+    n, _, h, w = left.shape
+    fits = left.shape == right.shape == (n, 3, h, w) and disp.shape == (n, 1, h, w) and min(h, w) > 1
+    if not fits or any(t.dtype != torch.float32 for t in (left, right, disp)):
+        msg = f"refine_input: fp32 images {tuple(left.shape)} {tuple(right.shape)}, disparity {tuple(disp.shape)}"
+        raise RuntimeError(msg)
+    out = torch.empty((n, 16, h, w), device=disp.device, dtype=torch.float16, memory_format=CL)
+    maps = left.contiguous(), right.contiguous(), disp.contiguous()
+    k.launch("refine_input", *linear(disp.numel()), *maps, out, h, w, mul, disp.numel())
+    return out
 
 
 def soft_argmax(k: CubinModule, cost: torch.Tensor, topk: int = 0) -> torch.Tensor:

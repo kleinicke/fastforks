@@ -8,7 +8,8 @@ prepare_kernels(model, device), then predict_flow on the normalized images follo
     (`kernels.restormer`)
   - NormalizationRefinement: warp, normalisation and the final residual sum in fp32 as upstream, its hourglass of
     conv + BN + ReLU in fp16 channels-last with BN in the conv epilogue (portable runs it all in fp32: 75 ms of the
-    400 ms at Middlebury-H); the 1-channel disparity conv stays fp32
+    400 ms at Middlebury-H), skips written straight into the joined maps; the 1-channel disparity as two fp16 numbers
+  - convex upsampling on the `raft` kernel
   - LSTMs: one merged gate conv per level, its input written in place (pooled and resized neighbours, motion encoder),
     the cell in one kernel (as our MoCha-Stereo kernels path)
   - correlation: the `raft` kernels of our RAFT-Stereo kernels engine (fp16 all-pairs volume `corr_gemm`, 1-D average
@@ -29,14 +30,16 @@ from fastforks.shared.cnn_kernels.igev import (
     merge_lstm_gates,
     motion_part,
     prepare_basic_conv,
+    prepare_hourglasses,
+    prepare_refinement_head,
+    refinement_head,
     refinement_unet,
     update_grus,
 )
 
 from ..net.extractor import TransformerBlock
 from ..net.inference import _upsample
-from ..net.refinement import disp_warp
-from .restormer import swap_blocks
+from .restormer import extract, swap_blocks
 
 RELU = ACT["relu"]
 LOOK = 40  # corr_lookup output channels (4 levels x 9 taps + 4 zero)
@@ -58,7 +61,7 @@ def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.
         raise ValueError(msg)
     ub = model.update_block
     e = ub.encoder
-    *cnet_list, x = model.extractor(torch.cat((i1, i2), dim=0).half().contiguous(memory_format=CL))
+    *cnet_list, x = extract(model.extractor, i1, i2)
     x = x.contiguous(memory_format=CL)
     fmaps = [_volume(model.volume_conv, x[j : j + 1]) for j in range(2)]
     del x
@@ -97,28 +100,23 @@ def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.
         flow = flow + disp_head(ub.flow_head, net[0])[:, :1].float()
 
     del corr, look, flow2, ctx
-    mask = 0.25 * conv_ep(ub.mask[2], conv_ep(ub.mask[0], net[0], act=RELU)).float()
+    mask = conv_ep(ub.mask[2], conv_ep(ub.mask[0], net[0], act=RELU))
     del net
-    flow = _upsample(flow, mask, 2**model.args.n_downsample)
-    del mask
-    return flow
+    if model.args.n_downsample != 2:
+        return _upsample(flow, 0.25 * mask.float(), 2**model.args.n_downsample)
+    up = torch.empty((1, 1, 4 * h, 4 * w), device=flow.device, dtype=torch.float32)
+    k.launch("upsample_out", *linear(up.numel()), x0 + flow, mask, h, w, 0, 0, 4 * h, 4 * w, up, 0)
+    return up
 
 
 def _refinement(r: nn.Module, low_disp: torch.Tensor, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """NormalizationRefinement.forward(low_disp, left, right) (full-resolution flow, fp32 images); returns -disp."""
     disp = -low_disp
     w = disp.shape[3]
-    warped = disp_warp(right, disp)
-    disp = disp / w * 1024
-    x1 = r.conv1(torch.cat((warped - left, left), 1).half().contiguous(memory_format=CL))
-    c2 = r.conv2  # fp32: the normalised disparity reaches ~1000, fp16 steps there are 0.5
-    x2 = torch.nn.functional.conv2d(disp, c2[0].weight, None, 1, 1)
-    x2 = torch.nn.functional.leaky_relu_(x2 * c2._s.view(1, -1, 1, 1) + c2._t.view(1, -1, 1, 1), 0.2)
-    x = [r.conv_start(torch.cat((x1, x2.half()), 1).contiguous(memory_format=CL))]
-    del warped, x1, x2
+    x = [r.conv_start(refinement_head(r.conv1, r.conv2, left, right, disp, 1024 / w))]
     x = refinement_unet(r, x)
     residual = conv_ep(r.final_conv, x).float()
-    new = torch.nn.functional.leaky_relu(disp + residual)
+    new = torch.nn.functional.leaky_relu(disp / w * 1024 + residual)
     return -(new / 1024 * w)
 
 
@@ -129,16 +127,15 @@ def refine(model: nn.Module, flow: torch.Tensor, i1: torch.Tensor, i2: torch.Ten
     return flow
 
 
-def _prepare_refinement(r: nn.Module, device: torch.device) -> None:
-    """BN affines (fp32) of the refinement's conv blocks; its convs on the kernels except the fp32 disparity conv."""
+def _prepare_refinement(r: nn.Module) -> None:
+    """BN affines (fp32) of the refinement's conv blocks; its convs on the kernels."""
     for m in r.modules():
         if hasattr(m, "use_bn"):  # BasicConv
             prepare_basic_conv(m, RELU)
-    cnn_kernels.fuse_sequentials(r.conv1)
-    r.conv2._s, r.conv2._t = cnn_kernels.bn_affine(r.conv2[1], r.conv2[0])
-    for name, child in r.named_children():
-        if name != "conv2":
-            cnn_kernels.prepare_convs(child)
+    prepare_hourglasses(r)
+    prepare_refinement_head(r.conv1, r.conv2)
+    cnn_kernels.fuse_sequentials(r)
+    cnn_kernels.prepare_convs(r)
 
 
 @torch.no_grad()
@@ -174,9 +171,8 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> torch.Tensor:
         cnn_kernels.prepare_convs(m)
     for mod in (ub, model.bias_convs, model.volume_conv):
         cnn_kernels.prepare_convs(mod)
-    _prepare_refinement(model.normalizationRefinement, device)
+    _prepare_refinement(model.normalizationRefinement)
     model.half()
-    model.normalizationRefinement.conv2.float()
     if not swap_blocks(model.extractor):  # after half(): the blocks keep fp32 copies of the norm / gate weights
         msg = "DLNR kernels: no Restormer TransformerBlock found"
         raise RuntimeError(msg)
