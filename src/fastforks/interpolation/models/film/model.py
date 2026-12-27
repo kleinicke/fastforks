@@ -180,7 +180,9 @@ def _shuffle_into(dest: torch.Tensor, y: torch.Tensor) -> None:
     _, c4, h, w = y.shape
     src = y.permute(0, 2, 3, 1).unflatten(3, (2, 2, c4 // 4)).permute(0, 1, 3, 2, 4, 5)  # [N, H, i, W, j, C]
     dest = dest.unflatten(1, (h, 2)).unflatten(3, (w, 2))
-    if dest.dtype == torch.float16 and dest.is_cuda and c4 % 16 == 0 and dest.storage_offset() % 4 == 0:
+    # words need `y` channels-last: MIOpen (AMD) can return NCHW
+    words = dest.dtype == torch.float16 and dest.is_cuda and c4 % 16 == 0 and dest.storage_offset() % 4 == 0
+    if words and src.stride(-1) == 1:
         dest, src = dest.view(torch.int64), src.view(torch.int64)  # four channels at a time: half the time
     dest.copy_(src)
 
