@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-28)
 
 The main change is speed: `kernels` mode takes 21 % less time and 2 % less memory than the numbers published with 0.5.0
 (medians of 623 models, float16, RTX 5060 Ti). There are also 25 new models. Read "Results that change" and "Removed and
