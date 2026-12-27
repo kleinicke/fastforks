@@ -34,14 +34,14 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["monster_gwc", "stereo_ops", "igev", "cudnn_hacc", "fvm_conv", "flash_hacc", "gru_conv", "dpt_fused", "torch_resize"]
+kernels = ["monster_gwc", "igevpp", "torch_ln", "stereo_ops", "igev", "cudnn_hacc", "fvm_conv", "flash_hacc", "gru_conv", "dpt_fused", "torch_resize"]
 mlx_kernels = ["graph_mlx"]  # the network written in MLX (`shared.mlx_rt_monster`, both modes); the group-wise correlation volume, warps and lookups Metal kernels; Winograd convs gain nothing on it (fp16 612 ms either way)
 mlx_dtypes = ["float32", "float16"]
 # Kernels: the portable fp16 path with the ViT-S as the fp16 DINOv2 of fastforks.shared.depth_anything_v2 and every other
 # conv on the fused conv kernels (fastforks.shared.cnn_kernels, BN / activation in the epilogue). It is launch-bound
-# on small inputs (~1100 launches): batch x H x W <= 700k (KITTI, 375x1242 -> 31.3 vs 41.4 ms eager) replays a CUDA
+# on small inputs (~700 launches): batch x H x W <= 700k (KITTI, 375x1242 -> 12.8 vs 18.2 ms eager) replays a CUDA
 # graph, captured on a shape's 4th call (below), at most 2 shapes per model (a third shape runs eagerly until a graph is
-# unused for 64 calls). The graph pool stays reserved (~1.1 GB at KITTI size, 2.5 GB peak while capturing) until
+# unused for 64 calls). The graph pool stays reserved (~40 MB at KITTI size) until
 # `model.release_graphs()`; `cuda_graphs=False` turns it off. Larger inputs (Middlebury-H) are
 # GPU-bound and run eagerly.
 # Upstream's test-mode schedule is fixed (1 / 1 / 2 updates at 1/16 /

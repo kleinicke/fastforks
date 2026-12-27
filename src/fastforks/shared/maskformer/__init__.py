@@ -183,11 +183,11 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     else:
         bm = rpb + to_run_dtype(g.mask[:, None], x.dtype)  # .to: a no-op in the float32 MLX twin
         o = F.scaled_dot_product_attention(q[ni:], k[ni:], v[ni:], attn_mask=bm, scale=a.scaling)
-        if ni:
+        if ni:  # joined as rows: one copy
             oi = F.scaled_dot_product_attention(
                 q[:ni], k[:ni], v[:ni], attn_mask=rpb.expand(ni, -1, -1, -1), scale=a.scaling
             )
-            o = torch.cat([oi, o])
+            o = torch.cat([oi.transpose(1, 2), o.transpose(1, 2)]).transpose(1, 2)
     if not whole:
         o = o.transpose(1, 2).reshape(g.rows, c)
     o = a.o_proj(o)

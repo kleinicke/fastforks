@@ -10,11 +10,11 @@ import torch
 from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks._core.patch import override
+from fastforks.detection.models.grounding_dino.kernels import positions
 from fastforks.detection.models.grounding_dino.model import (
     MEAN,
     SEPARATORS,
     STD,
-    Kernels,
     Portable,
     Text,
     _attention_forward,
@@ -189,9 +189,8 @@ def test_kernels_positions_are_upstreams() -> None:
     config = GroundingDinoConfig(d_model=32)
     encode, levels, shapes = GroundingDinoSinePositionEmbedding(config), torch.randn(2, 32), [(5, 7), (2, 3)]
     model = SimpleNamespace(backbone=SimpleNamespace(position_embedding=encode), level_embed=levels)
-    runner = SimpleNamespace(net=SimpleNamespace(model=model, config=config), dt=torch.float32)
     want = [
         encode(torch.zeros(1), torch.ones((1, *shape), dtype=torch.bool))[0].flatten(1).T + level
         for shape, level in zip(shapes, levels, strict=True)
     ]
-    assert torch.equal(Kernels._positions(runner, shapes, torch.zeros(1)), torch.cat(want))
+    assert torch.equal(positions(model, shapes, torch.zeros(1)), torch.cat(want))

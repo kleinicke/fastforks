@@ -1,4 +1,4 @@
-"""Selective stereo correlation directly from the two fp16 feature maps; the warped feature error (`warp_sub`)."""
+"""RT-MonSter++'s stereo volume, lookups, warped feature error and monocular input from fp16 feature maps."""
 
 from pathlib import Path
 
@@ -6,61 +6,95 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
+GROUPS = 8  # of the volume
 SIGNATURES = {
-    "selective": "ppppiiiiilllllllll",
-    "selective_px": "ppppiiiiilllllllll",
-    "selective_cl": "ppppiiiiilllllllll",
+    "local_volume": "ppppfiiil",
+    "lookup2": "pppppiiiiil",
+    "lookup4": "pppppiiiiil",
+    "mono_input": "pppliiiiiiii",
     "warp_sub": "ppppiiiil",
 }
+_CHANNELS = 96  # of the features
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
-def volume(left: torch.Tensor, right: torch.Tensor, samples: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
-    """Warp and correlate one group at a time, converting the final FP32 mean to half."""
-    b, channels, h, w = left.shape
-    if (
-        min(h, w) <= 1
-        or groups < 1
-        or channels % groups
-        or left.dtype != torch.float16
-        or right.shape != left.shape
-        or right.dtype != left.dtype
-        or right.device != left.device
-        or samples.shape != (b, depth, h, w)
-        or samples.dtype != torch.float32
-        or samples.device != left.device
-    ):
-        msg = "Expected paired fp16 BCHW features and matching float32 BDHW disparities"
+def _empty(shape: tuple[int, ...], like: torch.Tensor, layout: torch.memory_format) -> torch.Tensor:
+    return torch.empty(shape, dtype=torch.float16, device=like.device, memory_format=layout)
+
+
+def _features(left: torch.Tensor, right: torch.Tensor, disp: torch.Tensor) -> tuple[int, int, int]:
+    b, c, h, w = left.shape
+    fits = c == _CHANNELS and min(h, w) > 1 and right.shape == left.shape and disp.shape == (b, 1, h, w)
+    if not (fits and _cl8(left) and _cl8(right) and disp.dtype == torch.float32 and disp.is_contiguous()):
+        got = f"{tuple(left.shape)} {tuple(right.shape)} {tuple(disp.shape)}"
+        msg = (
+            f"monster_gwc: expected fp16 channels-last [B, {_CHANNELS}, H, W] features and fp32 disparities, got {got}"
+        )
         raise ValueError(msg)
-    out = left.new_empty((b, groups, depth, h, w))
-    n = channels // groups
-    px = n <= 32  # noqa: PLR2004  (one thread per pixel, the warp's channel tree kept in registers)
-    # channels-last groups of 4k channels: 8-byte reads of 4 channels (same sums, bit-identical to selective_px)
-    cl = (
-        px
-        and n % 4 == 0
-        and all(
-            t.stride(1) == 1 and t.data_ptr() % 8 == 0 and not (t.stride(0) % 4 or t.stride(2) % 4 or t.stride(3) % 4)
-            for t in (left, right)
-        )
-    )
-    if out.numel():
-        load(left.device).launch(
-            ("selective_cl" if cl else "selective_px") if px else "selective",
-            *linear(out.numel() // groups if px else out.numel() * 32),
-            left,
-            right,
-            samples.contiguous(),
-            out,
-            groups,
-            channels,
-            depth,
-            h,
-            w,
-            *left.stride(),
-            *right.stride(),
-            out.numel() // groups if px else out.numel(),
-        )
+    return b, h, w
+
+
+def local_volume(left: torch.Tensor, right: torch.Tensor, disp: torch.Tensor, depth: int, step: float) -> torch.Tensor:
+    """`build_gwc_volume_selective` at the disparities of `get_cur_disp_range_samples` around `disp` `[B, 1, H, W]`.
+
+    fp16 channels-last `[B, 8, depth, H, W]`, zero where a disparity points outside the right image.
+    """
+    b, h, w = _features(left, right, disp)
+    out = _empty((b, GROUPS, depth, h, w), left, torch.channels_last_3d)
+    n = b * h * w
+    load(left.device).launch("local_volume", *linear(n), left, right, disp, out, step, depth, h, w, n)
+    return out
+
+
+def lookup(  # noqa: PLR0913, PLR0917 - the volume, the features and where to read them
+    volume: torch.Tensor,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    disp: torch.Tensor,
+    radius: int,
+    room: int = 0,
+    *,
+    local: bool,
+) -> torch.Tensor:
+    """`_lookup` in fp16: `[volume at 2 radius + 1 bins | left x right there]`, `[B, 9 (2 radius + 1), H, W]`.
+
+    volume: fp16 channels-last `[B, 8, D, H, W]`, read around its middle (`local`) or bin `disp`. The result is
+    channels-last, zero-padded to a multiple of 8 channels, with `room` unwritten channels behind.
+    """
+    b, h, w = _features(left, right, disp)
+    d = volume.shape[2]
+    if (
+        radius not in {2, 4}
+        or volume.shape != (b, GROUPS, d, h, w)
+        or volume.dtype != torch.float16
+        or not volume.is_contiguous(memory_format=torch.channels_last_3d)
+        or volume.data_ptr() % 16
+    ):
+        msg = f"monster_gwc: no lookup of radius {radius} in a volume {tuple(volume.shape)} {volume.dtype}"
+        raise ValueError(msg)
+    stride = -(-(GROUPS + 1) * (2 * radius + 1) // 8) * 8 + room
+    out = _empty((b, stride, h, w), left, torch.channels_last)
+    n = b * h * w
+    args = volume, left, right, disp, out, stride, d, local, h, w, n
+    load(left.device).launch(f"lookup{radius}", *linear(n), *args)
+    return out
+
+
+def mono_input(left: torch.Tensor, right: torch.Tensor, pads: tuple[int, int, int, int]) -> torch.Tensor:
+    """The normalised, resized input `[2N, 3, S, S]` (fp16) of the monocular network from two `[N, 3, H, W]` (0..1).
+
+    `Monster.infer_mono`'s: `pads` (`F.pad` order) repeats the edges; S = 7/16 of the padded width.
+    """
+    if left.shape != right.shape or left.shape[1] != 3 or left.dtype != torch.float32 or right.dtype != left.dtype:  # noqa: PLR2004
+        msg = f"mono_input: expected two fp32 [N, 3, H, W] images, got {tuple(left.shape)} {tuple(right.shape)}"
+        raise ValueError(msg)
+    n, _, h, w = left.shape
+    hp, wp = h + pads[2] + pads[3], w + pads[0] + pads[1]
+    mid = wp // 2
+    side = mid * 7 // 8
+    out = left.new_empty((2 * n, 3, side, side), dtype=torch.float16)
+    args = left.contiguous(), right.contiguous(), out, n, h, w, hp, wp, pads[2], pads[0], mid, side
+    load(left.device).launch("mono_input", *linear(2 * n * side * side), *args)
     return out
 
 

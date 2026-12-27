@@ -340,7 +340,7 @@ def update_block(
 
 # ------------------------------------------------------------------------------------------------ refinement
 def _with_room(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """`basic_conv_forward` into the second half of the map in which `_conv2x_forward` joins it (`_both`)."""
+    """`basic_conv_forward` into the second half of the map in which `conv2x_forward` joins it (`_both`)."""
     conv, geometry = self.conv, zip(x.shape[2:], *(self.conv.__dict__[k] for k in _GEOMETRY), strict=True)
     size = [(n + 2 * p - d * (k - 1) - 1) // s + 1 for n, k, s, p, d in geometry]
     c = conv.out_channels
@@ -353,7 +353,7 @@ def _with_room(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
 _GEOMETRY = "kernel_size", "stride", "padding", "dilation"
 
 
-def _conv2x_forward(self: nn.Module, x: torch.Tensor, rem: torch.Tensor) -> torch.Tensor:
+def conv2x_forward(self: nn.Module, x: torch.Tensor, rem: torch.Tensor) -> torch.Tensor:
     """`Conv2x.forward`, `conv2(cat((conv1(x), rem), 1))`: `conv1` writes into the joined map."""
     up, (n, c, h, w) = self.conv1, rem.shape
     both = vars(rem).get("_both")
@@ -372,7 +372,7 @@ def prepare_hourglasses(u: nn.Module) -> None:
     """
     for m in u.modules():
         if getattr(m, "concat", False):  # Conv2x
-            override(m, _conv2x_forward)
+            override(m, conv2x_forward)
     start = u.conv_start[-1] if isinstance(u.conv_start, nn.Sequential) else u.conv_start
     joined = (u.conv1b, u.conv2b, u.conv3b)
     for m in (start, u.conv1a, u.conv2a, u.conv3a, *(j.conv2 for j in joined)):
