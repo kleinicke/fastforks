@@ -4,7 +4,8 @@
 # reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
-cpu_atol = 1e-05
+# measured 4.1e-5 at most: channels-last on x86 rounds in another order than the golden's NCHW; both are equally far from float64 (max 5.5e-5 and 5.4e-5)
+cpu_atol = 8e-05
 # gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
 gpu_mean = 0.0026
 gpu_p99 = 0.011

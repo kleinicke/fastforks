@@ -4,7 +4,8 @@
 # reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
-cpu_atol = 1e-06
+# measured 2.6e-6 at most: channels-last on x86 rounds in another order than the golden's NCHW; both are equally far from float64 (max 3.1e-6 and 2.3e-6)
+cpu_atol = 5e-06
 gpu_mean = 0.00093
 gpu_p99 = 0.004
 
