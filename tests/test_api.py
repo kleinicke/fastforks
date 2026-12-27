@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import sys
 import types
 
@@ -342,6 +343,20 @@ def test_device_errors(monkeypatch, device, match):
     with pytest.raises(OptionsError, match=match):
         core_model.resolve_device(device)
     assert core_model.resolve_device(None) == torch.device("cpu")
+
+
+@pytest.mark.parametrize(("hip", "user", "want"), [("7.17", None, "1"), ("7.17", "0", "0"), (None, None, None)])
+def test_amd_convolutions_keep_channels_last(monkeypatch, hip, user, want):
+    """Set for ROCm PyTorch only, and never over the user's own value."""
+    name = "PYTORCH_MIOPEN_SUGGEST_NHWC"
+    monkeypatch.setenv(name, user or "")  # restores what the call sets
+    if user is None:
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    assert core_model.resolve_device(None) == torch.device("cuda", 0)
+    assert os.environ.get(name) == want
 
 
 def test_an_nvidia_gpu_that_torch_cannot_use_is_named_once(monkeypatch, caplog):
