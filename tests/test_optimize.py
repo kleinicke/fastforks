@@ -1033,6 +1033,27 @@ def test_join_relu_joins_only_its_own_pairs() -> None:
     assert x.grad is not None
 
 
+def test_join_relu_does_without_cudnn_on_amd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ROCm tensor is `is_cuda` too, but that PyTorch has no `cudnn_convolution_relu`."""
+
+    class OnGpu(torch.Tensor):
+        is_cuda = property(lambda _self: True)  # type: ignore[assignment]
+
+    def no_cudnn(*_args: object) -> torch.Tensor:
+        msg = "cudnn_convolution_relu: ATen not compiled with cuDNN support"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(torch, "cudnn_convolution_relu", no_cudnn)
+    conv = nn.Conv2d(4, 6, 1)
+    x = torch.randn(2, 4, 5, 5)
+    with torch.no_grad():
+        monkeypatch.setattr(torch.version, "hip", None)
+        with pytest.raises(RuntimeError, match="cuDNN"):
+            cnn._conv_relu(conv, x.as_subclass(OnGpu))
+        monkeypatch.setattr(torch.version, "hip", "7.17")
+        assert torch.equal(cnn._conv_relu(conv, x.as_subclass(OnGpu)).as_subclass(torch.Tensor), F.relu(conv(x)))
+
+
 @pytest.mark.gpu
 def test_join_relu_on_cuda_matches_two_calls() -> None:
     conv = nn.Conv2d(40, 24, 1, stride=2).cuda().half().to(memory_format=torch.channels_last)

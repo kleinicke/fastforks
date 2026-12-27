@@ -54,7 +54,7 @@ class Network:
             module.eval().to(ctx.device, ctx.torch_dtype)
         if p.encoder == "conv":
             encoder.convs.to(memory_format=conv_layout(ctx.device))
-            if ctx.mode == "portable" and ctx.device.type == "cuda":
+            if ctx.mode == "portable" and ctx.device.type == "cuda" and torch.version.hip is None:  # AMD has no cuDNN
                 for block in (m for m in encoder.modules() if isinstance(m, net.Bottleneck)):
                     override(block, net.Bottleneck.widen_cuda, "widen")
         self.encoder, self.decoder = encoder, decoder
