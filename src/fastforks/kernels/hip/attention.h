@@ -18,30 +18,31 @@ DEVICE float add_all(Half8 v, float sum) {
 // bias(i).add(scores, key, nk) for the 8 keys key + 2 e + upper(), if BIAS. All sums are fp32, as fast as fp16 here.
 //
 // A lane has one query. S^T = K Q^T gives it that query's scores, the softmax follows in place, and O^T = V^T P^T takes its
-// probabilities and one column of V. V is stored by rows: a product with the identity transposes a tile of it, for all of the
+// probabilities and one column of V (as wide as K, or DV columns). V is stored by rows: a product with the identity transposes a tile of it, for all of the
 // wave's queries.
-template <int DH, int MM, class Rows, int KT = (MM * ((DH + 15) / 16) <= 8 ? 2 : 1)>  // KT: tiles of keys at a time
+template <int DH, int MM, class Rows, int KT = (MM * ((DH + 15) / 16) <= 8 ? 2 : 1), int DV = DH>  // KT: tiles of keys at a time
 DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2, int cv = DH / 8) {
-    constexpr int DT = (DH + 15) / 16;   // tiles of columns
+    const int vv = DV == DH ? cv : DV / 8;
+    constexpr int DT = (DH + 15) / 16, VT = (DV + 15) / 16;  // tiles of columns
     constexpr bool KEEP = MM * DT <= 8;  // Q in registers
     const int lane = threadIdx.x & 15;
-    auto columns = [&](Global row, int c) {  // tile c of the columns; zeros after the last
-        if (2 * c >= cv) return Half16{};
-        return load(row + 16 * c, 2 * c + 1 == cv);
+    auto columns = [&](Global row, int c, int chunks) {  // tile c of the columns; zeros after the last
+        if (2 * c >= chunks) return Half16{};
+        return load(row + 16 * c, 2 * c + 1 == chunks);
     };
-    auto query = [&](int m, int c) { return columns(rows.query(min(q0 + m * 16 + lane, nq - 1)), c); };
+    auto query = [&](int m, int c) { return columns(rows.query(min(q0 + m * 16 + lane, nq - 1)), c, cv); };
 
     Half16 kept[MM][DT];
-    Float8 out[MM][DT];
+    Float8 out[MM][VT];
     float peak[MM], total[MM];
 #pragma unroll
     for (int m = 0; m < MM; ++m) {
         peak[m] = -3.402823466e38f, total[m] = 0.f;  // finite: a query whose keys are all masked has no NaN
 #pragma unroll
-        for (int c = 0; c < DT; ++c) {
-            out[m][c] = Float8{};
+        for (int c = 0; c < VT; ++c) out[m][c] = Float8{};
+#pragma unroll
+        for (int c = 0; c < DT; ++c)
             if (KEEP) kept[m][c] = query(m, c);
-        }
     }
     for (int key = 0; key < nk; key += 16 * KT) {
         Float8 score[MM][KT];
@@ -59,7 +60,7 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
         for (int c = 0; c < DT; ++c) {
             Half16 kt[KT];
 #pragma unroll
-            for (int j = 0; j < KT; ++j) kt[j] = columns(kr[j], c);
+            for (int j = 0; j < KT; ++j) kt[j] = columns(kr[j], c, cv);
 #pragma unroll
             for (int m = 0; m < MM; ++m) {
                 const Half16 qt = KEEP ? kept[m][c] : query(m, c);
@@ -89,7 +90,7 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
             const float top = fmaxf(peak[m], fmaxf(most, opposite(most)) * unit), alpha = ex2(peak[m] - top);
             peak[m] = top, total[m] *= alpha;
 #pragma unroll
-            for (int c = 0; c < DT; ++c) out[m][c] *= alpha;
+            for (int c = 0; c < VT; ++c) out[m][c] *= alpha;
 #pragma unroll
             for (int j = 0; j < KT; ++j) {
                 Half8 own;
@@ -100,10 +101,10 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
             }
         }
 #pragma unroll
-        for (int c = 0; c < DT; ++c)
+        for (int c = 0; c < VT; ++c)
 #pragma unroll
             for (int j = 0; j < KT; ++j) {
-                const Half16 vt = transpose(columns(vr[j], c));
+                const Half16 vt = transpose(columns(vr[j], c, vv));
 #pragma unroll
                 for (int m = 0; m < MM; ++m) out[m][c] = multiply(vt, p[m][j], out[m][c]);
             }
@@ -114,14 +115,14 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
         __half* to = row < nq ? rows.out(row) : nullptr;
         const float sum = total[m] + opposite(total[m]), inv = sum == 0.f ? 0.f : 1.f / sum;  // no keys: zeros, as PyTorch
 #pragma unroll
-        for (int c = 0; c < DT; ++c) {
+        for (int c = 0; c < VT; ++c) {
             float x[8];
             eight(out[m][c], x);
             const int chunk = 2 * c + (upper() ? 1 : 0);
             Half8 h;
 #pragma unroll
             for (int e = 0; e < 8; ++e) h[e] = (_Float16)(x[e] * inv);
-            if (to && chunk < cv) *(Aligned8*)(to + chunk * 8) = h;
+            if (to && chunk < vv) *(Aligned8*)(to + chunk * 8) = h;
         }
     }
 }
