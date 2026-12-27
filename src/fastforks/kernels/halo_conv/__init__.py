@@ -43,7 +43,8 @@ def supported(x: torch.Tensor, w: torch.Tensor, stride: tuple[int, int], padding
     """Whether `conv3` takes this conv (weight `[K, C, 3, 3]` channels-last fp16) and is the fastest one for it."""
     k, c, r, s = w.shape
     return (
-        (c, k) in SHAPES
+        not torch.version.hip  # HRNet-W32 on an RX 7900 XTX: 101 ms with it (it runs out of registers), 10 without
+        and (c, k) in SHAPES
         and (r, s) == (3, 3)
         and tuple(stride) == (1, 1)
         and tuple(padding) == (1, 1)
