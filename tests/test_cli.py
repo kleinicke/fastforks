@@ -703,10 +703,11 @@ def test_download_dry_run_and_check_handle_noncommercial_weights(monkeypatch, ca
     assert "non-commercial weights" in capsys.readouterr().err
 
 
-def test_info_shows_option_bounds_and_auto_choice(capsys):
+def test_info_shows_option_bounds_and_auto_choice(monkeypatch, capsys):
     assert cli.main(["info", "igev-stereo-sceneflow"]) == 0
     assert "iters=32 (>= 1)" in capsys.readouterr().out
-    assert cli.main(["info", "bioclip-2"]) == 0  # in auto_portable.json
+    monkeypatch.setattr("fastforks._core.model._auto_portable", lambda: frozenset(["bioclip-2"]))
+    assert cli.main(["info", "bioclip-2"]) == 0
     assert "auto: portable on CUDA" in capsys.readouterr().out
 
 
