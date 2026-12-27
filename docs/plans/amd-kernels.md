@@ -77,7 +77,7 @@ used. Open: choose it per model.
 - Tests that fail on AMD because they assume NVIDIA: the routing assertions of `flash_hacc`, kernel names in the
   `flash64` guard, `test_shared_library_loads_on_an_older_minor_driver`. Tests that miss their bound by rounding:
   `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`.
-  Not looked into: `test_grounding_dino_fusion`, `test_chunked_step_reuses_first_projection`.
+  Not looked into: `test_grounding_dino_fusion`.
 
 ## Order of work
 
