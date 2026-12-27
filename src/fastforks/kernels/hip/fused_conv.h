@@ -381,6 +381,10 @@ static int run_tile(Conv const& p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / (2 * compute_units());  // tiles of 16 x 16 per SIMD
     if (p.K <= 16) return run<Alone<4, 1, Volume>>(p, e, s);
+    if (p.T * p.R * p.S == 1 && p.K > 32) {  // the weights are most of what a wave reads: more rows for them
+        if (each > 2 && each <= 16) return run<Alone<2, 2, Volume>>(p, e, s);
+        if (each > 16 && each <= 80 && (long long)p.K * p.C <= 2500000) return run<Alone<2, 4, Volume>>(p, e, s);
+    }
     if (p.K <= 32 && each >= 40 && p.C >= 96) return run<Staged<4, 2, 2, 1, Volume>>(p, e, s);
     if (p.K <= 32 && each > 8) return run<Alone<4, 2, Volume>>(p, e, s);
     if (each <= 8) return run<Alone<1, 2, Volume>>(p, e, s);

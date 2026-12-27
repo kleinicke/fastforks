@@ -163,7 +163,11 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     On an H100 ours reach 330 TFLOPS and cuBLAS 600, but then an epilogue (not `plain`) is a second launch: 5-10 us
     more, and it reads and writes the output again, which dominates with small K (160: the smallest measured).
     An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
+    On AMD GPUs cuBLAS is hipBLASLt, faster for large products with long rows (RX 7900 XTX, 577 x 4096 -> 1024: 67 us,
+    ours 176; 197 x 768 -> 3072: 36 and 26).
     """
+    if torch.version.hip:
+        return macs > (9e8 if plain and k >= 3072 else 2e9) and k >= (256 if plain else 1024)  # noqa: PLR2004
     if _a100(device):
         return k >= 4096  # noqa: PLR2004
     return newer_tensor_cores(device) and (macs > 7e8 if plain else macs > 1e9 and k >= 160)  # noqa: PLR2004
@@ -188,13 +192,22 @@ def products(  # noqa: PLR0913, PLR0917 - the conv's arguments
     Convs stay ours if they are small or 1 x 1, read a slice of a wider map (cuDNN gets a copy) or have channels not
     divisible by 32 (cuDNN has no newer kernel: 60 x 180 channels take it 446 us and us 250).
     """
-    newer = newer_tensor_cores(x.get_device())
-    if not (newer or _a100(x.get_device())):
+    amd, newer = torch.version.hip, newer_tensor_cores(x.get_device())
+    if not (amd or newer or _a100(x.get_device())):
         return x, w, bias
     macs, n, k = rows * w.numel(), *w.shape[:2]
     if w.ndim == 2:  # noqa: PLR2004
         cublas = by_cublas(x.get_device(), macs, k, plain=plain)
         return (torch_linear(x, w, bias), None, None) if cublas else (x, w, bias)
+    if amd:  # a 1 x 1 conv is a GEMM; MIOpen's others are channels-first
+        dense = max(w.shape[2:]) == 1 and set(stride) <= {1} and not any(padding) and x.stride(1) == 1
+        if (
+            dense
+            and x.is_contiguous(memory_format=torch.channels_last)
+            and by_cublas(x.get_device(), macs, k, plain=False)
+        ):
+            return torch_linear(x.permute(0, 2, 3, 1), w.flatten(1), bias), None, None
+        return x, w, bias
     if not newer or macs <= 2e9 or (n | k) % 32 or max(w.shape[2:]) == 1 or x.stride(-1) != k:  # noqa: PLR2004
         return x, w, bias
     conv = torch.conv2d if w.ndim == 4 else torch.conv3d  # noqa: PLR2004
