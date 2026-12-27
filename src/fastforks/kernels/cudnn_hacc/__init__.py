@@ -603,10 +603,16 @@ def _bordered(x: torch.Tensor, padding: Sequence[int], mode: str) -> torch.Tenso
     return o
 
 
-def module_conv(
-    conv: torch.nn.Conv2d, x: torch.Tensor, *, res: torch.Tensor | None = None, act: int = 0, after: bool = False
+def module_conv(  # noqa: PLR0913 - the epilogue's options
+    conv: torch.nn.Conv2d,
+    x: torch.Tensor,
+    *,
+    res: torch.Tensor | None = None,
+    act: int = 0,
+    after: bool = False,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`act(conv(x) (+ res))` as `conv_half_acc` on `x.half()`, for `override(conv, module_conv)`.
+    """`act(conv(x) (+ res))` as `conv_half_acc` on `x.half()` (into `out`), for `override(conv, module_conv)`.
 
     `after`: `relu(act(conv(x)) + res)` instead. The exact sums if `route_convs(..., exact=True)` marked the module.
     """
@@ -622,6 +628,7 @@ def module_conv(
         conv.dilation,
         res=None if res is None else res.half(),
         act=act,
+        out=out,
         after=after,
         exact=vars(conv).get("_exact", False),
     )

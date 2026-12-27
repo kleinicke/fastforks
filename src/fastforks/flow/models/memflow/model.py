@@ -2,30 +2,20 @@
 
 from __future__ import annotations
 
-import functools
-from typing import TYPE_CHECKING, cast
-
-import torch
-import torch.nn.functional as F
+from typing import TYPE_CHECKING
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import half_weights
-from fastforks._core.patch import override
-from fastforks._optimize import conv_ops
-from fastforks._optimize.conv_ops import GELU
-from fastforks.flow._raft import kernel_lookup
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
-from fastforks.kernels.cudnn_hacc import first_channels, module_conv, pad8
 from fastforks.shared import mlx_wrap
-from fastforks.shared.bn_fold import fold_batchnorms
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
-from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
-from .net import LEVELS, MemFlowNet, MotionEncoder, PCBlock, ResidualBlock, convert
+from . import kernels
+from .net import MemFlowNet, convert
 from .params import Params
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks.flow._runner import Context
 
 
@@ -63,49 +53,6 @@ class Portable(TunablePairGraph, Runner):
         return Forward(self.net, lambda net, image1, image2: net.forward_pair(image1, image2, iters, fp16=fp16))
 
 
-# fixed: float16 readout softmax matrix rows kept across the iterations (the rest are fused attention in each one)
-ATTENTION_MATRIX_BYTES = 1 << 30
-
-
-def _prepare_depthwise(conv: torch.nn.Conv2d) -> None:
-    """The `[k, k, C]` taps of a depthwise conv for `_depthwise`, C padded to a multiple of 8.
-
-    With the residual (centre + 1): `gelu(x + conv(x))` is one pass over the map, its sums in fp32.
-    """
-    k, pad = conv.kernel_size[0], -conv.in_channels % 8
-    taps = conv.weight.detach().float()
-    taps[:, :, k // 2, k // 2] += 1
-    conv.register_buffer("taps", conv_ops.rsc(F.pad(taps, (0, 0) * 3 + (0, pad)).half()))
-    conv.bias = torch.nn.Parameter(F.pad(cast("torch.Tensor", conv.bias).detach().half(), (0, pad)))
-    del conv.weight
-
-
-def _depthwise(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`gelu(x + conv(x))`."""
-    k, c = conv.kernel_size[0], x.shape[1]
-    x, taps, bias = pad8(x), conv.get_buffer("taps"), conv.bias
-    return first_channels(conv_ops.dwconv(x, taps, bias, (1, 1), (k // 2, k // 2), GELU), c)
-
-
-def _pcblock(m: PCBlock, x: torch.Tensor, act: int = 0) -> torch.Tensor:
-    """`act(PCBlock.forward)`, each sum and GELU in the pass of the conv before it (channels-last fp16)."""
-    conv1, conv2, conv3, conv4 = (cast("torch.nn.Conv2d", c) for c in (m.ffn1[0], m.ffn1[2], m.ffn2[0], m.ffn2[2]))
-    x = module_conv(conv2, module_conv(conv1, x, act=GELU), res=x, act=GELU)
-    for conv in m.conv_list:
-        x = _depthwise(cast("torch.nn.Conv2d", conv), x)
-    x = module_conv(m.pw, x, res=x, act=GELU)
-    return module_conv(conv4, module_conv(conv3, x, act=GELU), act=act)
-
-
-def _motion(enc: MotionEncoder, flow: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
-    """`MotionEncoder.forward` in fp16."""
-    cor = _pcblock(enc.convc2, _pcblock(enc.convc1, corr, GELU))
-    y = _pcblock(enc.conv, torch.cat([cor, _pcblock(enc.convf2, module_conv(enc.convf1, flow))], 1))
-    out = pad8(y)  # the flow takes the place of the zero channels
-    out[:, y.shape[1] :] = flow
-    return out
-
-
 class Kernels(Portable):
     """The portable fp16 pass on the fused convs, the correlation windows computed on the fly (`raft_flow`).
 
@@ -117,25 +64,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
-
-        self.lookup = functools.partial(kernel_lookup, levels=LEVELS)
-        cudnn_hacc.load(ctx.device)
-        net = self.net
-        fold_batchnorms(net.cnet)
-        cudnn_hacc.join_act(net.cnet, act="relu1")
-        for m in net.cnet.modules():
-            if isinstance(m, ResidualBlock):
-                override(m, cudnn_hacc.raft_block)
-        fuse_unimatch_encoder(net.fnet)
-        for m in net.modules():
-            if isinstance(m, PCBlock):
-                for conv in m.conv_list:
-                    _prepare_depthwise(cast("torch.nn.Conv2d", conv))
-                override(m, _pcblock)
-        half_weights(net)
-        net.update_block.aggregator.half()
-        override(net.update_block.encoder, _motion)
-        cudnn_hacc.route_convs(net.modules(), exact=True)
+        kernels.prepare(self.net, ctx.device)
         self._graphs = SmallShapeGraphs(
             self._eager,
             pixels=self._GRAPH_PIXELS,
@@ -146,10 +75,7 @@ class Kernels(Portable):
         )
 
     def _eager(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        iters = self.ctx.params.iters
-        return self.net.forward_pair(
-            image1, image2, iters, corr_fn=self.lookup, fp16=True, matrix_bytes=ATTENTION_MATRIX_BYTES
-        )
+        return kernels.forward_pair(self.net, image1, image2, self.ctx.params.iters)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Use the kernels runner's own capture policy."""
