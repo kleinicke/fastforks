@@ -494,6 +494,8 @@ def refine_corners(img: torch.Tensor, xy: np.ndarray, half: int | np.ndarray, it
     weights move smoothly with it. The window is `(2 half + 1)^2`; `half` is one size, one per image `[B]` or one per
     corner `[B, n]`.
     """
+    if img.device.type == "mps":  # no float64 there
+        img = img.cpu()
     dev = img.device
     b_, h, w = img.shape[0], img.shape[-2], img.shape[-1]
     halves = np.asarray(half)

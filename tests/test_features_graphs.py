@@ -113,6 +113,7 @@ def test_shape_changes_and_eviction(model, monkeypatch):
     cache = _max(model)._cache
     monkeypatch.setattr(cache, "_max", 2)
     monkeypatch.setattr(cache, "_stale", 8)
+    monkeypatch.setattr(cache, "_takes_more", lambda: False)  # a small model keeps more than `_max`
     sizes = (112, 128, 144)
     want = {s: _eager(model, _img(s), s, monkeypatch) for s in sizes}
     graphs = _max(model)._cache.graphs
@@ -327,6 +328,7 @@ def test_timm_shape_changes_and_eviction(timm_model, monkeypatch):
     monkeypatch.setattr(cache, "_stale", 8)
     # Exercise the LRU policy independently of the large-input pool-release policy below.
     monkeypatch.setattr(cache, "_much_larger", lambda _x: False)
+    monkeypatch.setattr(cache, "_takes_more", lambda: False)  # a small model keeps more than `_max`
     sizes = (112, 224, 336)  # multiples of both patch sizes
     want = {s: _timm_eager(model, _t(s, s, s), monkeypatch) for s in sizes}
     graphs = cache.graphs
@@ -484,11 +486,7 @@ def test_timm_two_threads(timm_model, monkeypatch):
 
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_timm_eager_above_graph_work(timm_model, monkeypatch):
-    """Above `_GRAPH_WORK` the kernels run eagerly (no graph, no PyTorch fallback), on the fused GEMM kernels.
-
-    The graph-sized call is the one the GPU goldens validate (`test_golden.py`: 112 px is below the threshold); the
-    two differ by the GEMMs' fp16 rounding (cuBLAS below `conv_ops.LIN_GRAPH_ROWS` rows in a graph-sized call).
-    """
+    """Above `_GRAPH_WORK` the kernels run eagerly (no graph, no PyTorch fallback)."""
     model = timm_model
     model.release_graphs()
     img = _img(5)
@@ -554,4 +552,4 @@ def test_portable_features_outlive_table_eviction(ref: str) -> None:
     for actual, want in zip((held, fresh), expected, strict=True):
         assert all(torch.equal(actual[k], v) for k, v in want.items())
     model.release_graphs()
-    assert runner._feature_graph is None
+    assert not runner._feature_graph.graphs

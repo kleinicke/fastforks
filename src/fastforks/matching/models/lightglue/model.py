@@ -30,7 +30,7 @@ from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
 from fastforks.shared.deform_conv import modulated_deform_conv
-from fastforks.shared.lightglue import LightGlue, assignment, match_many, resize_long
+from fastforks.shared.lightglue import LightGlue, assignment, match_many, prepare, resize_long
 
 from .net.disk import DISK
 from .params import ALIKED_NMS as _ALIKED_NMS
@@ -40,6 +40,7 @@ from .params import Params
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
     from fastforks.shared.cuda_graphs import GraphCache
+    from fastforks.shared.lightglue.batched import Weights
 
 
 class Matcher(nn.Module):
@@ -128,6 +129,10 @@ class Portable(Runner):
     Params = Params
     dtypes = ("float32", "float16")
     with_extractor = True  # False: the runner brings its own extractor (MLX DISK)
+    packed_half = False  # the packed matcher's GEMMs on float16 operands (`fastforks.shared.lightglue.prepare`)
+    packed_fused = False  # its elementwise steps in `lightglue_ops` kernels
+    packed_hacc = False  # its GEMMs on `vit_gemm`, its attention on `flash_hacc`
+    _packed: Weights | None = None
 
     def __init__(self, ctx: Context) -> None:
         """Build the networks."""
@@ -156,10 +161,18 @@ class Portable(Runner):
             out[key] = out[key].clone()
         return out
 
+    def packed_weights(self) -> Weights:
+        """The matcher's weights for `match_many`, prepared on first use."""
+        if self._packed is None:
+            self._packed = prepare(
+                self.net.matcher, half=self.packed_half, fused=self.packed_fused, hacc=self.packed_hacc
+            )
+        return self._packed
+
     @host
     def match_many(self, described: list[tuple[Any, Any]]) -> list[dict[str, torch.Tensor]]:
         """`match` of many pairs in one packed LightGlue forward (`fastforks.shared.lightglue.match_many`)."""
-        outs = match_many(self.net.matcher, described)
+        outs = match_many(self.net.matcher, described, self.packed_weights())
         return [
             {
                 "keypoints1": f1["keypoints"][0].clone(),
@@ -178,17 +191,31 @@ class Portable(Runner):
 class Kernels(Portable):
     """Portable with DISK's U-Net on fp16 NHWC `conv_ep` convolutions; ALIKED's dense network in fp16.
 
+    On CUDA, LightGlue runs as the packed forward (`match_many`, also for one pair) with float16 GEMM operands and
+    float32 accumulation; the rotary split, the FFN's LayerNorm + GELU and the residual adds run in `lightglue_ops`
+    kernels (the PyTorch ops' bits on the same GEMM products; the GEMMs run without their bias epilogue). In float16
+    (the default) the GEMMs run on `vit_gemm` (the bias and the rotary encoding in the epilogue) and the attention on
+    `flash_hacc` (P V accumulated in float16), on the float32 residual stream.
+
     ALIKED's feature extractor replays from a CUDA graph per input size (`cuda_graphs`). Scoring and NMS run
-    outside the graph to reduce the memory its pool retains. The full-size
-    descriptor map is not formed (`fastforks.shared.aliked.lazy`: the score head per feature level, the descriptors
-    from the pixels SDDH reads). The graph's static outputs are handed to the keypoint selection and descriptors
-    without a copy, so one extraction runs at a time (`_extract_lock`) and none of its outputs is a view of them.
+    outside the graph to reduce the memory its pool retains. The full-size descriptor map is not formed
+    (`fastforks.shared.aliked.lazy`: the score head per feature level, the descriptors from the pixels SDDH reads,
+    read by `aliked_sddh` kernels). block1, its pool, the first level and the score head run in `aliked_stem`
+    kernels outside the graph; the deformable convolutions of block3 and block4 in `deform_conv` kernels. The graph's
+    static outputs are handed to the keypoint selection and descriptors without a copy, so one extraction runs at a
+    time (`_extract_lock`) and none of its outputs is a view of them.
     """
 
     def __init__(self, ctx: Context) -> None:
         """Build the networks and switch the extractor to its kernels path."""
         super().__init__(ctx)
         self.graphs: GraphCache | None = None
+        self.packed_half = torch.device(ctx.device).type == "cuda"
+        libs = ctx.card.kernel_libs_on(ctx.device)
+        self.packed_fused = self.packed_half and "lightglue_ops" in libs
+        self.packed_hacc = (
+            self.packed_fused and ctx.torch_dtype == torch.float16 and {"vit_gemm", "flash_hacc"} <= set(libs)
+        )
         if ctx.params.extractor == "disk":
             from .kernels.inference import prepare_disk  # noqa: PLC0415 - needs the kernel libraries
 
@@ -200,6 +227,12 @@ class Kernels(Portable):
             aliked = self.net.extractor
             assert isinstance(aliked, ALIKED)  # noqa: S101 - narrows the union for the type checker
             lazy.install(aliked)
+            if "aliked_stem" in libs:
+                lazy.fuse_stem(aliked)
+            if "aliked_sddh" in libs:
+                lazy.fuse_describe(aliked)
+            if "deform_conv" in libs:
+                lazy.fuse_deform(aliked)
             if ctx.params.cuda_graphs:
                 self.graphs = lazy.graph_maps(aliked)
                 self._extract_lock = threading.Lock()
@@ -213,12 +246,13 @@ class Kernels(Portable):
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """`Portable.__call__` through `describe`."""
-        return self.net.match(self.describe(image1), self.describe(image2))
+        return self.match(image1, image2, (self.describe(image1), self.describe(image2)))
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
+    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
+        """`Portable.match`; on CUDA the packed forward of the one pair."""
+        if not self.packed_half:
+            return super().match(image1, image2, described)
+        return self.match_many([described])[0]
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the extractor runs kernel launches."""

@@ -13,13 +13,13 @@ Plain PyTorch only, so the converted network still exports (`torch.export`, ONNX
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import threading
 from typing import TYPE_CHECKING, Any
 
 import torch
 from torch import nn
 
+from fastforks._core.kernels import half_rate_fp32_acc
 from fastforks._core.patch import base_type, override
 
 if TYPE_CHECKING:
@@ -29,17 +29,16 @@ _WEIGHTED = (nn.Linear, nn.Conv1d, nn.Conv2d, nn.Conv3d, nn.ConvTranspose2d)
 
 
 _ACC_LOCK = threading.Lock()
-_acc = [0, False, 0]  # threads inside `fp16_accumulate`, the flag before the first one entered, `fp32_accumulate`s
-
-
-def _set_flag() -> None:
-    """The flag while any thread is inside `fp16_accumulate`: on unless one is inside `fp32_accumulate`."""
-    torch.backends.cuda.matmul.allow_fp16_accumulation = _acc[2] == 0
+_acc = [0, False]  # threads inside `fp16_accumulate`, the flag before the first one entered
 
 
 @contextlib.contextmanager
 def fp16_accumulate() -> Generator[None]:
-    """fp16-accumulate cuBLAS GEMMs (`allow_fp16_accumulation`, 2x tensor-core rate on GeForce) inside the block.
+    """fp16-accumulate cuBLAS GEMMs (`allow_fp16_accumulation`, 2x tensor-core rate) inside the block, on GeForce cards.
+
+    Portable mode only: kernels mode runs its GEMMs through `_optimize.conv_ops.lin`, which keeps the rounding errors of
+    its fp16 sums. A device that sums in fp32 at full rate keeps fp32 sums: fp16 ones gain no speed there and are
+    ~15x less exact.
 
     The flag is process-wide: refcounted under a lock, so a thread leaving never resets it under another one still
     inside, and the last one out restores the value from before the first one entered.
@@ -47,7 +46,9 @@ def fp16_accumulate() -> Generator[None]:
     with _ACC_LOCK:
         if _acc[0] == 0:
             _acc[1] = torch.backends.cuda.matmul.allow_fp16_accumulation
-            _set_flag()
+            torch.backends.cuda.matmul.allow_fp16_accumulation = not torch.cuda.is_initialized() or half_rate_fp32_acc(
+                torch.device("cuda")
+            )
         _acc[0] += 1
     try:
         yield
@@ -56,26 +57,6 @@ def fp16_accumulate() -> Generator[None]:
             _acc[0] -= 1
             if _acc[0] == 0:
                 torch.backends.cuda.matmul.allow_fp16_accumulation = _acc[1]
-
-
-@contextlib.contextmanager
-def fp32_accumulate() -> Generator[None]:
-    """fp32-accumulate cuBLAS GEMMs inside the block, also within `fp16_accumulate` (for the GEMMs fp16 cannot sum).
-
-    Process-wide like `fp16_accumulate`: while a thread is inside, other threads' GEMMs also accumulate in fp32
-    (slower, never less precise). Outside `fp16_accumulate` the block changes nothing.
-    """
-    with _ACC_LOCK:
-        _acc[2] += 1
-        if _acc[0]:
-            _set_flag()
-    try:
-        yield
-    finally:
-        with _ACC_LOCK:
-            _acc[2] -= 1
-            if _acc[0]:
-                _set_flag()
 
 
 _TF32_LOCK = threading.Lock()
@@ -105,59 +86,14 @@ def tf32_matmul() -> Generator[None]:
                 m.allow_tf32 = _tf32[1]
 
 
-_CUBLAS = contextvars.ContextVar("cublas_gemms", default=False)
-
-
-@contextlib.contextmanager
-def cublas_gemms() -> Generator[None]:
-    """The kernels' token GEMMs (`_optimize.conv_ops.lin`) run as cuBLAS `F.linear` + a torch epilogue inside the block.
-
-    Outside `fp16_accumulate` that is fp32 accumulation: the portable precision, at the rate of the GPU's
-    fp32-accumulate tensor-core path (half the fp16-accumulate rate on GeForce, the same on data-centre and
-    workstation parts). Per thread / context (unlike the cuBLAS flag), read at trace time, so a CUDA graph captured
-    inside the block keeps it.
-    """
-    tok = _CUBLAS.set(True)
-    try:
-        yield
-    finally:
-        _CUBLAS.reset(tok)
-
-
-def cublas_gemms_on() -> bool:
-    """Whether the caller is inside `cublas_gemms`."""
-    return _CUBLAS.get()
-
-
-_GRAPH_SIZED = contextvars.ContextVar("graph_sized", default=False)
-
-
-@contextlib.contextmanager
-def graph_sized() -> Generator[None]:
-    """The small token GEMMs inside the block run on cuBLAS (`_optimize.conv_ops.lin`, `LIN_GRAPH_ROWS`). Opt-in.
-
-    `shared.libnet.features.Kernels` runs every call small enough for a CUDA graph inside it: the capture, the eager
-    calls before it and the eager calls that return hidden states, so they all give the same output; the classifier
-    `shared.libnet._torch.Kernels` every such call admitted for graphs; a few families their whole forward. Per
-    thread / context, read at trace time.
-    """
-    tok = _GRAPH_SIZED.set(True)
-    try:
-        yield
-    finally:
-        _GRAPH_SIZED.reset(tok)
-
-
-def graph_sized_on() -> bool:
-    """Whether the caller is inside `graph_sized`."""
-    return _GRAPH_SIZED.get()
-
-
 def half_weights(net: nn.Module, *, channels_last: bool = True) -> None:
     """Store the Linear / Conv weights of `net` in fp16 (use under `torch.autocast`; see the module docstring)."""
     for m in net.modules():
         if isinstance(m, _WEIGHTED):
             m.half()
+        for name in ("in_proj_weight", "in_proj_bias"):  # an attention's packed q, k, v projection: a linear's too
+            if isinstance(p := getattr(m, name, None), torch.Tensor):
+                p.data = p.data.half()
     if channels_last:
         net.to(memory_format=torch.channels_last)
 
@@ -166,7 +102,7 @@ def _cast(x: Any, dtype: torch.dtype) -> Any:  # noqa: ANN401 - any forward argu
     return x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
 
 
-def _half_forward(self: nn.Module, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - any forward signature
+def half_forward(self: nn.Module, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - any forward signature
     """The module's own `forward` on fp16 inputs with autocast off."""
     with torch.autocast("cuda", enabled=False):
         return base_type(self).forward(
@@ -196,4 +132,4 @@ def pure_half(net: nn.Module, *, fp32: Iterable[nn.Module] = (), channels_last: 
     for m in fp32:
         m.float()
         override(m, _fp32_forward)
-    override(net, _half_forward)
+    override(net, half_forward)

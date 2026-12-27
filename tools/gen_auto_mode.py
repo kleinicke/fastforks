@@ -1,11 +1,11 @@
 """Generate `src/fastforks/_core/auto_portable.json`: the models for which `mode="auto"` stays on `portable`.
 
 `auto` takes the kernels backend when it can load. That is a loss where the kernels are not faster. This tool reads the
-measured speeds (the fixed-size table of docs/benchmarks.md and docs/data/speed.jsonl) and lists a model when the median
-over its measured inputs of `portable ms / kernels ms` is below `MIN_GAIN`. Load time stays free: `auto` reads one small
-file. An explicit `mode="kernels"` is never affected. On Windows `auto` reads the `windows` list instead: the same rule
-over the rows of `WINDOWS_DEVICE` (the reference card under WDDM, where every launch costs more) for the models that
-survey measured, over the reference rows for the others.
+measured speeds (docs/data/speed.jsonl, or the older fixed-size table of docs/benchmarks.md for a model without rows
+there) and lists a model when the median over its measured inputs of `portable ms / kernels ms` is below `MIN_GAIN`.
+Load time stays free: `auto` reads one small file. An explicit `mode="kernels"` is never affected. On Windows `auto`
+reads the `windows` list instead: the same rule over the rows of `WINDOWS_DEVICE` (the reference card under WDDM, where
+every launch costs more) unless the reference rows of the model are newer.
 
 The Apple table selects among passing, comparable MPS and MLX survey runs (only in a dtype the card still declares:
 `mps_dtypes` for portable MPS, the MLX dtypes for its MLX port). A run whose golden passed is as good as any other, so
@@ -44,10 +44,14 @@ import json
 import statistics
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import gen_docs
 from fastforks._core import registry
 from fastforks._core.errors import ModelNotFoundError
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src" / "fastforks" / "_core" / "auto_portable.json"
@@ -64,56 +68,56 @@ COLD_MPS_WARM = 2.0  # ... plus this many warm MPS runs
 KERNEL_MODES = ("kernels",)  # the mode column of the data files
 
 
-def _ratios() -> dict[str, list[float]]:
-    """`{model id: [portable ms / kernels ms, ...]}` over every measured input."""
-    found: dict[str, list[float]] = {}
-    fixed = gen_docs._fixed_sizes()  # noqa: SLF001 - sibling tool
+def _pairs(rows: Iterable[dict]) -> dict[str, tuple[str, list[float]]]:
+    """`{model id: (date of the newest pair, [portable ms / kernels ms per input])}`; the last row of a mode counts."""
+    timed: dict[tuple[str, str], dict[bool, dict]] = {}
+    for row in rows:
+        if row["mode"] in ("portable", *KERNEL_MODES):
+            timed.setdefault((row["ref"].split("@")[0], row["input"]), {})[row["mode"] == "portable"] = row
+    found: dict[str, tuple[str, list[float]]] = {}
+    for (model_id, _), pair in timed.items():
+        if len(pair) == 2:  # noqa: PLR2004 - both modes
+            date, ratios = found.get(model_id, ("", []))
+            newest = max(date, *(row.get("date", "") for row in pair.values()))
+            found[model_id] = (newest, [*ratios, pair[True]["ms"] / pair[False]["ms"]])
+    return found
+
+
+def _reference() -> dict[str, tuple[str, list[float]]]:
+    """`_pairs` of the reference card's rows; the fixed-size table (older) for the models without a pair of rows."""
+    found = _pairs(row for rows in gen_docs._speed_rows().values() for row in rows)  # noqa: SLF001 - sibling tool
+    fixed = gen_docs._fixed_sizes()  # noqa: SLF001
+    table: dict[str, tuple[str, list[float]]] = {}
     for (ref, mode), cells in fixed.items():
-        if mode != "portable":
+        if mode != "portable" or ref.split("@")[0] in found:
             continue
         kernels = next((fixed[ref, m] for m in KERNEL_MODES if (ref, m) in fixed), {})
         for size, cell in cells.items():
             other = kernels.get(size)
             if isinstance(cell, tuple) and isinstance(other, tuple):
-                found.setdefault(ref.split("@")[0], []).append(cell[0] / other[0])
-    pairs: dict[tuple[str, str], dict[str, float]] = {}
-    for ref, rows in gen_docs._speed_rows().items():  # noqa: SLF001
-        for row in rows:
-            if row["mode"] in ("portable", *KERNEL_MODES):
-                pairs.setdefault((ref, row["input"]), {})[row["mode"] if row["mode"] == "portable" else "k"] = row["ms"]
-    for (ref, _), ms in pairs.items():
-        if "portable" in ms and "k" in ms:
-            found.setdefault(ref.split("@")[0], []).append(ms["portable"] / ms["k"])
-    return found
+                table.setdefault(ref.split("@")[0], ("", []))[1].append(cell[0] / other[0])
+    return found | table
 
 
-def _survey_ratios(device: str) -> dict[str, list[float]]:
-    """`{model id: [portable ms / kernels ms, ...]}` over the inputs a survey device measured in both modes."""
-    pairs: dict[tuple[str, str], dict[str, float]] = {}
+def _survey(device: str) -> dict[str, tuple[str, list[float]]]:
+    """`_pairs` of a survey device's passing rows."""
     path = ROOT / "docs" / "data" / "speed" / f"{device}.jsonl"
-    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
-        row = json.loads(line)
-        if row.get("status") == "ok" and row.get("golden") != "fail" and row["mode"] in ("portable", *KERNEL_MODES):
-            ms = pairs.setdefault((row["ref"].split("@")[0], row["input"]), {})
-            mode = "portable" if row["mode"] == "portable" else "k"
-            ms[mode] = min(ms.get(mode, row["ms"]), row["ms"])
-    found: dict[str, list[float]] = {}
-    for (model_id, _), ms in pairs.items():
-        if "portable" in ms and "k" in ms:
-            found.setdefault(model_id, []).append(ms["portable"] / ms["k"])
-    return found
+    rows = map(json.loads, path.read_text(encoding="utf-8").splitlines() if path.is_file() else ())
+    return _pairs(row for row in rows if row.get("status") == "ok" and row.get("golden") != "fail")
+
+
+def _slow(pairs: dict[str, tuple[str, list[float]]]) -> list[str]:
+    return sorted(model_id for model_id, (_, ratios) in pairs.items() if statistics.median(ratios) < MIN_GAIN)
 
 
 def render() -> str:
-    reference = _ratios()
-    slow = sorted(ref for ref, r in reference.items() if statistics.median(r) < MIN_GAIN)
-    # on Windows a model the Windows survey measured is decided by those rows, every other one by the reference rows
-    windows = {**reference, **_survey_ratios(WINDOWS_DEVICE)}
-    slow_windows = sorted(ref for ref, r in windows.items() if statistics.median(r) < MIN_GAIN)
+    reference = _reference()
+    # on Windows its own survey decides, unless the reference card was measured later (newer kernels)
+    windows = {i: p for i, p in _survey(WINDOWS_DEVICE).items() if p[0] >= reference.get(i, p)[0]}
     data = {
         "min_gain": MIN_GAIN,
-        "portable": slow,
-        "windows": {"measured_on": WINDOWS_DEVICE, "portable": slow_windows},
+        "portable": _slow(reference),
+        "windows": {"measured_on": WINDOWS_DEVICE, "portable": _slow(reference | windows)},
     }
     return json.dumps(data, indent=1) + "\n"
 

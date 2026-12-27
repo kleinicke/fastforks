@@ -5,7 +5,7 @@ Upstream `EncoderReSplat.forward` + `forward_update` at eval (b = 1, all views a
 DepthSplat, with log-depth candidates) predicts every view's depth; DINOv2, CNN and cost-volume features at the latent
 resolution (`latent` x downsampled) feed a CNN regressor and a kNN point transformer with multi-view attention over
 the unprojected latent points, whose head predicts `gaussians_per_point` Gaussians per latent pixel (SH degree 3).
-`iters` recurrent steps then render the input views (`render.py`, upstream's gsplat call), compare ResNet-18
+`iters` recurrent steps then render the input views (`multiview/_render.py`, upstream's gsplat call), compare ResNet-18
 features and colours of render and input, and a second kNN point transformer updates every Gaussian.
 
 Images are resized to the network size (long side `long_side`, default the training size, both sides multiples of
@@ -17,15 +17,16 @@ rotation matrices (`D_l = B_l(R^T S) pinv(B_l(S))` on fixed directions `S`). Dep
 upstream's training bounds (`near`, `far`); the network is not scale invariant (scenes at RealEstate10K / DL3DV scale).
 
 fp16 and kernels: fp16 weights under autocast (upstream evaluates under bf16 autocast); Gaussian activations, the
-renderer and the refinement bookkeeping run in fp32. kernels adds the `fastbb` DINOv2 (flash attention,
-fp16-accumulate GEMMs), cuDNN fp16-accumulate convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
-`render.py` and the pooled torch kNN. portable_mlx (`mlx.py`) runs the whole network by hand in MLX
+renderer and the refinement bookkeeping run in fp32. kernels adds the fast DINOv2 (flash attention,
+fused GEMMs), fused convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
+`_render.py` and the pooled torch kNN. portable_mlx (`mlx.py`) runs the whole network by hand in MLX
 (`mlx_net.py`: the encoder, `net/mlx_refine.py`: the refinement with Metal kernels) on NumPy arrays, without torch.
 """
 
 from __future__ import annotations
 
 import functools
+import sys
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -34,26 +35,27 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.deferred_init import skipped_init
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import cudnn_hacc, depthsplat_corr, knn_attention, vit_gemm
+from fastforks._optimize.conv_ops import GELU, linear
+from fastforks.kernels import cudnn_hacc, knn_attention, vit_gemm
+from fastforks.multiview._render import ANTIALIASED, quaternion_matrix, render, sh_basis
 from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
     _chunked_cost_volume,
-    _fused_cost_volume,
+    fuse_network,
     normalized_intrinsics,
 )
 from fastforks.shared import mlx_wrap
-from fastforks.shared.depth_anything_v2 import use_fast_vit
+from fastforks.shared.bn_fold import fold_batchnorms
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .neighbours import compiled_neighbours, neighbours
 from .net.mv_unimatch import MultiViewUniMatch
 from .net.point_transformer import (
     CHUNK,
     MLP,
-    KNNAttention,
     MultViewLowresAttn,
     PlainPointTransformer,
     PointLinearWrapper,
@@ -61,8 +63,7 @@ from .net.point_transformer import (
     knn_query,
 )
 from .net.resnet import ResNetFeatureWarpper
-from .params import SH, Params, network_size
-from .render import render, sh_basis
+from .params import SH, SPREAD, Params, network_size
 
 if TYPE_CHECKING:
     import contextlib
@@ -92,18 +93,6 @@ def _feature_channels(p: Params) -> int:
     if p.latent == 8:
         return c + 128 + 64 + 96 + 128
     raise NotImplementedError(p.latent)
-
-
-def quaternion_matrix(q: torch.Tensor) -> torch.Tensor:
-    """Upstream `quaternion_to_matrix`: `(x, y, z, w)` quaternions `[..., 4]` -> rotations `[..., 3, 3]`."""
-    i, j, k, r = q.unbind(-1)
-    two_s = 2 / ((q * q).sum(-1) + 1e-8)
-    m = (
-        1 - two_s * (j * j + k * k), two_s * (i * j - k * r), two_s * (i * k + j * r),
-        two_s * (i * j + k * r), 1 - two_s * (i * i + k * k), two_s * (j * k - i * r),
-        two_s * (i * k - j * r), two_s * (j * k + i * r), 1 - two_s * (i * i + j * j),
-    )  # fmt: skip
-    return torch.stack(m, -1).unflatten(-1, (3, 3))
 
 
 def covariance(scales: torch.Tensor, rot: torch.Tensor, r_c2w: torch.Tensor) -> torch.Tensor:
@@ -182,13 +171,13 @@ class Net(nn.Module):
         self.register_buffer("std", std, persistent=False)
 
     def encode(  # noqa: C901, PLR0912, PLR0915 - upstream EncoderReSplat.forward in one piece
-        self, images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float
+        self, images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, bounds: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """Upstream `EncoderReSplat.forward`.
 
-        Images `[V, 3, h, w]` in `[0, 1]`, normalised intrinsics `[V, 3, 3]`, camera-to-world `[V, 4, 4]` -> depth
-        `[V, h, w]`, match probability `[V, 1, h', w']`, the initial Gaussians
-        (view-major, camera-frame `x y z w` rotations; fp32) and the condition features.
+        Images `[V, 3, h, w]` in `[0, 1]`, normalised intrinsics `[V, 3, 3]`, camera-to-world `[V, 4, 4]` and depth
+        bounds `[2]` -> depth `[V, h, w]`, match probability `[V, 1, h', w']`, the initial Gaussians (view-major,
+        camera-frame `x y z w` rotations; fp32) and the condition features.
         """
         p, (v, _, h, w), dev = self.p, images.shape, images.device
         nn_matrix = None
@@ -198,7 +187,7 @@ class Net(nn.Module):
                 xyz = xyz.cpu()
             dist = (xyz[:, :, None] - xyz[:, None]).norm(dim=-1)  # upstream torch.cdist (no ONNX conversion)
             nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1].to(c2w.device)
-        bounds = device_tensor((near, far), device=dev).view(2, 1, 1).expand(2, 1, v)
+        bounds = bounds.view(2, 1, 1).expand(2, 1, v)
         res = self.depth_predictor(
             images[None], attn_splits_list=[2], min_depth=1.0 / bounds[1], max_depth=1.0 / bounds[0],
             intrinsics=k[None], extrinsics=c2w[None], nn_matrix=nn_matrix,
@@ -227,9 +216,9 @@ class Net(nn.Module):
             cnn = [F.interpolate(c, size, mode="bilinear", align_corners=True) for c in cnn]
             if mv.shape[-2:] != size:
                 mv = F.interpolate(mv, size, mode="bilinear", align_corners=True)
-        features = torch.cat((mono, *cnn, mv), 1)
+        features = (mono, *cnn, mv)
+        x = images.to(mv.dtype)
         del mono, cnn, mv
-        x = images.to(features.dtype)
         if p.fixed_latent:
             if p.latent == 8:
                 x = F.interpolate(x, scale_factor=0.5, mode="area")
@@ -240,9 +229,9 @@ class Net(nn.Module):
         hl, wl = latent_depth.shape[-2:]
         lprob = F.interpolate(prob, (hl, wl), mode="nearest") if prob.shape[-2:] != (hl, wl) else prob
         out = self.gaussian_regressor(
-            torch.cat((x, latent_depth[0, :, None].to(x.dtype), lprob.to(x.dtype), features), 1)
+            torch.cat((x, latent_depth[0, :, None].to(x.dtype), lprob.to(x.dtype), *features), 1)
         )
-        out = torch.cat((out, x, features, lprob.to(x.dtype)), 1)
+        out = torch.cat((out, x, *features, lprob.to(x.dtype)), 1)
         tokens = self.proj(out.permute(0, 2, 3, 1).reshape(v * hl * wl, -1))
         del out, features, x, lprob
         origins, dirs = _rays(_pixels(hl, wl, dev)[None], k, c2w)
@@ -287,7 +276,7 @@ class Net(nn.Module):
         cov = covariance(g["scales"], rot, c2w[:, :3, :3].float()).flatten(0, 1)
         return self.render(
             g["means"].flatten(0, 1), cov, g["opacities"].flatten(), g["harmonics"].flatten(0, 1), c2w, k, *size, near,
-            far,
+            far, *ANTIALIASED,
         )  # fmt: skip
 
     def _features(self, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -309,7 +298,7 @@ class Net(nn.Module):
         state = self.update_proj(g.pop("condition"))
         if p.same_points and m in (4, 16):
             state = F.interpolate(state, scale_factor=round(m**0.5), mode="bilinear", align_corners=True)
-        state = state.permute(0, 2, 3, 1).reshape(-1, STATE_CHANNELS)
+        state = state.to(dt).permute(0, 2, 3, 1).reshape(-1, STATE_CHANNELS)  # autocast interpolates in float32
         hl, wl = h // p.latent, w // p.latent
         fh, fw = (hl * round(m**0.5), wl * round(m**0.5)) if p.same_points and m in (4, 16) else (hl, wl)
         cur = {name: g.pop(name) for name in ("means", "scales", "rotations", "opacities", "harmonics")}
@@ -363,7 +352,7 @@ class Net(nn.Module):
         self, images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float, steps: int
     ) -> tuple[torch.Tensor, torch.Tensor, dict[str, torch.Tensor]]:
         """Depth `[V, h, w]`, match probability `[V, 1, h', w']` and the Gaussians (view-major `[V, n, ...]`)."""
-        g = self.encode(images, k, c2w, near, far)
+        g = self.encode(images, k, c2w, device_tensor((near, far), device=images.device))
         if steps:
             out = self.refine(g, images, k, c2w, near, far, steps)
         else:
@@ -431,6 +420,7 @@ class _Common(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
+    antialiased = True
     per_view = True
     min_views = 2
     batch = None
@@ -466,23 +456,27 @@ class _Common(Runner):
         # on MPS (no float64) composed on the host: its rounding moves camera centres and flips near-equal neighbours
         host = cam_to_world.cpu().double() if c2w.device.type == "mps" else c2w
         net_c2w = (invert(host[n // 2])[None] @ host).float().to(c2w.device)  # upstream pose_align_middle_view
-        near, far = (p.near, p.far) if depth_range is None else (float(depth_range[0]), float(depth_range[1]))
+        # the network is not scale invariant: cameras in millimetres gave wrong depth
+        spread = net_c2w[:, :3, 3].norm(dim=-1).max()
+        s = torch.where(spread > 0, SPREAD / spread, 1.0)
+        net_c2w[:, :3, 3] *= s
+        near, far = (p.near, p.far) if depth_range is None else (depth_range.float() * s).tolist()
         depth, prob, g = self.network(x, k, net_c2w, near, far, p.iters)
 
         def up(t: torch.Tensor) -> torch.Tensor:
             return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
 
         rm, tm = mid[:3, :3], mid[:3, 3]
-        means = (f64(g["means"]) @ rm.T + tm).float()
+        means = (f64(g["means"]) / s @ rm.T + tm).float()
         rot = g["rotations"] / (g["rotations"].norm(dim=-1, keepdim=True) + 1e-8)  # x y z w, camera frame
         q = quaternion_product(matrix_quaternion(c2w[:, :3, :3])[:, None], f64(rot.roll(1, -1)))
         q = (q * torch.where(q[..., :1] < 0, -1.0, 1.0)).float()
         harmonics = g["harmonics"] @ sh_rotation(rm).float()
         return {
-            "depth": up(depth[:, None]),
+            "depth": up(depth[:, None]) / s,
             "confidence": up(prob),
             "gaussians/means": means.reshape(-1, 3),
-            "gaussians/scales": g["scales"].reshape(-1, 3),
+            "gaussians/scales": g["scales"].reshape(-1, 3) / s,
             "gaussians/rotations": q.reshape(-1, 4),
             "gaussians/harmonics": harmonics.reshape(-1, 3, SH),
             "gaussians/opacities": g["opacities"].reshape(-1),
@@ -549,74 +543,78 @@ class Portable(_Base):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-def _indexed_attention(m: KNNAttention, pxo: tuple, knn_idx: torch.Tensor) -> torch.Tensor:
-    """Attend at the exact indices chosen by the point block's shared kNN query."""
-    _, x, _ = pxo
-    return m.proj(knn_attention.attention(m.qkv(x), knn_idx))
-
-
 def _point_block(m: TransformerBlock, pxo: tuple, knn_idx: torch.Tensor) -> torch.Tensor:
     """Bound LayerNorm's FP32 working set before projecting all neighbours' QKV."""
-    p, x, o = pxo
+    _, x, _ = pxo
     if x.shape[0] > CHUNK and x.dtype == torch.float16:
         projection = m.attn.qkv
         qkv = x.new_empty((x.shape[0], projection.out_features))
         for part, out in zip(x.split(CHUNK), qkv.split(CHUNK), strict=True):
-            torch.mm(m.norm1(part).half(), projection.weight.t(), out=out)
-        neighbours = knn_attention.attention(qkv, knn_idx)
-        del qkv
-        x = x + m.attn.proj(neighbours)
-        del neighbours
+            linear(m.norm1(part).half(), projection.weight, out=out)
     else:
-        x = x + m.attn((p, m.norm1(x), o), knn_idx=knn_idx)
-    # Tile the normalization and both projections together so the expanded features
-    # are consumed while hot. The separate residual preserves the fc2 output rounding.
+        qkv = m.attn.qkv(m.norm1(x))
+    neighbours = knn_attention.attention(qkv, knn_idx)
+    del qkv
+    proj, fc1, fc2 = m.attn.proj, m.mlp.fc1, m.mlp.fc2
     gemm = vit_gemm.load(x.device)
-    fc1, fc2 = m.mlp.fc1, m.mlp.fc2
+    x = gemm.gemm(neighbours, proj.weight, proj.bias, res=x)
+    del neighbours
+    # Tile the normalization and both projections together so the expanded features
+    # are consumed while hot.
     for part in x.split(_POINT_TILE):
         hidden = gemm.gemm(m.norm2(part).half(), fc1.weight, fc1.bias, gelu=True)
-        part.add_(gemm.gemm(hidden, fc2.weight, fc2.bias))
+        gemm.gemm(hidden, fc2.weight, fc2.bias, res=part, out=part)
         del hidden
     return x
 
 
+def _tiled_head(m: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """`m(x)` of Linears with a GELU between each two, in tiles of rows."""
+    *hidden, last = (layer for layer in m if isinstance(layer, nn.Linear))
+    y = x.new_empty(len(x), last.out_features)
+    for part, out in zip(x.split(_POINT_TILE), y.split(_POINT_TILE), strict=True):
+        t = part
+        for layer in hidden:
+            t = linear(t, layer.weight, layer.bias, act=GELU)
+        linear(t, last.weight, last.bias, out=out)
+    return y
+
+
+def _add_conv(m: MultViewLowresAttn, x: torch.Tensor, residual: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.module_conv(m.conv, x, res=residual)
+
+
 class Kernels(_Base):
-    """fp16: `fastbb` DINOv2, cuDNN fp16-accumulate convs, `gsraster`'s CUDA rasteriser (refinement renders) and kNN."""
+    """fp16: fast DINOv2, fused convs, `gsraster`'s CUDA rasteriser (refinement renders) and kNN."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import gsraster  # noqa: PLC0415 - kernels only
 
-        fastbb.load(ctx.device)
-        cudnn_hacc.load(ctx.device)
         mod = gsraster.load(ctx.device)
         self.net.render = functools.partial(gsraster.render, mod)
         for m in self.net.modules():
-            if isinstance(m, KNNAttention):
-                override(m, _indexed_attention)
+            if isinstance(m, MultViewLowresAttn):
+                override(m, _add_conv, "add_conv")
             if isinstance(m, TransformerBlock):
                 override(m, _point_block)
             if isinstance(m, PlainPointTransformer):
                 m.knn = functools.partial(gsraster.knn, mod)  # ty: ignore[invalid-assignment]
+        override(self.net.gaussian_head, _tiled_head)
+        override(self.net.update_head, _tiled_head)
         vit_gemm.load(ctx.device)
         knn_attention.load(ctx.device)
-        depthsplat_corr.load(ctx.device)
-        override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
-        use_fast_vit(self.net.depth_predictor.pretrained)
-        if cudnn_hacc.route_convs(self.net) == 0:
+        fuse_network(self.net, ctx.device)
+        for layer in (self.net.update_feature.layer1, self.net.update_feature.layer2):
+            fold_batchnorms(layer)
+            for block in layer:
+                override(block, cudnn_hacc.resnet_block)
+        if cudnn_hacc.route_convs(self.net.modules()) == 0:
             msg = "ReSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
-
-    def forward(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor,
-        cam_to_world: torch.Tensor,
-        depth_range: torch.Tensor | None = None,
-    ) -> dict[str, torch.Tensor]:
-        """`_Base.forward` with fp16-accumulate GEMMs."""
-        with fp16_accumulate():
-            return super().forward(images, intrinsics, cam_to_world, depth_range)
+        # the renders of the refinement read their number of tile intersections back: no graph can hold them
+        self.graphs = SmallShapeGraphs(self.net.encode, pixels=sys.maxsize, capture_after=cudnn_hacc.capture_after())
+        self.net.encode = self.graphs  # ty: ignore[invalid-assignment]
 
 
 _MlxEncode = mlx_wrap.port(Portable, attrs=(), methods=("net.encode",))

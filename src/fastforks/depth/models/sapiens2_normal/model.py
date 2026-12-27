@@ -26,6 +26,7 @@ from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.depth.models.sapiens2_normal.net import EXTRA_TOKENS, IN_EPS, RMS_EPS, Sapiens2, rope_tables
 from fastforks.depth.models.sapiens2_normal.params import _CAMERA, LEVELS, NORM_EPS, PATCH, Params, fit
+from fastforks.kernels import dat_interaction
 from fastforks.kernels.sapiens2_ops import FastBlocks
 from fastforks.shared.sapiens import SapiensStage, features
 
@@ -59,20 +60,12 @@ def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     return F.silu(torch.addcmul(b, x, a.to(x.dtype), out=x), inplace=True)
 
 
-def _shuffle_cl(y: torch.Tensor, bias: torch.Tensor | None = None) -> torch.Tensor:
-    """PixelShuffle(2) directly into channels-last storage, optionally adding the convolution bias."""
+def _shuffle_cl(y: torch.Tensor) -> torch.Tensor:
+    """PixelShuffle(2) directly into channels-last storage."""
     b, c4, h, w = y.shape
     c = c4 // 4
     src = y.permute(0, 2, 3, 1).reshape(b, h, w, c, 2, 2)
-    if bias is None:
-        out = src.permute(0, 1, 4, 2, 5, 3).reshape(b, 2 * h, 2 * w, c)
-    else:
-        # Keep the four phases next to their channel in the source. Store each biased
-        # value at its final pixel instead of making a separate pass over the map.
-        out = y.new_empty((b, 2 * h, 2 * w, c))
-        dst = out.view(b, h, 2, w, 2, c).permute(0, 1, 3, 5, 2, 4)
-        torch.add(src, bias.view(c, 2, 2), out=dst)
-    return out.permute(0, 3, 1, 2)
+    return src.permute(0, 1, 4, 2, 5, 3).reshape(b, 2 * h, 2 * w, c).permute(0, 3, 1, 2)
 
 
 def finish(n: torch.Tensor, box: tuple[int, int, int, int], size: tuple[int, ...]) -> torch.Tensor:
@@ -87,7 +80,6 @@ def finish(n: torch.Tensor, box: tuple[int, int, int, int], size: tuple[int, ...
 class Portable(SapiensStage, Runner):
     """Plain PyTorch (friendly): SDPA attention, float32, or fp16 / bf16 on CUDA."""
 
-    _shuffle_bias = False
     batch = None
     dtypes = ("float32", "float16", "bfloat16")
     Params = Params
@@ -123,15 +115,18 @@ class Portable(SapiensStage, Runner):
         """A decoder 3 x 3 convolution."""
         return F.conv2d(x, w, bias, padding=1)
 
+    def _shuffle(self, x: torch.Tensor) -> torch.Tensor:
+        """The decoder's `PixelShuffle(2)`."""
+        return _shuffle_cl(x)
+
     def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> raw normals at the input size (compute dtype, NCHW)."""
         f = features(self.net.backbone, x.to(self.dtype), self._block)
         f = self._norm_act(self._conv(f, *self.input_conv))
         for w, bias in self.ups:
             # Release the previous map (up to 96 MiB per image) before allocating the shuffled one.
-            f = self._conv(f, w, None if self._shuffle_bias else bias)
-            f = _shuffle_cl(f, bias if self._shuffle_bias else None)
-            f = self._norm_act(f)
+            f = self._conv(f, w, bias)
+            f = self._norm_act(self._shuffle(f))
         for w, bias in self.convs:
             f = self._norm_act(self._conv(f, w, bias))
         return F.conv2d(f, *self.out)
@@ -157,7 +152,7 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
         self._flash_probe = self.fast.flash
-        self._shuffle_bias = self.fast.hacc  # cuDNN half accumulation adds bias in a separate pass
+        dat_interaction.load(ctx.device)
 
     def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
         return self.fast.block(layer, t)
@@ -167,6 +162,9 @@ class Kernels(Portable):
 
     def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
         return self.fast.conv(x, w, bias, 1)
+
+    def _shuffle(self, x: torch.Tensor) -> torch.Tensor:
+        return dat_interaction.pixel_shuffle(x, 2)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

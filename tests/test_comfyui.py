@@ -23,6 +23,8 @@ import pytest
 import torch
 from PIL import Image
 
+from fastforks.pose.faces import _TEMPLATES
+
 PACK = Path(__file__).resolve().parents[1] / "integrations" / "comfyui"
 COMMERCIAL_PACK = PACK.parent / "comfyui-commercial"
 
@@ -181,9 +183,14 @@ def test_masks(pack: Any) -> None:
     mask = c.to_mask([torch.ones(4, 6, dtype=torch.bool), torch.full((4, 6), 0.25)])
     assert mask.shape == (2, 4, 6)
     assert mask.dtype == torch.float32
-    rgba = c.with_alpha(torch.rand(2, 4, 6, 3), mask)
+    photo = torch.rand(2, 4, 6, 3)
+    mask[1, 0] = 0
+    rgba = c.cut_out(photo, mask, torch.device("cpu"))
     assert rgba.shape == (2, 4, 6, 4)
     assert torch.equal(rgba[..., 3], mask)
+    torch.testing.assert_close(rgba[0, ..., :3], photo[0])  # opaque: the photo's colours
+    assert torch.equal(rgba[1, 0, :, :3], photo[1, 0])  # fully transparent: unchanged
+    assert not torch.allclose(rgba[1, 1:, :, :3], photo[1, 1:])  # half transparent: the background's share is out
     assert torch.equal(c.from_mask(mask, 5, torch.device("cpu")), mask[1])
     assert torch.equal(c.from_mask(mask[0], 1, torch.device("cpu")), mask[0])
     boxes = c.union_mask(None, torch.tensor([[1.0, 0.0, 3.0, 2.0]]), (4, 6))
@@ -220,6 +227,24 @@ def test_depth_and_normals(pack: Any) -> None:
     assert torch.allclose(c.normals_image(up)[:, 0, 0], torch.tensor([0.5, 1.0, 0.5]))
 
 
+def test_depth_of_a_clip_is_scaled_as_a_whole(pack: Any) -> None:
+    """Frame by frame (the clip can fill the GPU), but the same picture as `depth_image` of the whole clip."""
+    c = pack.convert
+    clip = torch.rand(4, 5, 7) * 9 - 1
+    clip[2] = float("nan")  # a frame without a valid pixel
+    for given, kind in (
+        ({"depth": clip}, None),
+        ({"depth": clip}, "affine_invariant"),
+        ({"inverse_depth": clip}, None),
+    ):
+        d, inv = given.get("depth"), given.get("inverse_depth")
+        out = c.depth_clip(d, inv, kind=kind)
+        assert out.shape == (4, 5, 7, 3)
+        assert torch.equal(out.permute(3, 0, 1, 2), c.depth_image(d, inv, kind=kind))
+    with pytest.raises(ValueError, match="no depth"):
+        c.depth_clip(None, None)
+
+
 def test_stereo_scale_ignores_outliers(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Stereo: a few huge disparities saturate instead of squashing the rest dark; Depth keeps min / max."""
     disp = torch.linspace(10.0, 20.0, 1000).reshape(20, 50)
@@ -243,8 +268,9 @@ def test_stereo_scale_ignores_outliers(pack: Any, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Pair())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])  # no comfy.utils progress bar
     img = torch.rand(1, 20, 50, 3)
-    (out,) = nodes.Stereo().run(left=img, right=img, model="m", backend="auto", dtype="auto")
+    out, raw = nodes.Stereo().run(left=img, right=img, model="m", backend="auto", dtype="auto")
     assert torch.equal(out[0, ..., 0], robust[0])
+    assert torch.equal(raw[0, ..., 2], disp.float())  # pixels, not scaled or clamped
 
 
 def test_normals_node_turns_on_moges_normal_head(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,13 +307,17 @@ def test_batch_size_gives_the_per_image_outputs(pack: Any, monkeypatch: pytest.M
 
         def __call__(self, x: torch.Tensor) -> types.SimpleNamespace:
             shapes.append(tuple(x.shape))
-            inv = x.sum(-3)  # [H, W] or [B, H, W]
+            inv = 10 * x.sum(-3)  # [H, W] or [B, H, W]
             return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
     img = torch.rand(5, 4, 6, 3)
-    outs = [nodes.Depth().run(image=img, model="m", backend="auto", dtype="auto", batch_size=b)[0] for b in (1, 2, 5)]
+    runs = [nodes.Depth().run(image=img, model="m", backend="auto", dtype="auto", batch_size=b) for b in (1, 2, 5)]
+    outs = [r[0] for r in runs]
+    for _, raw in runs:  # the model's values, not scaled or clamped
+        assert raw.dtype == torch.float32
+        assert torch.allclose(raw, (10 * img.sum(-1))[..., None].expand(-1, -1, -1, 3))
     assert shapes == [(3, 4, 6)] * 5 + [(2, 3, 4, 6), (2, 3, 4, 6), (1, 3, 4, 6), (5, 3, 4, 6)]
     assert torch.equal(outs[0], outs[1])
     assert torch.equal(outs[0], outs[2])
@@ -334,6 +364,7 @@ def test_pose_batch_size_passes_each_images_boxes(pack: Any, monkeypatch: pytest
     class Result:
         keypoints = torch.tensor([[[1.0, 1.0], [2.0, 2.0]]])
         keypoint_scores = torch.tensor([[0.9, 0.8]])
+        keypoint_names = ("a", "b")
         skeleton = ((0, 1),)
 
         def to_list(self) -> list[dict[str, Any]]:
@@ -374,7 +405,7 @@ def test_pair_nodes_batch_size_matches_one_pair_at_a_time(pack: Any, monkeypatch
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
-    frames = torch.rand(5, 4, 6, 3)
+    frames = torch.rand(4, 6, 3) * 0.9 + 0.02 * torch.arange(5.0).view(5, 1, 1, 1)  # one scene
     kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto"}
     one, three = (nodes.Interpolate().run(**kw, multiplier=3, batch_size=b)[0] for b in (1, 3))
     assert one.shape == (13, 4, 6, 3)
@@ -413,7 +444,7 @@ def test_interpolate_reuses_each_pair(pack: Any, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
-    frames = torch.rand(5, 4, 6, 3)
+    frames = torch.rand(4, 6, 3) * 0.9 + 0.02 * torch.arange(5.0).view(5, 1, 1, 1)  # one scene
     kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto", "batch_size": batch_size}
     node = nodes.Interpolate()
     out = node.run(**kw, multiplier=4)[0]
@@ -423,6 +454,73 @@ def test_interpolate_reuses_each_pair(pack: Any, monkeypatch: pytest.MonkeyPatch
     assert torch.equal(out, node.run(**kw, multiplier=4, reuse_features=False)[0])
     node.run(**kw, multiplier=2)
     assert not calls
+
+
+def test_interpolate_repeats_the_frame_before_a_cut(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No mixture of two scenes: only the pair at the seam is replaced, in a batch and one pair at a time."""
+    nodes = pack.nodes
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, a: torch.Tensor, b: torch.Tensor, timestep: float) -> Any:
+            return SimpleNamespace(frame=a.lerp(b, timestep))
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    gen = torch.Generator().manual_seed(0)
+    first, second = (torch.rand(48, 64, 3, generator=gen) * high for high in (1.0, 0.5))
+    frames = torch.stack((first, first * 0.95, second, second * 0.95))
+    kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto", "multiplier": 2}
+    for batch_size in (1, 3):
+        (out,) = nodes.Interpolate().run(**kw, batch_size=batch_size)
+        torch.testing.assert_close(out[1], first * 0.975)
+        assert torch.equal(out[3], frames[1])
+        torch.testing.assert_close(out[5], second * 0.975)
+
+
+def test_nodes_let_go_of_each_calls_results(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A clip needs the memory of one model call, not of all its results: they are copied out inside the loop."""
+    nodes = pack.nodes
+    made: list[weakref.ref[torch.Tensor]] = []
+    alive: list[int] = []
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, a: torch.Tensor, b: torch.Tensor | None = None, **_: Any) -> Any:
+            alive.append(sum(ref() is not None for ref in made))
+            frame = a + (0 if b is None else b)
+            made.append(weakref.ref(frame))
+            return SimpleNamespace(
+                frame=frame, image=frame, inverse_depth=frame[0], depth=None, kind="", flow=frame[:2]
+            )
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    x, kw = torch.rand(6, 4, 6, 3), {"model": "m", "backend": "auto", "dtype": "auto"}
+    nodes.Interpolate().run(frames=x, **kw, multiplier=4, batch_size=1, reuse_features=False)
+    nodes.Flow().run(frames=x, **kw, batch_size=1)
+    nodes.Upscale().run(image=x, **kw, tile=0)
+    nodes.Depth().run(image=x, **kw)
+    assert len(alive) == 5 * 3 + 5 + 6 + 6
+    assert max(alive) <= 1
+
+
+@pytest.mark.gpu
+def test_batch_of_cuda_maps(pack: Any) -> None:
+    """`Batch` fills its slots in order from the GPU (pinned copies in flight) as from the CPU."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    c = pack.convert
+    maps = torch.rand(5, 3, 64, 48) * 3 - 1
+    assert torch.equal(c.to_image(list(maps.cuda())), c.to_image(list(maps)))
+    masks = maps[:, 0] > 0
+    assert torch.equal(c.to_mask(list(masks.cuda())), masks.float())
+    flows = c.Batch(5, clamp=False)
+    for m in maps[:, :2].cuda():
+        flows.add(m)
+    assert torch.equal(flows.result(), maps[:, :2].permute(0, 2, 3, 1))
 
 
 def test_remove_background_batch_size(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -468,7 +566,7 @@ def test_stereo_batch_size(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
     left, right = torch.rand(3, 4, 6, 3), torch.rand(3, 4, 6, 3)
     kw = {"left": left, "right": right, "model": "m", "backend": "auto", "dtype": "auto"}
-    (one,), (two,) = (nodes.Stereo().run(**kw, batch_size=b) for b in (1, 2))
+    one, two = (torch.stack(nodes.Stereo().run(**kw, batch_size=b)) for b in (1, 2))
     assert calls == [(3, 4, 6)] * 3 + [(2, 3, 4, 6), (1, 3, 4, 6)]
     torch.testing.assert_close(two, one)
 
@@ -478,14 +576,14 @@ def test_errors_name_the_backend_input(pack: Any) -> None:
     import fastforks  # noqa: PLC0415
 
     nodes = pack.nodes
-    err = fastforks.KernelUnavailableError("cutlass_conv", "no binary", model="psmnet")
+    err = fastforks.KernelUnavailableError("gru_conv", "no binary", model="psmnet")
     with pytest.raises(fastforks.KernelUnavailableError) as info, nodes.node_errors():
         raise err
     assert str(info.value) == (
-        "psmnet (backend='kernels'): kernel library 'cutlass_conv' unavailable: no binary; use backend='auto' to fall"
+        "psmnet (backend='kernels'): kernel library 'gru_conv' unavailable: no binary; use backend='auto' to fall"
         " back to portable"
     )
-    assert info.value.library == "cutlass_conv"
+    assert info.value.library == "gru_conv"
     assert nodes.backend_words("padding_mode='zeros', mode='portable'") == "padding_mode='zeros', backend='portable'"
     assert nodes.backend_words("or device='mlx' (its Apple MLX port)") == "or backend='mlx' (its Apple MLX port)"
     msg = "mode='x'"
@@ -529,6 +627,10 @@ def test_licence_errors_in_each_pack(pack: Any) -> None:
         text = nodes.node_words(dep, str(dep), commercial_only=commercial_only)
         assert '`python_embeded\\python.exe -m pip install -U "fastforks-core[timm]"`' in text
         assert "non-commercial" not in text  # a permissive extra: no licence words
+
+    # with the `fastforks` metapackage installed the library names its extras; the nodes always name the core's
+    old = fastforks.MissingDependencyError("x needs timm, which is not installed: pip install 'fastforks[timm]'")
+    assert '`python_embeded\\python.exe -m pip install "fastforks-core[timm]"`' in nodes.node_words(old, str(old))
 
     only = fastforks.LicenceError("x: commercial use is 'no', and FASTFORKS_COMMERCIAL_ONLY=1 refuses models")
     assert nodes.node_words(only, str(only)) == str(only)  # the user's own commercial-only switch: nothing to add
@@ -793,6 +895,8 @@ def test_pack_metadata() -> None:
     """Both packs: registry metadata, their own requirements, no env-var or .bat instructions; the licence notice."""
     import tomllib  # noqa: PLC0415
 
+    import build_dists  # noqa: PLC0415 - tools/
+
     meta = {d.name: tomllib.loads((d / "pyproject.toml").read_text(encoding="utf-8")) for d in (PACK, COMMERCIAL_PACK)}
     assert {d: m["project"]["name"] for d, m in meta.items()} == {
         "comfyui": "fastforks",
@@ -813,17 +917,25 @@ def test_pack_metadata() -> None:
     # the packs call API of this version (`registry.allow_noncommercial`, `device="mlx"`): no older core satisfies;
     # MLX (the `mlx` backends, and what `auto` picks on a Mac) as fastforks-core's `mlx` extra asks for it
     deps = meta["comfyui"]["project"]["dependencies"]
-    assert [deps[0], deps[-1]] == [f"fastforks>={core}", mlx]
+    assert [deps[0], deps[-1]] == [f"fastforks-core[nc,timm,torchvision]>={core}", mlx]
     # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only), the Volume node (nibabel) and
-    # Scan codes (tapirscan: no Windows arm64 wheel)
+    # Scan codes (tapirscan)
     extra = deps[1:-1]
     assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel", "tapirscan"]
     assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]
     assert meta["comfyui-commercial"]["project"]["dependencies"] == [
-        f"fastforks-core[timm,transformers]>={core}",
+        f"fastforks-core[timm,torchvision]>={core}",
         *extra,
         mlx,
     ]
+    # also not through fastforks-nc: no onnxruntime (the CPU package overwrites the onnxruntime-gpu of other packs) and
+    # no transformers (>= 5.19 upgrades it under the packs that run with an older one)
+    extras = dict(project["optional-dependencies"])
+    dists = tomllib.loads((PACK.parents[1] / "dists.toml").read_text(encoding="utf-8"))
+    extras["nc"] = build_dists.library_requirements(dists["fastforks-nc"], extras)
+    for m in meta.values():
+        picked = m["project"]["dependencies"][0].split("[")[1].split("]")[0].split(",")
+        assert not [r for e in picked for r in extras[e] if r.startswith(("onnx", "transformers"))]
     assert {m["project"]["version"] for m in meta.values()} == {core}
     assert meta["comfyui-commercial"]["tool"]["comfy"]["DisplayName"].endswith("(commercial use)")
     assert meta["comfyui-commercial"]["tool"]["comfy"]["includes"] == ["fastforks_comfyui", "example_workflows"]
@@ -892,10 +1004,48 @@ def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytes
                 assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
 
 
+def test_default_models_need_only_what_the_packs_install(pack: Any) -> None:
+    """A node works right after the install; the exceptions have no model of their kind without transformers."""
+    only = {("Parse", "model"), ("TextQuery", "model"), ("VisionLanguage", "model"), ("RemoveObjects", "detector")}
+    needy = set()
+    for key, node, _ in pack.nodes._NODES:
+        for name, dropdown in node.dropdowns().items():
+            for mid in filter(None, (dropdown.DEFAULT, dropdown.COMMERCIAL_DEFAULT)):
+                if not set(pack.nodes.fastforks.model_card(mid).extras) <= {"timm", "torchvision"}:
+                    needy.add((key, name))
+    assert needy == only
+
+
+def test_a_model_without_its_library_says_how_to_install_it(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An older transformers (ComfyUI installs its own): the check before the run and the tooltip name the command."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    nodes = pack.nodes
+    old = "transformers>=5.19,<6, found 4.57.1"
+    monkeypatch.setattr(registry, "_problem", lambda lib: old if lib == "transformers" else None)
+    command = '`python_embeded\\python.exe -m pip install -U "fastforks-core[transformers]"`'
+    why = str(nodes.Detect.VALIDATE_INPUTS("lw-detr-small-coco"))
+    assert why.startswith(f"lw-detr-small-coco needs {old}: ")
+    assert command in why
+    assert nodes.Detect.VALIDATE_INPUTS(nodes.Detect.DEFAULT) is True
+    tip = nodes._model_input.__wrapped__(nodes.Detect)[1]["tooltip"]
+    assert "lw-detr-small-coco" in tip.split("Not runnable yet: ")[1]
+    assert command in tip
+    assert "Not runnable yet" not in nodes._model_input.__wrapped__(nodes.Depth)[1]["tooltip"]
+
+    full = pack.NODE_CLASS_MAPPINGS
+    assert command in str(full["FastforksTrackObjects"].VALIDATE_INPUTS(detector="grounding-dino-tiny"))
+    assert full["FastforksTrackObjects"].VALIDATE_INPUTS(detector="dfine-l-coco") is True
+    remove = full["FastforksRemoveObjects"]  # its detector runs only for a text prompt
+    assert command in str(remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text="person"))
+    assert remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text=" ") is True
+
+
 def test_tagged_and_plain_values_validate(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """A saved value validates in every dropdown with its licence tag, without it, or with another tag."""
     monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)
     nodes = pack.nodes
+    monkeypatch.setattr(nodes, "library_error", lambda _: "")  # also without transformers installed
     for commercial_only in (False, True):
         for key, node in nodes.mappings(commercial_only=commercial_only)[0].items():
             for name, dropdown in node.dropdowns().items():
@@ -957,6 +1107,61 @@ def test_draw_pose(pack: Any) -> None:
     assert out.shape == (3, 16, 16)
     assert out[0, 2, 7] == 1  # limb 0 is red
     assert out[:, 12, 7].sum() == 0  # keypoint 2 scores 0
+
+
+@pytest.mark.parametrize("label_set", ["coco-keypoints-17", "coco-wholebody-133", "halpe-26", "ap10k-17"])
+def test_pose_style(pack: Any, monkeypatch: pytest.MonkeyPatch, label_set: str) -> None:
+    """`openpose` (the default) is controlnet_aux's picture for models with the COCO body, `skeleton` ours; animals
+    get ours either way. The keypoints JSON does not depend on it."""
+    from fastforks._core import labels  # noqa: PLC0415
+    from fastforks.compat import controlnet_aux  # noqa: PLC0415
+    from fastforks.pose import PoseResult  # noqa: PLC0415
+
+    nodes, names = pack.nodes, labels.label_set(label_set)
+    k = len(names)
+    r = PoseResult(
+        boxes=torch.tensor([[0.0, 0.0, 160.0, 120.0]]),
+        scores=torch.ones(1),
+        keypoints=torch.rand(1, k, 2, generator=torch.manual_seed(0)) * torch.tensor([160.0, 120.0]),
+        keypoint_scores=torch.linspace(1.0, 0.0, k)[None],
+        keypoint_names=names,
+        skeleton=((5, 6), (5, 7), (0, 16)),
+        model="m",
+        backend=None,
+    )
+
+    class Model:
+        device = torch.device("cpu")
+        needs_boxes = False
+
+        def __call__(self, _x: torch.Tensor, *, boxes: Any) -> Any:
+            assert boxes is None
+            return r
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    kw = {"image": torch.rand(1, 120, 160, 3), "model": "m", "backend": "auto", "dtype": "auto"}
+    kw |= {"keypoint_threshold": 0.3, "line_width": 2}
+    (default, keypoints), (skeleton, same) = nodes.Pose().run(**kw), nodes.Pose().run(**kw, style="skeleton")
+    assert keypoints == same
+    ours = pack.convert.draw_pose(r.keypoints, r.keypoint_scores, r.skeleton, (120, 160), threshold=0.3, width=2)
+    assert torch.equal(skeleton[0], ours.permute(1, 2, 0))
+    if label_set == "ap10k-17":
+        assert torch.equal(default, skeleton)
+        return
+    whole = k == 133
+    xy, c = r.keypoints.numpy(), r.keypoint_scores.numpy()
+    want = controlnet_aux._draw_pose(xy, c, (120, 160), body=True, hands=whole, face=whole, thr=0.3)
+    assert torch.equal((default[0] * 255).round().byte(), torch.from_numpy(want.copy()))
+    assert not torch.equal(default, skeleton)
+    over = nodes.Pose().run(**kw, style="overlay")[0]
+    drawn = skeleton.amax(-1) > 0
+    assert torch.equal(over[drawn], skeleton[drawn])
+    torch.testing.assert_close(over[~drawn], kw["image"][~drawn], atol=1 / 255, rtol=0)
+    for node in (nodes.Pose, pack.NODE_CLASS_MAPPINGS["FastforksTrackPoses"]):
+        optional = node.INPUT_TYPES()["optional"]
+        assert list(optional)[-1] == "style"  # last: the widget values of saved workflows keep their places
+        assert optional["style"][1]["default"] == "openpose"
 
 
 def test_labels_and_unload_hook(pack: Any) -> None:
@@ -1085,7 +1290,7 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setitem(sys.modules, "mlx.core", SimpleNamespace(clear_cache=lambda: cleared.append("mlx")))
     monkeypatch.setattr(nodes.fastforks, "load", fake_load)
-    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda *_: 2**20)
     monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"), raising=False)
     monkeypatch.setattr(mm, "free_memory", lambda need, *_, **__: asked.append(need) or [])
     ids = ["depth-anything-v2-s", "birefnet-lite", "sam2.1-hiera-small", "rife-4.26", "realesr-general-x4v3"]
@@ -1093,7 +1298,8 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
         for mid in ids:
             nodes.load(mid, "auto", "auto")
     assert loads == ids  # each loaded once
-    assert asked == [2 * 2**20 + 2**30] * len(ids)  # room asked before each load, never on a cache hit
+    room = 3 * 2**29  # for the activations, also when the model is cached
+    assert asked == [int(1.2 * 2**20) + room] * len(ids) + [room] * (2 * len(ids))
     assert not cleared
     assert not released
     monkeypatch.setattr(nodes, "_MAX_CACHED", 2)
@@ -1101,6 +1307,26 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
     assert [k[0] for k in nodes._cache] == ["realesr-general-x4v3", "rtdetrv2-r18"]  # oldest dropped first
     assert released == ids[:-1]
     assert cleared == ["mlx"] * (len(ids) - 1)
+
+
+def test_edges_take_a_resolution_and_the_mlsd_thresholds(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    nodes, seen = pack.nodes, []
+
+    def fake_load(mid: str, _backend: str, _dtype: str, options: Any = None) -> Any:
+        seen.append((mid, options))
+        return lambda _x: types.SimpleNamespace(edges=torch.zeros(8, 8))
+
+    monkeypatch.setattr(nodes, "load", fake_load)
+    monkeypatch.setattr(nodes, "each_result", lambda image, m, _n, fn: [fn(m(x), None) for x in image])
+    kw = {"image": torch.zeros(1, 8, 8, 3), "backend": "auto", "dtype": "auto"}
+    nodes.Edges().run(model="lineart", **kw)
+    nodes.Edges().run(model="lineart", resolution=1024, **kw)
+    nodes.Edges().run(model="mlsd", resolution=8, mlsd_length=20.0, **kw)
+    assert seen == [
+        ("lineart", {}),
+        ("lineart", {"short_side": 1024}),
+        ("mlsd", {"short_side": 64, "thr_v": 0.1, "thr_d": 20.0}),
+    ]
 
 
 def test_backend_dropdown_is_the_same_four_entries_everywhere(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1127,7 +1353,7 @@ def test_backend_dropdown_is_the_same_four_entries_everywhere(pack: Any, monkeyp
     mps = torch.device("mps")
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setattr(nodes.fastforks, "load", fake_load)
-    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda *_: 2**20)
     monkeypatch.setattr(mm, "get_torch_device", lambda: mps, raising=False)
     monkeypatch.setattr(mm, "free_memory", lambda *_, **__: [], raising=False)
     for entry in ("auto", "portable", "kernels", "mlx", "mlx portable"):
@@ -1167,7 +1393,7 @@ def test_kernels_backend_reaches_the_mlx_kernels_only_on_a_mac(
 
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setattr(nodes.fastforks, "load", fake_load)
-    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda *_: 2**20)
     monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device(device), raising=False)
     monkeypatch.setattr(mm, "free_memory", lambda *_, **__: [], raising=False)
     if runs_on:
@@ -1364,7 +1590,7 @@ def test_node_model_lists(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     assert {"sam2.1-hiera-small", "clipseg", "sam3"} <= ids(nodes.Segment)  # points / boxes; text
     tagger = {"wd-vit-tagger-v3", "wd-convnext-tagger-v3", "wd-vit-large-tagger-v3", "wd-eva02-large-tagger-v3"}
     assert ids(nodes.Tag) == tagger
-    assert ids(nodes.NsfwCheck) == {"falconsai-nsfw-vit"}
+    assert ids(nodes.NsfwCheck) == {"falconsai-nsfw-vit", "freepik-nsfw-eva02-base"}
     assert ids(nodes.Parse) == {"segformer-b2-clothes", "segformer-b5-face-parsing"}  # not in fastforks-commercial
     assert "segnext-mscan-t-ade20k" in ids(nodes.SemanticSegment)
     assert "segformer-b2-clothes" in ids(nodes.SemanticSegment)
@@ -1388,8 +1614,9 @@ def test_video_depth_scales_the_clip(pack: Any, monkeypatch: pytest.MonkeyPatch)
             return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Clip())
-    (out,) = nodes.VideoDepth().run(frames=torch.rand(3, 4, 6, 3), model="m", backend="auto", dtype="auto")
+    out, raw = nodes.VideoDepth().run(frames=torch.rand(3, 4, 6, 3), model="m", backend="auto", dtype="auto")
     assert seen == [(3, 3, 4, 6)]
+    assert [raw[t].mean().item() for t in range(3)] == [1.0, 2.0, 3.0]
     assert out.shape == (3, 4, 6, 3)
     assert [out[t].mean().item() for t in range(3)] == pytest.approx([0.0, 0.5, 1.0])
 
@@ -1445,7 +1672,8 @@ def test_video_matte_reads_frames_one_at_a_time(pack: Any, monkeypatch: pytest.M
     assert ("frame", (3, 4, 6)) in seen
     assert seen.count(("bar", 1)) == 3
     torch.testing.assert_close(alpha, frames.mean(-1), rtol=0, atol=0)
-    torch.testing.assert_close(rgba, torch.cat([frames, alpha[..., None]], -1), rtol=0, atol=0)
+    assert rgba.shape == (3, 4, 6, 4)
+    assert torch.equal(rgba[..., 3], alpha)
 
 
 def test_segment_like_embeds_the_references_once(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1663,6 +1891,23 @@ def test_video_segment_reads_frames_one_at_a_time(pack: Any, monkeypatch: pytest
     assert len(seen) == 2
 
 
+def test_video_segment_lists_the_models_that_track(pack: Any) -> None:
+    """The node's list is every installed model whose runner has `video`; SAMURAI is SAM 2's alone."""
+    nodes = pack.nodes
+    import fastforks  # noqa: PLC0415 - after the pack
+    from fastforks._core import registry  # noqa: PLC0415
+
+    tracks = {
+        c.family
+        for c in map(fastforks.model_card, fastforks.list_models(task="promptable_segmentation"))
+        if registry.import_model(c).RUNNERS["portable"].video
+    }
+    assert tracks == nodes._VIDEO_SEGMENT
+    run = {"frames": torch.rand(2, 4, 6, 3), "backend": "auto", "dtype": "auto", "negative_points": "", "box": ""}
+    with pytest.raises(ValueError, match="samurai works with the SAM 2 models"):
+        nodes.VideoSegment().run(model="edgetam", positive_points="1,1", samurai=True, **run)
+
+
 def test_segment_keeps_the_best_scored_candidate(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """One ambiguous point: the candidate mask with the highest predicted IoU, per image."""
     nodes = pack.nodes
@@ -1849,32 +2094,11 @@ def test_invalid_model_input_cache_is_rebuilt(
     }
 
 
-def test_face_alignment_maths(pack: Any) -> None:
-    """The similarity fit recovers a transform; warp and its inverse round-trip; an unchanged face pastes back as is."""
-    faces = pack.nodes._faces
-    template = torch.tensor(faces.TEMPLATE)
-    angle, scale = 0.3, 2.5  # a face of a fifth of the crop's size, inside the image
-    rot = scale * torch.tensor([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
-    points = (template - 256) @ torch.linalg.inv(rot).T + torch.tensor([200.0, 160.0])  # the crop inside the image
-    m = faces.similarity(points, template)
-    torch.testing.assert_close((points.double() @ m[:, :2].T + m[:, 2]).float(), template, atol=1e-3, rtol=0)
-    ys, xs = torch.meshgrid(torch.linspace(0, 1, 320), torch.linspace(0, 1, 400), indexing="ij")
-    image = torch.stack([xs, ys, (xs + ys) / 2])  # smooth: resampling it twice keeps it
-    crop, t = faces.align(image, points)
-    assert crop.shape == (3, 512, 512)
-    back = faces.paste(image, crop, t)
-    assert back.shape == image.shape
-    assert (back - image).abs().max() < 0.01  # the crop is the image resampled
-    shifted = faces.warp(image, torch.tensor([[1.0, 0, 2], [0, 1, 0]]), (320, 400), None)
-    torch.testing.assert_close(shifted[:, :, 2:], image[:, :, :-2])
-
-
 def test_face_restore_detects_aligns_and_pastes_back(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Whole images: each detected face is restored as a 512 x 512 crop; `auto` keeps 512 x 512 images as crops."""
     nodes = pack.nodes
-    faces = nodes._faces
     crops: list[tuple[int, ...]] = []
-    template = torch.tensor(faces.TEMPLATE)
+    template = torch.tensor(_TEMPLATES["ffhq"][1])
     found = (template - 256) * 0.2 + torch.tensor([90.0, 70.0])
 
     class Detector:
@@ -1893,7 +2117,7 @@ def test_face_restore_detects_aligns_and_pastes_back(pack: Any, monkeypatch: pyt
             crops.append(tuple(x.shape))
             return types.SimpleNamespace(image=torch.ones_like(x))
 
-    models = {faces.DETECTOR: Detector()}
+    models = {nodes.FACE_DETECTOR: Detector()}
     options: list[Any] = []
 
     def fake_load(mid: str, _backend: str, _dtype: str, opts: Any = None) -> Any:
@@ -2021,7 +2245,13 @@ def test_downloads_show_a_progress_bar_and_stop_on_cancel(
 # The models no node lists, each with the reason (all others must be in some dropdown).
 NOT_IN_A_NODE = {
     **dict.fromkeys(
-        ("depthsplat-small-re10k", "mvsplat-re10k", "resplat-base-re10k", "resplat-small-dl3dv"),
+        (
+            "depthsplat-small-dl3dv",
+            "depthsplat-small-re10k",
+            "mvsplat-re10k",
+            "resplat-base-re10k",
+            "resplat-small-dl3dv",
+        ),
         "feed-forward splatting: needs known cameras and a depth range, the scene nodes take only images",
     ),
     **dict.fromkeys(
@@ -2056,3 +2286,37 @@ def test_every_example_workflow_has_a_thumbnail() -> None:
         assert jpg.stat().st_size < 60_000, jpg.name
         with Image.open(jpg) as im:
             assert im.size[0] == 512, jpg.name
+
+
+def _workflow_runner() -> Any:
+    spec = importlib.util.spec_from_file_location("comfyui_run", PACK.parents[1] / "tools/comfyui_run_workflows.py")
+    assert spec is not None
+    assert spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+def test_a_workflow_with_a_refused_output_is_not_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ComfyUI runs the valid outputs of a prompt and only names the invalid node in the `/prompt` answer."""
+    tool = _workflow_runner()
+    bad = {"message": "Value 12.0 bigger than max of 10.0", "details": "sigma"}
+    errors: dict[str, Any] = {"4": {"class_type": "ImageBlur", "errors": [bad]}}
+    monkeypatch.setattr(tool, "_get", lambda _url: {"p": {"status": {"status_str": "success"}, "outputs": {}}})
+    monkeypatch.setattr(tool, "_post", lambda _url, _data: {"prompt_id": "p", "node_errors": errors})
+    row = tool.run_one(8188, {}, 5)
+    assert row["status"] == "partial"
+    assert "ImageBlur (4)" in row["error"]
+    errors.clear()
+    assert tool.run_one(8188, {}, 5)["status"] == "ok"
+
+
+def test_staging_refuses_a_folder_with_links(tmp_path: Path) -> None:
+    """`stage` writes its inputs by name: through a link it would overwrite the linked file (a dataset, once)."""
+    tool = _workflow_runner()
+    (data := tmp_path / "ct.nii.gz").write_text("mine", encoding="utf-8")
+    (folder := tmp_path / "input").mkdir()
+    (folder / "ct.nii.gz").symlink_to(data)
+    with pytest.raises(SystemExit, match="contains links"):
+        tool.stage(folder, tmp_path)
+    assert data.read_text(encoding="utf-8") == "mine"

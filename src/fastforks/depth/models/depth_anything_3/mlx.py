@@ -107,7 +107,7 @@ def _finish(
         d, conf = _nested(main, outs[1], hw)
         sky = _upsample(outs[1]["sky"], size)
         res = {"depth": _upsample(d, size), "confidence": _upsample(conf, size), "mask": sky < _SKY, "sky": sky}
-    elif arch in {"large", "giant"}:
+    elif arch not in {"mono", "metric"}:
         res = {"depth": _upsample(main["depth"], size), "confidence": _upsample(main["conf"], size)}
     else:
         d = _fill_sky(main["depth"], main["sky"])
@@ -124,6 +124,19 @@ def _finish(
     if main.get("fov") is not None:
         res["intrinsics"] = _fov_intrinsics(main["fov"], h, w)
     return res
+
+
+def prepared(image: np.ndarray, long_side: int, norm: Sequence[Sequence[float]]) -> np.ndarray:
+    """`[B, 3, H, W]` in `[0, 1]` -> resized, normalised network input (float32), as upstream's OpenCV steps."""
+    h, w = image.shape[-2:]
+    (h1, w1), (h2, w2) = network_size(h, w, long_side)
+    x = np.round(image.astype(np.float32) * 255)
+    if (h1, w1) != (h, w):
+        x = cv2_resize_np.resize(x, h1, w1, "cubic" if long_side > max(h, w) else "area")
+    if (h2, w2) != (h1, w1):
+        x = cv2_resize_np.resize(x, h2, w2, "cubic" if h2 > h1 or w2 > w1 else "area")
+    mean, std = (np.asarray(v, np.float32)[:, None, None] for v in norm)
+    return ((x / 255 - mean) / std).astype(np.float32)
 
 
 class MlxPortable(Runner):
@@ -184,22 +197,9 @@ class MlxPortable(Runner):
             self.branches.append(mlx_net.Branch(part, cfg, ctx.dtype))
         self._outputs = mlx_net.outputs
 
-    def _prepare(self, image: np.ndarray) -> np.ndarray:
-        """`[B, 3, H, W]` in `[0, 1]` -> resized, normalised network input (float32), as upstream's OpenCV steps."""
-        h, w = image.shape[-2:]
-        long_side = self.ctx.params.long_side
-        (h1, w1), (h2, w2) = network_size(h, w, long_side)
-        x = np.round(image.astype(np.float32) * 255)
-        if (h1, w1) != (h, w):
-            x = cv2_resize_np.resize(x, h1, w1, "cubic" if long_side > max(h, w) else "area")
-        if (h2, w2) != (h1, w1):
-            x = cv2_resize_np.resize(x, h2, w2, "cubic" if h2 > h1 or w2 > w1 else "area")
-        mean, std = (np.asarray(v, np.float32)[:, None, None] for v in self.norm)
-        return ((x / 255 - mean) / std).astype(np.float32)
-
     def __call__(self, image: np.ndarray, intrinsics: np.ndarray | None) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
         """Depth (and mask / confidence / intrinsics) of a batch."""
-        x = self._prepare(image)
+        x = prepared(image, self.ctx.params.long_side, self.norm)
         outs = [self._outputs(br, x) for br in self.branches]
         return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
 

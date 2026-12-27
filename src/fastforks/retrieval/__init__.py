@@ -14,8 +14,6 @@ pairs = retrieval.pairs(desc, k=20)  # [P, 2] image pairs to match (each image w
 `curate` groups the near-duplicates of an image folder and finds its outliers (DINOv2 embeddings; never deletes).
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.retrieval._api import (
     RetrievalModel,
     RetrievalResult,
@@ -38,5 +36,3 @@ __all__ = [
     "pairs",
     "top_k",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

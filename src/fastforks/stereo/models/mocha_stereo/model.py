@@ -92,7 +92,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convs with fused epilogues (incl. the LSTM gates), geometry lookup, fp16 NHWC.
+    """Our kernels: convs with fused epilogues (incl. the LSTM gates), geometry lookup, fp16 NHWC.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there.
@@ -114,13 +114,9 @@ class Kernels(Runner):
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
-            # The same shape's eager calls prepare its cuDNN plans on Linux.
-            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
+            # On Linux the same shape's eager calls have done the set-up.
+            capture_warmup=sys.platform != "linux",
         )
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
 
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]

@@ -12,16 +12,24 @@ gain those of the families it ships. `fastforks` is a metapackage without code: 
 and the `libs` extra (every optional library but TensorRT), so `pip install fastforks` installs everything. All of this
 is added at build time only: the distributions are not on an index that `uv lock` could resolve. A plain `uv build`
 (or `pip install .`) of the source tree is one wheel with every model family, like `pip install -e .`.
+
+The wheels hold no compiled code, but each is published once per platform of `PLATFORMS` instead of as `any`: this
+version has no kernels for Arm Linux, so pip there takes the last `any` release, 0.5.0, whose Jetson kernels are tested.
+To support Arm Linux again, add its tag. This needs that no source distribution is published.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import copy
+import hashlib
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 if sys.version_info >= (3, 11):
@@ -35,6 +43,9 @@ from fastforks._core.cards import LIBRARY_EXTRA, ModelCard
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
+
+# Linux on x86-64, Windows, Apple silicon (torch >= 2.8 has no wheels for Intel Macs)
+PLATFORMS = ("manylinux_2_17_x86_64", "win_amd64", "win_arm64", "macosx_11_0_arm64")
 
 CORE = "fastforks-core"
 META = "fastforks"
@@ -245,6 +256,29 @@ def build_meta(dists: dict, version: str, out: Path = DIST) -> None:
         subprocess.run(["uv", "build", "--quiet", "--wheel", "-o", out, stage_dir], check=True)
 
 
+def split_platforms(wheel: Path) -> list[Path]:
+    """Replace a `py3-none-any` wheel by one with the same files for each of `PLATFORMS`."""
+    if not wheel.name.endswith("-py3-none-any.whl"):
+        msg = f"{wheel.name} is not a py3-none-any wheel"
+        raise ValueError(msg)
+    out = []
+    with zipfile.ZipFile(wheel) as src:
+        info = next(n for n in src.namelist() if n.endswith(".dist-info/WHEEL"))
+        record = info.replace("/WHEEL", "/RECORD")
+        for platform in PLATFORMS:
+            text = src.read(info).decode().replace("Tag: py3-none-any", f"Tag: py3-none-{platform}")
+            digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
+            lines = src.read(record).decode().splitlines()
+            rows = [f"{info},sha256={digest},{len(text.encode())}" if x.startswith(f"{info},") else x for x in lines]
+            changed = {info: text, record: "\n".join(rows) + "\n"}
+            out.append(wheel.with_name(wheel.name.replace("-any.whl", f"-{platform}.whl")))
+            with zipfile.ZipFile(out[-1], "w", zipfile.ZIP_DEFLATED) as dst:
+                for item in src.infolist():
+                    dst.writestr(copy.copy(item), changed.get(item.filename) or src.read(item))  # writestr changes it
+    wheel.unlink()
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dists", nargs="*", help=f"names from dists.toml, {CORE} or {META} (default: all)")
@@ -262,6 +296,8 @@ def main() -> None:
         with tempfile.TemporaryDirectory() as tmp:
             stage(name, dists[name], version, Path(tmp))
             subprocess.run(["uv", "build", "--quiet", "--wheel", "-o", a.out, tmp], check=True)
+    for wheel in sorted(a.out.glob("fastforks*-py3-none-any.whl")):
+        split_platforms(wheel)
 
 
 if __name__ == "__main__":

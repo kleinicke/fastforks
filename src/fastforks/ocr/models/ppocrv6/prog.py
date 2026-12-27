@@ -47,6 +47,14 @@ class Arr:
         """In float64."""
         return Arr(self.a.astype(np.float64))
 
+    def float(self) -> Arr:
+        """In float32."""
+        return Arr(self.a.astype(np.float32))
+
+    def element_size(self) -> int:
+        """Bytes of one element."""
+        return self.a.itemsize
+
     def numpy(self) -> np.ndarray:
         """The array."""
         return self.a

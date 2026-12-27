@@ -10,7 +10,7 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks._core.half import fp16_accumulate
+from fastforks.interpolation.models.ema_vfi import model as ema
 from fastforks.interpolation.models.ema_vfi.model import (
     Kernels,
     Params,
@@ -30,12 +30,15 @@ from fastforks.interpolation.models.ema_vfi.model import (
 from fastforks.interpolation.models.ema_vfi.net import MotionFormer, MultiScaleFlow
 from fastforks.interpolation.models.ema_vfi.net.feature_extractor import window_partition, window_reverse
 from fastforks.interpolation.models.ema_vfi.net.flow_estimation import Head
+from fastforks.interpolation.models.ema_vfi.net.warplayer import warp
 from fastforks.kernels import ema_warp
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-SMALL = Params(width=16, depths=(2, 2, 2, 2, 2), window=7, tta=False, cuda_graphs=False)
+SMALL = Params(
+    width=16, depths=(2, 2, 2, 2, 2), window=7, middle_only=True, tta=False, cuda_graphs=False, flow_scale=1.0
+)
 
 
 def test_card_variants() -> None:
@@ -57,6 +60,30 @@ def test_forward_matches_upstream(net: MultiScaleFlow, size: tuple[int, int]) ->
     with torch.inference_mode():
         want = net(torch.cat((a, b), 1), timestep=0.3)[3]
         got = _interpolate(net, a, b, torch.full((1, 1, 1, 1), 0.3), {})
+    torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
+
+
+@pytest.mark.parametrize("flow_scale", [0.5, 0.25])
+def test_flow_scale_is_upstream_hr_inference(net: MultiScaleFlow, flow_scale: float) -> None:
+    """The flow and mask of the resized pair, enlarged, with the features of the full-size one (`hr_inference`)."""
+    a, b = synthetic_pair(128, 256, torch.device("cpu"), shift=3)
+    imgs = torch.cat((a, b), 1)
+
+    def resized(x: torch.Tensor, s: float) -> torch.Tensor:
+        return torch.nn.functional.interpolate(x, scale_factor=s, mode="bilinear", align_corners=False)
+
+    with torch.inference_mode():
+        seen: list[tuple[torch.Tensor, ...]] = []
+        hook = net.unet.register_forward_pre_hook(lambda _, args: seen.append(args))
+        net(resized(imgs, flow_scale), 0.3)
+        hook.remove()
+        mask, flow = (resized(x, 1 / flow_scale) for x in seen[0][4:6])
+        flow = flow / flow_scale
+        warped = warp(a, flow[:, :2]), warp(b, flow[:, 2:4])
+        refined = net.unet(a, b, *warped, mask, flow, *net.warp_features(net.feature_bone(a, b)[0], flow))
+        merged = warped[0] * mask.sigmoid() + warped[1] * (1 - mask.sigmoid())
+        want = (merged + refined[:, :3] * 2 - 1).clamp(0, 1)
+        got = _interpolate(net, a, b, torch.full((1, 1, 1, 1), 0.3), {}, flow_scale=flow_scale)
     torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
 
 
@@ -151,9 +178,9 @@ def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
         for _ in range(4):  # capture the graph on the initial pair
             model(a, b, timestep=0.5)
         assert runner.graphs.graphs
-        actual = model(b, a, timestep=0.25).frame
         t = torch.full((1, 1, 1, 1), 0.25, device=a.device)
-        with fp16_accumulate():
+        with model._session():  # the call's own layer norms; the model itself would halve the interval
+            actual = runner(b, a, 0.25)["frame"]
             reference = _frame(runner.net, (b, a), t, runner.cache, tta=True)
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
 
@@ -241,3 +268,13 @@ def test_many_with_augmentation(weights: Path, *, tta: bool) -> None:
     times = (0.7, 0.5, 0.1)
     for result, t in zip(model.interpolate_many(a, b, timesteps=times), times, strict=True):
         assert torch.equal(result.frame, model(a, b, timestep=t).frame)
+
+
+def test_tables_of_many_sizes_do_not_pile_up() -> None:
+    cache: dict = {}
+    built = []
+    for size in range(100):
+        ema._cached(cache, (size,), lambda: built.append(1) or (torch.zeros(1), None))
+    assert len(cache) == ema._TABLES
+    ema._cached(cache, (99,), lambda: pytest.fail("the newest one is kept"))
+    assert len(built) == 100

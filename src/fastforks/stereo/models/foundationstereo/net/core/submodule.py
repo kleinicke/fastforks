@@ -7,7 +7,7 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
 
-import torch,pdb,os,sys
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
@@ -252,26 +252,6 @@ class FlashAttentionTransformerEncoderLayer(nn.Module):
 
 
 
-class UpsampleConv(nn.Module):
-    def __init__(self, C_in, C_out, is_3d=False, kernel_size=3, bias=True, stride=1, padding=1):
-        super().__init__()
-        self.is_3d = is_3d
-        if is_3d:
-          self.conv = nn.Conv3d(C_in, C_out, kernel_size=kernel_size, stride=1, padding=kernel_size//2, bias=bias)
-        else:
-          self.conv = nn.Conv2d(C_in, C_out, kernel_size=kernel_size, stride=1, padding=kernel_size//2, bias=bias)
-
-    def forward(self, x):
-        if self.is_3d:
-          mode = 'trilinear'
-        else:
-          mode = 'bilinear'
-        x = F.interpolate(x, size=None, scale_factor=2, align_corners=False, mode=mode)
-        x = self.conv(x)
-        return x
-
-
-
 class Conv2x(nn.Module):
 
     def __init__(self, in_channels, out_channels, deconv=False, is_3d=False, concat=True, keep_concat=True, bn=True, relu=True, keep_dispc=False):
@@ -486,8 +466,8 @@ class PositionalEmbedding(nn.Module):
     '''
     @x: (B,N,D)
     '''
-    self.pe = self.pe.to(x.device).to(x.dtype)
-    pe = self.pe
+    self.pe = self.pe.to(x.device)  # fastforks: not in x's dtype, which would round it and free what a CUDA graph reads
+    pe = self.pe.to(x.dtype)
     if pe.shape[1]<x.shape[1]:
       if resize_embed:
         pe = F.interpolate(pe.permute(0,2,1), size=x.shape[1], mode='linear', align_corners=False).permute(0,2,1)

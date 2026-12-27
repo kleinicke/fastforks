@@ -11,7 +11,6 @@ from fastforks._core.bench import input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import VisionDecode
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
@@ -73,7 +72,7 @@ class VisionLanguageModel(core.Model):
             msg = "encode_image expects a single image"
             raise InputError(msg)
         self._check_size(x)
-        with self._session(graph_input=image):
+        with self._session():
             return self._encode(x)
 
     def _encode(self, x: torch.Tensor) -> EncodedImage:
@@ -109,8 +108,7 @@ class VisionLanguageModel(core.Model):
             if item.owner is not self._runner.identity:
                 msg = "Use the same model instance that encoded this image"
                 raise InputError(msg)
-            request = VisionDecode(prompt.partition(">")[0] + ">", num_beams, max_new_tokens)
-            with self._session(graph_input=request):
+            with self._session():
                 ids, text, parsed = self._runner(item.features, item.size, prompt, num_beams, max_new_tokens)
             return VisionLanguageResult(ids, text, parsed, self.variant.ref, self.backend, self.options)
 
@@ -120,7 +118,7 @@ class VisionLanguageModel(core.Model):
         self._check_size(x)
         results = []
         for i in range(x.shape[0]):
-            with self._session(graph_input=image):
+            with self._session():
                 item = self._encode(x[i : i + 1])
             results.append(decode(item))
         return results if is_batch(image) else results[0]

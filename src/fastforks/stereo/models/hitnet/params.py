@@ -16,7 +16,7 @@ class Params:
     pad_multiple: int
     pad_value: float
     pad_value_right: float
-    conv_acc32: bool  # kernels: the fused convolutions accumulate in fp32 (fp16 sums drift on the deep Middlebury net)
+    exact_sums: bool  # kernels: the convolutions keep all rounding errors of their fp16 sums (deep Middlebury net)
     cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
     def refine(self) -> list:

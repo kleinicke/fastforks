@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.layout import conv_layout
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs, resnet_stage
 from fastforks.detection._runner import Forward, Runner, rank_kept
@@ -49,7 +49,6 @@ class Portable(Runner):
     """Plain PyTorch; float16 backbone and transformer on CUDA."""
 
     uint8_input = True
-    tune_portable_graphs = True
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -60,7 +59,7 @@ class Portable(Runner):
         net = TableTransformer(ctx.params)
         net.load_state_dict(fold_frozen_bn(ctx.state_dict(key=None, strip="")))
         net.eval()
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.dt = ctx.torch_dtype
         self.net = net.to(ctx.device, self.dt).to(memory_format=self.mf)
         self.net.class_embed.float()
@@ -71,11 +70,6 @@ class Portable(Runner):
             self.graphs = SmallShapeGraphs(
                 self._network, pixels=ctx.params.resize_max**2, one_shape=True, capture_warmup=False
             )
-
-    def release_graphs(self) -> None:
-        """Release the graph for the last network size and its private pool."""
-        if self.graphs is not None:
-            self.graphs.release()
 
     def _normalise(self, x: torch.Tensor) -> torch.Tensor:
         """RGB `[B, 3, h, w]` in `[0, 1]` -> minus the ImageNet mean over its std."""
@@ -120,7 +114,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Bicubic CUDA resize, fused ResNet-18 and half-accumulate transformer with float32 output heads."""
+    """Bicubic CUDA resize, fused ResNet-18 and transformer GEMMs, float32 output heads."""
 
     module = Runner.module
 
@@ -143,8 +137,7 @@ class Kernels(Portable):
         x = cv.max_pool(cv.conv_relu(bb.conv1, x), 3, 2, 1)
         for layer in (bb.layer1, bb.layer2, bb.layer3, bb.layer4):
             x = resnet_stage(layer, x, cv)
-        with fp16_accumulate():
-            return self.net.head(cv.conv(self.net.input_proj, x))
+        return self.net.head(cv.conv(self.net.input_proj, x))
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

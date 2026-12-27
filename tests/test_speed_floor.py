@@ -16,6 +16,7 @@ import pytest
 import gen_docs
 import merge_check
 import speed_check
+from fastforks._core import bench
 
 
 def test_floor_mode_order_or_allowlisted():
@@ -23,6 +24,10 @@ def test_floor_mode_order_or_allowlisted():
     found = dict(speed_check.static_violations())
     assert not sorted(set(found) - set(allow)), "slower than a mode it must not lose to; fix it or allowlist it"
     assert not sorted(set(allow) - set(found)), "stale allowlist entries: remove them"
+
+
+def test_timing_starts_after_the_choice_of_a_cuda_graph():
+    assert speed_check.WARMUP == bench.WARMUP
 
 
 def test_allowlist_entries_give_a_reason():
@@ -272,6 +277,7 @@ def test_core_timing_uses_its_own_input_size(monkeypatch):
     task = SimpleNamespace(load=lambda *_args, **_kwargs: Model())
     monkeypatch.setattr(speed_check, "importlib", SimpleNamespace(import_module=lambda _name: task))
     monkeypatch.setattr(speed_check, "lib_inputs", inputs)
+    monkeypatch.setattr(speed_check, "_read_weights", lambda *_args: None)
     monkeypatch.setattr(speed_check, "_sync", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     spec = {
@@ -509,6 +515,7 @@ def test_resplat_reference_respects_dataset_bounds(monkeypatch):
         REF_COMMIT="test",
         TRAIN_LONG_SIDE={"resplat-base-re10k": 256},
         context=context,
+        scene_scale=lambda _: 1.0,
     )
     monkeypatch.setattr(_original, "_golden", lambda _: recipe)
     monkeypatch.setattr(registry, "weights", lambda *_args, **_kw: ["unused"])
@@ -521,8 +528,6 @@ def test_resplat_reference_respects_dataset_bounds(monkeypatch):
 
 
 def test_multiview_benchmark_uses_explicit_view_count(monkeypatch):
-    from fastforks._core import bench  # noqa: PLC0415
-
     def fake_inputs(_model, size):
         return (Namespace(shape=(size.views, 3, size.height, size.width)),), {}
 

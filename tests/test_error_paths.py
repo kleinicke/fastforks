@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import torch
 
-from fastforks import InputError, ModelNotFoundError, OptionsError, WeightsDownloadError, stereo
+from fastforks import InputError, ModelNotFoundError, OptionsError, WeightsDownloadError, depth, stereo
 from fastforks._core import files, kernels, registry
 from fastforks._core import model as core
 from fastforks._core.errors import KernelUnavailableError, WeightsError
@@ -29,10 +29,32 @@ def test_model_id_must_be_a_string(model):
         stereo.load(model)
 
 
-@pytest.mark.parametrize("options", [[("iters", 3)], "iters=3"])
-def test_options_must_be_a_mapping(options):
-    with pytest.raises(OptionsError, match="options must be a dict"), pytest.warns(FutureWarning):
-        stereo.load("crestereo-eth3d", options=options)
+def test_options_are_keywords():
+    with pytest.raises(OptionsError, match=r"unknown option.*'options'"):
+        stereo.load("crestereo-eth3d", options={"iters": 3})
+
+
+def test_load_errors_name_the_path_rule(tmp_path, monkeypatch):
+    import fastforks  # noqa: PLC0415
+    from fastforks import ArgumentError  # noqa: PLC0415
+    from fastforks._core.errors import UnknownOptionError  # noqa: PLC0415
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "weights_dir").mkdir()
+    with pytest.raises(ModelNotFoundError, match=r"pass './weights_dir'"):
+        fastforks.load("weights_dir")
+    with pytest.raises(ModelNotFoundError, match=r"weights of that Hugging Face repo: .*depth-anything-v2-s"):
+        depth.load("depth-anything/Depth-Anything-V2-Small-hf")
+    with pytest.raises(ModelNotFoundError, match=r"no such file or directory: '/no/such/dir'.*is a path"):
+        fastforks.load("/no/such/dir")
+    # one error class for a typo among the load arguments or the options
+    for load in (stereo.load, fastforks.load):
+        with pytest.raises(UnknownOptionError, match="unknown option"):
+            load("raft-stereo-sceneflow", device="cpu", iter=7)
+    with pytest.raises(ArgumentError):
+        stereo.load("raft-stereo-sceneflow", device="cpu", mdoe="portable")
+    with pytest.raises(OptionsError):
+        stereo.load("raft-stereo-sceneflow", device="cpu", mdoe="portable")
 
 
 def test_unusable_local_copy_is_named(tmp_path, monkeypatch, caplog):
@@ -101,18 +123,13 @@ def test_cudnn_hacc_errors_name_the_model(monkeypatch):
         stereo.load("las2-s", mode="kernels", device="cpu")
     assert e.value.library == "cudnn_hacc"
 
-    def no_cudnn() -> None:
+    def no_cudnn() -> int:
         msg = "libcudnn.so.9: cannot open shared object file"
         raise OSError(msg)
 
-    monkeypatch.setattr(cudnn_hacc._backend, "version", lambda: cudnn_hacc._backend.MIN_VERSION)  # no cuDNN on macOS
-    monkeypatch.setattr(cudnn_hacc._backend, "create_handle", no_cudnn)
-    cudnn_hacc._instance.cache_clear()
-    try:
-        with pytest.raises(KernelUnavailableError, match=r"backend API is not usable: libcudnn\.so\.9"):
-            cudnn_hacc.CudnnHalfConv()
-    finally:
-        cudnn_hacc._instance.cache_clear()
+    monkeypatch.setattr(cudnn_hacc._backend, "version", no_cudnn)
+    with pytest.raises(KernelUnavailableError, match=r"backend API is not usable: libcudnn\.so\.9"):
+        cudnn_hacc.CudnnHalfConv()
     monkeypatch.setattr(cudnn_hacc._backend, "version", lambda: 90100)  # cuDNN 9.1.0: older than MIN_VERSION
     with pytest.raises(KernelUnavailableError, match=r"needs cuDNN >= 9\.10\.0, torch loaded cuDNN 9\.1\.0"):
         cudnn_hacc.CudnnHalfConv()

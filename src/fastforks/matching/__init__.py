@@ -64,8 +64,6 @@ complement; `read_bal` reads Bundle Adjustment in the Large files): `matching.bu
 `detect_changes` aligns two photos of the same place and marks what differs (mask + boxes).
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.matching._api import (
     MatchingModel,
     MatchingResult,
@@ -121,5 +119,3 @@ __all__ = [
     "stitch",
     "visual_odometry",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

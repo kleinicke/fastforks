@@ -11,9 +11,10 @@
 
 `run` measures one (ref, mode) per subprocess (a timeout or crash becomes an error row), appends JSON rows to `--out`.
 Protocol per input (smallest first, same inputs as the floor rows: real KITTI / Middlebury images where the floor names
-them, else the task's synthetic `bench_inputs`; their build's cached memory released): first call, 3 warm-up calls, peak
-reset, then 3 rounds of 5 timed calls (CUDA-synchronised); `ms` = median of the round medians, `noise` = (max - min) /
-median of the round medians, peaks = max over the first and the timed calls. Each (ref, side, mode) runs in a fresh
+them, else the task's synthetic `bench_inputs`; their build's cached memory released): first call, 15 warm-up calls
+(3 when they take over 5 s), then 3 rounds of 5 timed calls (CUDA-synchronised); `ms` = median of the
+round medians, `noise` = (max - min) /
+median of the round medians, peaks = max over all calls. Each (ref, side, mode) runs in a fresh
 process (`cold`): `torch_import_s`, `cuda_init_s`, `import_s` (the fastforks task module), `load_s` (the load call until
 the model is on the GPU; fork side: the fork's own imports included), per input `first_call_s` and its peak
 (`peak_first_*_mb`; `first_call_cold` on the job's first input, later inputs are a new shape in the warm process). Each
@@ -77,8 +78,6 @@ from _data import DATA
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from fastforks._core.model import Model
-
 
 def _scene_path(root: Path, relative: str) -> Path:
     """Resolve a speed-floor image in flat and task-organized data roots."""
@@ -95,7 +94,9 @@ ALLOW = ROOT / "docs" / "data" / "speed_allowlist.json"
 MODES = ("portable", "kernels")
 NEW_MODES = ("compile", "tensorrt")  # portable + `model.compile()`; the fp16 TensorRT engine of portable
 COMPILE_DATA = ROOT / "docs" / "data" / "speed_compile.jsonl"
-WARMUP, RUNS, ROUNDS = 3, 5, 3
+WARMUP, RUNS, ROUNDS = 15, 5, 3  # as fastforks._core.bench, which the python of a fork side may not have
+WARMUP_S = 5.0  # a model this slow is not launch-bound: 3 warm-up calls
+PROTOCOL = f"first call, {WARMUP} warm-up, peak of all calls, median of {ROUNDS} rounds x median of {RUNS}"
 TOL_MS, TOL_MB, TOL_MB_ABS, TOL_STATIC = 0.05, 0.05, 8, 0.03
 SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the next frame _11), under $FASTFORKS_DATA
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
@@ -281,7 +282,7 @@ def _file_inputs(path: Path, h: int, w: int, kw: dict[str, Any]) -> tuple[tuple[
     """The floor row's own file.
 
     sam-3d-body's camera.png (grey repeated to RGB, float [0, 1], the golden box; the permuted image is not
-    contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
+    contiguous); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
     sapiens2-pose's COCO image (float [0, 1], its one GT box; the synthetic pose input has one box per 128 px of
     width, three at 335x500, a different workload).
     """
@@ -335,7 +336,7 @@ def _sync() -> None:
 
 
 def measure(call: Callable[[], Any]) -> dict[str, Any]:
-    """First call, WARMUP calls, peak reset, ROUNDS x RUNS timed calls."""
+    """First call, WARMUP calls, ROUNDS x RUNS timed calls; the peak covers all of them."""
     import torch  # noqa: PLC0415
 
     _sync()
@@ -345,10 +346,12 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
     _sync()
     first = time.perf_counter() - t0
     pf = torch.cuda.max_memory_allocated() / 2**20, torch.cuda.max_memory_reserved() / 2**20
-    for _ in range(WARMUP):
+    t0 = time.perf_counter()
+    for i in range(WARMUP):
+        if i >= 3 and time.perf_counter() - t0 > WARMUP_S:  # noqa: PLR2004 - see WARMUP_S
+            break
         call()
-    _sync()
-    torch.cuda.reset_peak_memory_stats()
+        _sync()
     rounds, allt = [], []
     for _ in range(ROUNDS):
         ts = []
@@ -370,8 +373,8 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
         "first_call_s": round(first, 3),
         "peak_first_alloc_mb": round(pf[0]),
         "peak_first_reserved_mb": round(pf[1]),
-        "peak_alloc_mb": round(max(pf[0], torch.cuda.max_memory_allocated() / 2**20)),
-        "peak_reserved_mb": round(max(pf[1], torch.cuda.max_memory_reserved() / 2**20)),
+        "peak_alloc_mb": round(torch.cuda.max_memory_allocated() / 2**20),
+        "peak_reserved_mb": round(torch.cuda.max_memory_reserved() / 2**20),
     }
 
 
@@ -489,19 +492,36 @@ def _sequence_scope(task: str, args: tuple[Any, ...], *, exported: bool = False)
     return scope
 
 
+def _read_weights(task: str, ref: str, mode: str) -> None:
+    """Read the weight files once: a load from the disk takes seconds to minutes and says nothing about the library."""
+    import torch  # noqa: PLC0415
+
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve(task, ref)
+    dtype = card.kernels_dtype_on(torch.device("cuda", 0)) if mode == "kernels" else card.portable_cuda_dtype
+    for path in registry.weights(card, variant, half=dtype == "float16"):
+        with path.open("rb", buffering=0) as f:
+            while f.read(1 << 24):
+                pass
+
+
 def _lib_job(
     spec: dict[str, Any],
 ) -> tuple[dict[str, Any], list[tuple[str, Callable[[], Any], Callable[[], Any] | None]]]:
     import torch  # noqa: PLC0415
 
+    mode = "portable" if spec["mode"] in NEW_MODES else spec["mode"]
     t0 = time.perf_counter()
     task = importlib.import_module(f"fastforks.{spec['task']}")
+    import_s = time.perf_counter() - t0
+    _read_weights(spec["task"], spec["ref"], mode)
     t1 = time.perf_counter()
-    m = task.load(spec["ref"], mode="portable" if spec["mode"] in NEW_MODES else spec["mode"], device="cuda")
+    m = task.load(spec["ref"], mode=mode, device="cuda")
     if spec["mode"] == "compile":
         m.compile()  # the first call compiles (cold: the run gave this process empty caches)
     _sync()
-    info = {"import_s": round(t1 - t0, 2), "load_s": round(time.perf_counter() - t1, 2)}
+    info = {"import_s": round(import_s, 2), "load_s": round(time.perf_counter() - t1, 2), "weights_cached": True}
     info["backend"] = {"mode": m.backend.mode, "dtype": str(m.backend.dtype), "kernels": list(m.backend.kernels)}
     calls = []
     runner = m._runner  # noqa: SLF001 - the task's own runner contract
@@ -984,22 +1004,6 @@ def _warm_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
     _append(out, row)
 
 
-def _graph_host_mismatch(model: Model) -> bool:
-    """The ref has Linux CUDA graph pins (`_measured_graphs`) for this mode, none for this host runtime.
-
-    The pins admit a graph only on their measured host runtime (OMP_NUM_THREADS=4, one torch thread, native allocator:
-    `PYTHONPATH=results/kgap2/graphenv` and `PYTORCH_CUDA_ALLOC_CONF=backend:native`); elsewhere the call runs eagerly.
-    """
-    if sys.platform != "linux" or getattr(model, "_device", None) is None or model._device.type != "cuda":  # noqa: SLF001
-        return False
-    from fastforks._core import linux_graph_defaults as graphs  # noqa: PLC0415 - worker only
-
-    ref, mode = model.variant.ref, model.backend.mode
-    profiles = [p for key, ps in graphs.APPROVED.items() if key[:2] == (ref, mode) for p in ps]
-    host = graphs.host_runtime(model._device)  # noqa: SLF001 - the runner's device
-    return bool(profiles) and all(p[: len(host)] != host for p in profiles)
-
-
 def worker(spec: dict[str, Any]) -> int:
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     if spec.get("trt_engine"):
@@ -1022,7 +1026,7 @@ def worker(spec: dict[str, Any]) -> int:
         "gpu": torch.cuda.get_device_name(),
         "torch": torch.__version__,
         "date": time.strftime("%F"),
-        "protocol": f"first call, {WARMUP} warm-up, peak reset, median of {ROUNDS} rounds x median of {RUNS}",
+        "protocol": PROTOCOL,
         "cold": not spec.get("warm_worker", False),  # grouped golden-only workers may reuse a process
         "torch_import_s": round(torch_import_s, 2),
         "cuda_init_s": round(cuda_init_s, 2),
@@ -1050,9 +1054,6 @@ def worker(spec: dict[str, Any]) -> int:
         k = json.dumps(info["backend"]["kernels"]) + torch.__version__
         common |= {"code_hash": files_hash(files) + hashlib.sha256(k.encode()).hexdigest()[:8], "files": files}
     common |= {**info, "base_alloc_mb": round(base)}
-    if model is not None and _graph_host_mismatch(model):
-        common["graph_host"] = "mismatch"
-        print(f"speed_check: {spec['ref']} has CUDA graph pins, not for this host runtime", flush=True)
     if spec.get("warm"):  # warm-cache start: only the first call (the compile of an already cached graph)
         _warm_step(model, spec, common, calls, out)
         return 0
@@ -1270,8 +1271,6 @@ def check(path: Path) -> int:
         new, old = (r.get("backend") or {}).get("dtype"), (f.get("backend") or {}).get("dtype")
         if new and old and new != old:  # a dtype change is a different measurement, not a speed change
             msgs.append(f"dtype {new} != floor {old}")
-        if msgs and r.get("graph_host") == "mismatch":
-            msgs.append("graph pins not admitted on this host runtime (see _graph_host_mismatch)")
         if msgs:
             bad += 1
             print("REGRESSION", *key, "; ".join(msgs))
@@ -1314,7 +1313,8 @@ def static() -> int:
 
 FLOOR_KEYS = (
     "ref", "task", "mode", "input", "scene", "ms", "ms_min", "runs", "noise", "peak_alloc_mb", "peak_reserved_mb",
-    "peak_first_alloc_mb", "peak_first_reserved_mb", "import_s", "load_s", "first_call_s", "cold", "backend",
+    "peak_first_alloc_mb", "peak_first_reserved_mb", "import_s", "load_s", "weights_cached", "first_call_s", "cold",
+    "backend",
     "protocol", "gpu", "torch", "date", "commit", "frames", "views", "queries", "comparison_input", "backend_part",
     "engine_sha256",
 )  # fmt: skip
@@ -1356,7 +1356,8 @@ TRACE_REL, TRACE_ABS = 0.10, 0.05  # a group is flagged when the library spends 
 KERNEL_CLASSES = (  # first match wins: substring of the lower-case kernel family name
     ("attention", ("flash", "fmha", "attention", "sdpa")),
     ("conv", ("conv", "fprop", "dgrad", "wgrad", "implicit", "winograd", "nhwckrsc", "cudnn")),
-    ("gemm", ("gemm", "gemv", "cutlass", "cublas", "matmul", "splitk", "xmma")),
+    # `fused_kernel` runs convs too
+    ("gemm", ("gemm", "gemv", "cutlass", "cublas", "matmul", "splitk", "xmma", "fused_kernel")),
     ("layout / copy", COPY),
     ("norm", ("norm",)),
     ("softmax", ("softmax",)),

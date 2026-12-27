@@ -2,8 +2,8 @@
 # Apache-2.0 / MIT / BSD / CC-BY-4.0, ungated). CC-BY copies retain attribution, terms and a change notice.
 # A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
 # (`FileSpec.fp16`; `locate(half=True)`), only where the float16 network gets exactly the same tensors by casting the
-# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/); a pre-folded
-# copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold` (results/fp16_fold/). The repos hold
+# float32 file on load: `tools/fp16_identity.py` proves it per model and mode; a pre-folded
+# copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold`. The repos hold
 # LICENSE, NOTICE (Apache), README, config.json, the conversion script and the file; `revision` is the commit the
 # cards pin. `tests/test_policy.py::test_fp16_repos_*` checks this table against the cards.
 #
@@ -16,10 +16,11 @@
 # folded (number of BatchNorms folded into the layer before them before the float16 step; metadata `fastforks_folded_bn`).
 
 [birefnet-lite-fp16]
-revision = "1c2ae6e76739de5f2bd31fa5df6605e885e339e9"
+revision = "a702b1b2749cefe6f7837d64dbdde57fe38a6dd7"
 licence = "MIT"
 source = "4417d89795250e698c3cb0ae8df15743810065f646f48a694fdfa7ca052d0815"
-file = { "birefnet_lite-fp16.safetensors" = "55b96c68d2886813224b07db98d296c637da3d3487e16e117059939aac4c8865" }
+keep = ["decoder.", "squeeze_module.0.conv_in.", "squeeze_module.0.conv_out.", "squeeze_module.0.dec_att.conv1.", "squeeze_module.0.dec_att.global_avg_pool."]
+file = { "birefnet_lite-fp16.safetensors" = "77c9c09f72c67139f7efe2f83de4f3066179e0cbdfb3f7e69f2554eaec3b1a88" }
 
 [megaloc-fp16]
 revision = "8cff1cde43d26ba4a3f53136cb4721b386b73689"
@@ -28,11 +29,11 @@ source = "d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8"
 file = { "megaloc-fp16.safetensors" = "15c762529bed56e3ff806514661ae3a7569d4b0610cb8e364eb789c5d1c43458" }
 
 [ben2-fp16]
-revision = "5956484cf578d421876991798aefc899825a8935"
+revision = "7fb366acfce7fa5e47a87d455b0a2f78c067a013"
 licence = "MIT"
 source = "ea8b7907176a09667c86343dc7d00de6a6d871076cb90bb5f753618fd6fb3ebb"
-keep = ["upsample1.", "upsample2."]
-file = { "ben2-fp16.safetensors" = "4b9625508302278bda89d343f8b21f9e8b554536d039da7cb04b7337d958ba6a" }
+keep = ["shallow.", "upsample1.", "upsample2."]
+file = { "ben2-fp16.safetensors" = "f64a8cf344e59798883e988ce9a708380116dcdcf359cd5dad7b68ec9c0b3eff" }
 
 [dfine-s-coco-fp16]
 revision = "854d74bb539182c6b692b4a7a3370aca2243c872"
@@ -210,12 +211,12 @@ source = "aa56bd9f500f5c5dc3ae1daf9c600c3cd1c347baaf92047ba5ed9db2d53778ab"
 file = { "pe-spatial-b16-512-fp16.safetensors" = "f4b394bb9ccf713936ef672787dd9a0b239b3bb0036eff9b070c9222031f6576" }
 
 [efficientformer-l7-snap-dist-in1k-fp16]
-revision = "600f3e18f36d6c3d5ff16362a979253d5dd388a8"
+revision = "b56965014266a68825ce6be4dc409b064979e55e"
 licence = "Apache-2.0"
 source = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68"
-keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.", "stages.3.blocks.2.mlp.", "stages.3.blocks.3.mlp.fc1.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.6.mlp.fc1.", "stages.3.blocks.8.mlp.fc1."]
+keep = ["stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.0.blocks.3.mlp.fc2.", "stages.0.blocks.4.mlp.fc2.", "stages.0.blocks.5.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.1.blocks.3.mlp.fc2.", "stages.1.blocks.4.mlp.fc2.", "stages.1.blocks.5.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.1.token_mixer.proj.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.2.token_mixer.proj.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.3.token_mixer.proj.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.token_mixer.proj.", "stages.3.blocks.5.mlp.fc2.", "stages.3.blocks.5.token_mixer.proj.", "stages.3.blocks.6.mlp.fc2.", "stages.3.blocks.6.token_mixer.proj.", "stages.3.blocks.7.mlp.fc2.", "stages.3.blocks.7.token_mixer.proj.", "stages.3.blocks.8.mlp.fc2.", "stages.3.blocks.8.token_mixer.proj."]
 folded = 65
-file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "44efe6ea5d970fe0c096f6662ff8187172ddffbd90f47eb598876eaf774d7a1c" }
+file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "4c0b76d62712b8f0e3e2bbdc8593376183e560a3696f9f39bcef6d5b3266f3ce" }
 
 [coatnet-2-rw-224-sw-in12k-ft-in1k-fp16]
 revision = "87944dfef47bfad092588059fa239a16bf359ae0"
@@ -387,11 +388,11 @@ source = "be9ff88b323ec27889114719f668ae41aff7034b56a4c4acbd46b8b180b87ed3"
 file = { "loftr-indoor-fp16.safetensors" = "2b263e106f1c6992f25289428c63ff85269bf7b8c159554af13446dcb0d8ec3d" }
 
 [edgetam-fp16]
-revision = "0f064895106dbe0f086d16b2f717f793b3cb310e"
+revision = "12cda626d4b3fb9d68615f78f71d841eb9791f5f"
 licence = "Apache-2.0"
 source = "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df"
-keep = ["image_encoder.neck.convs.1.", "image_encoder.neck.convs.2.", "image_encoder.neck.convs.3.", "image_encoder.trunk.", "mask_downsample.", "no_mem_embed", "no_mem_pos_enc", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder.", "spatial_perceiver.layers."]
-file = { "edgetam-fp16.safetensors" = "a194ca2c2d0c561accce5a293b825bb3d71f995ae5eff63b727fb4e28a47dbfd" }
+keep = ["image_encoder.neck.convs.1.", "image_encoder.neck.convs.2.", "image_encoder.neck.convs.3.", "image_encoder.trunk.", "mask_downsample.", "maskmem_tpos_enc", "no_mem_embed", "no_mem_pos_enc", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder.", "spatial_perceiver.layers."]
+file = { "edgetam-fp16.safetensors" = "7530169ec2123c2a9aacdf89510be19f308f0fafcdc1e8d948f2b03b34d7053b" }
 
 [dinov2-vits14-fp16]
 revision = "85cb1f4fd0ca253ad99aea00b0b0a76e938e49b3"
@@ -497,10 +498,12 @@ keep = ["blocks.0.ssm_block.mlp_block.ffw_up.", "blocks.0.ssm_block.recurrent_bl
 file = { "tapnext-pp-fp16.safetensors" = "17ed443f291ab0757b027a2e4c114ca2cdeacc931f1b05da563732253d1444aa" }
 
 [megaflow-fp16]
-revision = "e956b6951f430bffa3ae4cd5aef62174cf164c2c"
+revision = "2a7d736501b581e7ae77b80a55a3345e0f5863ea"
 licence = "Apache-2.0"
 source = "6b8524bdce14f35abeaebdd11a315d28f7845a67d2f03225270243fe84423790"
-file = { "megaflow-fp16.safetensors" = "ca938800219affa6383e0463e920d6107335f88179ef39fbecc65cb1bdda2485" }
+keep = ["backbone.layer2.0.downsample."]
+folded = 15
+file = { "megaflow-fp16.safetensors" = "16194950fb3e420e5e3244dc2eaf5f8a4d16fc110834a8a9817a1a4f5629ab38" }
 
 [vjepa2-vitg-fpc64-256-fp16]
 revision = "8205a34ba4f248deceec6fdf9de7fe8c83920d23"
@@ -552,20 +555,20 @@ source = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8"
 file = { "pe-core-g14-448-fp16.safetensors" = "465dc778fbcc737be76d551ed5e66b84239c99defe14a4c21fdfe7ea1649eb5e" }
 
 [efficientformer-l1-snap-dist-in1k-fp16]
-revision = "1fe26aeb20c9927d0ac6ae529617ecac07cdd8e8"
+revision = "c6d6ce26d3b7e65c80b07a92c16b86426bc412f8"
 licence = "Apache-2.0"
 source = "dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e"
-keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.", "stages.2.blocks.3.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+keep = ["stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.token_mixer."]
 folded = 33
-file = { "efficientformer-l1-snap-dist-in1k-fp16.safetensors" = "0050e0eecd93b3475086dad7d0cb6e1abfbadd6d2ead0c52009430a64e712d25" }
+file = { "efficientformer-l1-snap-dist-in1k-fp16.safetensors" = "c30b9a8f0ed0ad90276e75da74d25628ec362feb60a7c592d0199afe7966801f" }
 
 [efficientformer-l3-snap-dist-in1k-fp16]
-revision = "f4bc13cb2bfb4c28dc3bec4bf84ce5bea6df067c"
+revision = "72312d0fc586b9c40d1cd013848c5acac3d0b12e"
 licence = "Apache-2.0"
 source = "ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a"
-keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2."]
+keep = ["stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.0.blocks.3.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.1.blocks.3.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.3.token_mixer.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.token_mixer.", "stages.3.blocks.5.mlp.fc2.", "stages.3.blocks.5.token_mixer.", "stages.3.blocks.6.mlp.fc2.", "stages.3.blocks.6.token_mixer."]
 folded = 49
-file = { "efficientformer-l3-snap-dist-in1k-fp16.safetensors" = "40135e8f8776a2ba0178f8912a7fd2857f23e619aaf954daaedca1d4c9e6adf2" }
+file = { "efficientformer-l3-snap-dist-in1k-fp16.safetensors" = "a39fbb3f5193d15b478e2f2606b567df5c23ec7f66aaf83af59d423cf637daa5" }
 
 [hgnetv2-b5-ssld-stage2-ft-in1k-fp16]
 revision = "0714052560afc4318dac319eddae5b798acebdbc"
@@ -1562,10 +1565,11 @@ source = "86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac"
 file = { "geocalib-pinhole-fp16.safetensors" = "0982901a490b82994a36aafdfd550f47dc40aef41a09629bf5acf2c7d3e99a9e" }
 
 [neuflow-v2-fp16]
-revision = "32d425be4f7fe415c5fcd9a32012d97206a856e1"
+revision = "284c6279140d2094ba1c3a32602fa164dc294e65"
 licence = "Apache-2.0"
 source = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f"
-file = { "neuflow-v2-fp16.safetensors" = "36f84fab72c7be87d79d78ef920b69f82c0a2b2f5b28cad2bcae086c3125587c" }
+folded = 16
+file = { "neuflow-v2-fp16.safetensors" = "ac94e9272dff07eaf350922c0c14756924968953443c29726d0a3cd294fe448b" }
 
 [anycalib-pinhole-fp16]
 revision = "ae963dad639384c10a62bd11f59534036e6e59e2"

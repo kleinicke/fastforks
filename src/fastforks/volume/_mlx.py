@@ -60,7 +60,7 @@ class MlxPredictor(Predictor):
         mx.eval(idx)
         return torch.from_numpy(np.array(idx))
 
-    def _accumulate(self, x: torch.Tensor, *, full: bool) -> torch.Tensor:
+    def _accumulate(self, x: torch.Tensor) -> torch.Tensor:
         """`Predictor._accumulate` with the windows, their weighted logit sums and the argmax on MLX, channels-last.
 
         Only for one `MlxUNet` without mirroring and argmax labels (the rest: `Predictor`'s loop). The rounding is
@@ -71,11 +71,11 @@ class MlxPredictor(Predictor):
         from fastforks.volume._host_mlx import accumulate  # noqa: PLC0415 - MLX only
         from fastforks.volume.mlx_net import MlxUNet  # noqa: PLC0415 - MLX only
 
-        if full or not self._one_plain_net():
-            return super()._accumulate(x, full=full)
+        if not self._one_plain_net():
+            return super()._accumulate(x)
         net = self.nets[0]
         if not isinstance(net, MlxUNet):
-            return self._accumulate_graph(x, net) if _is_graph(net) else super()._accumulate(x, full=full)
+            return self._accumulate_graph(x, net) if _is_graph(net) else super()._accumulate(x)
         return torch.from_numpy(accumulate(net, self.plan, self.step, x.cpu().numpy()))
 
     def _one_plain_net(self) -> bool:

@@ -16,14 +16,11 @@ from urllib.parse import urlparse
 import numpy as np
 
 from fastforks._core import arrays
-from fastforks._core.arguments import renamed_attributes
 from fastforks._core.errors import InputError
-from fastforks._core.image import _as_tensor, _is_pil, image_size, is_batch, is_url
+from fastforks._core.image import _as_tensor, _is_pil, image_size, is_batch, is_url, natural_key
 from fastforks._core.io import atomic_write, write_map
 from fastforks._core.lazy import lazy
-from fastforks._core.model import Model
 from fastforks._core.pipeline import Done, OnError, Pipeline, default_prefetch, default_workers
-from fastforks.stereo import calibrated as _calibrated
 from fastforks.stereo.calibrated import (
     Rig,
     StereoResult,
@@ -61,7 +58,6 @@ Images: TypeAlias = "str | os.PathLike[str] | Iterable[ImageLike] | np.ndarray |
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff", ".ppm", ".pgm")
 """Files a directory given to `run_many` contributes (case-insensitive)."""
 _MAGIC = re.compile(r"[*?[]")
-_DIGITS = re.compile(r"(\d+)")
 _FORMATS = (".tif", ".tiff", ".npy", ".pfm", ".png")
 _BATCH = 4
 
@@ -72,11 +68,6 @@ class _Pair:
     left: ImageLike
     right: ImageLike
     out: Path | None
-
-
-def natural_key(text: str) -> tuple[list[int | str], str]:
-    """Sort key that orders the digit runs numerically: `frame_2` before `frame_10`."""
-    return [int(t) if t.isdigit() else t.casefold() for t in _DIGITS.split(text)], text
 
 
 def _stem(img: str | os.PathLike[str]) -> str:
@@ -487,8 +478,7 @@ def run_many(  # noqa: C901, PLR0913, PLR0915 - the options of the method and it
             if hw is not None:
                 zeros = np.zeros((1, *hw, 3), np.float32) if numpy else torch.zeros(1, 3, *hw, device=device)
                 kw: dict[str, Any] = {"outputs": "numpy"} if numpy else {}
-                with Model._without_graph_admission(model):  # noqa: SLF001 - warm-up is outside the pair workload
-                    model(zeros, zeros, **kw)
+                model(zeros, zeros, **kw)
 
     workers = default_workers()
     return Pipeline(
@@ -509,11 +499,3 @@ def run_many(  # noqa: C901, PLR0913, PLR0915 - the options of the method and it
 
 
 __all__ = ["IMAGE_SUFFIXES", "Images", "Rig", "natural_key", "run_many"]
-
-__getattr__ = renamed_attributes(
-    __name__,
-    {
-        "PairResult": ("fastforks.stereo.StereoResult", StereoResult),
-        "PairViews": ("fastforks.stereo.calibrated.PairViews", _calibrated.PairViews),
-    },
-)

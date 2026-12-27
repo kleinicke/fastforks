@@ -4,16 +4,20 @@
 
 2 calibration models. Each section says what the model is, whether it may be used commercially and how fast it is; licences and checks are under Details.
 
-Input: one RGB image. Output: the camera intrinsics `[3, 3]` and, where the model estimates them, the gravity direction in the camera frame, roll, pitch and vertical field of view.
+Input: one RGB image. Output: the camera intrinsics `[3, 3]` and, where the model estimates them, the up direction in the camera frame, roll, pitch and vertical field of view.
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`anycalib-pinhole`](#anycalib) | yes | 13.7, 2.8x | 784, 0.58x |
-| [`geocalib-pinhole`](#geocalib) | yes | 29.0, 3.7x | 494, 0.89x |
+Best at their speed, fastest first:
+
+- LaMAR field of view AUC@5 deg (%): [`anycalib-pinhole`](#anycalib) (6.8 ms, 51.5).
+
+| model | commercial | LaMAR field of view AUC@5 deg (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`anycalib-pinhole`](#anycalib) | yes | 51.5 | 6.79, 5.7x | 730, 0.54x |
+| [`geocalib-pinhole`](#geocalib) | yes | 41.6 | 8.91, 11.9x | 312, 0.56x |
 
 <a id="anycalib"></a>
 
@@ -25,8 +29,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anycalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.4<br>29.4<br>13.7<br>25.5<br>12.0 | 1343 / 1352<br>705 / 742<br>710 / 784<br>719 / 756<br>778 / 780 |
-| `anycalib-pinhole` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>29.9<br>–<br>12.4 | –<br>693 / 704<br>–<br>750 / 768 |
+| `anycalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.4<br>41.1<br>6.79<br>25.5<br>12.0 | 1343 / 1352<br>705 / 742<br>674 / 730<br>719 / 756<br>778 / 780 |
+| `anycalib-pinhole` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>41.1<br>–<br>12.4 | –<br>686 / 712<br>–<br>750 / 768 |
 
 <details><summary>Details</summary>
 
@@ -36,7 +40,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/javrtg/AnyCalib/blob/027a8497d893f4b2596f23d6324c05e4b81064ed/LICENSE ; https://github.com/javrtg/AnyCalib/blob/027a8497d893f4b2596f23d6324c05e4b81064ed/README.md
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), OpenPano (perspective crops of public 360-degree panoramas: PolyHaven, HDRMaps, AmbientCG, BlenderKit) (anycalib_pinhole: DINOv2 ViT-L/14 (LVD-142M) fine-tuned on the perspective OpenPano split (OP_p; README, paper Sec. 5). Only the weights licence counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`, `cudnn_hacc`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `pinhole_fit`, `torch_resize`
 - Variants: `anycalib-pinhole`
 - Outputs: intrinsics, vfov
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -44,8 +48,8 @@ Commercial use: yes.
 - `anycalib-pinhole` 1080x1920, first call: portable + torch.compile 17 s (cold Inductor cache), TensorRT fp16 116 s (ONNX + engine).
 - `anycalib-pinhole` 480x640, first call: TensorRT fp16 118 s (ONNX + engine).
 - `anycalib-pinhole` original 1080x1920: torch.autocast(float16) around the call; javrtg/AnyCalib@027a8497d893 AnyCalib.predict (pinhole), its resize / crop / linear + GN fit
-- `anycalib-pinhole` load / first call: original 4.09 s / 0.578 s, portable 1.73 s / 0.685 s, kernels 1.53 s / 0.371 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `anycalib-pinhole` load / first call: original 4.09 s / 0.578 s, portable 0.62 s / 0.508 s (480x640), kernels 0.73 s / 0.081 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -66,7 +70,7 @@ CPU, float32: max |diff| <= 0.00019 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anycalib-pinhole` | 0.06214 / 0.33598 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `anycalib-pinhole` | 0.09171 / 0.45855 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@ccc52ebd7b5f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -85,8 +89,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 106<br>53.4<br>29.0<br>73.1<br>74.5 (standalone FP32 field predictor only) | 502 / 558<br>321 / 366<br>282 / 494<br>246 / 300<br>540 / 556 |
-| `geocalib-pinhole` | synthetic (1920x1440) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>53.5<br>–<br>109 (field predictor only, standalone build) | –<br>279 / 324<br>–<br>540 / 558 |
+| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 106<br>53.9<br>8.91<br>73.1<br>74.5 (standalone FP32 field predictor only) | 502 / 558<br>299 / 340<br>235 / 312<br>246 / 300<br>540 / 556 |
+| `geocalib-pinhole` | synthetic (1920x1440) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>54.9<br>–<br>109 (field predictor only, standalone build) | –<br>263 / 316<br>–<br>540 / 558 |
 
 <details><summary>Details</summary>
 
@@ -96,17 +100,17 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/LICENSE ; https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/README.md
 - Training data: OpenPano (perspective crops of public 360-degree panoramas: PolyHaven, HDRMaps, AmbientCG, BlenderKit) (Trained on OpenPano (README, paper Sec. 4): perspective crops of ~2.8k public 360-degree panoramas (PolyHaven, HDRMaps, AmbientCG, BlenderKit). Only the weights licence (CC-BY-4.0) counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `cv_resample`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`
 - Variants: `geocalib-pinhole`
 - Public ONNX / TensorRT export is unavailable for `geocalib-pinhole` (dynamic optimizer convergence and unsupported ONNX Cholesky decomposition).
-- Outputs: intrinsics, gravity, roll, pitch, vfov
+- Outputs: intrinsics, gravity, roll, pitch, vfov, roll_uncertainty (in `extras`), pitch_uncertainty (in `extras`), vfov_uncertainty (in `extras`)
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `geocalib-pinhole` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
 - `geocalib-pinhole` 1080x1920, first call: portable + torch.compile 28 s (cold Inductor cache), TensorRT fp32 29 s (ONNX + engine).
 - `geocalib-pinhole` 1920x1440, first call: TensorRT fp32 43 s (ONNX + engine).
 - `geocalib-pinhole` original 1080x1920: torch.autocast(float16) around the call; cvg/GeoCalibdedb29f94fc GeoCalib.calibrate (pinhole), its kornia resize / crop / LM fit
-- `geocalib-pinhole` load / first call: original 1.8 s / 0.841 s, portable 0.27 s / 1.837 s, kernels 0.44 s / 0.745 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `geocalib-pinhole` load / first call: original 1.8 s / 0.841 s, portable 0.37 s / 1.164 s, kernels 0.34 s / 0.436 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -127,7 +131,7 @@ CPU, float32: max |diff| <= 0.0032 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `geocalib-pinhole` | 0.05777 / 0.25995 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `geocalib-pinhole` | 0.00467 / 0.021 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -145,7 +149,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | model | modes | code licence | weights licence | training data | commercial | outputs |
 |---|---|---|---|---|---|---|
 | [`anycalib-pinhole`](#anycalib) | portable, kernels | Apache-2.0 | Apache-2.0 | lvd-142m, openpano | yes | intrinsics, vfov |
-| [`geocalib-pinhole`](#geocalib) | portable, kernels | Apache-2.0 | CC-BY-4.0 | openpano | yes | intrinsics, gravity, roll, pitch, vfov |
+| [`geocalib-pinhole`](#geocalib) | portable, kernels | Apache-2.0 | CC-BY-4.0 | openpano | yes | intrinsics, gravity, roll, pitch, vfov, roll_uncertainty, pitch_uncertainty, vfov_uncertainty |
 
 </details>
 

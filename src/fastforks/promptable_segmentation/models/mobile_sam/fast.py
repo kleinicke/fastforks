@@ -77,7 +77,7 @@ class Trunk(torch.nn.Module):
         self.patch_embed = enc.patch_embed
         self.layers = enc.layers
         self.conv1, norm, self.conv2 = enc.neck[0], enc.neck[1], enc.neck[2]
-        self.norm = Norm2d(norm)
+        self.norm: torch.nn.Module = Norm2d(norm)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """The neck's output before its last norm."""

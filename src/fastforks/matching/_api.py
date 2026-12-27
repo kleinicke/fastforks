@@ -106,7 +106,9 @@ def _verify(  # noqa: PLR0913, PLR0917 - the matches and the estimators' argumen
         geometry = estimate_fundamental(points1, points2, **options)
     else:
         geometry = estimate_pose(points1, points2, k1, k2, **options)
-    return VerifiedMatches(points1, points2, scores, geometry.inliers, geometry)
+    # The estimators return tensors; the mask indexes the points, so it is of their kind.
+    inliers = arrays.convert(geometry.inliers, "numpy" if arrays.is_array(points1) else "torch")
+    return VerifiedMatches(points1, points2, scores, inliers, geometry)
 
 
 @dataclass(frozen=True)
@@ -152,6 +154,16 @@ class MatchingResult(NumpyOutputs):
             Points in the first and in the second image, `[n, 2]` float32 `(x, y)` pixels (`[B, n, 2]` for batches),
             on the warp's device.
         """
+        points1, points2, _ = self._sample(n, threshold=threshold, seed=seed, balanced=balanced)
+        return points1, points2
+
+    def _sample(
+        self, n: int, *, seed: int, threshold: float = 0.05, balanced: bool = True
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """`matches` and the certainty at each of them (1 without a certainty map)."""
+        if arrays.is_array(self.warp):
+            out = self.to("cpu")._sample(n, seed=seed, threshold=threshold, balanced=balanced)  # noqa: SLF001
+            return arrays.convert(out, "numpy")
         if isinstance(n, bool) or not isinstance(n, numbers.Integral) or n < 1:
             msg = f"n must be a positive integer (the number of matches to sample), got {n!r}"
             raise InputError(msg)
@@ -179,9 +191,8 @@ class MatchingResult(NumpyOutputs):
             ind = _draw(weight, n, gen)  # [B, n]
         xy1 = torch.stack((ind % w, ind // w), -1).float()
         xy2 = _at(warp, ind)
-        if self.warp.dim() == 3:  # noqa: PLR2004
-            return xy1[0], xy2[0]
-        return xy1, xy2
+        c = torch.ones_like(xy1[..., 0]) if self.certainty is None else self.certainty.reshape(b, -1).gather(1, ind)
+        return (xy1[0], xy2[0], c[0]) if self.warp.dim() == 3 else (xy1, xy2, c)  # noqa: PLR2004
 
     def verify(  # noqa: PLR0913 - the intrinsics and the options of `matches` and the estimator
         self,
@@ -213,13 +224,7 @@ class MatchingResult(NumpyOutputs):
         Returns:
             The matches, their certainty, the inlier mask and the geometry (batched like the result).
         """
-        points1, points2 = self.matches(n, seed=seed)
-        if self.certainty is None:
-            scores = torch.ones(points1.shape[:-1], device=points1.device)
-        else:
-            flat = (points1[..., 1] * self.warp.shape[-1] + points1[..., 0]).long()
-            scores = self.certainty.flatten(-2).gather(-1, flat)
-        return _verify(points1, points2, scores, k1, k2, threshold, mode)
+        return _verify(*self._sample(n, seed=seed), k1, k2, threshold, mode)
 
 
 _MAX_MATCHES = 100_000  # density balancing draws up to four times as many candidates
@@ -317,7 +322,7 @@ class SparseMatchingResult(NumpyOutputs):
         mode: Mode = "auto",
     ) -> VerifiedMatches:
         """All matches and their geometric verification; see `MatchingResult.verify` (`threshold`: the estimator's)."""
-        return _verify(*self.matches(), self.scores, k1, k2, threshold, mode)
+        return _verify(*self.matches(), self.scores[self.scores > 0], k1, k2, threshold, mode)
 
 
 class MatchingModel(core.Model):
@@ -448,18 +453,11 @@ class MatchingModel(core.Model):
         if streams > 1 or (lazy and self._runner.matches_many):
             yield from self._match_pairs_at_once(pairs, cache, decoded, streams)
             return
-        workload = self._runner.cached_graph_input if lazy else None
-        replay = False
-        for index, pair in enumerate(pairs):
+        for pair in pairs:
             image1 = images[pair[0]]
             t1, t2 = (None if lazy and i in cache.kept else self._checked(decoded.get(i)) for i in pair)
             decoded.done(pair)
-            if t1 is not None or t2 is not None:
-                replay = False
-            elif workload is not None and not replay and len(pairs) - index >= workload.min_pairs:
-                # A run without insertions cannot evict a feature before its last use.
-                replay = all(a in cache.kept and b in cache.kept for a, b in pairs[index : index + workload.min_pairs])
-            with self._session(graph_input=workload if replay else None):
+            with self._session():
                 if self.sparse:
                     result = self._run_sparse(t1, t2, cache, pair)
                 else:

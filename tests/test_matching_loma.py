@@ -139,11 +139,10 @@ def test_cuda_descriptor_blend_strided() -> None:
 @pytest.mark.parametrize("ref", ["loma-b", "loma-b64", "loma-b128", "loma-g", "loma-l", "loma-r"])
 def test_only_dino_variants_request_transformer_kernels(ref: str) -> None:
     card, _ = registry.resolve_any(ref)
-    extra = {"fastbb", "dpt_fused"}
+    extra = {"dpt_fused"}
     expected = set() if ref in {"loma-b64", "loma-b128"} else extra
-    assert set(card.cuda_kernel_libs((12, 0), platform="linux")) & extra == expected
-    assert not set(card.cuda_kernel_libs((8, 7), platform="linux")) & extra
-    assert not set(card.cuda_kernel_libs((12, 0), platform="win32")) & extra
+    for arch, platform in (((12, 0), "linux"), ((8, 7), "linux"), ((8, 9), "win32")):
+        assert set(card.cuda_kernel_libs(arch, platform=platform)) & extra == expected
     assert matching.model_card(ref).kernel_libs == card.kernel_libs
 
 
@@ -179,28 +178,6 @@ def test_cuda_assignment_keeps_softmax_rounding(dtype: torch.dtype) -> None:
     a, b = (torch.randn(1, n, 64, device="cuda") for n in (257, 4096))
     with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
         torch.testing.assert_close(_assignment(head, a, b), head(a, b), rtol=0, atol=0)
-
-
-def test_cached_pair_profiles_pin_the_variant_and_the_minimum_run() -> None:
-    from fastforks._core.linux_graph_defaults import APPROVED  # noqa: PLC0415
-
-    supported = {
-        "loma-b64": (512, 1024),
-        "loma-b128": (512, 1024),
-        "loma-b": (512, 1024, 2048),
-        "loma-r": (512, 1024, 2048),
-        "loma-l": (512,),
-        "loma-g": (),
-    }
-    for ref, counts in supported.items():
-        _, variant = registry.resolve_any(ref)
-        head = (variant.ref, "kernels", "float16", "cached-match")
-        for count, minimum in ((512, 15), (1024, 15), (2048, 45)):
-            key = (*head, (("keypoints", (count,)), ("min-pairs", (minimum,))))
-            assert (key in APPROVED) == (count in counts)
-            for profile in APPROVED.get(key, ()):
-                assert profile[-1] == (variant.weights[0].sha256,)
-            assert (*head, (("keypoints", (count,)), ("min-pairs", (minimum - 1,)))) not in APPROVED
 
 
 @pytest.mark.gpu

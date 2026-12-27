@@ -14,11 +14,22 @@ import torch
 
 from fastforks._core import registry
 from fastforks._core.errors import InputError
-from fastforks.kernels import cudnn_hacc
 from fastforks.pose import _api
 from fastforks.pose._runner import BUCKETS, direct_capture, in_buckets
 from fastforks.pose.models.rtmpose import model as rtmpose
 from fastforks.pose.models.rtmpose.net import RTMPose
+
+
+def test_simcc_scores_are_on_one_scale():
+    """The two RTMW models trained with loss temperature 1 peak at about 10: their scores are divided by 10."""
+    cards = {v.id: v for c, v in registry.cards("pose").values() if c.family == "rtmpose"}
+    scaled = {k for k, v in cards.items() if v.params.get("score_scale", 1.0) != 1.0}
+    assert scaled == {"rtmw-l-384", "rtmw-x-384"}
+    sx, sy = torch.tensor([[[0.0, 9.0, 1.0]]]), torch.tensor([[[2.0, 0.0, 10.0]]])
+    for scale, want in ((1.0, 9.0), (cards["rtmw-l-384"].params["score_scale"], 0.9)):
+        coords, score = rtmpose.decode(sx, sy, scale)
+        assert coords.tolist() == [[[0.5, 1.0]]]
+        assert score.item() == pytest.approx(want)
 
 
 def test_crop_reads_the_right_pixels_above_2_pow_24_pixels():
@@ -82,6 +93,7 @@ def _logits(net: RTMPose, params: rtmpose.Params, crops: torch.Tensor) -> tuple[
 def test_flip_test_of_the_mirrored_crop_gives_the_mirrored_logits(keypoints, neck):
     torch.manual_seed(0)
     arch = {"deepen": 0.167, "widen": 0.375, "keypoints": keypoints, "height": 256, "width": 192, "neck": neck}
+    arch["score_scale"] = 1.0
     on, off = (rtmpose.Params(**arch, flip_test=flag) for flag in (True, False))
     net = RTMPose(on).eval()
     crops = (torch.rand(2, 3, 256, 192) * 255).round()
@@ -187,23 +199,18 @@ def test_cuda_topdown_crop_matches_portable(height: int, width: int) -> None:
 
 
 def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch):
-    ctx = Mock(user_weights=None, user_state=None)
+    ctx = Mock(official=True)
     ctx.params.flip_test = False
     ctx.variant.ref = "rtmpose-t@1"
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
     assert direct_capture(ctx)
     ctx.params.flip_test = True
     assert not direct_capture(ctx)
     ctx.params.flip_test = False
-    for attr in ("user_state", "user_weights"):
-        setattr(ctx, attr, {})
-        assert not direct_capture(ctx)
-        setattr(ctx, attr, None)
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 1)
+    ctx.official = False  # the caller's own weights
     assert not direct_capture(ctx)
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
+    ctx.official = True
     ctx.params = SimpleNamespace()  # ViTPose has no flip_test option.
     assert direct_capture(ctx)
     monkeypatch.setattr(platform, "machine", lambda: "aarch64")

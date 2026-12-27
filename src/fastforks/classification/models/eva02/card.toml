@@ -1,6 +1,6 @@
 schema = 2
 name = "EVA-02"
-summary = "EVA-02 (Fang et al. 2023): ViT with SwiGLU and rotary position embeddings, MIM pre-trained."
+summary = "EVA-02 (Fang et al. 2023): ViT with SwiGLU and rotary position embeddings, MIM pre-trained. `freepik-nsfw-eva02-base` is Freepik's NSFW detector on the Base network: four levels (neutral, low, medium, high)."
 tier = "stable"
 outputs = ["logits"]
 uses = ["libnet"]  # fastforks.shared modules this family imports
@@ -43,11 +43,7 @@ cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]
-# Per-shape dispatch (kernels, `_optimize.transformer.lin`): a GEMM with a residual add, fewer than 2048 rows (batch x
-# tokens) and at least 2^29 multiply-adds runs cuBLAS + add instead of the fused CUTLASS GEMM, which is faster there;
-# every other GEMM is the fused kernel. EVA-02-L 448 (1025 rows, attention projection and MLP down-projection) hits it. The choice depends on the shape only, so two batch sizes of one image can
-# take different GEMM paths (fp16 rounding differs at the last bit). Measured with the rule on vs off: eva02_large_448 14.42 vs 14.53 ms (rule off).
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
 
 [output]
 label_set = "imagenet-1k"
@@ -65,3 +61,20 @@ default_tag = true
 revision = 1
 weights = [{ name = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k.safetensors", size = 1220365908, sha256 = "1b54182f1f92613b96bc9e325f3795bde38bd1708233bb77a07d5c52eed2d638", url = "https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/resolve/fae13da496eea422cb162dfdb693dc125b68f04d/model.safetensors", fp16 = { name = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k-fp16.safetensors", size = 613230744, sha256 = "3d5da44457cf62a93e8e0e3e1a44a1b9a5a2daf2bebc9e72e42dce07ec12c800", url = "https://huggingface.co/fastforks/eva02-large-patch14-448-mim-m38m-ft-in22k-in1k-fp16/resolve/a55882ce246c09854087eea20ffa948f67c5e250/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k-fp16.safetensors" } }]
 params = { arch = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k" }
+
+[[variants]]
+id = "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k"
+default_tag = true
+revision = 1
+licence = { training_data = ["imagenet-21k", "imagenet-1k"], evidence = "https://huggingface.co/timm/eva02_base_patch14_448.mim_in22k_ft_in22k_in1k/blob/81063ecfe9c381a16a19d06f396d6c7011aa426a/README.md" }
+weights = [{ name = "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k.safetensors", size = 348492484, sha256 = "533937d6f9f8f8d4f50627ef0d00829a5015861a5b67e1c69c5a5e45b7dc2609", url = "https://huggingface.co/timm/eva02_base_patch14_448.mim_in22k_ft_in22k_in1k/resolve/81063ecfe9c381a16a19d06f396d6c7011aa426a/model.safetensors" }]
+params = { arch = "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k" }
+
+[[variants]]
+id = "freepik-nsfw-eva02-base"
+revision = 1
+io = { stretch = true }  # its config: crop_mode squash
+output = { label_set = "nsfw-4" }
+licence = { training_data = ["imagenet-21k", "imagenet-1k", "freepik-nsfw"], evidence = "https://huggingface.co/Freepik/nsfw_image_detector/blob/15b85477e4fd2000db76ae9aae0f89a72f95e2e3/README.md" }
+weights = [{ name = "freepik-nsfw-eva02-base.safetensors", size = 172725672, sha256 = "024a9d4818fae2656403bf626c9f8c9e7789c2da274749fbebb1060d8fdaa7ab", url = "https://huggingface.co/Freepik/nsfw_image_detector/resolve/15b85477e4fd2000db76ae9aae0f89a72f95e2e3/model.safetensors" }]
+params = { arch = "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k" }

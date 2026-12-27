@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import inspect
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -13,7 +16,7 @@ import torch.nn.functional as F
 
 from fastforks import volume
 from fastforks._core.errors import InputError, OptionsError, WeightsError
-from fastforks.volume import _nnunet, _resample
+from fastforks.volume import _nifti, _nnunet, _resample
 from fastforks.volume._api import _volume
 from fastforks.volume.models.nninteractive import model as nni
 from fastforks.volume.models.totalsegmentator import model as ts
@@ -75,23 +78,33 @@ def test_cuda_label_merge_maps_and_preserves_background() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
-def test_cuda_decoder_transpose_bands_match_full_map(stride: tuple[int, int, int]) -> None:
-    """A band beginning between transpose phases reads exactly the same skip and upsampled planes."""
-    plan = _nnunet.read_plan(_plans(), _DATASET)
+def test_cuda_decoder_slabs_match_full_map(monkeypatch: pytest.MonkeyPatch, stride: tuple[int, int, int]) -> None:
+    """A slab beginning between transpose phases reads exactly the same skip and upsampled planes."""
+    from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - CUDA kernels only
+
     channels = 16
     kwargs = {"device": "cuda", "dtype": torch.float16, "memory_format": torch.channels_last_3d}
-    stage = _nnunet._Stacked(1, 2 * channels, channels, (3, 3, 3), (1, 1, 1), plan).eval().to(**kwargs)
-    up = torch.nn.ConvTranspose3d(channels, channels, stride, stride).eval().to(**kwargs)
+    block = _nnunet._ConvNormAct(2 * channels, channels, (3, 3, 3), (1, 1, 1), _nnunet.read_plan(_plans(), _DATASET))
+    block = block.eval().requires_grad_(requires_grad=False).to(**kwargs)
+    up = torch.nn.ConvTranspose3d(channels, channels, stride, stride).eval().requires_grad_(requires_grad=False)
+    up = up.to(**kwargs)
     gen = torch.Generator("cuda").manual_seed(48)
-    source = torch.randn(2, channels, 8, 9, 11, device="cuda", dtype=torch.float16, generator=gen)
+    source = torch.randn(2, channels, 17, 9, 11, device="cuda", dtype=torch.float16, generator=gen)
     source = source.contiguous(memory_format=torch.channels_last_3d)
     with torch.inference_mode():
-        full = up(source)
-        skip = torch.randn(full.shape, device=full.device, dtype=full.dtype, generator=gen)
+        skip = torch.randn(up(source).shape, device="cuda", dtype=torch.float16, generator=gen)
         skip = skip.contiguous(memory_format=torch.channels_last_3d)
-        want = _nnunet._decode_into_skip(stage, full, skip.clone(), 5)
-        actual = _nnunet._decode_into_skip(stage, source, skip, 5, up=up)
-    torch.testing.assert_close(actual, want, atol=0, rtol=0)
+        read = functools.partial(_nnunet_kernels._joined, up, source)
+        want = _nnunet_kernels._brick(block, functools.partial(read, skip), skip.shape[2])
+        monkeypatch.setattr(_nnunet_kernels, "_SLAB_BYTES", 0)
+        over = skip.clone(memory_format=torch.preserve_format)
+        actual = _nnunet_kernels._brick(block, functools.partial(read, over), skip.shape[2], over)
+        joined = torch.cat((_nnunet._upsample(up, source), skip), 1)
+        plain = F.conv3d(joined.float(), block.conv.weight.float(), padding=1)
+    assert actual.x is over
+    torch.testing.assert_close(actual.x, want.x, atol=0, rtol=0)
+    torch.testing.assert_close(actual.scale, want.scale, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(want.x.float(), plain, atol=4e-3, rtol=1e-3)
 
 
 @pytest.mark.gpu
@@ -160,7 +173,7 @@ def _plans(scheme: str = "CTNormalization") -> dict:
         "network_class_name": f"{_DNA}.PlainConvUNet",
         "arch_kwargs": {
             "n_stages": 2,
-            "features_per_stage": [4, 8],
+            "features_per_stage": [8, 16],
             "kernel_sizes": [[3, 3, 3], [3, 3, 3]],
             "strides": [[1, 1, 1], [2, 2, 2]],
             "n_conv_per_stage": [1, 1],
@@ -181,9 +194,9 @@ def _plans(scheme: str = "CTNormalization") -> dict:
 _DATASET = {"channel_names": {"0": "CT"}, "labels": {"background": 0, "liver": 1, "spleen": 2}}
 
 
-def _net(seed: int = 0) -> _nnunet.UNet:
+def _net(seed: int = 0, dataset: dict = _DATASET) -> _nnunet.UNet:
     torch.manual_seed(seed)
-    net = _nnunet.UNet(_nnunet.read_plan(_plans(), _DATASET), 1).eval()
+    net = _nnunet.UNet(_nnunet.read_plan(_plans(), dataset), 1).eval()
     with torch.no_grad():  # non-trivial norm affine, so the norm path matters
         for m in net.modules():
             if isinstance(m, torch.nn.InstanceNorm3d):
@@ -192,25 +205,58 @@ def _net(seed: int = 0) -> _nnunet.UNet:
     return net
 
 
-@pytest.fixture(scope="module")
-def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A tiny nnU-Net v2 export: `<root>/Dataset001_Tiny/nnUNetTrainer__nnUNetPlans__3d_fullres/`."""
-    d = tmp_path_factory.mktemp("nnunet") / "Dataset001_Tiny" / "nnUNetTrainer__nnUNetPlans__3d_fullres"
+def _dataset(classes: int) -> dict:
+    return dict(_DATASET, labels={"background": 0, **{f"c{i}": i for i in range(1, classes)}})
+
+
+def _predictor(classes: int, folds: int, device: str = "cpu", **kwargs: object) -> _nnunet.Predictor:
+    """The sliding window over `folds` networks of 8 decoder features; `device="cuda"`: float16 on the kernels."""
+    dataset = _dataset(classes)
+    nets = [_net(k, dataset) for k in range(folds)]
+    if device == "cuda":
+        nets = [n.to(device="cuda", dtype=torch.float16, memory_format=torch.channels_last_3d) for n in nets]
+        kwargs |= {"channels_last": True, "dtype": torch.float16, "cuda_kernels": True}
+    return _nnunet.Predictor(_nnunet.read_plan(_plans(), dataset), nets, **kwargs)
+
+
+def _on_scores(pred: _nnunet.Predictor) -> _nnunet.Predictor:
+    """`pred` summing the scores of its networks, also where their features are fewer."""
+    out = replace(pred)
+    out.__dict__["_head"] = None  # the cached property
+    return out
+
+
+def _volume_scores(pred: _nnunet.Predictor, x: torch.Tensor) -> torch.Tensor:
+    """The scores of the whole volume, summed over the folds, in float32."""
+    _, scores, n = next(_on_scores(pred)._slabs(x, whole=True))
+    return scores.float() / n
+
+
+def _export(root: Path, dataset: dict = _DATASET) -> Path:
+    """A tiny nnU-Net v2 export of two folds: `<root>/Dataset001_Tiny/nnUNetTrainer__nnUNetPlans__3d_fullres/`."""
+    d = root / "Dataset001_Tiny" / "nnUNetTrainer__nnUNetPlans__3d_fullres"
     for k in (0, 1):
         (d / f"fold_{k}").mkdir(parents=True)
-        ckpt = {"network_weights": _net(k).state_dict(), "inference_allowed_mirroring_axes": (0, 1, 2)}
+        ckpt = {"network_weights": _net(k, dataset).state_dict(), "inference_allowed_mirroring_axes": (0, 1, 2)}
         torch.save(ckpt, d / f"fold_{k}" / "checkpoint_final.pth")
     (d / "plans.json").write_text(json.dumps(_plans()), encoding="utf-8")
-    (d / "dataset.json").write_text(json.dumps(_DATASET), encoding="utf-8")
+    (d / "dataset.json").write_text(json.dumps(dataset), encoding="utf-8")
     return d
 
 
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A tiny nnU-Net v2 export of three classes."""
+    return _export(tmp_path_factory.mktemp("nnunet"))
+
+
 @pytest.mark.slow
-def test_local_folder_compile_uses_patch_network(folder: Path) -> None:
+@pytest.mark.parametrize("classes", [3, 20])  # sums of the scores, sums of the 8 features per fold
+def test_local_folder_compile_uses_patch_network(tmp_path: Path, classes: int) -> None:
     """The normal volume API dispatches each fold through a compiled network with unchanged labels."""
     from torch._dynamo.testing import CompileCounter  # noqa: PLC0415 - only compile tests need Dynamo
 
-    model = volume.load(folder, mode="portable", device="cpu", mirror=False)
+    model = volume.load(_export(tmp_path, _dataset(classes)), mode="portable", device="cpu", mirror=False)
     ct = torch.arange(20 * 16 * 16, dtype=torch.float32).view(20, 16, 16)
     spacing = (2.0, 1.5, 1.5)
     expected = model(ct, spacing=spacing).labels
@@ -218,6 +264,15 @@ def test_local_folder_compile_uses_patch_network(folder: Path) -> None:
     model.compile(backend=counter, fullgraph=True)
     assert torch.equal(model(ct, spacing=spacing).labels, expected)
     assert counter.frame_count >= 1
+
+
+@pytest.mark.parametrize("z", [(0, 2.5, 7.5), (0, 5, 7.5), (0, 2.5, 5, 10, 12.5), (0, 1, 2, 3, 5, 6)])
+def test_a_missing_dicom_slice_is_an_error(z: tuple[float, ...]) -> None:
+    normal = np.array([0.0, 0.0, 1.0])
+    with pytest.raises(InputError, match="a slice is missing"):
+        _nifti._slice_step("x", np.array(z)[:, None] * normal, normal, 1.0)
+    dz, _ = _nifti._slice_step("x", np.array([0, 2.5, 5.1])[:, None] * normal, normal, 1.0)  # rounded positions
+    assert dz == pytest.approx(2.55)
 
 
 def test_sliding_steps() -> None:
@@ -253,19 +308,43 @@ def test_norm_act_matches_instance_norm() -> None:
 
 
 def test_sliding_window_slabs_equal_full_logits() -> None:
-    """Labels of the slab sweep (no full logits held) = argmax of the full fold-averaged logits; one window = a net."""
-    plan = _nnunet.read_plan(_plans(), _DATASET)
-    pred = _nnunet.Predictor(plan, [_net(), _net(1)], step=0.5, batch=3, amp=None)
+    """Labels of the slab sweep (no full logits held) = argmax of the volume's summed logits; one window = the nets."""
+    pred = _predictor(3, 2, step=0.5, batch=3)
     x = torch.randn(1, 37, 21, 16)
     with torch.no_grad():
-        full = pred._accumulate(x, full=True)
-        labels = pred._accumulate(x, full=False)
-        one = pred._accumulate(x[:, :16, :16], full=True)
-        direct = (pred.nets[0](x[None, :, :16, :16])[0] + pred.nets[1](x[None, :, :16, :16])[0]) / 2
+        _, full, _ = next(pred._slabs(x, whole=True))
+        labels = pred._accumulate(x)
+        one = _volume_scores(pred, x[:, :16, :16])
+        direct = pred.nets[0](x[None, :, :16, :16])[0] + pred.nets[1](x[None, :, :16, :16])[0]
     assert torch.equal(labels, full.argmax(0).to(labels.dtype))
     inner = (slice(None), *(slice(3, -3),) * 3)  # weights cancel (float16 logits); not near the corners, whose
     # float16 weights are near the smallest subnormal (nnU-Net's rounding, kept)
-    torch.testing.assert_close(one.float()[inner], direct[inner], rtol=2e-3, atol=2e-3)
+    torch.testing.assert_close(one[inner], direct[inner], rtol=2e-3, atol=2e-3)
+
+
+@pytest.mark.parametrize("folds", [1, 2])
+def test_sums_of_features_give_the_scores_of_the_volume(monkeypatch: pytest.MonkeyPatch, folds: int) -> None:
+    """20 classes, 8 features per fold: the heads run once on the features summed over the windows, tile by tile."""
+    pred = _predictor(20, folds, step=0.5, batch=2, mirror_axes=(0, 2))
+    assert pred._head is not None
+    assert pred._head[0].shape == (20, 8 * folds)
+    assert _predictor(8 * folds, folds)._head is None  # not fewer than the classes
+    monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 5 * 2 * 20 * 21 * 16)
+    x = torch.randn(1, 37, 21, 16)
+    with torch.no_grad():
+        want = _volume_scores(pred, x)
+        labels = pred._accumulate(x)
+        _, maps, n = next(pred._slabs(x, whole=True))
+        got = pred._project(maps, n=n) / n
+        apart = pred._project(maps) / n + pred._head[1].view(-1, 1, 1, 1)
+        grids = (29, 25, 19), (1.0,) * 3, (1.2,) * 3
+        resampled = pred._decide_resampled(maps, n, *grids)
+        expected = _on_scores(pred)._decide_resampled(want, None, *grids)
+    inner = (slice(None), *(slice(3, -3),) * 3)  # away from the corners with float16's smallest weights
+    torch.testing.assert_close(got[inner], want[inner], rtol=2e-3, atol=4e-3)
+    torch.testing.assert_close(apart[inner], want[inner], rtol=2e-3, atol=4e-3)
+    assert (labels == want.argmax(0)).float().mean() > 0.99
+    assert (resampled == expected).float().mean() > 0.99
 
 
 @pytest.mark.parametrize("heads", [19, 260])
@@ -280,22 +359,23 @@ def test_resampled_labels_keep_first_tie_and_compact_dtype(heads: int) -> None:
     source, target = (1.5, 1.5, 1.5), (1.0, 1.0, 1.0)
     fn, kw = plan.resample_logits
     expected = _resample.resample(logits, shape, source, target, fn, kw).argmax(0)
-    got = predictor._decide_resampled(logits.half(), shape, source, target)
+    got = predictor._decide_resampled(logits.half(), None, shape, source, target)
     assert torch.equal(got.long(), expected)
     assert got.dtype == (torch.uint8 if heads < 256 else torch.int16)
 
 
-def test_nnunet_folder_with_safetensors(folder: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("fold_name", ["fold_0", "fold_all"])  # nnU-Net's model hub: fold_all, safetensors
+def test_nnunet_folder_with_safetensors(folder: Path, tmp_path: Path, fold_name: str) -> None:
     from safetensors.torch import save_file  # noqa: PLC0415 - only the safetensors fixture needs the writer
 
     path = tmp_path / "Dataset002_Tiny" / folder.name
-    fold = path / "fold_0"
+    fold = path / fold_name
     fold.mkdir(parents=True)
     for name in ("plans.json", "dataset.json"):
         (path / name).write_bytes((folder / name).read_bytes())
     state = dict(_net().state_dict()) | {"__nnunet_checkpoint_state__": torch.zeros(1, dtype=torch.uint8)}
     save_file(state, fold / "checkpoint_final.safetensors", metadata={"inference_allowed_mirroring_axes": "[0,1,2]"})
-    model = volume.load(path, mode="portable", device="cpu", checkpoint="checkpoint_final.safetensors")
+    model = volume.load(path, mode="portable", device="cpu")
     reference = volume.load(folder, mode="portable", device="cpu", folds=(0,))
     ct = torch.arange(16**3, dtype=torch.float32).view(16, 16, 16)
     opts = {"spacing": (2.0, 1.5, 1.5)}
@@ -334,26 +414,66 @@ def test_fused_window_accumulation_preserves_rounding(channels: int) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("classes", [19, 32])
-def test_fused_head_accumulation_matches_head_then_accumulate(classes: int) -> None:
-    """vol_head_accum_h = cuDNN 1x1 head + bias, then accumulate_ (rows longer than one staged chunk, a window)."""
+@pytest.mark.parametrize(("channels", "classes"), [(8, 118), (16, 2), (32, 19), (32, 64), (64, 300)])
+def test_fused_head_accumulation_matches_head_then_accumulate(channels: int, classes: int) -> None:
+    """vol_head_accum*_h = the head, then accumulate_, in a window whose lines are longer than a tile."""
     from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
 
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
     torch.manual_seed(3)
     mem = {"dtype": torch.float16, "device": "cuda"}
-    head = torch.nn.Conv3d(vol_norm.HEAD_CIN, classes, 1).to(**mem, memory_format=torch.channels_last_3d).eval()
+    head = torch.nn.Conv3d(channels, classes, 1).to(**mem, memory_format=torch.channels_last_3d).eval()
     assert vol_norm.head_supported(head)
-    features = torch.randn(3, 5, 131, vol_norm.HEAD_CIN, **mem).permute(3, 0, 1, 2)
+    features = torch.randn(3, 5, 131, channels, **mem).permute(3, 0, 1, 2)
     out = torch.randn(4, 7, 140, classes, **mem).permute(3, 0, 1, 2)
     weight = torch.rand(3, 5, 131, **mem)
     window = (slice(None), slice(1, 4), slice(2, 7), slice(5, 136))
     with torch.inference_mode():
         reference = out.clone()
         vol_norm.accumulate_(reference[window], head(features[None])[0], weight)
-        vol_norm.head_accumulate_(out[window], features, head.weight.reshape(classes, -1).float(), head.bias, weight)
+        vol_norm.head_accumulate_(out[window], features, head, weight)
     torch.testing.assert_close(out, reference, atol=4e-3, rtol=2e-3)
+    window = torch.zeros_like(out, dtype=torch.bool)
+    window[:, 1:4, 2:7, 5:136] = True
+    assert torch.equal(out[~window], reference[~window])
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("channels", "source", "size"),
+    [
+        (2, (1, 1, 1), (5, 6, 7)),
+        (7, (8, 9, 10), (8, 9, 10)),
+        (25, (12, 40, 41), (30, 13, 9)),
+        (64, (5, 33, 31), (6, 61, 65)),
+        (105, (10, 60, 50), (37, 100, 111)),
+        (256, (30, 20, 20), (7, 21, 50)),
+    ],
+)
+def test_label_resize_matches_torch(channels: int, source: tuple[int, int, int], size: tuple[int, int, int]) -> None:
+    """Scores with many ties, as a slice of a wider map, up and down in every direction."""
+    from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
+
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    d, h, w = source
+    gen = torch.Generator("cuda").manual_seed(0)
+    scores = torch.randn(d, h + 2, w + 3, channels, device="cuda", generator=gen).mul(2).round().half()
+    scores = scores.permute(3, 0, 1, 2)[:, :, 2:, 3:]
+    want = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0].argmax(0)
+    got = torch.empty(size, dtype=torch.uint8, device="cuda")
+    grid = {"first_src_z": 0, "first_out_z": 0, "src_depth": d, "dst_depth": size[0]}
+    vol_norm.resize_labels_(got, scores, None, **grid)
+    assert torch.equal(got.long(), want)
+    norm = torch.randint(-3, 4, (d, h + 1, w + 1), device="cuda", generator=gen).float().exp2().half()[:, 1:, 1:]
+    vol_norm.resize_labels_(got, scores * norm, None, norm, **grid)
+    assert torch.equal(got.long(), want)
+    bias = torch.randn(channels, device="cuda", generator=gen)
+    vol_norm.resize_labels_(got, scores * norm, None, norm, bias=bias, **grid)
+    biased = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0]
+    biased += bias.view(-1, 1, 1, 1)
+    assert (biased.gather(0, got.long()[None])[0] >= biased.max(0).values - 1e-5).all()
 
 
 @pytest.mark.gpu
@@ -377,73 +497,39 @@ def test_fused_volume_labels_match_trilinear_across_slabs() -> None:
 
 
 @pytest.mark.gpu
-def test_tiled_volume_head_matches_full_projection(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two windows per batch, overlapping depth spans, and a partial final projection tile."""
+@pytest.mark.parametrize("folds", [1, 2])
+@pytest.mark.parametrize("classes", [3, 20])  # sums of the scores, sums of the 8 features per fold
+@pytest.mark.parametrize("fn", ["resample_torch_fornnunet", "resample_data_or_seg_to_shape"])
+def test_streamed_labels_match_whole_volume(monkeypatch: pytest.MonkeyPatch, fn: str, classes: int, folds: int) -> None:
+    """Labels from the ring, resampled slab by slab = those of the volume's scores, on the kernels."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
-    model = volume.load(folder, mode="kernels", device="cuda", folds=(0,), mirror=False)
-    ct = np.random.default_rng(17).normal(0, 400, (22, 21, 24)).astype(np.float32)
-    spacing = (2.0, 1.5, 1.5)
-    expected = model(ct, spacing=spacing).labels
-    monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 3 * 3 * 16 * 16 * 2)
-    assert torch.equal(model(ct, spacing=spacing).labels, expected)
-
-
-@pytest.mark.gpu
-def test_tiled_score_ring_preserves_resampled_labels(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Complete and normalize wrapped tiles, including interpolation across a reused score plane."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
-    model = volume.load(folder, mode="kernels", device="cuda", folds=(0,), mirror=False)
-    part = model._runner.parts[0]
-    x = torch.rand(1, 37, 16, 16, dtype=torch.float16, device="cuda")
-    keep = (slice(1, 36), slice(0, 16), slice(0, 16))
-    with torch.inference_mode():
-        expected = part._stream_resampled(x, keep, (53, 23, 19))
-        monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 3 * 3 * 16 * 16 * 2)
-        assert torch.equal(part._stream_resampled(x, keep, (53, 23, 19)), expected)
-
-
-@pytest.mark.gpu
-@pytest.mark.parametrize("normalize", [False, True])
-def test_overlapping_decoder_features_preserve_completed_scores(*, normalize: bool) -> None:
-    """Several earlier rows contribute to the same score tile, with two windows per decode batch."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
-    plan = _nnunet.read_plan(_plans(), _DATASET)
-    net = _net().to(device="cuda", dtype=torch.float16, memory_format=torch.channels_last_3d)
-    predictor = _nnunet.Predictor(
-        plan, [net], batch=2, amp=None, channels_last=True, dtype=torch.float16, cuda_kernels=True
-    )
+    pred = _predictor(classes, folds, "cuda", step=0.5, batch=2, mirror_axes=(1,))
+    pred.plan = replace(pred.plan, resample_logits=(fn, {"order": 1, "force_separate_z": None}))
+    monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 5 * 2 * 20 * 24 * 16)
     gen = torch.Generator("cuda").manual_seed(63)
-    x = torch.rand((1, 39, 23, 25), device="cuda", dtype=torch.float16, generator=gen)
-    predictor._gauss = _nnunet.gaussian(plan.patch_size, x.device, cuda_kernels=True)
-    steps = ((0, 6, 12, 18, 23), (0, 7), (0, 9))
-    tiling = net, 5
+    x = torch.randn((1, 39, 24, 16), device="cuda", dtype=torch.float16, generator=gen)
+    keep = (slice(1, 38), slice(0, 23), slice(0, 16))
+    spacing = (1.0, 1.0, 1.0)
     with torch.inference_mode():
-        expected = torch.cat(
-            [t.clone() for _, t in predictor._completed_head_tiles(x, steps, tiling, 11, normalize=normalize)], dim=1
-        )
-        actual = torch.empty_like(expected)
-        end = 0
-        for at, scores in predictor._completed_feature_overlap(x, steps, tiling, normalize=normalize):
-            assert at == end
-            end += scores.shape[1]
-            actual[:, at:end] = scores
-        assert end == x.shape[1]
-    torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+        want = _volume_scores(pred, x)
+        labels = pred._accumulate(x)
+        streamed = pred._stream_resampled(x, keep, (53, 23, 19))
+        whole = _on_scores(pred)._segment(x, keep, (53, 23, 19), spacing, spacing, full=True)
+    assert (labels == want.argmax(0)).float().mean() > 0.99
+    assert (streamed == whole).float().mean() > 0.99
 
 
 @pytest.mark.gpu
 def test_tiled_decoder_preserves_consumed_skip_halo(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The tiled convolution reads the original skip at each boundary and handles its final partial tile."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
+    from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - CUDA kernels only
+
     model = volume.load(folder, mode="kernels", device="cuda", folds=(0,), mirror=False)
     ct = np.random.default_rng(29).normal(0, 400, (19, 16, 16)).astype(np.float32)
     spacing = (2.0, 1.5, 1.5)
     expected = model(ct, spacing=spacing).labels
-    monkeypatch.setattr(_nnunet, "_DECODER_TILE_BYTES", 3 * 2 * 4 * 16 * 16 * 2)
+    monkeypatch.setattr(_nnunet_kernels, "_SLAB_BYTES", 0)
     assert torch.equal(model(ct, spacing=spacing).labels, expected)
 
 
@@ -486,6 +572,7 @@ def test_load_nnunet_folder_labels(folder: Path) -> None:
     assert model.class_names == {1: "liver", 2: "spleen"}
     assert model.channels == 1
     assert len(model.networks()) == 2
+    assert model._runner.parts[0].batch == 4  # the most windows per call: they are small
     rng = np.random.default_rng(1)
     ct = rng.normal(0, 400, (20, 30, 25)).astype(np.float32)
     ct[:3] = 0  # outside the nonzero box: background
@@ -497,7 +584,7 @@ def test_load_nnunet_folder_labels(folder: Path) -> None:
     # the same pipeline by hand: the Predictor with both folds and all mirror axes
     plan = _nnunet.read_plan(_plans(), _DATASET)
     nets = [n.float() for n in model.networks()]
-    pred = _nnunet.Predictor(plan, nets, step=0.5, mirror_axes=(0, 1, 2), batch=2, amp=None)
+    pred = _nnunet.Predictor(plan, nets, step=0.5, mirror_axes=(0, 1, 2), batch=2)
     with torch.no_grad():
         want = pred(torch.from_numpy(ct)[None], (2.5, 1.2, 1.5))
     assert (out.labels != want).float().mean() < 1e-3
@@ -671,7 +758,7 @@ def test_residual_encoder_unet() -> None:
     assert "encoder.stages.0.blocks.0.skip.0.conv.weight" not in keys  # stride 1, same width: identity
     block = net.encoder.stages[1].blocks[0]
     assert isinstance(block, _nnunet._BasicBlock)
-    x = torch.randn(1, 4, 8, 8, 8)
+    x = torch.randn(1, 8, 8, 8, 8)
     with torch.no_grad():
         c1 = F.leaky_relu(block.conv1.norm(block.conv1.conv(x)), 0.01)
         proj = block.skip[1]
@@ -702,7 +789,7 @@ def test_2d_configuration(tmp_path: Path) -> None:
     sd2 = {k: v.squeeze(2) if v.dim() == 5 else v for k, v in net.state_dict().items()}
     assert torch.equal(_nnunet.UNet.state_dict_of(sd2, 2)["encoder.stages.0.0.convs.0.conv.weight"],
                        net.state_dict()["encoder.stages.0.0.convs.0.conv.weight"])  # fmt: skip
-    pred = _nnunet.Predictor(plan, [net], mirror_axes=(1, 2), amp=None)
+    pred = _nnunet.Predictor(plan, [net], mirror_axes=(1, 2))
     x = torch.randn(1, 5, 20, 18) * 300
     with torch.no_grad():
         full = pred(x, (3.0, 1.5, 1.5))
@@ -745,18 +832,14 @@ def test_read_nifti_of_a_text_file_says_what_is_wrong(tmp_path: Path) -> None:
         volume.read_nifti(bad)
 
 
-def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
-    """A synthetic LPS DICOM series (files in shuffled name order) reads as the RAS-canonical HU array of read_nifti."""
+def _dicom_series(series: Path, hu: np.ndarray, *, tilt: float = 0.0) -> Path:
+    """`hu` `[4, 5, 6]` as LPS slices 2.5 mm apart (file names in another order), each `tilt` mm further along y."""
     pytest.importorskip("pydicom")
     pytest.importorskip("nibabel")
     from pydicom.dataset import FileDataset, FileMetaDataset  # noqa: PLC0415
     from pydicom.uid import ExplicitVRLittleEndian, generate_uid  # noqa: PLC0415
 
-    rng = np.random.default_rng(0)
-    hu = rng.integers(-1000, 1000, (4, 5, 6)).astype(np.int16)  # [slice, row, col] in HU
-    series = tmp_path / "series"
     series.mkdir()
-    (series / "README.txt").write_text("not dicom", encoding="utf-8")
     order = [2, 0, 3, 1]  # file name order differs from position order
     for k in range(4):
         meta = FileMetaDataset()
@@ -768,10 +851,47 @@ def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
         ds.PhotometricInterpretation, ds.BitsAllocated, ds.BitsStored, ds.HighBit = "MONOCHROME2", 16, 16, 15
         ds.PixelRepresentation, ds.PixelSpacing = 0, [0.5, 0.75]
         ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]  # standard axial LPS
-        ds.ImagePositionPatient = [10.0, 20.0, 100.0 + 2.5 * k]
+        ds.ImagePositionPatient = [10.0, 20.0 + tilt * k, 100.0 + 2.5 * k]
         ds.RescaleSlope, ds.RescaleIntercept = 1, -1024
         ds.PixelData = (hu[k].astype(np.int32) + 1024).astype(np.uint16).tobytes()
         ds.save_as(series / f"f{order[k]}.dcm", enforce_file_format=True)
+    return series
+
+
+def _hu() -> np.ndarray:
+    return np.random.default_rng(0).integers(-1000, 1000, (4, 5, 6)).astype(np.int16)  # [slice, row, col]
+
+
+def test_read_dicom_keeps_the_shear_of_a_tilted_gantry(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Slices shifted along y: right coordinates in mm, the distance between the slices as spacing, a warning."""
+    from fastforks.volume._nifti import index_to_world  # noqa: PLC0415 - next to its test
+
+    series = _dicom_series(tmp_path / "series", _hu(), tilt=1.0)
+    with caplog.at_level("WARNING", logger="fastforks.volume"):
+        vol, meta = volume.read_dicom(series)
+    assert "shifted by 1.00 mm" in caplog.text
+    assert meta.spacing == (2.5, 0.5, 0.75)
+    assert np.array_equal(vol, _hu()[:, ::-1, ::-1].astype(np.float32))
+    first_pixel_of_last_slice = index_to_world(meta) @ [3, 4, 5, 1]  # rows and columns are flipped in the array
+    assert np.allclose(first_pixel_of_last_slice, [-10.0, -23.0, 107.5, 1.0])
+
+
+def test_read_dicom_rejects_a_localizer_in_the_folder(tmp_path: Path) -> None:
+    series = _dicom_series(tmp_path / "series", _hu())
+    import pydicom  # noqa: PLC0415
+
+    ds = pydicom.dcmread(series / "f0.dcm")
+    ds.ImageOrientationPatient = [1, 0, 0, 0, 0, -1]
+    ds.save_as(series / "f0.dcm")
+    with pytest.raises(InputError, match="orientation"):
+        volume.read_dicom(series)
+
+
+def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
+    """A synthetic LPS DICOM series (files in shuffled name order) reads as the RAS-canonical HU array of read_nifti."""
+    hu = _hu()
+    series = _dicom_series(tmp_path / "series", hu)
+    (series / "README.txt").write_text("not dicom", encoding="utf-8")
     vol, meta = volume.read_dicom(series)
     assert meta.spacing == (2.5, 0.5, 0.75)
     assert meta.shape == (4, 5, 6)
@@ -780,6 +900,12 @@ def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
     assert np.allclose(meta.affine @ [0, 0, 0, 1], [-10.0, -20.0, 100.0, 1.0])
     with pytest.raises(InputError, match="no DICOM"):
         volume.read_dicom(tmp_path / "series" / "README.txt")
+    lost = (series / "f0.dcm").rename(tmp_path / "f0.dcm")  # the second of the four slices
+    with pytest.raises(InputError, match=r"5\.00 mm between the slices at 100\.00 and 105\.00 mm.* 2\.50 mm"):
+        volume.read_dicom(series)
+    (series / "f0.dcm").write_bytes(lost.read_bytes()[:200])
+    with pytest.raises(InputError, match=r"f0\.dcm|missing"):
+        volume.read_dicom(series)
 
 
 def test_unsupported_networks() -> None:
@@ -861,7 +987,7 @@ def _write_nifti(tmp_path: Path, ct: np.ndarray) -> Path:
     return tmp_path / "w.nii.gz"
 
 
-def test_session_add_point_keyword_and_its_old_name(monkeypatch) -> None:
+def test_session_add_point_keyword(monkeypatch) -> None:
     from fastforks.volume._api import VolumeSession  # noqa: PLC0415 - next to its test
 
     s = object.__new__(VolumeSession)
@@ -870,11 +996,54 @@ def test_session_add_point_keyword_and_its_old_name(monkeypatch) -> None:
     monkeypatch.setattr(s, "_run", lambda *a: calls.append(a), raising=False)
     s.add_point((1, 2, 3))
     s.add_point(point=(1, 2, 3), positive=False)
-    with pytest.warns(FutureWarning, match=r"add_point\(zyx=\) is renamed to add_point\(point=\)"):
-        s.add_point(zyx=(1, 2, 3))
     p = (1.0, 2.0, 3.0)
-    assert calls == [("point", p, True), ("point", p, False), ("point", p, True)]
-    with pytest.raises(InputError, match="not also its old name"):
-        s.add_point((1, 2, 3), zyx=(1, 2, 3))
-    with pytest.raises(InputError, match="needs point="):
-        s.add_point()
+    assert calls == [("point", p, True), ("point", p, False)]
+    s.add_box([[1, 2], [0, 5], [0, 6]])
+    s.add_box([[0, 4], [2.2, 2.8], [0, 6]])  # within one voxel
+    assert [c[0] for c in calls[2:]] == ["box", "box"]
+    with pytest.raises(InputError, match="one slice"):
+        s.add_box([[0, 4], [0, 5], [0, 6]])
+
+
+def test_session_starts_from_a_mask() -> None:
+    """`session(volume, mask=)`: nnInteractive's `add_initial_seg_interaction` (the mask, and the previous-mask map)."""
+    from types import SimpleNamespace  # noqa: PLC0415 - this test only
+
+    from fastforks.volume._api import VolumeSession  # noqa: PLC0415 - next to its test
+
+    ct = torch.zeros(1, 5, 6, 7)
+    ct[0, 1:4, 2:6, 1:7] = torch.randn(3, 4, 6)
+    mask = np.zeros((5, 6, 7), np.int16)
+    mask[2, 3:6, 0:4] = 9  # one voxel per row is outside the volume's nonzero box
+    runner = SimpleNamespace(start=lambda *a: nni.Portable.start(None, *a))  # ty: ignore[invalid-argument-type]
+    model = SimpleNamespace(
+        _session=contextlib.nullcontext,
+        _device=torch.device("cpu"),
+        _runner=runner,
+        variant=SimpleNamespace(ref="stand-in@1"),
+    )
+    state = VolumeSession(model, ct, mask)._state  # ty: ignore[invalid-argument-type]
+    assert torch.equal(state.target, torch.from_numpy(mask != 0).to(torch.uint8))
+    assert torch.equal(state.inter[0], torch.from_numpy(mask != 0)[1:4, 2:6, 1:7].half())
+    assert state.inter[1:].count_nonzero() == 0
+    assert VolumeSession(model, ct)._state.target.count_nonzero() == 0  # ty: ignore[invalid-argument-type]
+    with pytest.raises(InputError, match="mask must be"):
+        VolumeSession(model, ct, mask[1:])  # ty: ignore[invalid-argument-type]
+
+
+def test_nan_volumes_are_rejected_by_encoders_and_sessions() -> None:
+    """NaN would make the whole z-scored input NaN: an empty mask or NaN features without a word."""
+    from types import SimpleNamespace  # noqa: PLC0415 - this test only
+
+    from fastforks.volume._api import VolumeEncoder, VolumeSession  # noqa: PLC0415 - next to its test
+
+    bad = np.zeros((4, 5, 6), np.float32)
+    bad[1, 2, 3] = np.nan
+    enc = object.__new__(VolumeEncoder)
+    enc.channels, enc.max_size, enc.device = 1, None, torch.device("cpu")
+    enc.variant = SimpleNamespace(ref="stand-in@1")
+    enc._session = contextlib.nullcontext
+    with pytest.raises(InputError, match="NaN"):
+        inspect.unwrap(VolumeEncoder.__call__)(enc, bad)
+    with pytest.raises(InputError, match="NaN"):
+        VolumeSession(enc, torch.from_numpy(bad)[None])

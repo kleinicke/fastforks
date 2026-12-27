@@ -39,7 +39,8 @@ class SelfAttention(nn.Module):
             q = k = v = x
 
         r = x
-        x = self.self_attn(q, k, v, attn_mask=attn_mask, key_padding_mask=key_padding_mask)[0]
+        # fastforks: need_weights=False (SDPA; upstream also computes the unused averaged attention weights)
+        x = self.self_attn(q, k, v, attn_mask=attn_mask, key_padding_mask=key_padding_mask, need_weights=False)[0]
         return r + self.dropout(x)
 
 
@@ -135,22 +136,6 @@ class PixelFFN(nn.Module):
 
         x = self.conv(pixel_flat)
         x = x.view(bs, num_objects, self.dim, h, w)
-        return x
-
-
-class OutputFFN(nn.Module):
-    def __init__(self, dim_in: int, dim_out: int, activation=F.relu):
-        super().__init__()
-        self.linear1 = nn.Linear(dim_in, dim_out)
-        self.linear2 = nn.Linear(dim_out, dim_out)
-
-        if isinstance(activation, str):
-            self.activation = _get_activation_fn(activation)
-        else:
-            self.activation = activation
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.linear2(self.activation(self.linear1(x)))
         return x
 
 

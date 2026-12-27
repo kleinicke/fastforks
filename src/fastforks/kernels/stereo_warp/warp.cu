@@ -1,8 +1,10 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 
-__device__ __forceinline__ float coordinate(float pixel, int size, float reciprocal) {
+// From a pixel to the normalized grid of the networks and back as in `grid_sample`, with the float32 roundings of both.
+__device__ __forceinline__ float coordinate(float pixel, int size, float reciprocal, bool align_corners) {
     const float normalized = __fadd_rn(__fmul_rn(2.f, __fmul_rn(pixel, reciprocal)), -1.f);
+    if (align_corners) return __fmul_rn(__fmul_rn(__fadd_rn(normalized, 1.f), 0.5f), float(size - 1));
     return fmaf(normalized + 1.f, float(size), -1.f) * 0.5f;
 }
 
@@ -14,19 +16,21 @@ __device__ __forceinline__ uint2 read4(
     return make_uint2(0, 0);
 }
 
+// disp: a disparity map (`align_corners` false), or with `flow_y` the x channel of a flow, y `flow_y` floats further on
+// (`align_corners` true).
 extern "C" __global__ void stereo_warp4(
     const half* source, const float* disp, half* out, int batch, int channels, int height, int width,
     int64_t sb, int64_t sy, int64_t sx, int64_t db, int64_t dy, int64_t dx,
-    int64_t ob, int64_t oy, int64_t ox, float rh, float rw) {
+    int64_t ob, int64_t oy, int64_t ox, float rh, float rw, int64_t flow_y) {
     const unsigned lane = blockIdx.x * blockDim.x + threadIdx.x;
     const int pixel = lane / (channels / 4);
     const int channel = (lane % (channels / 4)) * 4;
     if (pixel >= width) return;
     for (int n = blockIdx.z; n < batch; n += gridDim.z) {
         for (int row = blockIdx.y; row < height; row += gridDim.y) {
-            const float d = disp[n * db + row * dy + pixel * dx];
-            const float x = coordinate(__fsub_rn(float(pixel), d), width, rw);
-            const float y = coordinate(float(row), height, rh);
+            const float* d = disp + n * db + row * dy + pixel * dx;
+            const float x = coordinate(flow_y ? __fadd_rn(float(pixel), *d) : __fsub_rn(float(pixel), *d), width, rw, flow_y);
+            const float y = coordinate(flow_y ? __fadd_rn(float(row), d[flow_y]) : float(row), height, rh, flow_y);
             half* dest = out + n * ob + row * oy + pixel * ox + channel;
             if (!(x > -1.f && x < width && y > -1.f && y < height)) {
                 *reinterpret_cast<uint2*>(dest) = make_uint2(0, 0);
@@ -66,8 +70,8 @@ extern "C" __global__ void stereo_flaw2(
     if (pixel >= width) return;
     for (int row = blockIdx.y; row < height; row += gridDim.y) {
         const float d = disp[row * dy + pixel * dx];
-        const float x = fminf(width - 1, fmaxf(0.f, coordinate(__fsub_rn(float(pixel), d), width, rw)));
-        const float y = fminf(height - 1, fmaxf(0.f, coordinate(float(row), height, rh)));
+        const float x = fminf(width - 1, fmaxf(0.f, coordinate(__fsub_rn(float(pixel), d), width, rw, false)));
+        const float y = fminf(height - 1, fmaxf(0.f, coordinate(float(row), height, rh, false)));
         const int x0 = __float2int_rd(x), y0 = __float2int_rd(y);
         const int x1 = min(x0 + 1, width - 1), y1 = min(y0 + 1, height - 1);
         const float xl = (x0 + 1) - x, xr = x - x0;

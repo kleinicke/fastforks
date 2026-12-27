@@ -39,7 +39,7 @@ def main() -> None:
     maps = {
         "depth": out["depth"][0, 0].numpy(),
         "points": out["points"][0].permute(1, 2, 0).numpy(),
-        "confidence": out["confidence"][0, 0].numpy(),
+        "confidence": np.exp(-out["confidence"][0, 0].numpy()),  # upstream returns the predicted error
     }
     write(
         "unik3d-vitl@1",

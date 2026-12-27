@@ -4,6 +4,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn, Tensor
 from fastforks._core.sampling import grid_sample
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._core.mlx_cast import to_run_dtype  # fastforks: run-dtype casts on MLX
 
 
@@ -31,14 +32,16 @@ def mask_windows_of(img_mask, hs, ws):
 
 def cached_mask(cache, key, make):
     """fastforks: attention masks kept per module and key (shape, device) instead of rebuilt in every call (our fork's
-    `fast.py` mask cache); the last few keys only, built afresh while compiling / exporting."""
+    `fast.py` mask cache); the last few used keys only, built afresh while compiling / exporting."""
     if torch.compiler.is_compiling():
         return make()
-    mask = cache.get(key)
+    mask = cache.pop(key, None)
     if mask is None:
         if len(cache) >= 4:
-            cache.clear()
-        mask = cache[key] = make()
+            del cache[next(iter(cache))]
+        mask = make()
+    cache[key] = mask  # last: the least recently used one goes first
+    retain_for_cuda_graph(mask)  # a graph reads it again after the cache has dropped it
     return mask
 
 
@@ -59,19 +62,10 @@ class Mlp(nn.Module):
         self.act = act_layer()
         self.fc2 = nn.Linear(hidden_features, out_features, bias=bias)
         self.drop = nn.Dropout(drop)
-        self.bounded_activation = False
 
     def forward(self, x: Tensor) -> Tensor:
         x = self.fc1(x)
-        if (
-            self.bounded_activation
-            and torch.is_inference_mode_enabled()
-            and x.numel() >= 1 << 22
-            and x.is_contiguous()
-        ):
-            torch.ops.aten.gelu_(x, approximate=self.act.approximate)  # fastforks: in place, no temporary
-        else:
-            x = self.act(x)
+        x = self.act(x)
         x = self.drop(x)
         x = self.fc2(x)
         x = self.drop(x)

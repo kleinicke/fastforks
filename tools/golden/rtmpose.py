@@ -187,6 +187,7 @@ def main() -> None:
             d = np.abs(np.asarray(ours.keypoints) - kp)
             print(f"  {variant.id} flip: |dkp| mean {d.mean():.4f} max {d.max():.4f}")
             continue
+        ks = ks * np.float32(variant.params.get("score_scale", 1))
         maps = {"input": img, "boxes": boxes, "keypoints": kp, "keypoint_scores": ks, "scores": ks.mean(1)}
         write(
             f"{variant.id}@{variant.revision}",

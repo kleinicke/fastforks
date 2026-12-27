@@ -27,7 +27,7 @@ from torch import nn
 
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import dual_softmax
+from fastforks.kernels import dual_softmax, loma_descriptor
 from fastforks.matching._dedode_kernels import detector_logits, prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
@@ -103,7 +103,7 @@ class Matcher(nn.Module):
         x = self.prepare(image)
         keypoints, _ = sample_keypoints(self.detector(x), self.params.max_keypoints)
         if self.sparse:
-            return keypoints, dedode_sparse.sample(self.descriptor, x, keypoints)
+            return keypoints, dedode_sparse.sample(self.descriptor, x, keypoints, blend=loma_descriptor.blend)
         return keypoints, describe_keypoints(self.descriptor(x), keypoints)
 
     @staticmethod
@@ -129,6 +129,16 @@ class Matcher(nn.Module):
         return self.match(image1, image2, self.describe(image1), self.describe(image2))
 
 
+def _matches(
+    desc_a: torch.Tensor, desc_b: torch.Tensor, inv_temp: float, threshold: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """`dual_softmax_match` of the normalised descriptions rounded to float16."""
+    a, b = (d.div(d.norm(dim=-1, keepdim=True)).half() for d in (desc_a, desc_b))
+    cols, scores = dual_softmax.matches(a, b, inv_temp, threshold)
+    rows = torch.where(cols >= 0)[0]
+    return torch.stack([rows, cols[rows]], -1), scores[rows]
+
+
 def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     """The matcher with the variant's weights (detector, descriptor, DINOv2 for -G), eval, on `ctx.device`."""
     p = ctx.params
@@ -145,17 +155,13 @@ def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     if ctx.device.type == "cuda":  # not on CPU: the float32 reference parity
         if net.dinov2 is not None:
             fold_layer_scale(net.dinov2)
-        if kernels:  # fastforks: conv + BN + ReLU fused in the epilogue of fp16 cuDNN / CUTLASS convs, no BN fold
-            net.match_descriptors = dual_softmax.matches
+        if kernels:  # fastforks: conv + BN + ReLU fused in the epilogue of fp16 convs, no BN fold
+            net.match_descriptors = _matches
             net.sparse = True
             cnn_kernels.load(ctx.device)
             prepare(net.detector, ctx.device)
             override(net.detector, detector_logits)
             prepare(net.descriptor, ctx.device)
-            net.set_amp(torch.float16)
-            for m in net.modules():
-                if isinstance(m, (VGG, ConvRefiner)):
-                    m.amp = None  # the convs are fp16 themselves
             return net
         fold_batch_norms(net)
         for m in net.modules():
@@ -188,7 +194,9 @@ class Portable(FeatureMatcher):
 
 
 class Kernels(Portable):
-    """Portable with the VGG and refiner convs as fused fp16 channels-last conv + BN + ReLU kernels."""
+    """Portable with the VGG and refiner convs as fused fp16 channels-last conv + BN + ReLU kernels, -G's fused ViT."""
+
+    replays = False  # no CUDA graphs
 
     def __init__(self, ctx: Context) -> None:
         """Build the networks."""

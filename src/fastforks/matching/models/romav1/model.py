@@ -28,9 +28,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
-from fastforks.kernels.romav2 import correlate_roma1
+from fastforks.kernels import cudnn_hacc, dpt_fused, romav2
 from fastforks.matching._pairs import with_features
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -159,6 +160,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    apart = False  # the encoder gives an image the same bits alone as in a batch of two
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -216,25 +218,23 @@ class Portable(Runner):
         cache: PairCache,
         pair: tuple[int, int],
     ) -> dict[str, torch.Tensor]:
-        """Reuse the DINOv2 patch descriptors without retaining the high-resolution pyramids."""
+        """Reuse the encoder's projected maps, under the pair iterator's byte limit."""
         if cache.limit <= 0 or hasattr(self, "_ff_eager"):
             return self.match(image1, image2, described)
         net = self.net
 
         def features(x: torch.Tensor, upsample: bool = False) -> tuple[dict, dict]:  # noqa: FBT001, FBT002
-            if upsample:
-                return net.features(x, upsample=True)
+            def together() -> tuple[dict, dict]:
+                a, b = net.features(x, upsample)
+                return {s: f.clone() for s, f in a.items()}, {s: f.clone() for s, f in b.items()}
 
-            def descriptors() -> tuple[torch.Tensor, torch.Tensor]:
-                a, b = net.encoder.describe(x).chunk(2)
-                return a.clone(), b.clone()
-
-            first, second = cache.paired_stage(pair, 0, descriptors)
-            pyramid = net.encoder.cnn(x)
-            left = {s: f[:1] for s, f in pyramid.items()}
-            right = {s: f[1:] for s, f in pyramid.items()}
-            left[16], right[16] = first, second
-            return left, right
+            level = int(upsample)
+            if self.apart:
+                a = cache.stage(pair[0], level, lambda: net.pyramid(x[:1], upsample))
+                b = a if pair[0] == pair[1] else cache.stage(pair[1], level, lambda: net.pyramid(x[1:], upsample))
+            else:
+                a, b = cache.paired_stage(pair, level, together)
+            return a.copy(), b.copy()  # the decoder empties them
 
         return _match(with_features(net, features), image1, image2, self.ctx.params, described)
 
@@ -244,21 +244,59 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image1, image2: forward(net, image1, image2, params))
 
 
+def _join(parts: list[torch.Tensor], dim: int) -> torch.Tensor:
+    """`torch.cat` into fp16 channels-last (autocast's is float32, for the float32 samples and correlations)."""
+    shape = list(parts[0].shape)
+    shape[dim] = sum(p.shape[dim] for p in parts)
+    out = torch.empty(shape, dtype=torch.float16, device=parts[0].device, memory_format=torch.channels_last)
+    for part, to in zip(parts, out.split([p.shape[dim] for p in parts], dim), strict=True):
+        to.copy_(part)
+    return out
+
+
+def _input(
+    refiner: ConvRefiner, x: torch.Tensor, y: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor
+) -> torch.Tensor:
+    maps = (f.permute(0, 2, 3, 1) for f in (x, y))
+    return romav2.refiner_input(*maps, warp, emb, refiner.local_corr_radius, refiner.out_conv.in_channels)
+
+
+def _head(refiner: ConvRefiner, d: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.module_conv(refiner.out_conv, d).float()
+
+
+def _prepare_refiner(refiner: ConvRefiner, device: torch.device) -> None:
+    """A refiner in fp16 on our kernels."""
+    pad_refiner_width(refiner)
+    if "refiner_sample" in romav2.load(device).symbols:
+        override(refiner, _input, "input")
+    else:  # a build before it
+        refiner.correlate = romav2.correlate_roma1
+        refiner.join = _join  # ty: ignore[invalid-assignment] - called as `join(parts, dim=1)`
+    refiner.out_conv.half()
+    override(refiner, _head, "head")
+    cudnn_hacc.route_convs(refiner.modules(), exact=True)
+
+
 class Kernels(Portable):
-    """The portable pass with DINOv2 on the fused fp16 ViT path (`FastViT`: flash attention, fused block GEMMs)."""
+    """The portable pass on our kernels: DINOv2 by `FastViT`, fused convs with their activations, local correlation."""
+
+    replays = False  # no CUDA graphs
+    apart = True
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network and route the DINOv2 pass through `FastViT`."""
+        """Build the network and route its fp16 parts."""
         super().__init__(ctx)
-        for refiner in self.net.decoder.conv_refiner.values():
-            if isinstance(refiner, ConvRefiner) and refiner.local_corr_radius:
-                refiner.correlate = correlate_roma1
-        if ctx.device.type == "cuda":
-            for refiner in self.net.decoder.conv_refiner.values():
-                if isinstance(refiner, ConvRefiner):
-                    pad_refiner_width(refiner)
+        cudnn_hacc.load(ctx.device)
+        decoder, layers = self.net.decoder, self.net.encoder.cnn.layers
+        for i, m in enumerate(layers):
+            if isinstance(m, nn.Conv2d):  # conv, folded BatchNorm, ReLU
+                layers[i], layers[i + 2] = nn.Sequential(m, layers[i + 2]), nn.Identity()
+        cudnn_hacc.route_convs([*layers.modules(), *decoder.proj.modules()], exact=True)
+        for refiner in decoder.conv_refiner.values():
+            _prepare_refiner(cast("ConvRefiner", refiner), ctx.device)
         vit = cast("DinoVisionTransformer", self.net.encoder.dinov2)
-        use_fast_vit(vit, attn="hh", cache_pos=False)  # upstream: the fp16 table
+        use_fast_vit(vit, cache_pos=False, fused=dpt_fused.load(ctx.device))  # upstream: the fp16 table
 
     def module(self) -> torch.nn.Module:
         """No exportable module: DINOv2 runs kernel launches."""

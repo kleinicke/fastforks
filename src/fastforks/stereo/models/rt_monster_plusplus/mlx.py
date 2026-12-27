@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastforks.stereo._mlx import MlxStereo, twin_context
+from fastforks.stereo._mlx import MlxStereo, layout_tag, twin_context
 
 from .params import Params
 
@@ -50,7 +50,7 @@ class MlxPortable(MlxStereo):
         )
         return mlx_port.recorded(
             ctx,
-            mlx_rt_monster.LAYOUT,
+            layout_tag(mlx_rt_monster.LAYOUT, ctx),
             lambda net: mlx_rt_monster.MlxRtMonster(net, ctx.dtype, dino),
             real=real,
             skeleton=skeleton,

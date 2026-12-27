@@ -1,10 +1,10 @@
-"""3D Gaussians predicted by feed-forward splatting models (`MultiViewResult.gaussians`) and their PLY export."""
+"""3D Gaussians predicted by feed-forward splatting models (`MultiViewResult.gaussians`): PLY export and rendering."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -14,9 +14,11 @@ from fastforks._core.lazy import after_import, lazy
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     import torch
+
+    ArrayLike = torch.Tensor | np.ndarray | Sequence[Any]
 else:
     torch = lazy("torch")
 
@@ -36,12 +38,15 @@ class Gaussians:
     The attributes are tensors, or NumPy arrays where the result holds NumPy outputs.
 
     Attributes:
-        means: Centres `[G, 3]` float32, in the units of the result's `depth` / `cam_to_world`.
+        means: Centres `[G, 3]` float32, in the units of the result's `depth` / `cam_to_world`. Float32 is coarse far
+            from the origin (0.5 m at UTM northings): subtract an offset from `cam_to_world` first.
         scales: Standard deviations along the principal axes `[G, 3]` float32 (positive, not log).
         rotations: Unit quaternions `[G, 4]` float32, `(w, x, y, z)` (the 3DGS / gsplat order).
         harmonics: Spherical-harmonics colour coefficients `[G, 3, K]` float32 (`K = (degree + 1) ** 2`, RGB first,
             the 3DGS convention: colour = `0.5 + SH(direction)`).
         opacities: Opacities `[G]` float32 in `[0, 1]` (not logit).
+        antialiased: How `render` draws small Gaussians: as the model was trained. False: with the 3DGS paper's 0.3 px^2
+            blur, as viewers do; True (ReSplat): with 0.1 px^2 and opacities lowered to match.
     """
 
     means: torch.Tensor
@@ -49,6 +54,7 @@ class Gaussians:
     rotations: torch.Tensor
     harmonics: torch.Tensor
     opacities: torch.Tensor
+    antialiased: bool = False
     # Converted with the result, from NumPy arrays too (`NumpyOutputs`). Unannotated: not in `__dataclass_fields__`.
     _holds_outputs = True
 
@@ -69,6 +75,7 @@ class Gaussians:
         of the scene (OpenCV: x right, y down, z forward, the COLMAP / 3DGS training convention); viewers that expect
         y up show the scene upside down until it is flipped there. Harmonics above degree 3 are dropped (the 3DGS
         format and its loaders stop at 45 `f_rest` values; AnySplat's degree 4 is scaled by 4e-4 and below).
+        The format has no place for `antialiased`: viewers draw such a scene (ReSplat) 2 to 3 dB worse than `render`.
 
         Raises:
             InputError: The suffix is not `.ply`.
@@ -88,6 +95,30 @@ class Gaussians:
         with p.open("wb") as f:
             f.write("\n".join(header).encode("ascii"))
             f.write(np.ascontiguousarray(data).tobytes())
+
+    def render(self, cam_to_world: ArrayLike, intrinsics: ArrayLike, height: int, width: int) -> torch.Tensor:
+        """Images of the scene from given cameras: RGB in `[0, 1]` on black, on the Gaussians' device.
+
+        The rasterisation of the 3DGS paper (`antialiased`: gsplat's mode of that name), in the `gsraster` kernels on
+        NVIDIA GPUs and in plain PyTorch elsewhere (much slower). Harmonics above degree 3 are dropped. Nothing closer
+        than 0.01 units is drawn.
+
+        Args:
+            cam_to_world: Camera-to-world matrix `[4, 4]`, or `[V, 4, 4]` for several views (e.g. the result's).
+            intrinsics: `[3, 3]` pixel matrix of the image to draw (one for all views), or `[V, 3, 3]`.
+            height: Image height in pixels.
+            width: Image width in pixels.
+
+        Returns:
+            `[3, height, width]` float32, or `[V, 3, height, width]` for `[V, 4, 4]` cameras (an array if the
+            Gaussians are arrays).
+
+        Raises:
+            InputError: Invalid cameras or image size.
+        """
+        from ._render import draw  # noqa: PLC0415 - imports torch
+
+        return draw(self, cam_to_world, intrinsics, height, width)
 
     def _columns(self) -> tuple[list[np.ndarray], np.ndarray]:
         """The PLY's vertex columns in file order (host arrays) and the `f_rest` block among them."""

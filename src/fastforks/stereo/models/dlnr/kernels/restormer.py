@@ -1,13 +1,12 @@
 """Kernels Restormer TransformerBlock of DLNR's extractor (port of our `fastbb.restormer` kernel path).
 
 The portable block (`net/extractor.py` `TransformerBlock.forward`, NHWC) with its non-GEMM work on `fastbb` kernels:
-  - both LayerNorms as `ln_lastdim` (one read, one write, fp32 statistics)
-  - the MDTA depthwise 3x3 on the NHWC qkv as `dwconv3` (no NCHW round trip)
+  - both LayerNorms as `torch_ln.norm_rows` (one read, one write, fp32 statistics)
   - q / k L2 norms over the pixels as fp32 vector norms and q^T k as a chunked batched GEMM with fp32 output, the
     norms divided out of the [c, c] logits afterwards (same maths as normalising q and k first; no normalised copies)
   - the GDFN's depthwise 3x3 + GELU gate as one `dwgate` kernel; its hidden width padded to a multiple of 8 with
     zero weights (layout [a | 0 | b | 0]; padded channels are gelu(0) * 0 = 0) so that all GEMMs and loads are aligned
-The GEMMs stay cuBLAS (fp32 accumulation) as portable; attn @ v + project_out stay folded into one baddbmm.
+The token GEMMs are fused ones; q^T k and attn @ v + project_out (one baddbmm) stay cuBLAS with fp32 sums.
 """
 
 import torch
@@ -15,7 +14,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks.kernels import fastbb
+from fastforks._optimize.conv_ops import dwconv, lin, linear, rsc
+from fastforks.kernels import fastbb, torch_ln
 
 from ..net.extractor import TransformerBlock, WithBias_LayerNorm
 
@@ -62,7 +62,7 @@ class KernelsTransformerBlock(nn.Module):
     temp: torch.Tensor
     win: torch.Tensor
     wg: torch.Tensor
-    wout_t: torch.Tensor
+    wout: torch.Tensor
     ln1b: torch.Tensor | None
     ln2b: torch.Tensor | None
     bqkv: torch.Tensor | None
@@ -76,19 +76,19 @@ class KernelsTransformerBlock(nn.Module):
         super().__init__()
         at, ff = blk.attn, blk.ffn
         c = at.project_out.out_channels
-        if c % 8 or c > fastbb.LN_MAX_C or blk.norm1.body.weight.dtype != torch.float16:
-            msg = f"DLNR kernels Restormer: float16 blocks with C % 8 == 0, C <= {fastbb.LN_MAX_C} only, got C = {c}"
+        if c % 8 or c > torch_ln.MAX_CHANNELS or blk.norm1.body.weight.dtype != torch.float16:
+            msg = f"DLNR kernels Restormer: float16 blocks with C % 8 == 0, C <= {torch_ln.MAX_CHANNELS} only, got C = {c}"
             raise BackendUnavailableError(msg)
         self.heads = at.num_heads
         buf = lambda n, t: self.register_buffer(n, None if t is None else t.contiguous(), persistent=False)
         for i, nm in ((1, blk.norm1), (2, blk.norm2)):
             body = nm.body
-            buf(f"ln{i}w", body.weight.float())
-            buf(f"ln{i}b", body.bias.float() if isinstance(body, WithBias_LayerNorm) else None)
+            buf(f"ln{i}w", body.weight)
+            buf(f"ln{i}b", body.bias if isinstance(body, WithBias_LayerNorm) else None)
         self.bias_free = not isinstance(blk.norm1.body, WithBias_LayerNorm)
         buf("wqkv", _w2(at.qkv))
         buf("bqkv", at.qkv.bias)
-        buf("wdw", _w2(at.qkv_dwconv).reshape(3 * c, 3, 3).permute(1, 2, 0))  # [3, 3, 3C]
+        buf("wdw", rsc(at.qkv_dwconv.weight))
         buf("bdw", at.qkv_dwconv.bias)
         buf("wp_t", _w2(at.project_out).t().float().reshape(self.heads, c // self.heads, c))  # [heads, c, C]
         buf("bp", at.project_out.bias)
@@ -101,7 +101,7 @@ class KernelsTransformerBlock(nn.Module):
         buf("wg", _pad(_w2(ff.dwconv).float(), h, hp).t())  # [9, 2hp]
         buf("bg", None if ff.dwconv.bias is None else _pad(ff.dwconv.bias.float(), h, hp))
         wout = _w2(ff.project_out)  # [C, h]
-        buf("wout_t", torch.cat([wout.t(), wout.new_zeros((hp - h, c))]))  # [hp, C]
+        buf("wout", F.pad(wout, (0, hp - h)).contiguous())  # [C, hp]
         buf("bout", ff.project_out.bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -112,8 +112,9 @@ class KernelsTransformerBlock(nn.Module):
         x3 = xh.reshape(b, hh * ww, c)
 
         # MDTA
-        y = fastbb.ln_lastdim(xh, self.ln1w, self.ln1b, 1e-5, bias_free=self.bias_free)
-        t = fastbb.dwconv3(F.linear(y, self.wqkv, self.bqkv), self.wdw, self.bdw).reshape(b, hh * ww, 3 * c)
+        y = torch_ln.norm_rows(xh, self.ln1w, self.ln1b, 1e-5, bias_free=self.bias_free)
+        t = dwconv(linear(y, self.wqkv, self.bqkv).permute(0, 3, 1, 2), self.wdw, self.bdw, padding=(1, 1))
+        t = t.permute(0, 2, 3, 1).reshape(b, hh * ww, 3 * c)
         nrm = torch.linalg.vector_norm(t[:, :, : 2 * c], dim=1, dtype=torch.float32).clamp_(min=1e-12)  # [B, 2C]
         g = _gram(t[:, :, :c], t[:, :, c : 2 * c])  # [B, C, C]
         g = torch.diagonal(g.view(b, heads, cc, heads, cc), dim1=1, dim2=3).permute(0, 3, 1, 2)  # [B, heads, c, c]
@@ -125,12 +126,9 @@ class KernelsTransformerBlock(nn.Module):
             x3 = x3 + self.bp
 
         # GDFN
-        y = fastbb.ln_lastdim(x3.reshape(b, hh, ww, c), self.ln2w, self.ln2b, 1e-5, bias_free=self.bias_free)
-        gg = fastbb.dwgate(F.linear(y, self.win, self.bin), self.wg, self.bg)  # [B, H, W, hp]
-        out = torch.addmm(x3.reshape(-1, c), gg.reshape(-1, gg.shape[-1]), self.wout_t)
-        if self.bout is not None:
-            out = out + self.bout
-        return out.reshape(b, hh, ww, c).permute(0, 3, 1, 2)
+        y = torch_ln.norm_rows(x3.reshape(b, hh, ww, c), self.ln2w, self.ln2b, 1e-5, bias_free=self.bias_free)
+        gg = fastbb.dwgate(linear(y, self.win, self.bin), self.wg, self.bg)  # [B, H, W, hp]
+        return lin(gg, self.wout, self.bout, res=x3).permute(0, 3, 1, 2)
 
 
 def swap_blocks(mod: nn.Module) -> int:

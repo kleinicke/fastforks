@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 0.0001
@@ -23,84 +22,3 @@ settings = "CPU float32, upstream NeuFlow iters_s16=1 iters_s8=8, skimage astron
 sha256 = "2a7c1d688521aeb057dff990d7485a9b4f601446f30631285eb8cdec4332ec2a"
 upstream = "https://github.com/neufieldrobotics/NeuFlow_v2@204b5e3744461d90303b9ff82caa7a1bb56a2ca2"
 settings = "CPU float32, upstream NeuFlow iters_s16=1 iters_s8=8, skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
-
-[validated."neuflow-v2-sintel@1"]
-kernels = ["raft_flow@65ccfc926459:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c128_r4_l1" = "cf76be6f12ada442"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-04"
-mean_px = 0.00084
-p99_px = 0.00438
-
-[validated."neuflow-v2-sintel@1".windows]
-kernels = ["raft_flow@639b3b16ea48:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c128_r4_l1" = "65fcd3e040b73d47"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-01"
-mean_px = 0.00083
-p99_px = 0.00434
-
-[validated."neuflow-v2-sintel@1".target_linux_sm_120]
-kernels = ["raft_flow@6e1c8530f1b3:sm_120"]
-symbols = {"raft_flow" = {"affine_act" = "7b02cc6e1d27c72d", "avgpool2" = "9c55ce10fef6374b", "bias_res_relu8" = "7f70674f62d05a36", "convflow1" = "9e8c4649cbffe904", "corr_lookup_c1024_r4" = "68ef65a323421988", "corr_lookup_c128_r3" = "41d920a1728f9617", "corr_lookup_c128_r4_l1" = "f02eaa902926ea8b", "corr_lookup_c256_r4" = "6754693a93fac2e1", "corr_lookup_flowformer" = "8799609df83c7cc1", "corr_tile_c1024_r4" = "41b8f2f8b1380b59", "corr_tile_c128_r3" = "d3ec19bb7622d4b4", "corr_tile_c128_r4_l1" = "2a8384d22744be79", "corr_tile_c256_r4" = "06dc6bb0aad8f004", "dwconv7_ln_384" = "eae0cd5196d8aa76", "flow_head_out_128" = "bb58461af47cca87", "flow_head_out_256" = "74adb49409fcfa44", "gru_update" = "65db88565d7305b3", "gru_zr" = "2d78f2716c934a83", "in_apply" = "d0690aea9023dbd1", "in_stats_final" = "03e64b951a3373b9", "in_stats_partial" = "9d33a9293f389e4b", "init_coords" = "7cd79718759d94a5", "prep_image" = "aa3b14bb65ea354f", "upsample_bilinear" = "406d06b6dd670ba5", "upsample_convex" = "c957758530f2cbc1", "write_flow" = "201435cf546e44d9"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00081
-p99_px = 0.00425
-
-[validated."neuflow-v2-things@1"]
-kernels = ["raft_flow@65ccfc926459:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c128_r4_l1" = "cf76be6f12ada442"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-04"
-mean_px = 0.00093
-p99_px = 0.0044
-
-[validated."neuflow-v2-things@1".windows]
-kernels = ["raft_flow@639b3b16ea48:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c128_r4_l1" = "65fcd3e040b73d47"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-01"
-mean_px = 0.00094
-p99_px = 0.00453
-
-[validated."neuflow-v2-things@1".target_linux_sm_120]
-kernels = ["raft_flow@6e1c8530f1b3:sm_120"]
-symbols = {"raft_flow" = {"affine_act" = "7b02cc6e1d27c72d", "avgpool2" = "9c55ce10fef6374b", "bias_res_relu8" = "7f70674f62d05a36", "convflow1" = "9e8c4649cbffe904", "corr_lookup_c1024_r4" = "68ef65a323421988", "corr_lookup_c128_r3" = "41d920a1728f9617", "corr_lookup_c128_r4_l1" = "f02eaa902926ea8b", "corr_lookup_c256_r4" = "6754693a93fac2e1", "corr_lookup_flowformer" = "8799609df83c7cc1", "corr_tile_c1024_r4" = "41b8f2f8b1380b59", "corr_tile_c128_r3" = "d3ec19bb7622d4b4", "corr_tile_c128_r4_l1" = "2a8384d22744be79", "corr_tile_c256_r4" = "06dc6bb0aad8f004", "dwconv7_ln_384" = "eae0cd5196d8aa76", "flow_head_out_128" = "bb58461af47cca87", "flow_head_out_256" = "74adb49409fcfa44", "gru_update" = "65db88565d7305b3", "gru_zr" = "2d78f2716c934a83", "in_apply" = "d0690aea9023dbd1", "in_stats_final" = "03e64b951a3373b9", "in_stats_partial" = "9d33a9293f389e4b", "init_coords" = "7cd79718759d94a5", "prep_image" = "aa3b14bb65ea354f", "upsample_bilinear" = "406d06b6dd670ba5", "upsample_convex" = "c957758530f2cbc1", "write_flow" = "201435cf546e44d9"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00091
-p99_px = 0.00444
-
-[validated."neuflow-v2@1"]
-kernels = ["raft_flow@65ccfc926459:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c128_r4_l1" = "cf76be6f12ada442"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-04"
-mean_px = 0.00075
-p99_px = 0.00409
-
-[validated."neuflow-v2@1".windows]
-kernels = ["raft_flow@639b3b16ea48:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c128_r4_l1" = "65fcd3e040b73d47"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-01"
-mean_px = 0.0008
-p99_px = 0.00424
-
-[validated."neuflow-v2@1".target_linux_sm_120]
-kernels = ["raft_flow@6e1c8530f1b3:sm_120"]
-symbols = {"raft_flow" = {"affine_act" = "7b02cc6e1d27c72d", "avgpool2" = "9c55ce10fef6374b", "bias_res_relu8" = "7f70674f62d05a36", "convflow1" = "9e8c4649cbffe904", "corr_lookup_c1024_r4" = "68ef65a323421988", "corr_lookup_c128_r3" = "41d920a1728f9617", "corr_lookup_c128_r4_l1" = "f02eaa902926ea8b", "corr_lookup_c256_r4" = "6754693a93fac2e1", "corr_lookup_flowformer" = "8799609df83c7cc1", "corr_tile_c1024_r4" = "41b8f2f8b1380b59", "corr_tile_c128_r3" = "d3ec19bb7622d4b4", "corr_tile_c128_r4_l1" = "2a8384d22744be79", "corr_tile_c256_r4" = "06dc6bb0aad8f004", "dwconv7_ln_384" = "eae0cd5196d8aa76", "flow_head_out_128" = "bb58461af47cca87", "flow_head_out_256" = "74adb49409fcfa44", "gru_update" = "65db88565d7305b3", "gru_zr" = "2d78f2716c934a83", "in_apply" = "d0690aea9023dbd1", "in_stats_final" = "03e64b951a3373b9", "in_stats_partial" = "9d33a9293f389e4b", "init_coords" = "7cd79718759d94a5", "prep_image" = "aa3b14bb65ea354f", "upsample_bilinear" = "406d06b6dd670ba5", "upsample_convex" = "c957758530f2cbc1", "write_flow" = "201435cf546e44d9"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00078
-p99_px = 0.00419

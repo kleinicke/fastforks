@@ -1,5 +1,5 @@
 # Ported from dajes/frame-interpolation-pytorch util.py (Apache-2.0, see ../LICENSE).
-# fastforks patches: no cv2 / numpy (the demo's image loading removed).
+# fastforks patches: no cv2 / numpy (the demo's image loading removed), `Conv2d` with numeric padding.
 """Various utilities used in the film_net frame interpolator model."""
 from typing import List, Optional
 
@@ -136,7 +136,7 @@ class Conv2d(nn.Sequential):
                 in_channels=in_channels,
                 out_channels=out_channels,
                 kernel_size=size,
-                padding='same' if size % 2 else 0)
+                padding=size // 2 if size % 2 else 0)
         )
         self.size = size
         self.activation = nn.LeakyReLU(.2) if activation == 'relu' else None

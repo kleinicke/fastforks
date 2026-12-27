@@ -3,7 +3,10 @@ name = "MonSter++"
 summary = "MonSter++ (Cheng et al. 2025), accuracy model (the MonSter network, max disparity 416): Depth Anything V2 (ViT-L) monocular branch + IGEV-style geometry volume, with stereo and mono ConvGRUs that refine each other, 32 iterations."
 tier = "stable"
 outputs = ["disparity"]
-uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "depth_anything_v2", "mlx_monster", "mlx_port", "mlx_wrap", "monster_fit"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cuda_graphs", "depth_anything_v2", "mlx_monster", "mlx_port", "mlx_wrap", "monster_fit"]  # fastforks.shared modules this family imports
+limitations = [
+  "Fewer `iters` cost accuracy: 16 takes 397 instead of 489 ms on Middlebury-H and raises the bad pixels from 3.8 to 4.2 %; 8 takes 350 ms and gives 5.6 %.",
+]
 
 [upstream]
 repo = "https://github.com/Junda24/MonSter-plusplus"
@@ -34,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "igevpp", "cutlass_conv", "cudnn_hacc", "fastbb", "dpt_fused", "stereo_warp", "stereo_ops"]
+kernels = ["igev", "igevpp", "cudnn_hacc", "fvm_conv", "flash_hacc", "dpt_fused", "stereo_warp", "stereo_ops", "gru_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
 
 # CPU golden tolerance (golden.toml cpu_atol 0.2 px): ours vs upstream (CPU fp32, synthetic pair) is <= 0.007 px max up to

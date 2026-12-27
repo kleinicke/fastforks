@@ -60,9 +60,9 @@ class MlxPortable(Runner):
             request_cache(self, mb)
 
     def pad(self, x: np.ndarray) -> tuple[np.ndarray, Crop]:
-        """x2 / x1: reflect padding at the bottom and right to multiples of 2 / 4 (`RealESRGANer.pre_process`)."""
-        mod = {2: 2, 1: 4}.get(self.ctx.params.scale)
-        return reflect_to_multiple(x, mod) if mod else (x, Crop(0, 0, *x.shape[-2:]))
+        """Pixel-unshuffled input: reflect padding, bottom and right, to its multiples (`RealESRGANer.pre_process`)."""
+        mod = 2**self.ctx.params.stages // self.ctx.params.scale
+        return reflect_to_multiple(x, mod) if mod > 1 else (x, Crop(0, 0, *x.shape[-2:]))
 
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
         """The restored batch."""

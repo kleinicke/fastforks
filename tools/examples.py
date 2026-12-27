@@ -281,6 +281,9 @@ INPUT_OF = {
     "docling-figure-classifier-v2.5": "bars",
     "pplcnet-doc-ori": "page-90",
     "cellpose-sam": "glands",
+    "gnm-head": "astronaut-face",
+    "gnm-landmarks-l": "astronaut-face",
+    "gnm-landmarks-s": "astronaut-face",
     "mediapipe-face-landmarker": "astronaut-face",
     "mediapipe-hand-landmarker": "hand-photo",
     "sapiens2-normal-0.4b": "astronaut",
@@ -805,7 +808,26 @@ def _reference_prompt(model: Any, img: np.ndarray) -> tuple[np.ndarray, dict[str
 PEOPLE = 0.5  # pose: person score a bottom-up model's detection needs to be drawn
 
 
+def _gnm(model: Any, img: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
+    """As Google shows them: the head mesh over the face, or thin green lines between the landmarks (drawn at 2x)."""
+    if model.variant.ref.startswith("gnm-head"):
+        big = _up(img, 2)
+        r = model(big, boxes=[[102, 204, 640, 922]])
+        return _rgb(_np(r.render(big)).transpose(1, 2, 0)), {"vertices": r.vertices.shape[1], "people": len(r)}
+    r = model(img)
+    pil = Image.fromarray(_up(img, 2))
+    draw = ImageDraw.Draw(pil)
+    points = _np(r.keypoints)[0] * 2
+    for a, b in r.skeleton:
+        draw.line((*points[a], *points[b]), fill=(0, 255, 0))
+    for x, y in points:
+        draw.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(0, 255, 0))
+    return np.asarray(pil), {"keypoints": len(points), "people": len(r)}
+
+
 def _pose(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
+    if model.variant.ref.startswith("gnm-"):
+        return _gnm(model, imgs[0])
     # Top-down models get the fixed person box; bottom-up ones (RTMO, RF-DETR keypoint) find the people themselves.
     r = model(imgs[0], boxes=torch.tensor([PERSON])) if model.needs_boxes else model(imgs[0])
     kp, sc = _np(r.keypoints), _np(r.keypoint_scores)

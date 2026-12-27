@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import override
-from fastforks.kernels import dpt_fused, fastbb, triposr_ops, vit_gemm
+from fastforks.kernels import dpt_fused, flash_hacc, triposr_ops, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.stereo.geometry.mesh import marching_cubes
 
@@ -339,7 +339,7 @@ class Portable(Runner):
 
 
 _FUSED: list = []
-_FLASH: list = []  # the kernels runner's `fastbb.Flash64` (self-attention, head dim 64)
+_FLASH: list = []  # the kernels runner's `flash_hacc.Flash64` (self-attention, head dim 64)
 _FLASH_MIN = 512  # fixed: shorter sequences stay on SDPA
 
 
@@ -401,13 +401,15 @@ class Kernels(Portable):
     `resolution`^3 x 64 activations, with the portable fp16 roundings (accumulation order aside).
     """
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Portable's fp16 network, the kernel library and the hidden weights in the kernel's fragment order."""
         super().__init__(ctx)
         self.ops = triposr_ops.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device), vit_gemm.load(ctx.device)]
-        fastbb.load(ctx.device)
-        _FLASH[:] = [fastbb.Flash64("hh")]
+        flash_hacc.load(ctx.device)
+        _FLASH[:] = [flash_hacc.Flash64()]
         for m in (*self.net.image_tokenizer.modules(), *self.net.backbone.modules()):
             if isinstance(m, nn.Linear) and m.in_features % 8 == 0 and m.out_features % 8 == 0:
                 override(m, _linear_fused)
@@ -418,7 +420,9 @@ class Kernels(Portable):
         self.b_last = last.bias[:1].float().contiguous()
 
     def density(self, decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
-        """`density_grid` by the fused kernel."""
+        """`density_grid` by the fused kernel where it fits."""
+        if not triposr_ops.supported(len(self.frag), planes.device):
+            return super().density(decoder, planes, res)
         xy, xz, yz = plane_maps(decoder, planes, res)
         return triposr_ops.grid_mlp(self.ops, xy, xz, yz, self.frag, self.bias, self.w_last, self.b_last)
 

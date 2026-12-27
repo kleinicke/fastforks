@@ -187,10 +187,8 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network as portable does, with a CUDA graph cache for it."""
         super().__init__(ctx)
-        # The first request builds the cuDNN plans when construction is immediate.
-        capture_directly = (
-            sys.platform == "linux" and cudnn_hacc.BUILD_AFTER == 0 and torch.cuda.get_allocator_backend() == "native"
-        )
+        # There one eager request is enough before the capture.
+        capture_directly = sys.platform == "linux" and torch.cuda.get_allocator_backend() == "native"
         self.graphs = SmallShapeGraphs(
             super().decoded,
             pixels=_GRAPH_PIXELS,
@@ -203,10 +201,6 @@ class Kernels(Portable):
     def decoded(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Every cell of `image` decoded, network and decoding from a graph for a small repeated shape."""
         return self.graphs(image)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
 
 
 class _OneImage(Portable):

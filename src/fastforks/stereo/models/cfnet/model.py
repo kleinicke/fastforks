@@ -25,6 +25,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.cfnet import cfnet, hourglass, hourglassup
 from .net.submodule import (
+    BasicBlock,
     build_concat_volume,
     build_gwc_volume,
     disparity_regression,
@@ -328,9 +329,10 @@ def _hourglass_forward(hg: _Hourglass, x: torch.Tensor, *up_feats: torch.Tensor)
 
 def _cuda_coarse(fl: Features, fr: Features, level: int, disps: int, groups: int) -> torch.Tensor:
     feats = (fl[f"gw{level}"], fr[f"gw{level}"], fl[f"concat_feature{level}"], fr[f"concat_feature{level}"])
-    # The two coarsest volume filters stay FP32 to preserve their dynamic range.
-    dtype = torch.float16 if level == 4 else torch.float32  # noqa: PLR2004 - 1/8 resolution
-    return cfnet_volume.volume(feats, groups, disps, dtype)
+    if level == 4:  # noqa: PLR2004 - 1/8 resolution
+        return cfnet_volume.volume(feats, groups, disps, torch.float16)
+    # The two coarsest volume filters stay FP32 to preserve their dynamic range, and NCDHW.
+    return cfnet_volume.volume(feats, groups, disps, torch.float32).contiguous()
 
 
 def _cuda_stage(  # noqa: PLR0913 - matches StageVolume
@@ -345,7 +347,7 @@ def _cuda_stage(  # noqa: PLR0913 - matches StageVolume
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convs, conv + BatchNorm fused into one epilogue, fp16 (`FP32_MODULES`: fp32)."""
+    """Our kernels: conv + BatchNorm in one kernel, fp16 (`FP32_MODULES`: fp32)."""
 
     deterministic_cudnn = True  # as Portable: the default transposed 3D convs fall back to a slow atomic fp32 engine
     Params = Params
@@ -354,7 +356,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         keep = {name: getattr(self.net, name) for name in FP32_MODULES}
@@ -367,7 +369,6 @@ class Kernels(Runner):
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
-        hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
         for c0 in (self.net.confidence0_s3, self.net.confidence0_s2):  # zero inputs for the padded stage volumes
             conv = next(m for m in c0.modules() if is_base(m, nn.Conv3d))
             w = conv.weight.data
@@ -377,6 +378,8 @@ class Kernels(Runner):
         for m in self.net.modules():  # residual adds in the conv epilogues (one fp16 rounding instead of two)
             if isinstance(m, (hourglass, hourglassup)):
                 override(m, _hourglass_forward)
+            elif isinstance(m, BasicBlock):
+                override(m, basic_block)
         for m in (self.net.dres1, self.net.confidence1_s3, self.net.confidence1_s2):
             override(m, _adds_input_forward)
             cast("_AddsInput", m)._adds_input = True  # noqa: SLF001
@@ -396,10 +399,6 @@ class Kernels(Runner):
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._graphs(left, right)}
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
 
 
 class MetalKernels(Portable):

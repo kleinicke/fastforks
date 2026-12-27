@@ -1,4 +1,4 @@
-"""OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1 epilogues, SE blocks, crops, components, lines."""
+"""OCR kernels: BGR bytes, detector input, fp16 1x1 epilogues, SE blocks, crops, components, lines."""
 
 import math
 from pathlib import Path
@@ -11,40 +11,27 @@ from fastforks._core.upload import device_tensor
 
 _WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
 _EPILOGUES = ("none", "relu", "gelu", "residual")
-_DW = {  # (K, row stride, column stride): kernel, output rows per thread (levels.cu DW_NHWC)
-    (3, 1, 1): ("dw_nhwc3_f16", 4),
-    (5, 1, 1): ("dw_nhwc5_f16", 2),
-    (5, 2, 1): ("dw_nhwc5s2_f16", 2),
-    (7, 1, 1): ("dw_nhwc7_f16", 2),
-    (9, 1, 1): ("dw_nhwc9_f16", 2),
-}
-DW_TAPS = frozenset(_DW)  # the (K, row stride, column stride) `depthwise_nhwc` runs
 _SMALL_W = 4096  # conv_small_f16's shared-memory weight (floats)
 _SMALL_VECS = {(3, 3, 3): (32, 24, 16, 8), (2, 2, 12): (24, 8), (2, 2, 24): (12, 8)}  # (R, S, Ci): channels / thread
-SIGNATURES = (
-    {
-        "bgr_bytes": "ppll",
-        "dw_nchw_k9": "ppppiii",
-        "warp_crops": "pppppiiii",
-        "cc_runs": "ppii",
-        "cc_merge8": "ppii",
-        "cc_flatten": "pppi",
-        "rec_lines": "ppi",
-        "rec_lines_f16": "ppi",
-        "rec_lines_nhwc_f16": "ppi",
-        "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
-        "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
-        "det_page_nhwc_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
-        "se_fc_f16": "ppppiiiff",
-        "se_scale_f16": "ppppliliii",
-        "cat_nhwc_f16": "piiiil" + "pillli" * 4,
-        "conv_small_f16": "pppp" + "i" * 15,
-        "db_head_f16": "pppppp" + "i" * 4,
-        "softmax_best_f16": "ppppi",
-    }
-    | {name: "ppppiiiiiiiiiffil" for name, _ in _DW.values()}
-    | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
-)
+SIGNATURES = {
+    "bgr_bytes": "ppll",
+    "warp_crops": "pppppiiii",
+    "cc_runs": "ppii",
+    "cc_merge8": "ppii",
+    "cc_flatten": "pppi",
+    "rec_lines": "ppi",
+    "rec_lines_f16": "ppi",
+    "rec_lines_nhwc_f16": "ppi",
+    "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
+    "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
+    "det_page_nhwc_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
+    "se_fc_f16": "ppppiiiff",
+    "se_scale_f16": "ppppliliii",
+    "cat_nhwc_f16": "piiiil" + "pillli" * 4,
+    "conv_small_f16": "pppp" + "i" * 15,
+    "db_head_f16": "pppppp" + "i" * 4,
+    "softmax_best_f16": "ppppi",
+} | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -55,17 +42,6 @@ def levels(image: torch.Tensor) -> torch.Tensor:
     x = image.float().contiguous()
     out = torch.empty_like(x, dtype=torch.uint8)
     load(x.device).launch("bgr_bytes", *linear(x.numel()), x, out, x.shape[2] * x.shape[3], x.numel())
-    return out
-
-
-def depthwise9(x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None = None) -> torch.Tensor:
-    """`conv2d(x, w, bias, padding=4, groups=C)` for fp16 NCHW `x` and depthwise 9x9 weights `[C, 1, 9, 9]`."""
-    n, c, h, wd = x.shape
-    x = x.contiguous()
-    out = torch.empty_like(x)
-    grid = ((wd + 63) // 64, (h + 31) // 32, n * c)
-    b = None if bias is None else bias.reshape(c).contiguous()
-    load(x.device).launch("dw_nchw_k9", grid, (256, 1, 1), x, w.contiguous(), b, out, c, h, wd)
     return out
 
 
@@ -133,50 +109,6 @@ def se_scale(x: torch.Tensor, s: torch.Tensor | None, r: torch.Tensor | None = N
     n = x.numel() // 8
     load(x.device).launch("se_scale_f16", *linear(n), x, s, r, y, n, c, h * w, w, shift, int(nhwc))
     return y
-
-
-def depthwise_nhwc(  # noqa: PLR0913 - the conv's operands, geometry and epilogue
-    x: torch.Tensor,
-    w: torch.Tensor,
-    bias: torch.Tensor | None,
-    padding: tuple[int, int],
-    act: int,
-    *,
-    stride: tuple[int, int] = (1, 1),
-    affine: tuple[float, float] | None = None,
-    out: torch.Tensor | None = None,
-) -> torch.Tensor | None:
-    """A depthwise K x K convolution of a channels-last fp16 map, weight `[K, K, C]`: fvm_conv's `dwconv` bit for bit.
-
-    K 3, 5, 7 or 9 (`DW_TAPS`: stride 1, or (2, 1) at K 5). `act` 0 none / 1 relu / 4 hardswish, then `affine`
-    (a, c): fp16(y * a + c) as fvm_conv's `affine_act`. `out` may be a channel slice of a wider channels-last buffer.
-    None if unsupported.
-    """
-    b, c, h, wd = x.shape
-    k = w.shape[0]
-    ph, pw = padding
-    p, q = (h + 2 * ph - k) // stride[0] + 1, (wd + 2 * pw - k) // stride[1] + 1
-    ld = c if out is None else out.stride(3)
-    if not (
-        (k, *stride) in _DW and w.shape == (k, k, c) and c % 2 == 0 and act in {0, 1, 4} and x.is_cuda
-        and x.dtype == w.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)
-        and w.is_contiguous() and (bias is None or (bias.dtype == torch.float16 and bias.is_contiguous()))
-        and (out is None or (
-            out.shape == (b, c, p, q) and out.dtype == x.dtype and out.stride() == (ld * p * q, 1, ld * q, ld)
-            and ld % 2 == 0 and out.storage_offset() % 2 == 0
-        ))
-    ):  # fmt: skip
-        return None
-    if out is None:
-        out = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    name, rows = _DW[(k, *stride)]
-    total = b * -(-p // rows) * ((q + 7) // 8) * (c // 2)
-    fa, fc = affine or (1.0, 0.0)
-    load(x.device).launch(
-        name, *linear(total, 128), x, w, bias, out, h, wd, c // 2, p, q, ph, pw, act, int(affine is not None), fa, fc,
-        ld // 2, total,
-    )  # fmt: skip
-    return out
 
 
 def conv_small(  # noqa: PLR0913 - the conv's operands and geometry
@@ -387,19 +319,36 @@ def det_page(  # noqa: PLR0913 - the page, its geometry and normalisation, and t
     if channels_last and dtype != torch.float16:
         msg = f"channels-last detector pages are float16 only, not {dtype}"
         raise ValueError(msg)
-    from fastforks.detection._cv2_resize import _device_taps  # noqa: PLC0415 - the cached OpenCV taps
-
     h, w = size
-    src = bgr[0]
-    x0, x1, a0, a1 = _device_taps(src.shape[2], w, src.device, rows=False)
-    y0, y1, b0, b1 = _device_taps(src.shape[1], h, src.device, rows=True)
     if channels_last:
-        out = torch.empty(1, h, w, 3, dtype=dtype, device=src.device).permute(0, 3, 1, 2)
+        out = torch.empty(1, h, w, 3, dtype=dtype, device=bgr.device).permute(0, 3, 1, 2)
     else:
-        out = torch.empty(1, 3, h, w, dtype=dtype, device=src.device)
+        out = torch.empty(1, 3, h, w, dtype=dtype, device=bgr.device)
     k = [1.0 / 255.0 / s for s in std]
     c = [-m / s for m, s in zip(mean, std, strict=True)]
     name = "det_page_nhwc_f16" if channels_last else "det_page_f16" if dtype == torch.float16 else "det_page_f32"
-    args = (src, *src.stride(), *src.shape[1:], x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, *k, *c)
-    load(src.device).launch(name, *linear(out.numel()), *args)
+    _page(name, bgr[0], out, *k, *c)
     return out
+
+
+def _page(name: str, src: torch.Tensor, out: torch.Tensor, *norm: float) -> None:
+    """Launch `name` (a `det_page` kernel) from the uint8 `[3, H, W]` `src` into `out` `[1, 3, h, w]`."""
+    from fastforks.detection._cv2_resize import _device_taps  # noqa: PLC0415 - the cached OpenCV taps
+
+    h, w = out.shape[-2:]
+    x0, x1, a0, a1 = _device_taps(src.shape[2], w, src.device, rows=False)
+    y0, y1, b0, b1 = _device_taps(src.shape[1], h, src.device, rows=True)
+    args = (src, *src.stride(), *src.shape[1:], x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, *norm)
+    load(src.device).launch(name, *linear(out.numel()), *args)
+
+
+def cv2_linear(x: torch.Tensor, h: int, w: int, _scale: float = 1.0) -> torch.Tensor:
+    """`detection._cv2_resize.cv2_linear` of `[B, 3, H, W]` CUDA images, one launch each: the levels as float32.
+
+    `x` is uint8 (any strides), or float in [0, 1] (`_scale` 255, two launches more).
+    """
+    src = x if x.dtype == torch.uint8 else levels(x)
+    out = torch.empty(len(x), 3, h, w, device=x.device)
+    for i, image in enumerate(src):
+        _page("det_page_f32", image, out[i : i + 1], 1.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+    return out if x.dtype == torch.uint8 else out.flip(1)  # `levels` reverses the channels

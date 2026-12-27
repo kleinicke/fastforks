@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import math
-import os
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from fastforks._core.errors import InputError
-from fastforks._core.image import to_rgb_batch
+from fastforks._core.image import VideoLike, to_rgb_batch, video_frames
 from fastforks._core.lazy import lazy
 from fastforks.multiview._api import MultiViewModel, MultiViewResult, unproject
 from fastforks.shared.percentile import percentiles
-from fastforks.stereo.pipeline import natural_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -30,14 +27,14 @@ else:
     F = lazy("torch.nn.functional")
 __all__ = ["keyframes", "video_scene"]
 
-_FRAME_SUFFIXES = (".png", ".jpg", ".jpeg")
 _MOTION_SIDE = 128  # long side of the thumbnails whose shift measures the motion
 _SHARP_SIDE = 640  # long side at which the Laplacian variance measures the sharpness
 _ALIGN_POINTS = 4096  # pixels per overlap view used for the window alignment
+_WINDOW = 24  # keyframes per call of a model without a memory of its own
 
 
 def keyframes(
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str],
+    frames: VideoLike,
     *,
     step: float = 0.1,
     max_gap: int = 30,
@@ -61,7 +58,7 @@ def keyframes(
     Raises:
         InputError: No frames, a video file, frames of different sizes, or invalid options.
     """
-    seq = _frames(frames)
+    seq = video_frames(frames)
     if not (math.isfinite(step) and step > 0):
         msg = f"step must be a fraction of the image size > 0, got {step!r}"
         raise InputError(msg)
@@ -89,11 +86,11 @@ def keyframes(
 
 def video_scene(  # noqa: PLR0913
     model: MultiViewModel,
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str],
+    frames: VideoLike,
     *,
     step: float | None = 0.1,
     max_gap: int = 30,
-    window: int = 24,
+    window: int | None = None,
     overlap: int = 12,
 ) -> MultiViewResult:
     """Cameras and depth of a video's keyframes, from a feed-forward model run in overlapping windows.
@@ -102,7 +99,7 @@ def video_scene(  # noqa: PLR0913
     through the model; each window is moved into the frame of the first by a similarity transform (scale, rotation,
     translation) fitted to the depth points of the shared keyframes (least squares, refitted without the worst 20 %).
     Shared keyframes keep the earlier window's prediction. The result is in the camera frame of the first keyframe
-    and its maps are on the CPU (about 45 MB per 1080p keyframe: pass smaller frames for long videos); save it with
+    and its maps are on the CPU (about 25 MB per 1080p keyframe: pass smaller frames for long videos); save it with
     `result.save_scene(folder, "colmap")` or mesh it with `multiview.fuse(result)`.
 
     Args:
@@ -110,7 +107,8 @@ def video_scene(  # noqa: PLR0913
         frames: The frames in time order, as for `keyframes`.
         step: Keyframe spacing, as for `keyframes`; `None` uses every frame.
         max_gap: Most frames between keyframes, as for `keyframes`.
-        window: Keyframes per model call (memory grows with it).
+        window: Keyframes per model call (memory grows with it). `None`: 24; all of them (at most 1024) for a model
+            made for long videos (`lingbot-map`), which drifts less in one call than in windows.
         overlap: Keyframes shared by consecutive windows (at least 1; more aligns more robustly).
 
     Returns:
@@ -120,11 +118,13 @@ def video_scene(  # noqa: PLR0913
     Raises:
         InputError: A model that needs cameras, invalid frames or options, or windows whose shared keyframes have no
             valid depth in common.
+        torch.OutOfMemoryError: Too many keyframes per call for the GPU; the message names `window`.
     """
     r = model._runner  # noqa: SLF001 - the model's own contract
     if not r.per_view or "required" in (r.intrinsics, r.cam_to_world):
         msg = f"{model.variant.ref} needs cameras: video_scene takes a model that estimates them (e.g. vggt-1b)"
         raise InputError(msg)
+    window = window if window is not None else r.max_views or _WINDOW  # `max_views`: a causal model with its own memory
     for name, value, low in (("window", window, max(2, r.min_views)), ("overlap", overlap, 1)):
         if isinstance(value, bool) or not isinstance(value, int) or value < low:
             msg = f"{name} must be an int >= {low}, got {value!r}"
@@ -133,7 +133,7 @@ def video_scene(  # noqa: PLR0913
         most = "" if r.max_views is None else f" and window <= {r.max_views} ({model.variant.ref})"
         msg = f"need overlap < window{most}, got window={window}, overlap={overlap}"
         raise InputError(msg)
-    seq = _frames(frames)
+    seq = video_frames(frames)
     picks = list(range(len(seq))) if step is None else keyframes(seq, step=step, max_gap=max_gap)
     if len(picks) < r.min_views:
         msg = f"{len(picks)} keyframes, {model.variant.ref} needs {r.min_views}: lower step="
@@ -147,10 +147,7 @@ def video_scene(  # noqa: PLR0913
     first = None
     for lo in starts:
         idx = list(range(lo, min(lo + window, len(picks))))
-        res = predict(lo, frames_at(lo))
-        if res.depth is None or res.cam_to_world is None or res.intrinsics is None:
-            msg = f"{model.variant.ref} returned no depth with cameras: nothing to chain"
-            raise InputError(msg)
+        res = _window(model, predict, lo, frames_at(lo))
         raw = _window_maps(res)
         shared = idx[: len(placed) - lo]
         # The leading overlap supplies alignment samples. Transfer complete maps only for new views.
@@ -247,30 +244,24 @@ def _window_predictor(
     return lambda _lo, frames: call(frames)
 
 
-def _frames(frames: object) -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
-    """The frames as an indexable sequence (a folder: its image files in natural order)."""
-    if isinstance(frames, str | os.PathLike):
-        path = Path(frames)
-        if not path.is_dir():
-            msg = (
-                f"{path} is not a folder of frames: video files are not decoded (FFmpeg is LGPL); extract the frames "
-                f"first, e.g. `ffmpeg -i {path.name} frames/%05d.png`, and pass the folder"
-            )
-            raise InputError(msg)
-        files = sorted(
-            (p for p in path.iterdir() if p.suffix.lower() in _FRAME_SUFFIXES), key=lambda p: natural_key(p.name)
-        )
-        if not files:
-            msg = f"{path} has no {' / '.join(_FRAME_SUFFIXES)} frames"
-            raise InputError(msg)
-        return [str(p) for p in files]
-    if isinstance(frames, bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-        msg = f"frames must be a sequence of frames, a [T, ...] batch or a folder, got {type(frames).__name__}"
+def _window(
+    model: MultiViewModel,
+    predict: Callable[[int, list[ImageLike]], MultiViewResult],
+    lo: int,
+    frames: list[ImageLike],
+) -> MultiViewResult:
+    """The result of the window that starts at keyframe `lo`: it has depth and cameras."""
+    ref, n = model.variant.ref, len(frames)
+    try:
+        res = predict(lo, frames)
+    except torch.OutOfMemoryError as e:
+        advice = f"window={_WINDOW}" if n > _WINDOW else "a smaller window= and overlap="
+        msg = f"{ref}: {n} keyframes per call do not fit the GPU: pass {advice} or smaller frames; {e}"
+        raise torch.OutOfMemoryError(msg) from e
+    if res.depth is None or res.cam_to_world is None or res.intrinsics is None:
+        msg = f"{ref} returned no depth with cameras: nothing to chain"
         raise InputError(msg)
-    if len(frames) == 0:  # ty: ignore[invalid-argument-type]
-        msg = "video has no frames"
-        raise InputError(msg)
-    return frames  # ty: ignore[invalid-return-type]
+    return res
 
 
 def _grey(frame: ImageLike, t: int, size: torch.Size | None) -> torch.Tensor:

@@ -18,21 +18,17 @@ from .nodes_pipelines import _Pipeline
 # the scanner's helper models (MIT / MIT / Apache-2.0 / MIT: in both packs), as the library's defaults
 FINDER, FLATTENER, TURNER, DENOISER = "birefnet-lite", "uvdoc", "pplcnet-doc-ori", "nafnet-sidd"
 CLEAN = ["none", "binarize", "denoise"]
-FORMATS = ["common", "all", "1D", "2D", "retail", "common1D"]
-EFFORT = ["low", "medium", "high", "very-high"]
+FORMATS = ["common", "extended", "all", "1D", "2D", "retail", "postal"]
+EFFORT = ["low", "medium", "high"]
 _CODES_TIP = "Also decode barcodes and QR / Data Matrix codes on the page (needs pip install tapirscan)."
 
 
-def _resized(pages: list[torch.Tensor]) -> list[torch.Tensor]:
-    """uint8 pages `[3, h, w]` as floats in `[0, 1]`, each at the first page's size (one IMAGE batch)."""
-    size = pages[0].shape[-2:]
-    out = []
-    for p in pages:
-        x = p.float().div(255)[None]
-        if x.shape[-2:] != size:
-            x = tf.interpolate(x, size=size, mode="bilinear", antialias=True, align_corners=False)
-        out.append(x[0])
-    return out
+def _resized(page: torch.Tensor, size: tuple[int, ...]) -> torch.Tensor:
+    """A uint8 page `[3, h, w]` as floats in `[0, 1]` at `size`."""
+    x = page.float().div(255)[None]
+    if tuple(x.shape[-2:]) != size:
+        x = tf.interpolate(x, size=size, mode="bilinear", antialias=True, align_corners=False)
+    return x[0]
 
 
 class ScanDocument(_Pipeline):
@@ -53,7 +49,7 @@ class ScanDocument(_Pipeline):
         "JSON per page: page corners in the photo, rotation, lines (text, score, quad in page pixels), codes.",
     )
     TASK = "ocr"
-    DEFAULT = "ppocrv5-mobile"  # the library's default (Apache-2.0)
+    DEFAULT = "ppocrv6-small"  # the library's default (Apache-2.0)
     NAME = "Scan document"
 
     @classmethod
@@ -102,9 +98,11 @@ class ScanDocument(_Pipeline):
         helper = lambda on, mid: self._load(mid, backend, "auto") if on else None  # noqa: E731
         finder, flattener, turner = helper(find_page, FINDER), helper(dewarp, FLATTENER), helper(fix_rotation, TURNER)
         cleaner: Any = helper(clean == "denoise", DENOISER) or clean  # NAFNet, or the mode string
-        pages = each(
-            image.shape[0],
-            lambda i: ocr.scan(
+        maps = convert.Batch(image.shape[0], _out_device())
+        sizes: list[tuple[int, ...]] = []  # the first page's size: one IMAGE batch
+
+        def one(i: int) -> tuple[str, dict[str, Any]]:
+            p = ocr.scan(
                 convert.frame(image, i, reader.device),
                 page=finder,
                 dewarp=flattener,
@@ -112,14 +110,13 @@ class ScanDocument(_Pipeline):
                 clean=cleaner,
                 ocr=reader,
                 codes=codes,
-            ),
-        )
-        text = "\n\n".join(p.text for p in pages)
-        return (
-            convert.to_image(_resized([p.image for p in pages]), _out_device()),
-            text,
-            convert.to_json([p.as_dict() for p in pages]),
-        )
+            )
+            sizes.append(tuple(p.image.shape[-2:]))
+            maps.add(_resized(p.image, sizes[0]))
+            return p.text, p.as_dict()
+
+        pages = each(image.shape[0], one)
+        return maps.result(), "\n\n".join(text for text, _ in pages), convert.to_json([d for _, d in pages])
 
 
 class ExtractTables(_Pipeline):
@@ -131,7 +128,7 @@ class ExtractTables(_Pipeline):
         "For images already cropped to a single table, turn off page detection."
     )
     TASK = "ocr"
-    DEFAULT = "ppocrv5-mobile"
+    DEFAULT = "ppocrv6-small"
     RETURN_TYPES = ("STRING", "STRING", "STRING")
     RETURN_NAMES = ("csv", "html", "tables")
     OUTPUT_TOOLTIPS = (
@@ -204,8 +201,9 @@ class ScanCodes(_Node):
                     FORMATS,
                     {
                         "default": "common",
-                        "tooltip": "Formats to look for: common (QR, Data Matrix, EAN / UPC, Code 128 / 39, ITF), all,"
-                        " only 1D or 2D, retail (EAN / UPC) or common1D. Fewer formats: faster.",
+                        "tooltip": "Formats to look for: common (QR, Data Matrix, EAN / UPC, Code 128 / 39, ITF),"
+                        " extended (also tickets, ID cards, parcels), its 1D or 2D half, retail (EAN / UPC), postal or"
+                        " all 40, some without a check digit. Fewer formats: faster.",
                     },
                 ),
                 "effort": (

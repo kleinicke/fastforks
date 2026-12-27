@@ -17,7 +17,7 @@ from pathlib import Path
 from fastforks._core import registry
 
 DATA = Path(__file__).resolve().parents[1] / "docs" / "data"
-SETUP = ("gpu", "torch", "protocol", "scene", "input")
+SETUP = ("gpu", "torch", "scene", "input")
 WORKLOAD = ("frames", "views", "queries", "people", "batch", "scope", "part", "timed", "options")
 
 

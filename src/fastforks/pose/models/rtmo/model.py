@@ -21,6 +21,7 @@ import copy
 import functools
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -29,8 +30,8 @@ from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.kernels import box_nms, cudnn_hacc, pose_warp
 from fastforks.pose._runner import Forward, Runner
-from fastforks.shared import mlx_wrap, precise_conv
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, plan_graphs
 
 from .net import DCC, RTMO, Head, Neck, cells, convert
 from .params import AB_BITS, IOU_EPS, PAD, PADDING, STRIDES, WARP_BITS, Params
@@ -148,25 +149,40 @@ class Portable(Runner):
     def people(self, dense: tuple[torch.Tensor, ...], r: float, height: int, width: int) -> dict[str, torch.Tensor]:
         """The people of one image from its per-cell outputs (module docstring)."""
         a: Params = self.ctx.params
-        cls, box, vis, vec = (t[0] for t in dense)
+        cls, box, _, _ = (t[0] for t in dense)
         score = cls.sigmoid()
         idx = (score > a.score_threshold).nonzero()[:, 0]
         idx = idx[score[idx].argsort(descending=True, stable=True)]
-        stride = self.stride[idx, None]
-        xy = box[idx, :2] * stride + self.prior[idx]
-        wh = box[idx, 2:].exp() * stride
-        boxes = torch.cat([xy - wh / 2, xy + wh / 2], 1)
+        boxes = self.boxes(box, idx)
         keep = self.suppress(boxes, a.nms_iou)
-        idx, boxes = idx[keep], boxes[keep]
-        centre = (boxes[:, :2] + boxes[:, 2:]) / 2
-        kp = self.keypoints(vec[idx], centre, (boxes[:, 2:] - boxes[:, :2]) * PADDING, self.prior[idx])
+        return self.found(dense, idx[keep], boxes[keep], r, height, width)
+
+    def found(  # noqa: PLR0913, PLR0917 - the network's outputs, the people and the letterbox
+        self, dense: tuple[torch.Tensor, ...], idx: torch.Tensor, boxes: torch.Tensor, r: float, height: int, width: int
+    ) -> dict[str, torch.Tensor]:
+        """The people at the cells `idx` with their boxes `[P, 4]` (network input pixels), in the image's pixels."""
+        a: Params = self.ctx.params
+        cls, _, vis, vec = (t[0] for t in dense)
+        kp = self.keypoints(*self.pose_inputs(vec, idx, boxes))
         offset = device_tensor([width, height], device=kp.device) / 2 - a.size / (2 * r)
         return {
             "keypoints": kp / r + offset,
             "keypoint_scores": vis[idx].sigmoid(),
-            "scores": score[idx],
+            "scores": cls.sigmoid()[idx],
             "boxes": boxes.clamp(0, a.size) / r + offset.repeat(2),
         }
+
+    def boxes(self, box: torch.Tensor, idx: torch.Tensor) -> torch.Tensor:
+        """Boxes `[P, 4]` (corners, network input pixels) of the cells `idx`."""
+        stride = self.stride[idx, None]
+        xy = box[idx, :2] * stride + self.prior[idx]
+        wh = box[idx, 2:].exp() * stride
+        return torch.cat([xy - wh / 2, xy + wh / 2], 1)
+
+    def pose_inputs(self, vec: torch.Tensor, idx: torch.Tensor, boxes: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """`DCC.forward`'s arguments for the people at the cells `idx`."""
+        centre = (boxes[:, :2] + boxes[:, 2:]) / 2
+        return vec[idx], centre, (boxes[:, 2:] - boxes[:, :2]) * PADDING, self.prior[idx]
 
     def keypoints(
         self, vec: torch.Tensor, centre: torch.Tensor, scale: torch.Tensor, grid: torch.Tensor
@@ -198,13 +214,17 @@ class Portable(Runner):
         return Forward(self.net, fn, output_names=("class_logits", "box_offsets", "visibility_logits", "pose_vectors"))
 
 
-# kernels: every call pads its people to DCC_ROWS and replays one CUDA graph (the decoding is ~60 tiny kernels; eager
-# they cost rtmo-s ~0.7 ms of host launches per image on Windows); more people run eagerly
-DCC_ROWS = 64  # fixed: graph rows, a speed choice (not the architecture): any count gives the same keypoints
+# kernels: the network's graph also finds the people among the CANDIDATES best cells and decodes the first PEOPLE; the
+# host reads the counts once. More people are decoded after it, padded to the next of DCC_ROWS and replayed from that
+# CUDA graph (the decoding is ~60 tiny kernels; eager they cost rtmo-s ~0.7 ms of host launches per image on Windows);
+# still more people run eagerly. More candidates: people are found after the network too
+CANDIDATES = box_nms.ROWS  # fixed: the one-launch NMS takes no more
+PEOPLE = 16  # fixed: a speed choice (not the architecture): any count gives the same people
+DCC_ROWS = 16, 64  # fixed: graph rows, a speed choice (not the architecture): any count gives the same keypoints
 
 
 class _GraphedDCC:
-    """`DCC` on the kept people padded to `DCC_ROWS` rows (copies of the first), from one CUDA graph.
+    """`DCC` on the kept people padded to 16 or 64 rows (copies of the first), from a CUDA graph for each.
 
     The DCC is per person (its attention runs over one person's keypoints), so the padding rows change no real row.
     """
@@ -213,11 +233,11 @@ class _GraphedDCC:
         self.dcc = dcc
         self.graphs = SmallShapeGraphs(
             dcc,
-            pixels=DCC_ROWS,
-            graphs=1,
+            pixels=DCC_ROWS[-1],
+            graphs=len(DCC_ROWS),
             enabled=enabled,
             capture_after=capture_after,
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
             size=lambda v, *_: v.shape[0],
         )
 
@@ -226,18 +246,11 @@ class _GraphedDCC:
     ) -> torch.Tensor:
         """Keypoints `[P, K, 2]` (`DCC.forward`)."""
         p = vec.shape[0]
-        if p == 0 or p > DCC_ROWS:
+        if p == 0 or p > DCC_ROWS[-1]:
             return self.dcc(vec, centre, scale, grid)
-        padded = [torch.cat([t, t[:1].expand(DCC_ROWS - p, *t.shape[1:])]) for t in (vec, centre, scale, grid)]
+        rows = next(n for n in DCC_ROWS if n >= p)
+        padded = [torch.cat([t, t[:1].expand(rows - p, *t.shape[1:])]) for t in (vec, centre, scale, grid)]
         return self.graphs(*padded)[:p]
-
-
-NECK_KERNELS = False  # fixed: implementation switch, not an architecture constant
-"""Kernels: the neck's convs on `pad_conv`'s fp32-accumulating fused convs (`shared.precise_conv`; the fp16-accumulate
-ones miss the rtmo-t / rtmo-s keypoint bounds), when that binary loads; False: the portable float16 modules. Off until
-the `pad_conv` binary is published (results/kgap_trt/rtmo_neck/NOTES.md)."""
-HEAD_KERNELS = False  # fixed: implementation switch, not an architecture constant
-"""Kernels: the head on the fused conv kernels; False: the portable float16 module."""
 
 
 class _Fuse(nn.Module):
@@ -281,39 +294,24 @@ class Kernels(Portable):
         return box_nms.indices(boxes, iou, IOU_EPS)
 
     def __init__(self, ctx: Context) -> None:
-        """The portable network, then the optimized backbone."""
+        """The portable network, then the optimized backbone, neck convs and head."""
         super().__init__(ctx)
         net = self.net
         fast = functools.partial(optimize, mode="kernels", device=ctx.device, family="cnn")
         self.backbone = fast(net.backbone.float())
-        self.neck = net.neck.half()
-        self.fuse = None
-        if NECK_KERNELS and precise_conv.available(ctx.device):
-            self.fuse = fast(_Fuse(copy.deepcopy(net.neck).float()))
-            precise_conv.rewrite(self.fuse, ctx.device)
-        self.maps = [fast(_Maps(net.head, i)) for i in range(len(STRIDES))] if HEAD_KERNELS else []
-        self.head = None if self.maps else net.head.half()
-        del net.backbone  # the optimized copies replace the portable modules
-        if self.maps:
-            del net.head
-        if self.fuse is not None:  # keep only the encoder part (`Neck.encoded`)
-            neck = self.neck
-            neck.input_proj = nn.ModuleList([nn.Identity(), nn.Identity(), neck.input_proj[2]])
-            for name in ("lateral_convs", "fpn_blocks", "downsample_convs", "pan_blocks", "projector"):
-                setattr(neck, name, nn.ModuleList())
-        self.graphs = SmallShapeGraphs(
-            self._dense,
-            pixels=ctx.params.size**2,
-            graphs=1,
-            enabled=ctx.params.cuda_graphs,
-            capture_after=cudnn_hacc.capture_after(),
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
-        )
+        self.fuse = fast(_Fuse(copy.deepcopy(net.neck).float()))
+        self.maps = [fast(_Maps(net.head, i)) for i in range(len(STRIDES))]
+        neck = self.neck = net.neck.half()  # keep only the encoder part (`Neck.encoded`)
+        neck.input_proj = nn.ModuleList([nn.Identity(), nn.Identity(), neck.input_proj[2]])
+        for name in ("lateral_convs", "fpn_blocks", "downsample_convs", "pan_blocks", "projector"):
+            setattr(neck, name, nn.ModuleList())
+        del net.backbone, net.head  # the optimized copies replace the portable modules
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
         self.dcc_graph = _GraphedDCC(self.dcc, enabled=ctx.params.cuda_graphs, capture_after=cudnn_hacc.capture_after())
 
     def release_graphs(self) -> None:
-        """Release the fixed-size network graph, the DCC graph and their workspaces."""
-        self.graphs.release()
+        """Release the fixed-size network graph, the crowds' DCC graphs and their workspaces."""
+        super().release_graphs()
         self.dcc_graph.graphs.release()
 
     def keypoints(
@@ -322,17 +320,73 @@ class Kernels(Portable):
         """Keypoints `[P, K, 2]` of the kept people, from the DCC graph."""
         return self.dcc_graph(vec, centre, scale, grid)
 
+    def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
+        """The people in the image with their keypoints, network and decoding from one graph."""
+        assert boxes is None  # noqa: S101 - the task API rejects boxes for one-stage families
+        size = self.ctx.params.size
+        (h, w), (x, r) = image.shape[-2:], self.resize(image, size)
+        offset = np.array([w, h], np.float32) / 2 - np.float32(size / (2 * r))  # float32 steps, as `people` on CUDA
+        place = device_tensor([1 / np.float32(r), *offset], dtype=torch.float32, device=x.device)
+        read = functools.partial(self._read, r=r, height=h, width=w)
+        out = self.graphs.run((x.device, tuple(x.shape)), x, place, post=read) if self.graphs is not None else None
+        return read(self._eager(x, place)) if out is None else out
+
     def dense(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """Replay the fixed-size network while keeping the variable-length person decoding eager."""
-        return self.graphs(x)
+        """The per-cell outputs, a repeated batch from a graph where that measures faster (Linux)."""
+        if self.graphs is not None and self.graphs.measures():
+            out = self.graphs.run((x.device, tuple(x.shape), "dense"), x)
+            if out is not None:
+                return out
+        return self._dense(x)
+
+    def _eager(self, x: torch.Tensor, place: torch.Tensor | None = None) -> tuple[Any, ...]:
+        """The per-cell outputs, `[candidates, people]`, the best people's cells and boxes, the first ones' results.
+
+        `place`: 1 / scale and x, y offset of the letterbox (None: only the per-cell outputs). The last tensor
+        has `PEOPLE` rows each of scores, boxes, keypoints and their scores, best first.
+        """
+        a: Params = self.ctx.params
+        dense = self._dense(x)
+        if place is None:
+            return dense
+        cls, box, vis, vec = (t[0] for t in dense)
+        score, idx = cls.sigmoid().sort(descending=True, stable=True)
+        some = score[:CANDIDATES] > a.score_threshold
+        idx = idx[:CANDIDATES]
+        boxes = self.boxes(box, idx)
+        keep = box_nms.mask(boxes, a.nms_iou, IOU_EPS) & some
+        order = torch.arange(len(keep), 0, -1, device=x.device)
+        at = (keep * order).topk(DCC_ROWS[-1]).indices  # the kept rows in their order, then others
+        best, corners = idx[at], boxes[at]
+        at, idx, boxes = at[:PEOPLE], best[:PEOPLE], corners[:PEOPLE]
+        kp = self.dcc(*self.pose_inputs(vec, idx, boxes))
+        scale, offset = place[0], place[1:]
+        parts = score[at], boxes.clamp(0, a.size) * scale + offset.repeat(2), kp * scale + offset, vis[idx].sigmoid()
+        counts = torch.stack(((score > a.score_threshold).sum(), keep.sum()))
+        return dense, counts, best, corners, torch.cat([p.flatten() for p in parts])
+
+    def _read(self, out: tuple[Any, ...], *, r: float, height: int, width: int) -> dict[str, torch.Tensor]:
+        """The people of `_eager`'s outputs as new tensors (the outputs may be a graph's buffers)."""
+        dense, counts, best, corners, flat = out
+        candidates, people = counts.tolist()
+        if candidates > CANDIDATES or people > len(best):
+            return self.people(dense, r, height, width)
+        if people > PEOPLE:
+            return self.found(dense, best[:people], corners[:people], r, height, width)
+        k = self.ctx.params.keypoints
+        score, boxes, kp, vis = flat.clone().split([PEOPLE * n for n in (1, 4, 2 * k, k)])
+        return {
+            "keypoints": kp.view(-1, k, 2)[:people],
+            "keypoint_scores": vis.view(-1, k)[:people],
+            "scores": score[:people],
+            "boxes": boxes.view(-1, 4)[:people],
+        }
 
     def _dense(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """float32 per-cell outputs of the letterboxed image `[B, 3, S, S]` in 0..255."""
         c3, c4, c5 = self.backbone.forward_native(x)
         p5 = self.neck.encoded(c5)
-        feats = self.neck.fuse(c3, c4, p5) if self.fuse is None else self.fuse.forward_native(c3, c4, p5)
-        if self.head is not None:
-            return tuple(t.float() for t in self.head(feats))
+        feats = self.fuse.forward_native(c3, c4, p5)
         return tuple(t.float() for t in cells([m.forward_native(f) for m, f in zip(self.maps, feats, strict=True)]))
 
 

@@ -1,7 +1,8 @@
 """TripoSR fp16 kernels: the NeRF decoder MLP on the regular marching-cubes grid, fused into one kernel.
 
 `grid_mlp` takes the per-plane first-layer maps of `density_grid` and runs the SiLU, the 64 x 64 hidden layers and the
-density row of every grid point in registers (tensor-core mma), with the roundings of the portable fp16 path.
+density row of every grid point in registers (tensor-core mma), with the roundings of the portable fp16 path. On GeForce
+cards `grid_mlp16` sums every two tensor-core steps in fp16.
 """
 
 from pathlib import Path
@@ -9,14 +10,23 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from fastforks._core.kernels import CubinModule, cubin_library
+from fastforks._core.kernels import CubinModule, cubin_library, half_rate_fp32_acc, shared_memory
 
-SIGNATURES = {"grid_mlp": "ppppppppiil"}
+SIGNATURES = dict.fromkeys(("grid_mlp", "grid_mlp16"), "ppppppppiil")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 WIDTH = 64
 _THREADS = 256  # fixed: the kernel's launch bound
 _POINTS_PER_WARP = 32  # fixed: two m16 tiles per warp
+
+
+def _smem(layers: int) -> int:
+    return layers * (WIDTH * WIDTH * 2 + WIDTH * 4) + WIDTH * 4
+
+
+def supported(layers: int, device: torch.device) -> bool:
+    """Whether the weights of `layers` hidden layers fit into shared memory (TripoSR's 8: not on Turing)."""
+    return _smem(layers) <= shared_memory(device)
 
 
 def fragments(hidden: list[nn.Linear]) -> tuple[torch.Tensor, torch.Tensor]:
@@ -57,12 +67,11 @@ def grid_mlp(  # noqa: PLR0913, PLR0917 - the kernel's arguments
     layers = frag.shape[0]
     out = torch.empty(r, r, r, device=xy.device)
     total = r**3
-    smem = layers * (frag[0].numel() * 2 + WIDTH * 4) + WIDTH * 4
     warps = -(-total // _POINTS_PER_WARP)
     sms = torch.cuda.get_device_properties(xy.device).multi_processor_count
     blocks = min(-(-warps // (_THREADS // 32)), sms * 4)
     lib.launch(
-        "grid_mlp",
+        "grid_mlp16" if half_rate_fp32_acc(xy.device) else "grid_mlp",
         (blocks, 1, 1),
         (_THREADS, 1, 1),
         xy,
@@ -76,6 +85,6 @@ def grid_mlp(  # noqa: PLR0913, PLR0917 - the kernel's arguments
         r,
         layers,
         total,
-        smem=smem,
+        smem=_smem(layers),
     )
     return out

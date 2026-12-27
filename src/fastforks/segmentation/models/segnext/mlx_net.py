@@ -36,10 +36,13 @@ if TYPE_CHECKING:
 __all__ = ["LAYOUT", "SOURCES", "MlxSegNeXt"]
 
 LAYOUT = "segnext-v1"
-SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(__file__).with_name("model.py"))
+SOURCES = (
+    *(Path(__file__).with_name(name) for name in ("mlx_net.py", "net.py", "model.py")),
+    Path(__file__).parents[3] / "shared" / "mscan" / "__init__.py",
+)
 GROUPS = 32  # fixed: `net.GROUPS`, the head's GroupNorm groups (net.py imports torch)
-NMF_STEPS = 7  # fixed: `net.NMF_STEPS`
-NMF_EPS = 1e-6  # fixed: `net.NMF_EPS`
+NMF_STEPS = 7  # fixed: `shared.mscan.NMF_STEPS`
+NMF_EPS = 1e-6  # fixed: `shared.mscan.NMF_EPS`
 
 _STRIPS = (7, 11, 21)  # fixed: MSCA's strip lengths, as the kernels below hard-code their tap offsets
 _R = 4  # outputs per thread (2, 4 and 8 measured: 4 fastest)

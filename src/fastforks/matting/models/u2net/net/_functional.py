@@ -4,8 +4,15 @@
 None = False) gives the same result.
 """
 
-from torch.nn.functional import interpolate, sigmoid
-
-upsample = interpolate
+from torch.nn import functional
+from torch.nn.functional import sigmoid
 
 __all__ = ["interpolate", "sigmoid", "upsample"]
+
+
+def interpolate(*args, **kwargs):
+    """Looked up at the call: during a `kernels` call the name holds `torch_resize`'s function."""
+    return functional.interpolate(*args, **kwargs)
+
+
+upsample = interpolate

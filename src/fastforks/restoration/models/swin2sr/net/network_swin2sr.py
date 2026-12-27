@@ -443,13 +443,6 @@ class BasicLayer(nn.Module):
             flops += self.downsample.flops()
         return flops
 
-    def _init_respostnorm(self):
-        for blk in self.blocks:
-            nn.init.constant_(blk.norm1.bias, 0)
-            nn.init.constant_(blk.norm1.weight, 0)
-            nn.init.constant_(blk.norm2.bias, 0)
-            nn.init.constant_(blk.norm2.weight, 0)
-            
 class PatchEmbed(nn.Module):
     r""" Image to Patch Embedding
     Args:
@@ -879,14 +872,6 @@ class Swin2SR(nn.Module):
             nn.init.constant_(m.bias, 0)
             nn.init.constant_(m.weight, 1.0)
 
-    @torch.jit.ignore
-    def no_weight_decay(self):
-        return {'absolute_pos_embed'}
-
-    @torch.jit.ignore
-    def no_weight_decay_keywords(self):
-        return {'relative_position_bias_table'}
-
     def check_image_size(self, x):
         _, _, h, w = x.size()
         mod_pad_h = (self.window_size - h % self.window_size) % self.window_size
@@ -1007,9 +992,7 @@ class Swin2SR(nn.Module):
             if rows < x.shape[-2]:
                 x = self._nearest_in_strips(x, rows)
             else:
-                x = self.lrelu(self.conv_up1(F.interpolate(x, scale_factor=2, mode="nearest")))
-                x = self.lrelu(self.conv_up2(F.interpolate(x, scale_factor=2, mode="nearest")))
-                x = self.conv_last(self.lrelu(self.conv_hr(x)))
+                x = self._nearest_reconstruct(x)
         else:
             # for image denoising and JPEG compression artifact reduction
             x_first = self.conv_first(x)

@@ -17,6 +17,7 @@ from . import convert
 from .nodes import (
     _DTYPE_TIP,
     _PREVIEW_TIP,
+    _RAW_TIP,
     _STEREO_CLIP,
     DTYPES,
     _depth,
@@ -24,13 +25,12 @@ from .nodes import (
     _mm,
     _Node,
     _out_device,
+    check_model,
     each,
-    labels,
     load,
     model_id,
     model_input,
     node_errors,
-    unlisted,
 )
 from .nodes_geometry import _folder
 from .nodes_scene import _MODEL_3D_TIP, file_3d
@@ -533,13 +533,15 @@ class TwoPhotoDepth(_Pipeline):
         " point cloud can be saved; without it the map is a projective disparity (near = bright within a region, not"
         " to scale). The maps are at the working size (max_size)."
     )
-    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "FILE_3D")
-    RETURN_NAMES = ("depth", "cameras", "path", "model_3d")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "FILE_3D", "IMAGE")
+    RETURN_NAMES = ("depth", "cameras", "path", "model_3d", "raw")
     OUTPUT_TOOLTIPS = (
         _PREVIEW_TIP,
         "JSON.",
         "The saved .ply under ComfyUI's output folder, or empty.",
         _MODEL_3D_TIP + " The saved point cloud (save_ply), else none.",
+        _RAW_TIP
+        + " Here the depth in the unit of baseline (0 = unknown), or without focal_px the disparity in pixels.",
     )
     TASK = "stereo"
     DEFAULT = "raft-stereo-sceneflow"  # the library's default (MIT, any disparity range)
@@ -605,10 +607,7 @@ class TwoPhotoDepth(_Pipeline):
         """The stereo model and backend as every pipeline node, then the matcher."""
         if (msg := super().VALIDATE_INPUTS(model, backend)) is not True:
             return msg
-        helper = cls.dropdowns()["matcher"]
-        if matcher is not None and model_id(matcher) not in {model_id(e) for e in labels(helper.ids())}:
-            return unlisted(matcher, helper)
-        return True
+        return check_model(matcher, cls.dropdowns()["matcher"])
 
     def run(  # noqa: PLR0913 - the node's inputs
         self,
@@ -624,7 +623,7 @@ class TwoPhotoDepth(_Pipeline):
         max_size: int,
         save_ply: bool,
         filename_prefix: str,
-    ) -> tuple[torch.Tensor, str, str, object]:
+    ) -> tuple[torch.Tensor, str, str, object, torch.Tensor]:
         """Depth of the pair."""
         for name, t in (("first", first), ("second", second)):
             if t.shape[0] != 1:
@@ -663,8 +662,9 @@ class TwoPhotoDepth(_Pipeline):
         }
         path = ""
         if focal_px:
-            z = torch.as_tensor(r.stereo.depth()).float()
-            preview = convert.depth_image(None, 1.0 / z, clip=_STEREO_CLIP)
+            raw = torch.as_tensor(r.stereo.depth()).float()
+            preview = convert.depth_image(None, 1.0 / raw, clip=_STEREO_CLIP)
+            raw = torch.nan_to_num(raw, nan=0.0, posinf=0.0)
             info |= {"rotation": g.R.tolist(), "translation": (g.t * baseline).tolist()}  # ty: ignore[unresolved-attribute]
             if save_ply:
                 prefix = convert.output_prefix(filename_prefix, "fastforks/two_photos")
@@ -673,9 +673,12 @@ class TwoPhotoDepth(_Pipeline):
                 r.stereo.save(out)
                 path = str(out)
         else:
-            preview = convert.depth_image(None, torch.as_tensor(r.stereo.disparity).float(), clip=_STEREO_CLIP)
+            raw = torch.as_tensor(r.stereo.disparity).float()
+            preview = convert.depth_image(None, raw, clip=_STEREO_CLIP)
             info |= {"fundamental": g.F.tolist(), "H1": r.H1.tolist(), "H2": r.H2.tolist()}  # ty: ignore[unresolved-attribute]
-        return convert.to_image([preview], _out_device()), convert.to_json(info), path, file_3d(path) if path else None
+        out, model_3d = _out_device(), file_3d(path) if path else None
+        raw = convert.gray_image(raw[None].to(out))
+        return convert.to_image([preview], out), convert.to_json(info), path, model_3d, raw
 
 
 NODES = (

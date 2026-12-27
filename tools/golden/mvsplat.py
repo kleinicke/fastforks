@@ -6,7 +6,8 @@ Reference: upstream donydchen/mvsplat (`REF_COMMIT`), CPU float32, `EncoderCostV
 post-processing: images resized to long side `LONG_SIDE` (multiples of 16, bicubic antialiased, clamped), intrinsics
 normalised by the input size (pixel centres at `(i + 0.5) / W`), near / far from the scene's depth range, the scene
 scaled to near = 1 (translations, near, far; depth, centres and scales scaled back), depth and confidence (the largest
-softmax weight over the depth candidates, as upstream's refinement input) resized back (bilinear).
+softmax weight over the depth candidates, as upstream's refinement input) resized back (bilinear). Upstream's depth is
+the distance along the unit ray; the golden has z.
 
 Upstream returns world covariances and the camera-frame rotations (`visualization_dump`); the golden rotations are
 `q(R_c2w) q_cam` (`w x y z`, `w >= 0`) from Shepperd's method in float64, checked here against upstream's covariance.
@@ -120,7 +121,10 @@ def predict(enc: torch.nn.Module, s: dict[str, np.ndarray], long_side: int) -> d
     k = torch.from_numpy(s["intrinsics"]).double()
     g, dump, prob, sc = infer(enc, img, (k, c2w, near, far), long_side)
     h, w = prob.shape[2:]
-    depth = dump["depth"][0, ..., 0, 0] / sc  # [V, h, w]
+    ray = dump["depth"][0, ..., 0, 0] / sc  # [V, h, w], along the unit ray through each pixel centre
+    x, y = ((np.arange(n) + 0.5) * m / n - 0.5 for n, m in ((w, w0), (h, h0)))
+    pix = np.stack((*np.meshgrid(x, y), np.ones((h, w))), -1).reshape(-1, 3)
+    depth = ray / torch.from_numpy(np.linalg.norm(pix @ np.linalg.inv(k.numpy()).mT, axis=-1).reshape(-1, h, w))
 
     def up(t: torch.Tensor) -> np.ndarray:
         return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0].numpy()

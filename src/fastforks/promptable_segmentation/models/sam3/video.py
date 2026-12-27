@@ -43,7 +43,7 @@ from .net.tracker import (
 from .params import MAX_PTRS, history_frames
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable, Iterator
 
 MEM_SCALE, MEM_BIAS = 20.0, -10.0  # fixed: sigmoid_scale / bias_for_mem_enc (also the mask-as-output logits)
 NO_OBJ = -1024.0  # fixed: upstream NO_OBJ_SCORE
@@ -64,6 +64,29 @@ class Tracker:
         self.rope = rope_tables(dev)
         self.image_pe = m.image_pe().detach()
 
+    def click_levels(self, levels: list[torch.Tensor]) -> list[torch.Tensor]:
+        """The tracker neck's levels of one image as `decode` takes them: the 288, 144 and 72 px maps, float32."""
+        md, (l0, l1, l2) = self.m.mask_decoder, levels
+        return [md.conv_s0(l0.float()), md.conv_s1(l1.float()), l2.float() + self.no_mem]
+
+    def decode(  # noqa: PLR0913, PLR0917 - upstream arguments
+        self,
+        pix: torch.Tensor,
+        hr: list[torch.Tensor],
+        coords: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        mask_in: torch.Tensor | None,
+        multimask: bool,  # noqa: FBT001
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The float32 prompt encoder and mask decoder: mask logits, predicted IoU, mask tokens and object score."""
+        if coords is None or labels is None:
+            p = pix.shape[0] if mask_in is None else mask_in.shape[0]
+            coords = torch.zeros(p, 1, 2, device=pix.device)
+            labels = -torch.ones(p, 1, dtype=torch.int32, device=pix.device)
+        pix, *hr = (x.expand(len(coords), -1, -1, -1) for x in (pix, *hr))
+        sparse, dense = self.m.prompt_encoder(coords[:, None].float(), labels[:, None], mask_in)
+        return self.m.mask_decoder(pix, self.image_pe, sparse, dense, hr, multimask=multimask)
+
     def heads(  # noqa: PLR0913, PLR0917 - upstream `_single_frame_forward` arguments
         self,
         pix: torch.Tensor,
@@ -75,11 +98,7 @@ class Tracker:
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Run the float32 heads and return low-resolution logits, the object pointer and object score."""
         p = pix.shape[0]
-        if coords is None or labels is None:
-            coords = torch.zeros(p, 1, 2, device=pix.device)
-            labels = -torch.ones(p, 1, dtype=torch.int32, device=pix.device)
-        sparse, dense = self.m.prompt_encoder(coords[:, None].float(), labels[:, None], mask_in)
-        low, iou, tokens, obj = self.m.mask_decoder(pix, self.image_pe, sparse, dense, hr, multimask=multimask)
+        low, iou, tokens, obj = self.decode(pix, hr, coords, labels, mask_in, multimask)
         present = obj > 0  # [P, 1]
         low = torch.where(present[:, :, None, None], low, NO_OBJ)
         token = tokens[:, 0]
@@ -140,8 +159,8 @@ class Tracker:
         mems.append(ptrs.to(dt))
         poss.append(pos.repeat_interleave(split, dim=0)[None].expand(p, -1, -1).to(dt))
         out = self.m.memory_attention(
-            raw.to(dt).flatten(2).transpose(1, 2),
-            self.pos.expand(p, -1, -1),
+            (raw[:1] if raw.is_cuda else raw).to(dt).flatten(2).transpose(1, 2),  # the same for all objects
+            self.pos,
             torch.cat(mems, 1),
             torch.cat(poss, 1),
             self.rope,
@@ -149,7 +168,7 @@ class Tracker:
         )
         return out.transpose(1, 2).reshape(p, c, h, w).float()
 
-    def run(  # noqa: PLR0913 - one argument per prompt kind
+    def run(
         self,
         frames: Iterable[dict[str, torch.Tensor]],
         n_frames: int,
@@ -157,9 +176,8 @@ class Tracker:
         coords: torch.Tensor | None,
         labels: torch.Tensor | None,
         mask: torch.Tensor | None,
-        emit: Callable[[int, torch.Tensor, torch.Tensor], None],
-    ) -> None:
-        """Track: `frames` yields `raw`, `feat_s0`, `feat_s1` (float32) per frame; `emit(t, low, object_score)`.
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
+        """Track: `frames` yields `raw`, `feat_s0`, `feat_s1` (float32) per frame; yields its `(low, object_score)`.
 
         Prompts (frame 0, `P` objects): `coords` `[P, N, 2]` in 1008-px input coordinates + `labels` `[P, N]`, or
         `mask` `[P, 1, 1008, 1008]` binary.
@@ -189,4 +207,4 @@ class Tracker:
                     high = F.interpolate(low, (SIZE, SIZE), mode="bilinear", align_corners=False)
                 memories[t] = self.encode(raw, high, obj, binarize=t == 0)
                 pointers[t] = ptr
-            emit(t, low, obj)
+            yield low, obj

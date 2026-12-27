@@ -12,6 +12,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.export import _bounds, _dynamic_spec, check_exportable, export_onnx, resolve_size
 from fastforks._core.model import Model
 from fastforks._core.sizes import CAP, SizeRange, card_size_lines, size_range
+from fastforks._optimize import FastModel
 
 
 def _variant(ref):
@@ -35,7 +36,7 @@ def test_range_without_core_padding_and_fixed_crop():
 
 def test_tested_max_and_not_measured():
     r = SizeRange(min_size=32, multiple=32, tested_max=(1080, 1920), tested_alloc_mib=2048, tested_reserved_mib=3072)
-    assert "tested up to 1080x1920 (largest size that ran; 2.0 GiB peak allocated, 3.0 reserved)" in r.describe()
+    assert "tested up to 1080x1920 (largest size that ran; portable: 3.0 GiB reserved)" in r.describe()
     assert "no limit found" in SizeRange(min_size=1, multiple=1, tested_max=CAP).describe()
     assert "not measured yet" in SizeRange(min_size=32, multiple=32).describe()
     assert "tested" not in r.describe(tested=False)
@@ -200,6 +201,9 @@ def test_dynamic_spec_follows_the_forward_signature():
     axes = {2: "h", 3: "w"}
     assert _dynamic_spec(_Two(), 2, axes) == ({2: "h", 3: "w"}, {2: "h", 3: "w"})
     assert _dynamic_spec(_Varargs(), 2, axes) == (({2: "h", 3: "w"}, {2: "h", 3: "w"}),)
+    fast = FastModel(torch.nn.Identity(), torch.nn.Identity(), "portable", {"device": "cpu"})  # forward(x, *args)
+    assert _dynamic_spec(fast, 1, axes) == ({2: "h", 3: "w"},)
+    assert _dynamic_spec(fast, 2, axes) == ({2: "h", 3: "w"}, ({2: "h", 3: "w"},))
     assert _dynamic_spec(torch.nn.Identity(), 1, axes) == ({2: "h", 3: "w"},)
 
 

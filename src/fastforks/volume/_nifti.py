@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +17,9 @@ if TYPE_CHECKING:
     import torch
 
 __all__ = ["VolumeMeta", "read_dicom", "read_nifti", "write_nifti"]
+
+_SAME_DIRECTION = 1e-3  # fixed: of the direction cosines, which files round
+_SLICE_GAP = 1.5  # fixed: a missing slice doubles the distance; positions are often rounded to 0.1 mm
 
 
 @dataclass(frozen=True)
@@ -89,41 +93,27 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
     Same convention as `read_nifti`: RAS-canonical axes `(z, y, x)`, so a DICOM CT needs no flipping. Slices are sorted
     by their position along the slice normal (`ImagePositionPatient`, not file names), pixel values are scaled to
     Hounsfield units (`RescaleSlope` / `RescaleIntercept`), spacing and affine come from the tags. Non-DICOM files in
-    the folder are skipped; `write_nifti` writes labels back onto the series' grid.
+    the folder are skipped; `write_nifti` writes labels back onto the series' grid. A tilted gantry (head CTs) keeps its
+    shear in the affine, with a warning: positions in mm are right, but the voxels are not resampled to right angles.
 
     Raises:
-        InputError: no readable slices, mixed slice sizes, or duplicate slice positions (several series in one folder).
+        InputError: no slices, a damaged file, mixed slice sizes or orientations, duplicate slice positions (several
+            series in one folder), or a missing slice.
     """
     nib = _nib()
-    try:
-        import pydicom  # noqa: PLC0415 - optional
-    except ImportError as e:
-        msg = f"reading DICOM needs pydicom: {install_hint('dicom')}"
-        raise MissingDependencyError(msg) from e
     root = os.fspath(path)
-    files = sorted(str(f) for f in Path(root).iterdir()) if os.path.isdir(root) else [root]  # noqa: PTH112
-    ds = []
-    for f in files:
-        try:
-            d = pydicom.dcmread(f, force=False)
-            if hasattr(d, "PixelData") and hasattr(d, "ImagePositionPatient"):
-                ds.append(d)
-        except Exception:  # noqa: BLE001, S112 - other files in the folder (DICOMDIR, readme, ...)
-            continue
-    if not ds:
-        msg = f"{root}: no DICOM image slices (with PixelData and ImagePositionPatient) found; give the series folder"
+    ds = _dicom_slices(root)
+    iop = np.array([d.ImageOrientationPatient for d in ds], dtype=np.float64)
+    if np.abs(iop - iop[0]).max() > _SAME_DIRECTION:
+        msg = f"{root}: slices differ in orientation (a localizer in the folder?); give a folder with one series"
         raise InputError(msg)
-    iop = np.asarray(ds[0].ImageOrientationPatient, dtype=np.float64)
-    row_dir, col_dir = iop[:3], iop[3:]  # direction of increasing column index / of increasing row index
+    row_dir, col_dir = iop[0, :3], iop[0, 3:]  # direction of increasing column index / of increasing row index
     normal = np.cross(row_dir, col_dir)
-    pos = np.array([np.asarray(d.ImagePositionPatient, dtype=np.float64) @ normal for d in ds])
-    ds = [ds[i] for i in np.argsort(pos, kind="stable")]
-    pos = np.sort(pos)
+    origins = np.array([d.ImagePositionPatient for d in ds], dtype=np.float64)
+    order = np.argsort(origins @ normal, kind="stable")
+    ds, origins = [ds[i] for i in order], origins[order]
     if len({d.pixel_array.shape for d in ds}) != 1:
         msg = f"{root}: slices differ in size (several series in one folder?); give a folder with one series"
-        raise InputError(msg)
-    if len(ds) > 1 and float(np.diff(pos).min()) < 1e-3:  # noqa: PLR2004
-        msg = f"{root}: two slices share one position (several series in one folder?); give a folder with one series"
         raise InputError(msg)
     arr = np.stack(
         [
@@ -133,14 +123,72 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
         ]
     ).astype(np.float32)
     dr, dc = (float(v) for v in ds[0].PixelSpacing)  # row spacing (between rows), column spacing
-    dz = float(np.diff(pos).mean()) if len(ds) > 1 else float(getattr(ds[0], "SliceThickness", 1.0))
-    p0 = np.asarray(ds[0].ImagePositionPatient, dtype=np.float64)
+    if len(ds) > 1:
+        dz, step = _slice_step(root, origins, normal, min(dr, dc))
+    else:
+        dz = float(getattr(ds[0], "SliceThickness", 1.0))
+        step = normal * dz
     lps = np.eye(4)
-    lps[:3, 0], lps[:3, 1], lps[:3, 2], lps[:3, 3] = row_dir * dc, col_dir * dr, normal * dz, p0
+    lps[:3, 0], lps[:3, 1], lps[:3, 2], lps[:3, 3] = row_dir * dc, col_dir * dr, step, origins[0]
     affine = np.diag([-1.0, -1.0, 1.0, 1.0]) @ lps  # DICOM is LPS, NIfTI is RAS
     img = nib.Nifti1Image(np.ascontiguousarray(arr.transpose(2, 1, 0)), affine)  # [x=col, y=row, z=slice]
     img.header.set_zooms((dc, dr, dz))
-    return _canonical(img, root)
+    vol, meta = _canonical(img, root)
+    zooms = np.empty(3)  # nibabel takes the column lengths of a sheared affine: too long between the slices
+    zooms[nib.orientations.io_orientation(affine)[:, 0].astype(int)] = dc, dr, dz
+    return vol, replace(meta, spacing=tuple(float(z) for z in zooms[::-1]))
+
+
+def _dicom_slices(root: str) -> list[Any]:
+    """The image slices of a folder (or one file), unsorted."""
+    try:
+        import pydicom  # noqa: PLC0415 - optional
+    except ImportError as e:
+        msg = f"reading DICOM needs pydicom: {install_hint('dicom')}"
+        raise MissingDependencyError(msg) from e
+    files = sorted(str(f) for f in Path(root).iterdir() if f.is_file()) if os.path.isdir(root) else [root]  # noqa: PTH112
+    ds = []
+    for f in files:
+        try:
+            d = pydicom.dcmread(f, force=False)
+        except pydicom.errors.InvalidDicomError:  # a readme, ...
+            continue
+        except Exception as e:
+            msg = f"{f}: unreadable DICOM file ({e or type(e).__name__})"
+            raise InputError(msg) from e
+        if hasattr(d, "PixelData") and hasattr(d, "ImagePositionPatient"):  # not DICOMDIR
+            ds.append(d)
+    if not ds:
+        msg = f"{root}: no DICOM image slices (with PixelData and ImagePositionPatient) found; give the series folder"
+        raise InputError(msg)
+    return ds
+
+
+def _slice_step(root: str, origins: np.ndarray, normal: np.ndarray, pixel: float) -> tuple[float, np.ndarray]:
+    """The distance of the slice planes in mm and the vector from one slice's first pixel to the next one's."""
+    pos = origins @ normal
+    steps = np.diff(pos)
+    if steps.min() < 1e-3:  # noqa: PLR2004
+        msg = f"{root}: two slices share one position (several series in one folder?); give a folder with one series"
+        raise InputError(msg)
+    usual = float(np.sort(steps)[(len(steps) - 1) // 2])  # the lower median: of two gaps, the smaller one
+    if steps.max() > _SLICE_GAP * usual:
+        i = int(np.argmax(steps))
+        msg = (
+            f"{root}: {steps[i]:.2f} mm between the slices at {pos[i]:.2f} and {pos[i + 1]:.2f} mm, usually "
+            f"{usual:.2f} mm: a slice is missing. Volumes need evenly spaced slices"
+        )
+        raise InputError(msg)
+    dz = float(steps.mean())
+    step = (origins[-1] - origins[0]) / len(steps)
+    shift = float(np.linalg.norm(step - normal * dz))
+    if shift * len(steps) > pixel:  # more than a pixel from the first to the last slice
+        logging.getLogger("fastforks.volume").warning(
+            "%s: each slice is shifted by %.2f mm (tilted gantry): coordinates in mm take it into account, but the "
+            "volume itself is sheared, which can cost accuracy", root, shift,
+        )  # fmt: skip
+        return dz, step
+    return dz, normal * dz
 
 
 def index_to_world(meta: VolumeMeta) -> np.ndarray:

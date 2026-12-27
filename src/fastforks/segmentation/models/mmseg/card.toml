@@ -47,7 +47,6 @@ pad = "none"
 
 [params]
 resize = ["mmseg", 2048, 512]  # test_pipeline Resize(scale=(2048, 512), keep_ratio=True), whole inference
-hacc = true  # kernels: fp16-accumulate cuDNN convs (HRNet overrides)
 
 [modes.portable]
 cuda_dtype = "float16"
@@ -57,10 +56,9 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx", "graph_mlx"]  # Winograd 3x3 and direct stem convs; the depthwise convs (DeepLabV3+) in both modes
 mlx_dtypes = ["float32", "float16"]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "seg_conv", "seg_up"]  # fastforks.shared.cnn_kernels: epilogue, CUTLASS and fp16-acc convs
-# BatchNorm folded into fp32 conv epilogues: dense convs with C, K % 8 == 0 (dilated included) and the depthwise ones
-# (DeepLabV3+) run `seg_conv` CUTLASS kernels; the convs it does not take run the fp16-accumulate cuDNN graph
-# (`cudnn_hacc`), except on HRNet-W48 (`hacc = false`: plain fp16 cuDNN, its ~300 small convs re-plan per size). A
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "seg_up", "dw_conv", "torch_resize"]  # fastforks.shared.cnn_kernels
+# Every conv (dilated and depthwise included) runs as one `fvm_conv` kernel with BatchNorm, residual
+# and activation in fp32 behind the sum; the few that do not fit run a cuDNN graph (`cudnn_hacc`). A
 # repeated input size replays a CUDA graph; `seg_up` resizes the logits and takes the argmax in one pass. 512x512,
 # batch 1 (2026-11-04): FCN-R101-d8 8.1 vs 18.8 ms portable, PSPNet-R101-d8 10.4 vs 20.5 ms.
 
@@ -137,4 +135,4 @@ params = { arch = "sepaspp-r101-d8" }
 id = "hrnet-w48-fcn-ade20k"
 revision = 1
 weights = [{ name = "hrnet-w48-fcn-ade20k.pth", size = 264512327, sha256 = "a52fc02c63283c7457e8beba0ccc6d26516f11291e16410071c770a70139dc35", url = "https://download.openmmlab.com/mmsegmentation/v0.5/hrnet/fcn_hr48_512x512_160k_ade20k/fcn_hr48_512x512_160k_ade20k_20200614_214407-a52fc02c.pth" }]
-params = { arch = "fcn-hr48", hacc = false }  # kernels: plain cuDNN fp16 convs + CUTLASS-fused conv-BN beat fp16-accumulate here
+params = { arch = "fcn-hr48" }

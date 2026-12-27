@@ -7,13 +7,9 @@
 #   https://github.com/facebookresearch/dino/blob/master/vision_transformer.py
 #   https://github.com/rwightman/pytorch-image-models/tree/master/timm/models/vision_transformer.py
 
-import logging
-import os
-import warnings
 
 from torch import Tensor
 from torch import nn
-import torch
 
 from fastforks.shared.pi3.sdpa import attention
 
@@ -173,50 +169,6 @@ class CrossAttentionRope(nn.Module):
         return x
 
 
-class MemEffCrossAttentionRope(CrossAttentionRope):
-    def forward(self, query: Tensor, key: Tensor, value: Tensor, attn_bias=None, qpos=None, kpos=None) -> Tensor:
-        """
-        Args:
-            query: Tensor of shape (B, N, C), input query
-            key: Tensor of shape (B, M, C), input key
-            value: Tensor of shape (B, M, C), input value
-            attn_bias: Optional tensor for attention bias
-        Returns:
-            Tensor of shape (B, N, C), output of cross-attention
-        """
-        if not XFORMERS_AVAILABLE:
-            if attn_bias is not None:
-                raise AssertionError("xFormers is required for using nested tensors")
-            return super().forward(query, key, value, attn_bias)
-
-        B, N, C = query.shape
-        _, M, _ = key.shape
-
-        # Project query, key, and value
-        q = self.q_proj(query).reshape(B, N, self.num_heads, C // self.num_heads)
-        k = self.k_proj(key).reshape(B, M, self.num_heads, C // self.num_heads)
-        v = self.v_proj(value).reshape(B, M, self.num_heads, C // self.num_heads)
-
-        q = q.transpose(1, 2)
-        k = k.transpose(1, 2)
-        q, k = self.q_norm(q).to(v.dtype), self.k_norm(k).to(v.dtype)
-
-        if self.rope is not None:
-            q = self.rope(q, qpos)
-            k = self.rope(k, kpos)
-
-        q = q.transpose(1, 2)
-        k = k.transpose(1, 2)
-
-        # Compute memory-efficient attention
-        x = memory_efficient_attention(q, k, v, attn_bias=attn_bias)
-        x = x.reshape(B, N, C)
-
-        # Final projection
-        x = self.proj(x)
-        x = self.proj_drop(x)
-        return x
-
 class AttentionRope(nn.Module):
     def __init__(
         self,
@@ -268,41 +220,6 @@ class AttentionRope(nn.Module):
         return x
 
 
-class MemEffAttentionRope(AttentionRope):
-    def forward(self, x: Tensor, attn_bias=None, xpos=None) -> Tensor:
-        if not XFORMERS_AVAILABLE:
-            if attn_bias is not None:
-                raise AssertionError("xFormers is required for using nested tensors")
-            return super().forward(x)
-
-        B, N, C = x.shape
-        qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)
-        
-        qkv = qkv.transpose(1, 3)
-        # q, k, v = unbind(qkv, 2)
-        q, k, v = [qkv[:,:,i] for i in range(3)]
-        q, k = self.q_norm(q).to(v.dtype), self.k_norm(k).to(v.dtype)
-
-        if self.rope is not None:
-            q = self.rope(q, xpos)
-            k = self.rope(k, xpos)
-
-        q = q.transpose(1, 2)
-        k = k.transpose(1, 2)
-        v = v.transpose(1, 2)
-
-        x = memory_efficient_attention(q, k, v, attn_bias=attn_bias)
-        x = x.reshape([B, N, C])
-
-        # score_matrix = (q.permute(0, 2, 1, 3) * self.scale @ k.permute(0, 2, 1, 3).transpose(-2, -1)).sum(dim=1).reshape(frame_num, 261, frame_num, 261).mean(dim=[1, 3]).sum(1)         # for frame attention matrix
-        # global_valid_id = torch.where(score_matrix > 0)
-        # score_matrix = (q.permute(0, 2, 1, 3) * self.scale @ k.permute(0, 2, 1, 3).transpose(-2, -1)).sum(dim=1)
-
-        x = self.proj(x)
-        x = self.proj_drop(x)
-        return x
-
-    
 class FlashAttentionRope(AttentionRope):
     def normalized_qk(self, q, k, dtype, xpos):
         q, k = self.q_norm(q).to(dtype), self.k_norm(k).to(dtype)
@@ -328,30 +245,7 @@ class FlashAttentionRope(AttentionRope):
         x = self.proj_drop(x)
         return x
 
-def get_attn_score(blk_class, x, frame_num, token_length, xpos=None):
-    x = blk_class.norm1(x)
-    
-    B, N, C = x.shape
-    qkv = blk_class.attn.qkv(x).reshape(B, N, 3, blk_class.attn.num_heads, C // blk_class.attn.num_heads)
-    
-    qkv = qkv.transpose(1, 3)
-    # q, k, v = unbind(qkv, 2)
-    q, k, v = [qkv[:,:,i] for i in range(3)]
-    q, k = blk_class.attn.q_norm(q).to(v.dtype), blk_class.attn.k_norm(k).to(v.dtype)
-
-    if blk_class.attn.rope is not None:
-        q = blk_class.attn.rope(q, xpos)
-        k = blk_class.attn.rope(k, xpos)
-
-    q = q.transpose(1, 2)
-    k = k.transpose(1, 2)
-
-    score = (q.permute(0, 2, 1, 3) * blk_class.attn.scale @ k.permute(0, 2, 1, 3).transpose(-2, -1)).sum(dim=1).reshape(B, frame_num, token_length, frame_num, token_length).mean(dim=[2, 4]).sum(-1)
-
-    return score
-
-
-from .prope import _prepare_apply_fns, _prepare_apply_fns_query
+from .prope import _prepare_apply_fns
 class PRopeFlashAttention(AttentionRope):
     def forward(self, x: Tensor, extrinsics, H, W, patch_h, patch_w, K=None, attn_mask=None) -> Tensor:
         B, N, C = x.shape

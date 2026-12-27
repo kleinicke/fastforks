@@ -12,17 +12,24 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, to_rgb_pair, unbatch
+from fastforks._core.image import (
+    ImageLike,
+    VideoLike,
+    read_ahead,
+    to_rgb_batches,
+    to_rgb_pair,
+    unbatch,
+    video_frames,
+)
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks.interpolation._runner import Runner, crop, scale, scale_host
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     import torch
 
@@ -34,6 +41,7 @@ __all__ = ["Backend", "InterpolationModel", "InterpolationResult", "list_models"
 
 TASK = "interpolation"
 _MIDPOINT = 0.5
+_HALVINGS = 3  # middle frames towards another time, for a model trained for the middle only
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,13 @@ def _timestep(value: float) -> float:
         msg = f"timestep must be a number in [0, 1], got {value!r}"
         raise InputError(msg)
     return float(value)
+
+
+def _timesteps(values: Sequence[float]) -> tuple[float, ...]:
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes)) or not values:
+        msg = "timesteps must be a non-empty sequence of numbers in [0, 1]"
+        raise InputError(msg)
+    return tuple(_timestep(t) for t in values)
 
 
 class InterpolationModel(core.Model):
@@ -111,7 +126,9 @@ class InterpolationModel(core.Model):
             image1: First frame (path, PIL, numpy HWC / BHWC, or torch CHW / BCHW; see `fastforks._core.image`); a
                 batch gives `[B, 3, H, W]` frames.
             image2: Second frame, same size and type.
-            timestep: Time of the output frame in `[0, 1]`: 0 is `image1`, 1 is `image2`.
+            timestep: Time of the output frame in `[0, 1]`: 0 is `image1`, 1 is `image2`. FILM, `ema-vfi` and
+                `ema-vfi-small` are trained for the middle only: they go to other times by middle frames of middle
+                frames, one run each (0.25: two runs).
 
         Returns:
             The `InterpolationResult`.
@@ -122,9 +139,7 @@ class InterpolationModel(core.Model):
         t = _timestep(timestep)
         t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
         self._check_size(t1)
-        # Only the ordinary midpoint call can match the measured pair route.
-        call = ImagePair(image1, image2) if t == _MIDPOINT else None
-        maps = unbatch(self._batched(functools.partial(self._run, timestep=t), t1, t2, graph_input=call), image1)
+        maps = unbatch(self._batched(functools.partial(self._run, timestep=t), t1, t2), image1)
         return InterpolationResult(maps["frame"], self.variant.ref, self.backend, self.options)
 
     @core._typo_checked  # noqa: SLF001 - preserve output conversion and the device guards
@@ -141,18 +156,95 @@ class InterpolationModel(core.Model):
         Raises:
             InputError: Invalid images, an empty sequence or a time outside `[0, 1]`.
         """
-        if not isinstance(timesteps, Sequence) or isinstance(timesteps, (str, bytes)) or not timesteps:
-            msg = "timesteps must be a non-empty sequence of numbers in [0, 1]"
-            raise InputError(msg)
-        times = tuple(_timestep(t) for t in timesteps)
+        times = _timesteps(timesteps)
         t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
         self._check_size(t1)
-        call = ImagePair(image1, image2) if times == (_MIDPOINT,) else None
-        run = functools.partial(self._run, timestep=times[0] if len(times) == 1 else times)
-        maps = unbatch(self._batched(run, t1, t2, graph_input=call), image1)
+        maps = unbatch(self._between(t1, t2, times), image1)
         return [InterpolationResult(frame, self.variant.ref, self.backend, self.options) for frame in maps.values()]
 
+    def _between(self, image1: torch.Tensor, image2: torch.Tensor, times: tuple[float, ...]) -> dict[str, torch.Tensor]:
+        """The frames at `times` of a batch of pairs, in order."""
+        run = functools.partial(self._run, timestep=times[0] if len(times) == 1 else times)
+        return self._batched(run, image1, image2)
+
+    def video(self, frames: VideoLike, *, timesteps: Sequence[float] = (_MIDPOINT,)) -> Iterator[InterpolationResult]:
+        """Make the new frames of a video, one at a time: those between frames 0 and 1, then 1 and 2, and so on.
+
+        ```python
+        for i, new in enumerate(model.video("clip/frames")):  # twice the frame rate
+            new.save(f"new/{i:05d}.png")  # belongs between frames i and i + 1
+        ```
+
+        The frames are those of `model(frames[i], frames[i + 1])`; each input frame is read and uploaded once, in the
+        background while the GPU works.
+
+        Args:
+            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images.
+            timesteps: Times of the new frames of each pair: `(0.25, 0.5, 0.75)` for four times the frame rate.
+
+        Returns:
+            An iterator of `InterpolationResult` (no batch dimension), `len(timesteps)` for each pair.
+
+        Raises:
+            InputError: Fewer than two frames, invalid `timesteps`, or (while iterating) frames of different sizes or
+                too small ones.
+        """
+        times = _timesteps(timesteps)
+        clip = video_frames(frames)
+        if len(clip) < 2:  # noqa: PLR2004 - a pair
+            msg = f"a video needs at least 2 frames, got {len(clip)}"
+            raise InputError(msg)
+        return self._video(read_ahead(clip), times)
+
+    def _video(self, clip: Sequence[ImageLike], times: tuple[float, ...]) -> Iterator[InterpolationResult]:
+        previous = None
+        for i in range(len(clip)):
+            (frame,) = to_rgb_batches((clip[i],), self._device)
+            shape = (1, *frame.shape[1:]) if previous is None else tuple(previous.shape)
+            if tuple(frame.shape) != shape:
+                msg = f"frame {i} is {list(frame.shape)}, expected {list(shape)}: one image per frame, all of one size"
+                raise InputError(msg)
+            if previous is None:
+                self._check_size(frame)
+            else:
+                for new in self._between(previous, frame, times).values():
+                    yield InterpolationResult(new[0], self.variant.ref, self.backend, self.options)
+            previous = frame
+
     def _run(
+        self, image1: torch.Tensor, image2: torch.Tensor, *, timestep: float | tuple[float, ...]
+    ) -> dict[str, torch.Tensor]:
+        """The frame at one time (`"frame"`) or at several (`"0"`, `"1"`, ...) of one chunk."""
+        if not getattr(self._runner.ctx.params, "middle_only", False):
+            return self._pass(image1, image2, timestep=timestep)
+        if not isinstance(timestep, tuple):
+            return {"frame": self._halved(image1, image2, (timestep,))[0]}
+        return {str(i): frame for i, frame in enumerate(self._halved(image1, image2, timestep))}
+
+    def _halved(self, image1: torch.Tensor, image2: torch.Tensor, times: Sequence[float]) -> list[torch.Tensor]:
+        """The frames at `times` of a model trained for the middle: middle frames of middle frames.
+
+        4x interpolation of DAVIS, PSNR of the frames at 0.25 and 0.75 against asking for these times directly: FILM
+        +1.5 dB, `ema-vfi` +4.1 dB. A time that `_HALVINGS` middle frames do not reach is asked for directly, between
+        the two nearest ones.
+        """
+        frames = {0.0: image1, 1.0: image2}
+
+        def at(time: float) -> torch.Tensor:
+            low, high = 0.0, 1.0
+            for _ in range(_HALVINGS if 0 < time < 1 else 0):
+                mid = (low + high) / 2
+                if mid not in frames:
+                    frames[mid] = self._pass(frames[low], frames[high], timestep=_MIDPOINT)["frame"]
+                if mid == time:
+                    return frames[mid]
+                low, high = (low, mid) if time < mid else (mid, high)
+            return self._pass(frames[low], frames[high], timestep=(time - low) / (high - low))["frame"]
+
+        return [at(t) for t in times]
+
+    def _pass(
         self, image1: torch.Tensor, image2: torch.Tensor, *, timestep: float | tuple[float, ...]
     ) -> dict[str, torch.Tensor]:
         """Scale, pad, run, crop and check one chunk."""

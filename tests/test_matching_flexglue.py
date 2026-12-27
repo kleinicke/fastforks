@@ -22,7 +22,7 @@ def test_card() -> None:
     cards = {v.id: (c, v) for c, v in registry.cards("matching").values() if c.family == "flexglue"}
     assert sorted(cards) == ["aliked-flexglue"]
     card, variant = cards["aliked-flexglue"]
-    assert dict(card.options) == {"max_keypoints": 2048, "long_side": 1024, "size": 512, "cuda_graphs": False}
+    assert dict(card.options) == {"max_keypoints": 2048, "long_side": 1024, "size": 512, "cuda_graphs": True}
     assert dict(card.params) == {"threshold": 0.1, "max_distance_px": 3.0}  # upstream default_conf
     assert set(card.outputs) == {"keypoints1", "keypoints2", "pairs", "scores"}
     assert [w.name for w in variant.weights] == ["flexglue.pth", "aliked-n16.pth"]
@@ -41,6 +41,21 @@ def test_entmax_window_readout() -> None:
         torch.testing.assert_close(pos[0, 0], grid[7])
         torch.testing.assert_close(pos[0, 1], (grid[12] + grid[13]) / 2)
         torch.testing.assert_close(mass, torch.ones(1, 2))
+
+
+def test_entmax_window_readout_scale() -> None:
+    """The scale after the top-k gives the bits of the readout of the scaled scores (both branches)."""
+    h, w = 8, 9
+    grid = cell_centers(h, w, scale=(w, h), device=torch.device("cpu"))
+    scores = torch.randn(1, 5, h * w, generator=torch.Generator().manual_seed(0))
+    t = torch.tensor(10.3)
+    for k in (16, 512):
+        for got, want in zip(
+            entmax15_window_readout(scores, grid, (h, w), k=k, scale=t),
+            entmax15_window_readout(scores * t, grid, (h, w), k=k),
+            strict=True,
+        ):
+            assert torch.equal(got, want)
 
 
 def test_mutual_nn() -> None:

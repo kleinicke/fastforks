@@ -1,1 +1,1 @@
-"""GREAT-IGEV kernels path: fp16-accumulate convs with fused epilogues, fused GRU and geometry lookup kernels."""
+"""GREAT-IGEV kernels path: convs with fused epilogues, fused GRU and geometry lookup kernels."""

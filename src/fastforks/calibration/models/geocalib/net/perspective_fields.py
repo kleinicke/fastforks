@@ -29,35 +29,6 @@ class ImageGrid(NamedTuple):
         return cls(h, w, camera.pixel_coordinates((h, w)))
 
 
-def get_horizon_line(camera: BaseCamera, gravity: Gravity, relative: bool = True) -> torch.Tensor:
-    """Get the horizon line from the camera parameters.
-
-    Args:
-        camera (Camera): Camera parameters.
-        gravity (Gravity): Gravity vector.
-        relative (bool, optional): Whether to normalize horizon line by img_h. Defaults to True.
-
-    Returns:
-        torch.Tensor: In image frame, fraction of image left/right border intersection with
-        respect to image height.
-    """
-    camera = camera.unsqueeze(0) if len(camera.shape) == 0 else camera
-    gravity = gravity.unsqueeze(0) if len(gravity.shape) == 0 else gravity
-
-    # project horizon midpoint to image plane
-    horizon_midpoint = camera.new_tensor([0, 0, 1])
-    horizon_midpoint = camera.K @ gravity.R @ horizon_midpoint
-    midpoint = horizon_midpoint[:2] / horizon_midpoint[2]
-
-    # compute left and right offset to borders
-    left_offset = midpoint[0] * torch.tan(gravity.roll)
-    right_offset = (camera.size[0] - midpoint[0]) * torch.tan(gravity.roll)
-    left, right = midpoint[1] + left_offset, midpoint[1] - right_offset
-
-    horizon = camera.new_tensor([left, right])
-    return horizon / camera.size[1] if relative else horizon
-
-
 def get_up_field(
     camera: BaseCamera, gravity: Gravity, normalize: bool = True, *, grid: ImageGrid | None = None
 ) -> torch.Tensor:

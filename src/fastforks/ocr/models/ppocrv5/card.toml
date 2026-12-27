@@ -1,6 +1,6 @@
 schema = 2
 name = "PP-OCRv5 (server / mobile)"
-summary = "PP-OCRv5 (PaddleOCR 3, Baidu 2025): a DB text detector (PP-HGNetV2 + LKPAN for server, PP-LCNetV3 + RSE-FPN for mobile) finds text lines of any orientation as quads; each line is cut out with a perspective warp and read by a CTC recogniser (PP-HGNetV2 / PP-LCNetV3 with an SVTR neck) over 18 383 characters (simplified and traditional Chinese, English, Japanese, pinyin). Inference as PaddleX's OCR pipeline without the document unwarping and the text-line orientation classifier. The portable `module()` is the detector with its normalisation."
+summary = "PP-OCRv5 (PaddleOCR 3, Baidu 2025): a DB text detector (PP-HGNetV2 + LKPAN for server, PP-LCNetV3 + RSE-FPN for mobile) finds text lines of any orientation as quads; each line is cut out with a perspective warp and read by a CTC recogniser (PP-HGNetV2 / PP-LCNetV3 with an SVTR neck) over 18 383 characters (simplified and traditional Chinese, English, Japanese, pinyin). Inference as PaddleX's OCR pipeline without the document unwarping and the text-line orientation classifier. The portable `module()` is the detector with its normalisation. PP-OCRv6 reads better at the same speed: `ppocrv6-small` gets 0.95 % of the characters of 255 document images wrong, `ppocrv5-mobile` 3.5 %."
 tier = "experimental"
 outputs = ["boxes", "texts", "scores"]
 uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "mlx_conv", "mlx_port", "mlx_skeleton", "mlx_wrap", "paddle_params", "swin_sr"]
@@ -37,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["ocr_levels", "igev", "cutlass_conv", "cudnn_hacc", "fvm_conv"]
+kernels = ["ocr_levels", "igev", "cudnn_hacc", "fvm_conv", "dw_conv", "torch_resize"]
 
 [[papers]]
 title = "PaddleOCR 3.0 Technical Report"

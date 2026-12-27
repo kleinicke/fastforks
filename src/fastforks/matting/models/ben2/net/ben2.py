@@ -1,6 +1,4 @@
 
-import contextvars  # fastforks
-from collections.abc import Callable  # fastforks
 import math
 import torch
 import torch.nn as nn
@@ -65,13 +63,8 @@ def rescale_to(x, scale_factor: float = 2, interpolation='nearest'):
     return F.interpolate(x, scale_factor=scale_factor, mode=interpolation)
 
 
-# fastforks: the bilinear resizes go through `INTERPOLATE`, F.interpolate unless the kernels backend sets it for its
-# forward (fastforks.kernels.bilinear_cl, same bits)
-INTERPOLATE: contextvars.ContextVar[Callable[..., torch.Tensor]] = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
-
-
 def resize_as(x, y, interpolation='bilinear'):
-    return INTERPOLATE.get()(x, size=y.shape[-2:], mode=interpolation)
+    return F.interpolate(x, size=y.shape[-2:], mode=interpolation)
 
 
 def _upsample2_strips(layers, x):
@@ -279,6 +272,21 @@ class MCRM(nn.Module):
         return torch.cat((src, glb), 0), token_attention_map
 
 
+def fold_shallow(net):  # fastforks: added
+    """Replace `net.shallow` by `shallow_mid` / `shallow_low`: the conv and its bilinear reduction by 2 / 4 in one.
+
+    Both reductions are the mean of 2 x 2 neighboring outputs of the 3 x 3 conv: a 4 x 4 kernel on the input.
+    """
+    conv = net.shallow[0]
+    shifts = [(a, 1 - a, b, 1 - b) for a in (0, 1) for b in (0, 1)]
+    weight = sum(F.pad(conv.weight.detach(), s) for s in shifts) / 4
+    for name, stride, padding in (("shallow_mid", 2, 1), ("shallow_low", 4, 0)):
+        folded = nn.Conv2d(conv.in_channels, conv.out_channels, 4, stride, padding)
+        folded.weight.data, folded.bias.data = weight.clone(), conv.bias.detach().clone()
+        setattr(net, name, folded)
+    del net.shallow
+
+
 class BEN_Base(nn.Module):
     def __init__(self):
         super().__init__()
@@ -341,12 +349,8 @@ class BEN_Base(nn.Module):
 
         features = swin_features(self.backbone, final_input)  # fastforks: self.backbone(final_input)
         del final_input, inputs, glb_batch
-        h, w = features[0].shape[-2:]
-        # Only the two downsampled shallow maps are used by the decoder.
-        shallow = self.shallow(x)
-        shallow_low = INTERPOLATE.get()(shallow, size=(2 * h, 2 * w), mode="bilinear")
-        shallow_mid = INTERPOLATE.get()(shallow, size=(4 * h, 4 * w), mode="bilinear")
-        del shallow
+        # fastforks: `fold_shallow`'s convs instead of `shallow` at full size and its two bilinear reductions
+        shallow_low, shallow_mid = self.shallow_low(x), self.shallow_mid(x)
         outputs = []
 
         for i in range(real_batch):

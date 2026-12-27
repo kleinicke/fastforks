@@ -484,7 +484,6 @@ def _commit() -> str:
 
 
 def cmd_gpu(a: argparse.Namespace) -> int:  # noqa: C901, PLR0912, PLR0915
-    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
 
     work, out = Path(a.work), Path(a.out)
     gpu, commit = torch.cuda.get_device_name(), _commit()
@@ -583,12 +582,8 @@ def cmd_gpu(a: argparse.Namespace) -> int:  # noqa: C901, PLR0912, PLR0915
                     t0 = time.monotonic()
                     got = run_case(task, m, case)
                     first = got
-                    if tier == "kernels":  # call 2 with every cudnn_hacc plan built, as the golden test
-                        old, cudnn_hacc.BUILD_AFTER = cudnn_hacc.BUILD_AFTER, 0
-                        try:
-                            got = run_case(task, m, case)
-                        finally:
-                            cudnn_hacc.BUILD_AFTER = old
+                    if tier == "kernels":
+                        got = run_case(task, m, case)
                     for call, g in (("first", first), ("built", got)) if tier == "kernels" else (("only", got),):
                         res = (
                             compare_instances(want, g)

@@ -110,6 +110,8 @@ class MSDA(nn.Module):
 class MHA(nn.Module):
     """`nn.MultiheadAttention` (batch first, eval) with its parameter names, as scaled-dot-product attention."""
 
+    linear = staticmethod(F.linear)  # kernels mode: `conv_ops.linear` (`conv_ops.fuse_linears`)
+
     def __init__(self, c: int, heads: int) -> None:  # noqa: D107
         super().__init__()
         self.heads = heads
@@ -121,22 +123,27 @@ class MHA(nn.Module):
         self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None = None
     ) -> torch.Tensor:
         """`[B, S, C]` queries, keys, values; `mask` `[B, Sk]` True = ignore (`key_padding_mask`)."""
+        return self.out_proj(self.attend(q, k, v, mask))
+
+    def attend(
+        self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`forward` before `out_proj`."""
         c = q.shape[-1]
         w, b = self.in_proj_weight, self.in_proj_bias
         if q is k and k is v:
-            q, k, v = F.linear(q, w, b).chunk(3, -1)
+            q, k, v = self.linear(q, w, b).chunk(3, -1)
         elif q is k:
-            q, k = F.linear(q, w[: 2 * c], b[: 2 * c]).chunk(2, -1)
-            v = F.linear(v, w[2 * c :], b[2 * c :])
+            q, k = self.linear(q, w[: 2 * c], b[: 2 * c]).chunk(2, -1)
+            v = self.linear(v, w[2 * c :], b[2 * c :])
         elif k is v:
-            q = F.linear(q, w[:c], b[:c])
-            k, v = F.linear(k, w[c:], b[c:]).chunk(2, -1)
+            q = self.linear(q, w[:c], b[:c])
+            k, v = self.linear(k, w[c:], b[c:]).chunk(2, -1)
         else:
-            q, k, v = (F.linear(t, w[i * c : (i + 1) * c], b[i * c : (i + 1) * c]) for i, t in enumerate((q, k, v)))
+            q, k, v = (self.linear(t, w[i * c : (i + 1) * c], b[i * c : (i + 1) * c]) for i, t in enumerate((q, k, v)))
         q, k, v = (t.unflatten(-1, (self.heads, -1)).transpose(1, 2) for t in (q, k, v))
         attn = None if mask is None else ~mask[:, None, None, :]
-        out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn)
-        return self.out_proj(out.transpose(1, 2).flatten(2))
+        return F.scaled_dot_product_attention(q, k, v, attn_mask=attn).transpose(1, 2).flatten(2)
 
 
 class MHABlock(nn.Module):
@@ -218,6 +225,10 @@ class ConvFFN(nn.Module):
 
     def forward(self, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
         """`x` `[B, 4hw + hw + hw/4, C]`: the adapter levels at `(2h, 2w)`, `(h, w)`, `(h/2, w/2)`."""
+        return self.fc2(self.hidden(x, h, w))
+
+    def hidden(self, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
+        """`forward` before `fc2`."""
         x = self.fc1(x)
         b, _, c = x.shape
         out = []
@@ -226,7 +237,7 @@ class ConvFFN(nn.Module):
             m = x[:, start : start + lh * lw].transpose(1, 2).reshape(b, c, lh, lw)
             start += lh * lw
             out.append(self.dwconv.dwconv(m).flatten(2).transpose(1, 2))
-        return self.fc2(F.gelu(torch.cat(out, 1)))
+        return F.gelu(torch.cat(out, 1))
 
 
 class Injector(nn.Module):
@@ -314,9 +325,9 @@ class ViTAdapter(nn.Module):
         """The padded RoPE tables of an `h x w` patch grid (float32: applied in place to the q / k)."""
         return self.dinov3.rope(h, w, torch.float32, x.device)
 
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Normalised `[B, 3, H, W]` (H, W multiples of 32) -> BatchNormed maps at 1/4, 1/8, 1/16, 1/32."""
-        b, _, hh, ww = x.shape
+    def trunk(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Normalised `[B, 3, H, W]` (H, W multiples of 32) -> the adapter tokens at 1/8, 1/16, 1/32, the 1/4 map."""
+        _, _, hh, ww = x.shape
         hv, wv = int(hh * self.vit_scale) // PATCH * PATCH, int(ww * self.vit_scale) // PATCH * PATCH
         x_vit = F.interpolate(x, (hv, wv), mode="bilinear", align_corners=False)
         gh, gw = hv // PATCH, wv // PATCH
@@ -340,6 +351,12 @@ class ViTAdapter(nn.Module):
             c = it.extractor(c, ref2, xp, [(gh, gw)], ha, wa)
             for e in it.extra_extractors or ():
                 c = e(c, ref2, xp, [(gh, gw)], ha, wa)
+        return c, c1
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Normalised `[B, 3, H, W]` (H, W multiples of 32) -> BatchNormed maps at 1/4, 1/8, 1/16, 1/32."""
+        b, ha, wa = x.shape[0], x.shape[-2] // 16, x.shape[-1] // 16
+        c, c1 = self.trunk(x)
         n2, n3 = 4 * ha * wa, ha * wa
         ch = c.shape[-1]
         m2 = c[:, :n2].transpose(1, 2).reshape(b, ch, 2 * ha, 2 * wa)

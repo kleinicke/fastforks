@@ -15,6 +15,8 @@ Cameras: `intrinsics` are OpenCV pixel matrices (pixel centres at integer coordi
 matrices with OpenCV axes (x right, y down, z forward); `MultiViewResult.extrinsics` gives world-to-camera `[R | t]`
 (the VGGT / COLMAP convention).
 
+`multiview.mvs_views("scene/out")` chooses the source views and the depth range of every photo of a COLMAP model for
+calibrated MVS: `model(view.images, **view.cameras)`.
 `multiview.fuse(result)` fuses the posed depth maps into one coloured `Mesh` (TSDF + marching cubes; `.save("m.ply")`).
 `multiview.video_scene(model, "frames/")` poses a video's keyframes in overlapping windows (then `.save_scene`).
 
@@ -23,8 +25,6 @@ Image-to-3D models (e.g. `triposr`) take one object view and return `result.mesh
 `multiview.object_view(rgba)` centres the object of an RGBA image (or `alpha=` a matting mask) on grey as they expect.
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.multiview._api import (
     MultiViewKind,
     MultiViewModel,
@@ -36,11 +36,13 @@ from fastforks.multiview._api import (
 )
 from fastforks.multiview._fuse import fuse
 from fastforks.multiview._gaussians import Gaussians
+from fastforks.multiview._mvs import MVSView, mvs_views
 from fastforks.multiview._object import object_view
 from fastforks.multiview._video import keyframes, video_scene
 
 __all__ = [
     "Gaussians",
+    "MVSView",
     "MultiViewKind",
     "MultiViewModel",
     "MultiViewResult",
@@ -49,9 +51,8 @@ __all__ = [
     "list_models",
     "load",
     "model_card",
+    "mvs_views",
     "object_view",
     "unproject",
     "video_scene",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

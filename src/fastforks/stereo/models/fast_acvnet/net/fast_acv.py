@@ -236,8 +236,6 @@ class Fast_ACVNet(nn.Module):
         self.hourglass_att = hourglass_att(12)
         self.hourglass = hourglass(16)
         self.concat_stem = BasicConv(32, 16, is_3d=True, kernel_size=3, stride=1, padding=1)
-        self.propagation = Propagation()
-        self.propagation_prob = Propagation_prob()
 
     def concat_volume_generator(self, left_input, right_input, disparity_samples):
         right_feature_map, left_feature_map = SpatialTransformer_grid(left_input,
@@ -277,13 +275,13 @@ class Fast_ACVNet(nn.Module):
         pred_variance = disparity_variance(pred_att_prob, self.maxdisp // 4, pred_att.unsqueeze(1))
         pred_variance = self.beta + self.gamma * pred_variance
         pred_variance = torch.sigmoid(pred_variance)
-        pred_variance_samples = self.propagation(pred_variance)
+        pred_variance_samples = propagate(pred_variance)
 
-        disparity_samples = self.propagation(pred_att.unsqueeze(1))
+        disparity_samples = propagate(pred_att.unsqueeze(1))
         right_feature_x4, left_feature_x4 = SpatialTransformer_grid(stem_4x, stem_4y, disparity_samples)
         disparity_sample_strength = (left_feature_x4 * right_feature_x4).mean(dim=1)
         disparity_sample_strength = torch.softmax(disparity_sample_strength*pred_variance_samples, dim=1)
-        att_weights = self.propagation_prob(att_weights)
+        att_weights = propagate(att_weights)
         att_weights = att_weights * disparity_sample_strength.unsqueeze(2)
         att_weights = torch.sum(att_weights, dim=1, keepdim=True)
         att_weights_prob = F.softmax(att_weights, dim=2)

@@ -6,13 +6,16 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {"stereo_warp4": "ppp" + "i" * 4 + "l" * 9 + "ff", "stereo_flaw2": "ppppiiiillff"}
+SIGNATURES = {"stereo_warp4": "ppp" + "i" * 4 + "l" * 9 + "ffl", "stereo_flaw2": "ppppiiiillff"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _MIN_EXTENT = 2  # the normalized input coordinates divide by the extent minus one
 
 
-def sample_into(source: torch.Tensor, disparity: torch.Tensor, out: torch.Tensor) -> None:
-    """Write the disparity warp directly into a channels-last destination."""
+def sample_into(source: torch.Tensor, motion: torch.Tensor, out: torch.Tensor) -> None:
+    """Write the warp by a disparity `[N, 1, H, W]` or a flow `[N, 2, H, W]` into a channels-last destination.
+
+    `grid_sample` with zeros outside, `align_corners` false for WAFT-Stereo's disparity, true for WAFT's flow.
+    """
     n, c, h, w = source.shape
     if (
         min(n, c) < 1
@@ -20,28 +23,28 @@ def sample_into(source: torch.Tensor, disparity: torch.Tensor, out: torch.Tensor
         or c % 4
         or c * w >= 2**32
         or not source.is_cuda
-        or disparity.device != source.device
+        or motion.device != source.device
         or out.device != source.device
-        or disparity.shape != (n, 1, h, w)
+        or motion.shape not in {(n, 1, h, w), (n, 2, h, w)}
         or out.shape != source.shape
-        or disparity.dtype != torch.float32
+        or motion.dtype != torch.float32
         or any(
             t.dtype != torch.float16 or t.data_ptr() % 8 or t.stride(1) != 1 or any(t.stride(i) % 4 for i in (0, 2, 3))
             for t in (source, out)
         )
     ):
-        msg = "Stereo warp needs aligned channels-last half features and one FP32 disparity map"
+        msg = "Stereo warp needs aligned channels-last half features and an FP32 disparity or flow map"
         raise ValueError(msg)
     grid = ((w * (c // 4) + 255) // 256, min(h, 65535), min(n, 65535))
     nb, _, ny, nx = source.stride()
-    db, _, dy, dx = disparity.stride()
+    db, dc, dy, dx = motion.stride()
     ob, _, oy, ox = out.stride()
     load(source.device).launch(
         "stereo_warp4",
         grid,
         (256, 1, 1),
         source,
-        disparity,
+        motion,
         out,
         n,
         c,
@@ -58,6 +61,7 @@ def sample_into(source: torch.Tensor, disparity: torch.Tensor, out: torch.Tensor
         ox,
         1.0 / (h - 1),
         1.0 / (w - 1),
+        dc if motion.shape[1] > 1 else 0,
     )
 
 

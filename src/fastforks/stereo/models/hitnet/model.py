@@ -101,11 +101,14 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(_HitnetRunner):
-    """Our kernels: fused fp16-accumulate CUTLASS convolutions, cost / SAD kernels without intermediate volumes.
+    """Our kernels: fused convolutions, cost / SAD kernels without intermediate volumes.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`):
     the eager pass is launch-bound there. The padding runs inside the feature-head kernel.
     """
+
+    batch = None
+    batch_pixels = 350_000  # RTX 5060 Ti, 8 pairs 256 x 320: 1.26 -> 0.87 ms per pair; from 480 x 640 on no gain
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and load the kernels."""
@@ -113,14 +116,10 @@ class Kernels(_HitnetRunner):
         from .kernels import KernelsHITNet  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        self.max = KernelsHITNet(self.net, ctx.device, acc32=ctx.params.conv_acc32)
+        self.max = KernelsHITNet(self.net, ctx.device, exact=ctx.params.exact_sums)
         self._graphs = SmallShapeGraphs(
             self._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs
         )
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of the pair (padded and cropped here)."""

@@ -9,8 +9,8 @@ tensors upstream stores twice, see `fastforks.flow._raft.BasicBlock`). The Depth
 construction (training-time initialisation; the released checkpoints contain every weight); no `.cuda()` (runs on
 the input's device); the input is RGB in [0, 1] instead of [0, 255]; the flow is upsampled (and the upsampling
 weights predicted) after the last iteration only, which is upstream's `final`; the uncertainty (`info`) channels of
-the flow head are not returned; with `fp16=True` the networks run under fp16 autocast while the motion bases, the
-correlation and its lookup stay float32.
+the flow head are not returned; with `fp16=True` the networks run under fp16 autocast while the depth, the motion
+bases, the correlation and its lookup stay float32.
 
 - Depth Anything V2 (Small, frozen) on each image resized to 518 x 518: the last DPT fusion feature (`path_1`) and
   the relative depth. Three stride-2 convs (`merge_head`) turn the feature, resized to the image size, into 1/8
@@ -83,6 +83,20 @@ TINY = Config(
 )
 
 
+class _FP32Conv(nn.Module):
+    """A conv that makes the depth, always in fp32: the motion bases show the steps of an fp16 depth."""
+
+    def __init__(self, conv: nn.Conv2d) -> None:
+        """Take over `conv`'s weights, which `half_weights` rounds only in an `nn.Conv2d`."""
+        super().__init__()
+        self.weight, self.bias, self.padding = conv.weight, conv.bias, conv.padding
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """`conv(x)`."""
+        with torch.autocast(x.device.type, enabled=False):
+            return F.conv2d(x.float(), self.weight, self.bias, padding=self.padding)
+
+
 def _unit(x: torch.Tensor) -> torch.Tensor:
     """`x` divided by its norm over everything but the batch."""
     return x / torch.linalg.vector_norm(x, dim=(1, 2, 3), keepdim=True)
@@ -123,6 +137,8 @@ class FlowSeek(nn.Module):
         self.cnet = ResNetFPN(cfg, 6, wide)
         self.dav2 = DepthAnythingV2("vits", features=cfg.da_features, out_channels=list(cfg.da_channels))
         f = cfg.da_features
+        convs = self.dav2.depth_head.scratch.output_conv2
+        convs[0], convs[2] = _FP32Conv(convs[0]), _FP32Conv(convs[2])
         self.merge_head = nn.Sequential(
             nn.Conv2d(f, f // 2 * 3, 3, stride=2, padding=1),
             nn.ReLU(inplace=True),
@@ -148,7 +164,7 @@ class FlowSeek(nn.Module):
         return torch.autocast(device.type, torch.float16) if self.fp16 else contextlib.nullcontext()
 
     def _mono(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Upstream's `DepthAnythingV2.forward`: the last DPT fusion feature and the relative depth of `x`."""
+        """Upstream's `DepthAnythingV2.forward`: the last DPT fusion feature of `x` and the depth of its first half."""
         dav2, head = self.dav2, self.dav2.depth_head
         ph, pw = x.shape[-2] // 14, x.shape[-1] // 14
         feats = dav2.pretrained.get_intermediate_layers(
@@ -164,7 +180,7 @@ class FlowSeek(nn.Module):
         path = s.refinenet3(path, rn[2], size=rn[1].shape[2:])
         path = s.refinenet2(path, rn[1], size=rn[0].shape[2:])
         path = s.refinenet1(path, rn[0])
-        out = F.interpolate(s.output_conv1(path), (ph * 14, pw * 14), mode="bilinear", align_corners=True)
+        out = F.interpolate(s.output_conv1(path.chunk(2)[0]), (ph * 14, pw * 14), mode="bilinear", align_corners=True)
         return path, F.relu(s.output_conv2(out))
 
     def _full(self, feature: torch.Tensor, h: int, w: int) -> torch.Tensor:
@@ -208,7 +224,7 @@ class FlowSeek(nn.Module):
                 mono = torch.cat([self.merge_head(self._full(feature, h, w)) for feature in path.split(1)])
             else:
                 mono = self.merge_head(self._full(path, h, w))
-        bases = motion_bases(F.interpolate(depth[:b].float(), (h, w), mode="bilinear", align_corners=False))
+        bases = motion_bases(F.interpolate(depth.float(), (h, w), mode="bilinear", align_corners=False))
 
         del path, depth, small
 

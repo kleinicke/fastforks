@@ -8,7 +8,6 @@ import torch.nn.functional as F
 from .corr import CorrBlock
 from .extractor import ResNetFPN16x, WeightsEnum
 from .gma import Attention
-from .layer import conv3x3
 from .update import GMAUpdateBlock
 from .utils import InputPadder, coords_grid
 
@@ -48,7 +47,7 @@ class MEMFOF(nn.Module):  # fastforks: no PyTorchModelHubMixin
 
         self.cnet = ResNetFPN16x(9, dim * 2, backbone, backbone_weights)
 
-        self.init_conv = conv3x3(2 * dim, 2 * dim)
+        self.init_conv = nn.Conv2d(2 * dim, 2 * dim, kernel_size=3, padding=1)
 
         self.upsample_weight = nn.Sequential(
             nn.Conv2d(dim, dim * 2, 3, padding=1),
@@ -305,11 +304,13 @@ class MEMFOF(nn.Module):  # fastforks: no PyTorchModelHubMixin
     # flow `flow[-1][:, 1]`: the input is already scaled to [-1, 1] and padded (the core does both, as the card's
     # [io] says); fnet runs once per distinct image (frames 0 and 1 are the same); only the forward (2 -> 3) flow is
     # upsampled, after the last iteration. `corr_fn(fmap1, fmap2)` builds the lookup (default: CorrBlock; it must
-    # return float32 [B, levels * (2r + 1)^2, h, w] for the coordinates); `fp16` runs the encoders and the update
+    # return float32 [B, levels * (2r + 1)^2, h, w] for the coordinates); `before`: the frame before image1 and its
+    # fnet features, used in place of the repeated image1; `fp16` runs the encoders and the update
     # block under float16 autocast with the correlation in float32.
-    def forward_pair(self, image1, image2, iters=8, corr_fn=None, fp16=False, upsample_flow=None):
+    def forward_pair(self, image1, image2, iters=8, corr_fn=None, fp16=False, upsample_flow=None, before=None):
+        image0, fmap0_16x = before or (image1, None)
         with torch.autocast("cuda", torch.float16, enabled=fp16):
-            cnet = self.cnet(torch.cat([image1, image1, image2], dim=1))
+            cnet = self.cnet(torch.cat([image0, image1, image2], dim=1))
             cnet = self.init_conv(cnet)
             net, context = torch.split(cnet, [self.dim, self.dim], dim=1)
             flow_update = self.flow_head(net)
@@ -322,9 +323,9 @@ class MEMFOF(nn.Module):  # fastforks: no PyTorchModelHubMixin
         if corr_fn is None:
             def corr_fn(f1, f2):
                 return CorrBlock(f1.float(), f2.float(), self.corr_levels, self.corr_radius)
-        corr_fn_21 = corr_fn(fmap1_16x, fmap1_16x)
+        corr_fn_21 = corr_fn(fmap1_16x, fmap1_16x if fmap0_16x is None else fmap0_16x)
         corr_fn_23 = corr_fn(fmap1_16x, fmap3_16x)
-        del cnet, fmap1_16x, fmap3_16x
+        del cnet, fmap0_16x, fmap1_16x, fmap3_16x
         B, _, H, W = flow_16x_21.shape
         grid = coords_grid(B, H, W, device=image1.device)
         for _ in range(iters):

@@ -103,13 +103,15 @@ def fp32(k: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ host side
-@functools.lru_cache(maxsize=64)
-def nearest_index(n: int, m: int) -> np.ndarray:
-    """The source indices `F.interpolate(mode="nearest")` reads for `m` of `n` samples (torch's float32 rule)."""
-    if n == m:
-        return np.arange(m)
-    scale = np.float32(n) / np.float32(m)
-    return np.minimum(np.floor(np.arange(m, dtype=np.float32) * scale).astype(np.int64), n - 1)
+def _placed(d: np.ndarray, h: int, w: int) -> np.ndarray:
+    """`model._placed` of `[B, hp, wp]`: samples at the pixels under their centres, the nearest where several meet."""
+    b, hp, wp = d.shape
+    rows, cols = ((2 * np.arange(n) + 1) * m // (2 * n) for n, m in ((hp, h), (wp, w)))
+    out = np.full((b, h * w), np.inf, np.float32)
+    index = (rows[:, None] * w + cols).ravel()
+    for o, v in zip(out, np.where(d > 0, d, np.float32(np.inf)), strict=True):
+        np.minimum.at(o, index, v.ravel())
+    return np.where(np.isfinite(out), out, np.float32(0)).reshape(b, h, w)
 
 
 def padded(n: int) -> int:
@@ -120,15 +122,15 @@ def padded(n: int) -> int:
 def host_inputs(image: np.ndarray, prompt: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Image `[B, 3, h, w]` in [0, 1], depth `[B, 1, hp, wp]` -> normalised image `[B, H, W, 3]` and depth `[B, H, W]`.
 
-    As `model.prepare`: the depth nearest-resized to the image, missing (<= 0, NaN, inf) = 0, both padded below and
+    As `model.prepare`: a depth of another size placed in the image, missing (<= 0, NaN, inf) = 0, both padded below and
     on the right (the image with the ImageNet mean: 0 once normalised).
     """
     b, _, h, w = image.shape
     d = np.asarray(prompt, dtype=np.float32)[:, 0]
-    if d.shape[-2:] != (h, w):
-        d = d[:, nearest_index(d.shape[1], h)][:, :, nearest_index(d.shape[2], w)]
     with np.errstate(invalid="ignore"):
         d = np.where(np.isfinite(d) & (d > 0), d, np.float32(0))
+    if d.shape[-2:] != (h, w):
+        d = _placed(d, h, w)
     big_h, big_w = padded(h), padded(w)
     mean = np.asarray(IMAGENET_MEAN, dtype=np.float32)
     std = np.asarray(IMAGENET_STD, dtype=np.float32)

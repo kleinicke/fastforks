@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 import torch
 
@@ -69,3 +71,23 @@ def test_online_export_preserves_late_queries() -> None:
         late[::2, 0] = 17
         late[1::4, 0] = 23
         torch.testing.assert_close(graph(video, late), module(video, late), rtol=1e-5, atol=1e-4)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_transformer_matches_portable() -> None:
+    """The attentions over the frames and the tracks share one token layout, the input columns have another order."""
+    from fastforks.tracking.models.cotracker.model import _Transformer  # noqa: PLC0415
+    from fastforks.tracking.models.cotracker.net.cotracker import EfficientUpdateFormer  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = EfficientUpdateFormer(
+        2, 2, 2 + 16 + 12, 96, 2, 4, num_virtual_tracks=8, linear_layer_for_vis_conf=True
+    ).cuda()
+    fused = _Transformer(copy.deepcopy(net).half(), 16)
+    x, temb = torch.randn(5, 7, 30, device="cuda"), torch.randn(7, 30, device="cuda")
+    assert fused.inputs == 32
+    columns = torch.cat([x[..., 2:18], x[..., :2], x[..., 18:], x.new_zeros(5, 7, 2)], -1).half()
+    got = fused(columns, fused.project(temb.half()).expand(5, -1, -1).contiguous())
+    want = net((x + temb)[None])[0]
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=2e-2 * want.abs().max().item())

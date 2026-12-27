@@ -42,7 +42,7 @@ def main() -> None:
         "depth": out["depth"][0, 0].numpy(),
         "points": out["points"][0].permute(1, 2, 0).numpy(),
         "intrinsics": out["intrinsics"][0].numpy() - np.array([[0, 0, 0.5], [0, 0, 0.5], [0, 0, 0]]),  # -> OpenCV
-        "confidence": out["confidence"][0, 0].numpy(),
+        "confidence": np.exp(-out["confidence"][0, 0].numpy()),  # upstream returns the predicted error
     }
     write(
         "unidepth-v2-vitl14@1",

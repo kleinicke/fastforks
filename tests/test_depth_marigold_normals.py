@@ -1,4 +1,4 @@
-"""Marigold normals LCM: the card, the LCM schedule and update, the input sizes and the output frame."""
+"""Marigold normals: the card, the LCM schedule and update, the input sizes and the output frame."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import torch
 
 from fastforks import depth
 from fastforks._core import registry
-from fastforks.depth.models.marigold_normals.model import finish, network_size, prepare
+from fastforks.depth.models.marigold_normals.model import Params, _schedule, finish, network_size, prepare
 from fastforks.depth.models.marigold_normals.net.lcm import LCM
 
 
@@ -17,6 +17,16 @@ def test_card() -> None:
     assert variant.output_info["kind"] == "none"
     assert card.options["steps"] == 1
     assert "marigold-normals-lcm-v0-1" in depth.list_models()
+
+
+def test_v1_1_runs_ddim() -> None:
+    """The v1-1 weights take Marigold depth's schedule: no noise after the initial latent."""
+    _, variant = registry.cards("depth")["marigold-normals-v1-1"]
+    assert variant.params["scheduler"] == "ddim"
+    schedule, noise = _schedule(Params("ddim", steps=4, long_side=768, seed=2024))
+    assert (type(schedule).__name__, schedule.timesteps, noise.draws) == ("DDIM", [999, 749, 499, 249], 1)
+    schedule, noise = _schedule(Params("lcm", steps=4, long_side=768, seed=2024))
+    assert (type(schedule).__name__, noise.draws) == ("LCM", 4)
 
 
 def test_lcm_timesteps() -> None:

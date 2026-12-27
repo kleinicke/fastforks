@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import numpy as np
 
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export  # fastforks
 from fastforks._core.volume_ops import gwc_warp  # fastforks: one Metal kernel on MLX
@@ -361,23 +360,3 @@ class Propagation(nn.Module):
                                                     
         return aggregated_disparity_samples
         
-
-class Propagation_prob(nn.Module):
-    def __init__(self):
-        super(Propagation_prob, self).__init__()
-        self.replicationpad = nn.ReplicationPad3d((1, 1, 1, 1, 0, 0))
-
-    def forward(self, prob_volume):
-        one_hot_filter = torch.zeros(5, 1, 1, 3, 3, device=prob_volume.device).float()
-        one_hot_filter[0, 0, 0, 0, 0] = 1.0
-        one_hot_filter[1, 0, 0, 1, 1] = 1.0
-        one_hot_filter[2, 0, 0, 2, 2] = 1.0
-        one_hot_filter[3, 0, 0, 2, 0] = 1.0
-        one_hot_filter[4, 0, 0, 0, 2] = 1.0
-
-        prob_volume = self.replicationpad(prob_volume)
-        prob_volume_propa = F.conv3d(prob_volume, one_hot_filter,padding=0)
-
-
-
-        return prob_volume_propa

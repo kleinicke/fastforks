@@ -69,7 +69,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """Our kernels: fused correlation / geometry lookup, fp16-accumulate convolutions, fp16."""
+    """Our kernels: fused correlation / geometry lookup, fused convolutions, fp16."""
 
     Params = Params
     _GRAPH_PIXELS = 384 * 640  # fixed: cap the pool at the measured launch-bound sizes
@@ -88,7 +88,7 @@ class Kernels(Runner):
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
         )
 
     def _disparity(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -97,10 +97,6 @@ class Kernels(Runner):
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._graphs(left, right)}
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
 
 
 class MetalKernels(IgevMetal, Portable):

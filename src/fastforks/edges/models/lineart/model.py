@@ -10,7 +10,7 @@ Inference as controlnet_aux's `LineartDetector` (ComfyUI's "Realistic Lineart"):
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -58,6 +58,10 @@ class Portable(TunableImageStage[torch.Tensor], Runner):
         return Forward(self.net, lambda _net, image: self(image)["edges"])
 
 
+def _last(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - the head with its float32 `w`, `b`
+    return cv_resample.conv7_to1_sigmoid(x, m.w, m.b)
+
+
 class Kernels(Portable):
     """Channels-last convolutions with fused instance normalization and channels-last reflection padding."""
 
@@ -80,13 +84,12 @@ class Kernels(Portable):
             and conv.bias is not None
             and conv.out_channels == 1
             and conv.weight.shape[1:] == (64, 7, 7)
-            and "conv7_to1_sigmoid" in cv_resample.load(ctx.device).symbols
         ):
             # prepare_convs zero-pads the fp16 weights to 8 output channels: the first is the conv's
-            weight = conv.weight[:1].detach().float().permute(0, 2, 3, 1).reshape(-1).contiguous()
-            bias = conv.bias[:1].detach().float().contiguous()
+            head.w = conv.weight[:1].detach().float().permute(0, 2, 3, 1).reshape(-1).contiguous()
+            head.b = conv.bias[:1].detach().float().contiguous()
             # pad + 64 -> 1 7x7 conv + sigmoid in one kernel (512 x 896, Jetson Orin: cuDNN ~16 ms)
-            override(head, lambda _head, x: cv_resample.conv7_to1_sigmoid(x, weight, bias))
+            override(head, _last)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

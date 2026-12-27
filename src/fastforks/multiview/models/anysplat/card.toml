@@ -1,6 +1,6 @@
 schema = 2
 name = "AnySplat"
-summary = "AnySplat (Jiang et al. 2025): feed-forward 3D Gaussian splatting from unposed, uncalibrated images. A VGGT backbone (fine-tuned aggregator, camera head and depth head) predicts the cameras and depth of every view; a DPT Gaussian head predicts per-pixel Gaussians (opacity, scale, rotation, degree-4 SH), fused per voxel into one scene (`result.gaussians`, `.save(\"scene.ply\")`). Forward pass only: no renderer."
+summary = "AnySplat (Jiang et al. 2025): feed-forward 3D Gaussian splatting from unposed, uncalibrated images. A VGGT backbone (fine-tuned aggregator, camera head and depth head) predicts the cameras and depth of every view; a DPT Gaussian head predicts per-pixel Gaussians (opacity, scale, rotation, degree-4 SH), fused per voxel into one scene (`result.gaussians`, `.save(\"scene.ply\")`)."
 tier = "experimental"
 uses = ["cspnext", "depth_anything_v2", "mlx_flow", "mlx_resize", "mlx_vggt", "mlx_vit", "mlx_wrap", "qk_affine", "rope2d", "sine_position", "unique_indices"]  # shared modules imported directly by this family
 outputs = ["depth", "confidence", "world_points", "intrinsics", "cam_to_world", "gaussians"]  # gaussians: MultiViewResult.gaussians (not a map)
@@ -8,10 +8,6 @@ outputs = ["depth", "confidence", "world_points", "intrinsics", "cam_to_world", 
 licence_notes = [
   "AnySplat's code and checkpoint are MIT; its VGGT copy (net/) is under the VGGT License (commercial use allowed). The checkpoint was fine-tuned from VGGT-1B, whose own weights are CC-BY-NC-4.0: the AnySplat authors release theirs as MIT.",
   "Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.",
-]
-
-limitations = [
-  "Kernels peak allocated is equal to portable, but the cuDNN workspace next to the large conv output (257 MiB in the DPT head) fragments the allocator: peak reserved is ~260 MiB above portable.",
 ]
 
 [output]
@@ -43,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "rope_affine", "dpt_fused"]
+kernels = ["cudnn_hacc", "fvm_conv", "rope_affine", "dpt_fused", "torch_ln", "flash_hacc", "few_rows", "torch_resize"]
 
 [[papers]]
 title = "AnySplat: Feed-forward 3D Gaussian Splatting from Unconstrained Views"

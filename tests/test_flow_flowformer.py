@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING
 
 import pytest
@@ -158,17 +159,20 @@ def test_cuda_cost_maps_pad_the_final_rows(rows: int) -> None:
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
+@pytest.mark.gpu
 def test_kernels_gma_matrix_rows_and_fused_attention(monkeypatch: pytest.MonkeyPatch) -> None:
     """Cached and fused CUDA attention rows agree with caching the complete matrix."""
     from fastforks.flow.models.flowformer import model  # noqa: PLC0415
     from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer import gma  # noqa: PLC0415
+    from fastforks.shared import cnn_kernels  # noqa: PLC0415
 
     torch.manual_seed(0)
-    att = gma.Attention(args=None, dim=16, max_pos_size=7, heads=1, dim_head=16).eval()
-    agg = gma.Aggregate(args=None, dim=16, heads=1, dim_head=16).eval()
+    att = gma.Attention(args=None, dim=16, max_pos_size=7, heads=1, dim_head=16).eval().cuda()
+    agg = gma.Aggregate(args=None, dim=16, heads=1, dim_head=16).eval().cuda()
     agg.gamma.data.fill_(1.0)
-    agg.to_v.half()
-    fmap = torch.randn(2, 16, 5, 6)
+    cnn_kernels.load(torch.device("cuda", 0))
+    cnn_kernels.prepare_convs(agg.to_v)
+    fmap = torch.randn(2, 16, 5, 6, device="cuda")
     with torch.inference_mode():
         whole = model._gma_attention(att, fmap)
         monkeypatch.setattr(model, "GMA_CUDA_MATRIX_BYTES", 2 * 30 * 2 * 7)  # 7 of 30 rows per image
@@ -241,3 +245,27 @@ def test_broadcast_attention_onnx(tmp_path: Path) -> None:
     session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
     feed = {i.name: t.numpy() for i, t in zip(session.get_inputs(), args, strict=True)}
     torch.testing.assert_close(torch.from_numpy(session.run(None, feed)[0]), model(*args))
+
+
+@pytest.mark.parametrize("size", [(432, 960), (480, 640), (376, 1248), (1080, 1920), (1920, 1080), (2160, 3840)])
+def test_large_images_run_in_overlapping_tiles_of_the_training_size(size: tuple[int, int]) -> None:
+    from fastforks.flow.models.flowformer.tiles import OVERLAP, TILE, spans, tiled  # noqa: PLC0415
+
+    for n, tile in zip(size, TILE, strict=True):
+        s = spans(n, tile)
+        assert s[0].start == 0
+        assert s[-1].stop == n
+        assert all(a.stop - b.start >= OVERLAP - 8 and b.start % 8 == 0 for a, b in itertools.pairwise(s))
+    seen = []
+
+    def run(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        seen.append(tuple(a.shape[-2:]))
+        return a[:, :2] + b[:, 1:]
+
+    a, b = torch.rand(2, 1, 3, *size, generator=torch.Generator().manual_seed(0))
+    want = a[:, :2] + b[:, 1:]
+    torch.testing.assert_close(tiled(run, a, b), want)
+    torch.testing.assert_close(torch.from_numpy(tiled(run, a.numpy(), b.numpy())), want)
+    assert max(h for h, _ in seen) <= 486
+    assert max(w for _, w in seen) <= 1080
+    assert len(seen) == 2 * len(spans(size[0], TILE[0])) * len(spans(size[1], TILE[1]))

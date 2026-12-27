@@ -20,7 +20,7 @@ from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
 from . import kernels as las2_kernels
 from .net.liteanystereov2 import LiteAnyStereoV2
-from .net.liteanystereov2_H import CombinedGeoEncodingVolume, LiteAnyStereoH, _sample_1d
+from .net.liteanystereov2_H import LiteAnyStereoH
 from .net.submodule import BasicConv
 from .params import Params
 
@@ -47,12 +47,10 @@ def _forward(
 def _pair_features(
     net: LiteAnyStereoV2 | LiteAnyStereoH, pair: torch.Tensor
 ) -> tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]:
-    """Left images and the left / right feature pyramids of a normalized pair batch (`[2N, 3, H, W]`, left first).
-
-    `fnet` runs per image side: the fused CUTLASS convolutions take one image.
-    """
+    """Left images and the left / right feature pyramids of a normalized pair batch (`[2N, 3, H, W]`, left first)."""
     n = pair.shape[0] // 2
-    return pair[:n], net.fnet(pair[:n]), net.fnet(pair[n:])
+    features = net.fnet(pair)
+    return pair[:n], [f[:n] for f in features], [f[n:] for f in features]
 
 
 def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: CubinModule) -> torch.Tensor:
@@ -65,7 +63,7 @@ def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: Cub
     cv = net.cost_agg(volume, features_left)
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
     xspx = net.refine_2(net.refine_1(features_left[0]), net.stem_2(left))
-    spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`, builds that have it)
+    spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`)
     if spx is not None:
         return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
     return stereo_ops.spx_upsample(k, disp, net.refine_3(xspx), 4.0)  # context_upsample(disp * 4, softmax(xspx))
@@ -74,7 +72,7 @@ def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: Cub
 def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
     """`build_gwc_volume_fast` as one `stereo_ops.corr_volume` per group: no `[B, C, D, H, W]` product temporary.
 
-    fp16 `[B, G, D, H, W]` stored as `[B, H, W, G, D]` (the layout `CombinedGeoEncodingVolume` reshapes it to).
+    fp16 `[B, G, D, H, W]` stored as `[B, H, W, G, D]` (the layout `GeoLookup` reads).
     """
     b, c, h, w = left.shape
     cg = c // groups
@@ -85,34 +83,14 @@ def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, dep
     return out
 
 
-def geo_features(
-    geo_fn: CombinedGeoEncodingVolume, disp: torch.Tensor, coords: torch.Tensor, dx: torch.Tensor | torch.nn.Module
-) -> torch.Tensor:
-    """`geo_fn(disp, coords, dx)` as fp16 channels-last: the float32 lookups are copied once, into fp16 slices."""
-    b, _, h, w = disp.shape
-    dx = torch.as_tensor(dx).to(device=disp.device, dtype=disp.dtype)  # a registered buffer
-    parts = []
-    for level in range(geo_fn.num_levels):
-        scale = 2**level
-        d = disp.view(b * h * w, 1, 1, 1) / scale
-        parts.append(_sample_1d(geo_fn.geo_volume_pyramid[level], dx + d).view(b, h, w, -1))
-        cx = coords.view(b * h * w, 1, 1, 1) / scale - d + dx
-        parts.append(_sample_1d(geo_fn.init_corr_pyramid[level], cx).view(b, h, w, -1))
-    out = torch.empty((b, h, w, sum(p.shape[-1] for p in parts)), device=disp.device, dtype=torch.float16)
-    i = 0
-    for p in parts:
-        out[..., i : i + p.shape[-1]].copy_(p)
-        i += p.shape[-1]
-    return out.permute(0, 3, 1, 2)  # [B, C, H, W] channels-last
-
-
 def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: CubinModule) -> torch.Tensor:
     """LAS2-H in fp16 channels-last (`pair` as in `forward_fast`; `k`: the `stereo_ops` kernels).
 
-    Geometry / correlation lookup volumes and sampling coordinates stay float32 (fp16 positions are off by 0.1-0.2 px
-    at 1/4 resolution), the disparity state is float32 and the upsampling runs once, after the last iteration.
+    The lookup's sampling coordinates stay float32 (fp16 positions are off by 0.1-0.2 px at 1/4 resolution), the
+    disparity state is float32 and the upsampling runs once, after the last iteration.
     """
-    mf = torch.channels_last
+    from fastforks.shared.cnn_kernels.igev import GeoLookup  # noqa: PLC0415 - optional kernel dependency
+
     depth = net.max_disp // 4
     left, features_left, features_right = _pair_features(net, pair)
     stem_2x = net.stem_2(left)
@@ -122,28 +100,14 @@ def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: Cubin
     )  # group mean
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
     net_list, inp_list, att = net._prepare_context(features_left)  # noqa: SLF001 - upstream's helper
-    geo_fn = CombinedGeoEncodingVolume(
-        features_left[0].float(), features_right[0].float(), gwc_volume.float(), num_levels=net.corr_levels
-    )
+    f0 = features_left[0]
+    geo_fn = GeoLookup(f0 / f0.shape[1], features_right[0], gwc_volume, net.corr_radius)
     del gwc_volume
-    batch, _, height, width = features_left[0].shape
-    coords = torch.arange(width, dtype=torch.float32, device=disp.device).reshape(1, 1, width, 1)
-    coords = coords.repeat(batch, height, 1, 1)
-    h, mask_feat_4 = net_list[0], None
-    for i in range(iters):
-        geo_feat = geo_features(geo_fn, disp, coords, net.dx)
-        h, mask_feat_4, delta_disp = las2_kernels.update_step(
-            net.update_block,
-            h,
-            inp_list[0],
-            geo_feat,
-            disp.half().contiguous(memory_format=mf),
-            att[0],
-            mask=i == iters - 1,
-        )
-        disp = disp + delta_disp.float()
-    xspx = net.spx_2_gru(mask_feat_4, stem_2x)
-    spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`, builds that have it)
+    h, block = net_list[0], net.update_block
+    for _ in range(iters):
+        disp = disp + las2_kernels.update_step(block, h, inp_list[0], geo_fn(disp), disp.half(), att[0]).float()
+    xspx = net.spx_2_gru(block.mask(h), stem_2x)
+    spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`)
     if spx is not None:
         return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
     return stereo_ops.spx_upsample(k, disp, net.spx_gru(xspx), 4.0)
@@ -257,7 +221,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: fp16 channels-last, fp16-accumulate convolutions, conv + norm + activation fused epilogues.
+    """Our kernels: fp16 channels-last, conv + norm + activation in one kernel.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there. Input normalisation and padding are one `stereo_ops` kernel inside the pass
@@ -270,41 +234,27 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import (  # noqa: PLC0415 - needs the kernel libraries
-            fuse_selective,
-            pad_deconv_out,
-            prepare_generic,
-        )
+        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
         fold_batchnorms(self.net, keep_bn=True)  # as portable (a pre-folded file serves both); epilogues scale by 1
-        # the 9 superpixel weights: a 16-channel transposed conv, its logits made in the upsampling kernel where the
-        # build has it (no padded 9-channel map at full resolution)
+        # the logits of the 9 superpixel weights are made in the upsampling kernel (no 9-channel map at full resolution)
         net: Patched = self.net
         h_net = isinstance(net, LiteAnyStereoH)
         spx = net.spx_gru if h_net else net.refine_3.block[0]
-        if stereo_ops.has_spx_deconv(stereo_ops.load(ctx.device)):
-            net.__dict__["_spx_weights"] = stereo_ops.spx_deconv_weights(spx)
+        net.__dict__["_spx_weights"] = stereo_ops.spx_deconv_weights(spx)
         if h_net:
-            net.spx_gru = pad_deconv_out(spx)
             las2_kernels.prepare_update(net.update_block)
-        else:
-            net.refine_3.block[0] = pad_deconv_out(spx)
         self.kernels = las2_kernels.prepare(self.net, ctx.device)  # before prepare_generic: keeps fp32 line weights
         prepare_generic(self.net, ctx.device)
-        fuse_selective(self.net)  # CUTLASS only for the MLP expansions (+ GELU) and strided convs
         self._graphs = SmallShapeGraphs(
             self._forward,
             pixels=_GRAPH_PIXELS,
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
         )
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a raw `[0, 1]` pair (`io = "raw"`: padding and scaling run inside the pass)."""

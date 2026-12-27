@@ -2,10 +2,12 @@
 
 Module names follow upstream so the checkpoint loads as is. Upstream's `InflatedCausalConv3d` drops the temporal
 padding and instead repeats the first frame `2 * pad` times (no memory) or prepends the last `k_t - s_t` frames of the
-previous chunk (`MemoryState.ACTIVE`). The encoder runs in chunks of 4 frames after the first `1 + 4`, the decoder in
-chunks of 1 latent frame after the first 2 (`slicing_encode` / `slicing_decode`); both are exact sliding windows, so
-the chunk length only trades memory for launch count. Upstream's `memory_limit` splitting of large convolutions and
-group norms along H / channel groups is the same arithmetic and is not reproduced.
+previous chunk (`MemoryState.ACTIVE`): exact sliding windows, so the chunk length only trades memory for launch count.
+Upstream encodes 4 frames at a time after the first `1 + 4` and decodes 1 latent frame at a time after the first 2
+(`slicing_encode` / `slicing_decode`). Here a clip is encoded 4 frames at a time after the first one, its full-size
+layers frame by frame, and decoded depth first: every layer gets one frame at a time and only the convolutions' memory
+of two frames each stays. Upstream's `memory_limit` splitting of large convolutions and group norms along H / channel
+groups is the same arithmetic and is not reproduced.
 
 Dtypes: the weights are bf16. Upstream encodes in plain bf16 and decodes under bf16 autocast, where the group norms
 run in float32 (`upcast`) before `causal_norm_wrapper` rounds them back to bf16.
@@ -14,6 +16,7 @@ run in float32 (`upcast`) before `causal_norm_wrapper` rounds them back to bf16.
 from __future__ import annotations
 
 from enum import Enum
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -21,6 +24,9 @@ from torch import nn
 
 from ..params import CHANNELS, GROUPS, LATENT, SCALE, TEMPORAL_DOWN, TEMPORAL_UP
 from ..params import VAE_EPS as EPS
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class State(Enum):
@@ -32,13 +38,7 @@ class State(Enum):
 
 
 class CausalConv3d(nn.Conv3d):
-    """`InflatedCausalConv3d`: spatial padding in the convolution, temporal padding by repetition or memory.
-
-    `fold_time()` (kernels, one-frame clips): every output frame then reads `k_t` copies of the one input frame (the
-    first frame repeated as padding), which is a 2-D convolution with the kernel summed over time (in float32, rounded
-    once to the weight dtype): a third of the arithmetic and no stacked copy of the frames. Only the summed kernel is
-    kept; a clip of several frames then raises.
-    """
+    """`InflatedCausalConv3d`: spatial padding in the convolution, temporal padding by repetition or memory."""
 
     def __init__(
         self,
@@ -57,35 +57,25 @@ class CausalConv3d(nn.Conv3d):
         self.head = 2 * p[0]
         self.keep = k[0] - s[0]
         self.memory: torch.Tensor | None = None
-        self.time_sum: torch.Tensor | None
-        self.register_buffer("time_sum", None)  # `fold_time`
 
     def forward(self, x: torch.Tensor, state: State) -> torch.Tensor:
         kt, st = self.kernel_size[0], self.stride[0]
         if kt == 1:
             return super().forward(x[:, :, ::st])
-        repeats = False  # every input frame is the one frame of `x`
         if state is State.ACTIVE and self.memory is not None:
             frames = list(self.memory.unbind(2)) + list(x.unbind(2))
         else:
             frames = [x[:, :, 0]] * self.head + list(x.unbind(2))
-            repeats = x.shape[2] == 1
         if self.keep and state is not State.DISABLED:
             self.memory = torch.stack(frames[len(frames) - self.keep :], 2)  # a copy, not a view of the clip
         else:
             self.memory = None
         # one output frame at a time from its kt input frames: no padded copy of the whole clip
         n = (len(frames) - kt) // st + 1
-        if self.time_sum is not None:
-            if not (repeats and n == 1):
-                msg = "the convolution's time kernel is folded (fold_time): one-frame clips only"
-                raise RuntimeError(msg)
-            return F.conv2d(frames[0], self.time_sum, self.bias, self.stride[1:], self.padding[1:]).unsqueeze(2)
         if (
             not (torch.compiler.is_compiling() or torch.jit.is_tracing())
             and torch.is_inference_mode_enabled()
             and n == 1
-            and state is State.DISABLED
             and self.kernel_size == (3, 3, 3)
             and self.stride == (1, 1, 1)
             and self.padding == (0, 1, 1)
@@ -100,15 +90,6 @@ class CausalConv3d(nn.Conv3d):
                 out = y.new_empty((*y.shape[:2], n, *y.shape[3:]))
             out[:, :, j : j + 1] = y
         return out
-
-    def fold_time(self) -> None:
-        """Replace the 3-D kernel by its sum over time (one-frame clips only, see the class docstring)."""
-        if self.kernel_size[0] == 1:  # already 2-D in effect: `forward` reads every `stride`-th frame
-            return
-        with torch.no_grad():
-            w = self.weight.float().sum(2).to(self.weight.dtype)
-        del self.weight
-        self.time_sum = w
 
     def _spatial_strips(self, frames: list[torch.Tensor]) -> torch.Tensor:
         """Apply a stride-one 3x3 convolution to rows with one input halo on either side."""
@@ -154,8 +135,6 @@ def group_norm(norm: nn.GroupNorm, x: torch.Tensor, *, upcast: bool, silu: bool 
 class ResnetBlock3D(nn.Module):
     """norm -> SiLU -> 3x3x3 -> norm -> SiLU -> 3x3x3, plus the (1x1x1) shortcut."""
 
-    release_first_activation = False
-
     def __init__(self, cin: int, cout: int) -> None:
         super().__init__()
         self.norm1 = nn.GroupNorm(GROUPS, cin, EPS, device="meta")
@@ -166,12 +145,7 @@ class ResnetBlock3D(nn.Module):
 
     def forward(self, x: torch.Tensor, state: State, upcast: bool) -> torch.Tensor:  # noqa: FBT001
         h = self.conv1(group_norm(self.norm1, x, upcast=upcast, silu=True), state)
-        if self.release_first_activation:
-            # Let the second convolution reuse the first one's activation storage.
-            h = group_norm(self.norm2, h, upcast=upcast, silu=True)
-            h = self.conv2(h, state)
-        else:
-            h = self.conv2(group_norm(self.norm2, h, upcast=upcast, silu=True), state)
+        h = self.conv2(group_norm(self.norm2, h, upcast=upcast, silu=True), state)
         if self.conv_shortcut is not None:
             x = self.conv_shortcut(x, state)
         return h.add_(x)
@@ -274,8 +248,11 @@ class Encoder(nn.Module):
         self.conv_out = CausalConv3d(c[-1], 2 * LATENT, 3, padding=1)
 
     def forward(self, x: torch.Tensor, state: State) -> torch.Tensor:
-        x = self.conv_in(x, state)
-        for blk in self.down_blocks:
+        if state is State.ACTIVE:  # full size: one frame at a time (no temporal stride yet)
+            x = torch.cat([self.down_blocks[0](self.conv_in(f, state), state) for f in x.split(1, 2)], 2)
+        else:  # one frame
+            x = self.down_blocks[0](self.conv_in(x, state), state)
+        for blk in self.down_blocks[1:]:
             x = blk(x, state)
         x = self.mid_block(x, state, False)  # noqa: FBT003
         return self.conv_out(group_norm(self.conv_norm_out, x, upcast=False, silu=True), state)
@@ -293,36 +270,41 @@ class Decoder(nn.Module):
         self.conv_out = CausalConv3d(c[-1], 3, 3, padding=1)
 
     def forward(self, z: torch.Tensor, state: State) -> torch.Tensor:
+        """The frames of one latent frame `z`: 1 for the first one of a clip, else 4."""
         x = self.mid_block(self.conv_in(z, state), state, True)  # noqa: FBT003
+        if state is State.ACTIVE:
+            return torch.cat(list(self._up(x, state, 0)), 2)
         for blk in self.up_blocks:
             x = blk(x, state)
         return self.conv_out(group_norm(self.conv_norm_out, x, upcast=True, silu=True), state)
 
+    def _up(self, x: torch.Tensor, state: State, i: int) -> Iterator[torch.Tensor]:
+        """Block `i` and all after it, one frame of `x` at a time."""
+        for f in x.split(1, 2):
+            if i < len(self.up_blocks):
+                yield from self._up(self.up_blocks[i](f, state), state, i + 1)
+            else:
+                yield self.conv_out(group_norm(self.conv_norm_out, f, upcast=True, silu=True), state)
 
-def _chunks(n: int, first: int, size: int) -> list[tuple[int, int, State]]:
-    """`slicing_encode` / `slicing_decode`: `[0, first)` then `size`-long chunks; one pass if it all fits the first."""
-    if n <= first:
-        return [(0, n, State.DISABLED)]
-    out = [(0, first, State.INITIALIZING)]
-    out += [(i, min(i + size, n), State.ACTIVE) for i in range(first, n, size)]
-    return out
+
+def chunks(n: int, size: int) -> list[tuple[int, int, State]]:
+    """The first frame, then `size` frames at a time."""
+    if n == 1:
+        return [(0, 1, State.DISABLED)]
+    return [(0, 1, State.INITIALIZING), *((i, min(i + size, n), State.ACTIVE) for i in range(1, n, size))]
 
 
 class VAE(nn.Module):
     """`encode`: `[1, 3, T, H, W]` in [-1, 1] (T = 4n + 1) -> scaled latent `[t, h, w, 16]`; `decode` the inverse."""
 
-    def __init__(self, sd: dict[str, torch.Tensor], *, encode_chunk: int = 4, decode_chunk: int = 1) -> None:
+    def __init__(self, sd: dict[str, torch.Tensor]) -> None:
         super().__init__()
         self.encoder, self.decoder = Encoder(), Decoder()
         self.load_state_dict(sd, assign=True)
-        self.encode_chunk, self.decode_chunk = encode_chunk, decode_chunk
 
     def encode(self, x: torch.Tensor, eps: torch.Tensor) -> torch.Tensor:
         """Posterior sample `mean + std * eps` (`eps` `[1, 16, t, h, w]`), times the scaling factor."""
-        n = x.shape[2]
-        h = torch.cat(
-            [self.encoder(x[:, :, a:b], s) for a, b, s in _chunks(n, 1 + self.encode_chunk, self.encode_chunk)], 2
-        )
+        h = torch.cat([self.encoder(x[:, :, a:b], s) for a, b, s in chunks(x.shape[2], 4)], 2)
         self._forget()
         mean, logvar = h.chunk(2, 1)
         z = mean + torch.exp(0.5 * logvar.clamp(-30.0, 20.0)) * eps.to(mean)
@@ -331,10 +313,7 @@ class VAE(nn.Module):
     def decode(self, z: torch.Tensor) -> torch.Tensor:
         """Scaled latent `[t, h, w, 16]` -> `[1, 3, 4t - 3, 8h, 8w]`."""
         z = (z / SCALE).permute(3, 0, 1, 2)[None]
-        n = z.shape[2]
-        out = torch.cat(
-            [self.decoder(z[:, :, a:b], s) for a, b, s in _chunks(n, 1 + self.decode_chunk, self.decode_chunk)], 2
-        )
+        out = torch.cat([self.decoder(z[:, :, a:b], s) for a, b, s in chunks(z.shape[2], 1)], 2)
         self._forget()
         return out
 

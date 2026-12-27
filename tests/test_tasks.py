@@ -51,10 +51,12 @@ from fastforks.multiview._runner import Runner as MultiViewRunner
 from fastforks.ocr._runner import Runner as OCRRunner
 from fastforks.pose._runner import Runner as PoseRunner
 from fastforks.promptable_segmentation._api import MAX_EXEMPLARS, ConceptModelId, _model_class
+from fastforks.promptable_segmentation._generate import distinct
 from fastforks.promptable_segmentation._runner import Runner as PromptRunner
 from fastforks.restoration._runner import Runner as RestorationRunner
 from fastforks.retrieval._runner import Runner as RetrievalRunner
 from fastforks.segmentation._runner import Runner as SegRunner
+from fastforks.shared.frame_prefetch import prefetch
 from fastforks.tracking._runner import Runner as TrackingRunner
 
 W0 = {"name": "w.pth", "size": 1, "sha256": "0" * 64, "url": "https://example.com/w.pth"}
@@ -464,7 +466,25 @@ def test_promptable_segmentation_bad_prompts(fake, kwargs, match):
         promptable_segmentation.load("fake", device="cpu")(np.zeros((8, 12, 3), np.uint8), **kwargs)
 
 
-def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake):
+def test_promptable_segmentation_decodes_prompts_in_groups(fake, monkeypatch):
+    """Many prompts reach the runner in even groups of at most `prompt_batch`; the result is that of one call."""
+    fake("promptable_segmentation", Prompt, ["pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    boxes = np.stack([[0, 0, x, 8] for x in np.linspace(1, 12, 33)]).astype(np.float32)
+    emb = m.get_image_embeddings(np.zeros((8, 12, 3), np.uint8))
+    sizes = []
+    predict = Prompt.predict
+    monkeypatch.setattr(Prompt, "predict", lambda *a, **k: sizes.append(len(k["boxes"])) or predict(*a, **k))
+    got = m(emb, input_boxes=boxes)
+    assert sizes == [17, 16]
+    monkeypatch.setattr(Prompt, "prompt_batch", 64)
+    want = m(emb, input_boxes=boxes)
+    assert sizes == [17, 16, 33]
+    for name in ("masks", "iou_scores", "pred_masks"):
+        torch.testing.assert_close(getattr(got, name), getattr(want, name), rtol=0, atol=0)
+
+
+def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake, monkeypatch):
     """A point outside the image (x / y swapped) raises; padding points are exempt; 0..1 fractions warn."""
     fake("promptable_segmentation", Prompt, ["pred_masks", "iou_scores"], {})
     m = promptable_segmentation.load("fake", device="cpu")
@@ -475,6 +495,123 @@ def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake):
     big = np.zeros((64, 64, 3), np.uint8)
     with pytest.warns(UserWarning, match="not fractions"):
         m(big, input_points=[[0.5, 0.5]], input_labels=[1])
+    monkeypatch.setattr(Prompt, "video", True, raising=False)
+    with pytest.raises(InputError, match="outside"):  # the points of a video: pixels of its first frame
+        m.video([img, img], input_points=[[2.0, 11.0]], input_labels=[1])
+
+
+class Objects(Prompt):
+    """A 32 x 64 image with two objects; a point gives the object under it, a blurred copy and an unsure copy."""
+
+    mask_size = (16, 16)
+    objects = ((2, 1, 6, 5), (8, 2, 14, 7))  # x0, y0, x1, y1 on the map
+
+    def predict(self, features, size, *, points, labels, boxes, masks, multimask):  # noqa: ARG002, PLR0913 - interface
+        assert multimask
+        assert labels.shape == points.shape[:2]
+        low = torch.full((len(points), 3, *self.mask_size), -8.0)
+        for one, (x, y) in zip(low, points[:, 0] / 4, strict=True):
+            one[:, 8:] = 8.0  # the image fills the upper half of the map, as in SAM: the padding must not count
+            for x0, y0, x1, y1 in self.objects:
+                if x0 <= x < x1 and y0 <= y < y1:
+                    one[:, y0:y1, x0:x1] = 8.0
+                    one[1, y0:y1, x1 - 2 : x1] = 0.5  # stable for half of its pixels only
+        sure = 0.9 + points[:, 0, 0] / 1000
+        return {"pred_masks": low, "iou_scores": torch.stack([sure, sure, torch.full_like(sure, 0.5)], 1)}
+
+    def upsample(self, pred_masks, size):
+        return torch.nn.functional.interpolate(pred_masks[..., :8, :], size, mode="nearest")
+
+
+def test_generate_masks(fake, monkeypatch):
+    fake("promptable_segmentation", Objects, ["pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    img = np.zeros((32, 64, 3), np.uint8)
+    sizes = []
+    predict = Objects.predict
+    monkeypatch.setattr(Objects, "predict", lambda *a, **k: sizes.append(len(k["points"])) or predict(*a, **k))
+    r = m.generate_masks(img)
+    assert isinstance(r, promptable_segmentation.MaskGenerationResult)
+    assert max(sizes) <= Prompt.prompt_batch
+    assert sum(sizes) == 32 * 32
+    torch.testing.assert_close(r.boxes, torch.tensor([[32.0, 8.0, 56.0, 28.0], [8.0, 4.0, 24.0, 20.0]]))  # best first
+    assert r.masks is not None
+    assert r.masks.shape == (2, 32, 64)
+    assert r.masks.sum((1, 2)).tolist() == [24 * 20, 16 * 16]
+    assert r.labels is None
+    assert r.stability_scores is not None
+    assert r.stability_scores.tolist() == [1, 1]
+    assert r[0:1].stability_scores.shape == (1,)
+    assert len(m.generate_masks(m.get_image_embeddings(img), points_per_side=8, pred_iou_thresh=0.93)) == 1
+    assert len(m.generate_masks(img, points_per_side=8, pred_iou_thresh=0)) == 2  # the copies are duplicates
+    none = m.generate_masks(img, pred_iou_thresh=1)
+    assert len(none) == 0
+    assert none.masks is not None
+    assert none.masks.shape == (0, 32, 64)
+    for name, bad in (("points_per_side", 0), ("points_per_side", 2.0), ("pred_iou_thresh", 88)):
+        with pytest.raises(InputError, match=name):
+            m.generate_masks(img, **{name: bad})
+    fake("promptable_segmentation", Concept, ["boxes", "scores", "masks"], {})
+    with pytest.raises(InputError, match="takes no point prompts"):
+        promptable_segmentation.load("fake", device="cpu").generate_masks(img)
+
+
+def test_distinct_is_greedy_box_nms():
+    rng = torch.Generator().manual_seed(0)
+    at = torch.rand(300, 2, generator=rng) * 60
+    boxes = torch.cat([at, at + 10 + torch.rand(300, 2, generator=rng) * 40], 1)
+    scores = torch.rand(300, generator=rng)
+    left, want = scores.argsort(descending=True).tolist(), []
+    while left:
+        i = left.pop(0)
+        want.append(i)
+        b, o = boxes[i], boxes[left]
+        both = (torch.minimum(b[2:], o[:, 2:]) - torch.maximum(b[:2], o[:, :2])).clamp(min=0).prod(1)
+        union = (b[2:] - b[:2]).prod() + (o[:, 2:] - o[:, :2]).prod(1) - both
+        left = [j for j, iou in zip(left, (both / union).tolist(), strict=True) if iou <= 0.7]
+    assert 20 < len(want) < 280
+    assert distinct(boxes, scores).tolist() == want
+    assert distinct(boxes[:0], scores[:0]).tolist() == []
+
+
+class Follow(Prompt):
+    """Each frame's one mask: left of the first point's x, moved right by the frame's level."""
+
+    video = streams_video = True
+
+    def track_frames(self, frames, n_frames, size, *, points, labels, boxes, masks):  # noqa: ARG002, PLR0913 - interface
+        for x in prefetch(frames, n_frames):
+            assert torch.is_inference_mode_enabled()
+            low = torch.arange(size[1]) < points[:, 0, :1] - 0.5 + 255 * x.mean()
+            low = low[:, None].expand(-1, *size)
+            yield {"masks": low, "pred_masks": low[:, :4, :4].half(), "object_score_logits": points[:, 0, 0]}
+
+
+@pytest.mark.parametrize("n", [1, 5, 16, 40])
+def test_promptable_segmentation_iter_video(fake, n):
+    """`iter_video` gives `video`'s frames one by one; an iterator is read one frame ahead, not to its end."""
+    fake("promptable_segmentation", Follow, ["pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    frames = [np.full((8, 60, 3), t, np.uint8) for t in range(n)]
+    prompt = {"input_points": [[[3.0, 2.0]], [[9.0, 2.0]]], "input_labels": [[1], [1]]}
+    want = m.video(frames, **prompt)
+    assert want.masks.shape == (n, 2, 8, 60)
+    assert want.masks[-1, 0, 0].sum() == 3 + n - 1
+    read = []
+    for given in (frames, (read.append(t) or f for t, f in enumerate(frames))):
+        seen = 0
+        for t, r in enumerate(m.iter_video(given, **prompt)):
+            assert not torch.is_inference_mode_enabled()
+            for name in ("masks", "pred_masks", "object_score_logits"):
+                torch.testing.assert_close(getattr(r, name), getattr(want, name)[t], rtol=0, atol=0)
+            assert len(read) <= max(16, t + 2)
+            seen += 1
+        assert seen == n
+    assert next(m.iter_video(iter(frames), input_points=[[3.0, 2.0]], input_labels=[1])).masks.shape == (8, 60)
+    with pytest.raises(InputError, match="no frames"):
+        m.iter_video(iter([]), **prompt)
+    with pytest.raises(InputError, match="one size"):
+        list(m.iter_video(iter([*frames, frames[0][:4]]), **prompt))
 
 
 def test_promptable_segmentation_rejects_foreign_embeddings_and_batches(fake):
@@ -525,9 +662,21 @@ def test_concept_segmentation(fake):
     assert none.masks.shape == (0, 8, 12)
     assert none.masks.dtype == torch.bool
     assert none.boxes.shape == (0, 4)
+    several = m(img, text=["giraffe", "coin", "coin"])  # one result over all, best first
+    assert several.class_names == ("giraffe", "coin", "coin")
+    assert several.labels is not None
+    assert several.labels.tolist() == [1, 2, 1, 2]
+    torch.testing.assert_close(several[several.labels == 1].masks, r.masks)
+    nothing = m(img, text=["giraffe"])
+    assert nothing.labels is not None
+    assert nothing.labels.shape == (0,)
+    assert nothing.labels.dtype == torch.int64
     bad: list[tuple[dict[str, Any], str]] = [
         ({"text": ""}, "non-empty"),
         ({"text": "coin", "input_boxes": [0, 0, 1, 1]}, "takes no boxes"),
+        ({"text": []}, "empty list"),
+        ({"text": ["coin", " "]}, "non-empty"),
+        ({"text": ["coin"], "input_boxes": [0, 0, 1, 1]}, "belong to one concept"),
         ({"input_boxes": [0, 0, 1, 1]}, "takes no boxes"),
         ({"text": "coin", "input_points": [[1.0, 2.0]], "input_labels": [1]}, "takes text and / or"),
         ({"text": "coin", "input_boxes_labels": [1]}, "needs input_boxes"),
@@ -615,6 +764,37 @@ def test_exemplar_box_checks(fake, monkeypatch):
             with pytest.raises(InputError, match=match):
                 m(img, **kwargs)
     assert not embedded
+
+
+class Clicks(Exemplar):
+    """SAM 3: text and exemplar boxes find a concept, points and masks one object."""
+
+    prompts = frozenset({"text", "boxes", "points", "masks"})
+
+
+def test_clicks_on_a_concept_model(fake):
+    fake("promptable_segmentation", Clicks, ["boxes", "scores", "masks", "pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    assert isinstance(m, promptable_segmentation.ConceptSegmentationModel)
+    img = np.zeros((8, 12, 3), np.uint8)
+    r = m(img, input_points=[[6.0, 2.0]], input_labels=[1])
+    assert_type(r, promptable_segmentation.PromptableSegmentationResult)
+    assert isinstance(r, promptable_segmentation.PromptableSegmentationResult)
+    assert r.masks.shape == (3, 8, 12)
+    assert r.masks[:, :, :6].all()
+    assert not r.masks[:, :, 6:].any()
+    emb = m.get_image_embeddings(img)
+    two = {"input_points": [[[3.0, 2.0]], [[9.0, 2.0]]], "input_labels": [[1], [1]]}
+    assert m(emb, **two, input_masks=np.zeros((2, 1, 4, 4)), multimask_output=False).masks.shape == (2, 1, 8, 12)
+    Clicks.calls.clear()
+    assert isinstance(m(emb, input_boxes=[0, 0, 6, 4]), promptable_segmentation.ConceptSegmentationResult)
+    assert len(Clicks.calls) == 1  # a box stays an exemplar
+    point = {"input_points": [[6.0, 2.0]], "input_labels": [1]}
+    for other in ({"text": "coin"}, {"input_boxes": [0, 0, 6, 4]}, {"score_threshold": 0.3}):
+        with pytest.raises(InputError, match=f"either a concept .* or a clicked object .*{next(iter(other))}"):
+            m(img, **point, **other)
+    with pytest.raises(InputError, match="go together"):
+        m(img, input_points=[[6.0, 2.0]])
 
 
 def test_concept_model_typing(fake):
@@ -904,7 +1084,7 @@ class Calibrated(MultiViewRunner):
 
     def __call__(self, images, intrinsics, cam_to_world, depth_range):  # noqa: ARG002 - the Runner signature
         far = depth_range[1] if depth_range is not None else torch.tensor(9.0)
-        d = (1 + images[:1, 0]) * cam_to_world[0, 0, 3]  # reference view first
+        d = (1 + images[:1, 0]) * (cam_to_world[0] - cam_to_world[1])[0, 3].abs()  # reference view first
         return {"depth": d, "mask": d < far, "range": torch.stack([far, far])[None]}
 
 
@@ -957,7 +1137,7 @@ def test_multiview_calibrated(fake):
     r = m(_views(), intrinsics=k, cam_to_world=c2w, reference=[2, 0])
     assert r.views == (2, 0)
     assert r.depth is not None
-    torch.testing.assert_close(r.depth[:, 0, 0], torch.tensor([(1 + 30 / 255) * 3, (1 + 10 / 255) * 1]))
+    torch.testing.assert_close(r.depth[:, 0, 0], torch.tensor([(1 + 30 / 255) * 2, (1 + 10 / 255) * 1]))
     assert r.intrinsics is not None
     assert r.intrinsics.shape == (2, 3, 3)  # the given cameras of the predicted views
     assert r.cam_to_world is not None
@@ -1276,6 +1456,20 @@ def test_seginfer_eomt_windows(length, crop, want):
     starts = eomt_windows(length, crop)
     assert starts == want
     assert starts[-1] + min(crop, length) == length
+
+
+def test_joined_windows_are_the_mean_where_they_overlap():
+    from fastforks.shared.seginfer import joined  # noqa: PLC0415
+
+    x, ys, xs = torch.rand(2, 3, 23, 16), [0, 4, 13], [0, 3, 6]  # three columns share a strip
+    windows, total, count = [], torch.zeros_like(x), torch.zeros_like(x)
+    for i, y in enumerate(ys):
+        for j, z in enumerate(xs):
+            windows.append(w := x[..., y : y + 10, z : z + 10] + i + j)
+            total[..., y : y + 10, z : z + 10] += w
+            count[..., y : y + 10, z : z + 10] += 1
+    got = joined([joined(windows[i : i + 3], xs, 3) for i in range(0, 9, 3)], ys, 2)
+    torch.testing.assert_close(got, total / count)
 
 
 @pytest.mark.parametrize(

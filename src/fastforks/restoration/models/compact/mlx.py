@@ -43,10 +43,10 @@ class MlxPortable(Runner):
 
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
-        kernels = self.KERNELS
+        kernels, denoise = self.KERNELS, ctx.params.denoise
         self.mlx = mlx_port.recorded(
             ctx,
-            f"{mlx_net.LAYOUT}-{'kernels' if kernels else 'portable'}",
+            f"{mlx_net.LAYOUT}-{'kernels' if kernels else 'portable'}" + (f"-dn{denoise}" if denoise != 1 else ""),
             lambda net: mlx_net.network(net, ctx.dtype, kernels=kernels),
             real=lambda: _real(ctx),
             skeleton=lambda: _blank(ctx.params),

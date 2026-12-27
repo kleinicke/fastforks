@@ -1,7 +1,7 @@
 """Stable Diffusion 2 UNet, VAE and CLIP text encoder, re-implemented without diffusers (Marigold, Lotus).
 
 `SD2Net` holds the UNet, the VAE and the empty-prompt text embedding; `load_net` builds it from a checkpoint's UNet
-(file 0), VAE (file 1) and text encoder (file 2, run once on the CPU in float32). `Noise` draws the seeded initial
+(file 0) and VAE (file 1) and the embedding shipped in `empty_text.npz`. `Noise` draws the seeded initial
 latent (and any per-step noise) from a CPU generator outside the traced graph. Those live in `torch_net` and are
 imported on first use, so the constants here and the MLX port (`mlx_net`) do not import torch.
 """

@@ -1,6 +1,7 @@
 """Grounding DINO: caption building, phrase masks, the processor's input path and the BERT tokenizer vs transformers."""
 
 import importlib
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,13 +14,17 @@ from fastforks.detection.models.grounding_dino.model import (
     MEAN,
     SEPARATORS,
     STD,
+    Kernels,
     Portable,
+    Text,
     _attention_forward,
     _msda,
     phrase_masks,
+    split_names,
     target_size,
 )
 from fastforks.shared.bert_tokenizer import BertTokenizer, basic
+from fastforks.shared.text_cache import TextCache
 
 VOCAB = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", ".", "?", "cat", "dog", "hot", "##dog", "remote", "control"]
 
@@ -88,6 +93,44 @@ def test_caption_tokens_and_class_maps(tmp_path) -> None:
         r.caption(("cat", "."))
 
 
+def test_long_lists_run_as_several_captions(tmp_path, monkeypatch) -> None:
+    """One call with a list over the token limit = the calls with its parts, labels shifted, best scores first."""
+    names = ("cat", "hotdog", "remote control", "dog")
+    r = _runner(tmp_path, max_len=9)
+    assert split_names(r.tokenizer, names, 9) == [("cat", "hotdog"), ("remote control", "dog")]
+    assert split_names(r.tokenizer, names, 256) == [names]
+    r.default, r.graphs, r._text = names, None, TextCache(torch.device("cpu"), 8)
+    r.ctx = SimpleNamespace(params=SimpleNamespace(max_detections=5))
+
+    def encode(part: tuple[str, ...]) -> Text:
+        ids, classes = r.caption(part)
+        ids = torch.tensor([ids])
+        return Text(ids, ids > 0, ids, ids, classes)
+
+    def condition(_vision: object, ids: torch.Tensor, *_: object) -> tuple[torch.Tensor, torch.Tensor]:
+        g = torch.Generator().manual_seed(int(ids.sum()))
+        return torch.randn(1, 6, ids.shape[1], generator=g), torch.rand(1, 6, 4, generator=g)
+
+    for name, fn in (("_encode_text", encode), ("_condition", condition), ("_visual_features", lambda x: x)):
+        monkeypatch.setattr(r, name, fn, raising=False)
+    monkeypatch.setattr(r, "_image", lambda x, t: condition(x, t.features))
+    image = torch.rand(1, 3, 40, 50)
+    out = r(image, 0.3)
+    parts = [r(image, 0.3, text=names[:2]), r(image, 0.3, text=names[2:])]
+    rows = [
+        (s, b, n + 2 * i)
+        for i, p in enumerate(parts)
+        for s, b, n in zip(p["scores"].tolist(), p["boxes"].tolist(), p["labels"].tolist(), strict=True)
+    ]
+    rows.sort(key=lambda row: -row[0])
+    assert len(rows) > 5
+    assert (out["scores"].tolist(), out["boxes"].tolist(), out["labels"].tolist()) == tuple(
+        map(list, zip(*rows[:5], strict=True))
+    )
+    grouped = r.detect_queries(image, 0.3, [names, names[:2]])
+    assert all(torch.equal(grouped[0][k], out[k]) and torch.equal(grouped[1][k], parts[0][k]) for k in out)
+
+
 def test_target_size_is_the_processors() -> None:
     assert target_size(480, 640) == (800, 1066)
     assert target_size(640, 480) == (1066, 800)
@@ -133,3 +176,22 @@ def test_bert_tokenizer_matches_transformers() -> None:
     texts = ["dining table . teddy bear .", "a photo of a  Hot-Dog!", "ein Ölgemälde 猫", "x" * 120, "naïve café's"]
     for text in texts:
         assert ours(text) == theirs(text)["input_ids"], text
+
+
+def test_kernels_positions_are_upstreams() -> None:
+    """The encodings from one row and one column equal those of the whole maps, bit for bit."""
+    pytest.importorskip("transformers")
+    from transformers import GroundingDinoConfig  # noqa: PLC0415 - optional
+    from transformers.models.grounding_dino.modeling_grounding_dino import (  # noqa: PLC0415 - optional
+        GroundingDinoSinePositionEmbedding,
+    )
+
+    config = GroundingDinoConfig(d_model=32)
+    encode, levels, shapes = GroundingDinoSinePositionEmbedding(config), torch.randn(2, 32), [(5, 7), (2, 3)]
+    model = SimpleNamespace(backbone=SimpleNamespace(position_embedding=encode), level_embed=levels)
+    runner = SimpleNamespace(net=SimpleNamespace(model=model, config=config), dt=torch.float32)
+    want = [
+        encode(torch.zeros(1), torch.ones((1, *shape), dtype=torch.bool))[0].flatten(1).T + level
+        for shape, level in zip(shapes, levels, strict=True)
+    ]
+    assert torch.equal(Kernels._positions(runner, shapes, torch.zeros(1)), torch.cat(want))

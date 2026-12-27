@@ -6,7 +6,7 @@ licence_notes = [
   "The eomt-l-dinov3-ade20k checkpoint is fine-tuned from DINOv3, so it also carries the DINOv3 License (redistribution must include its text); that licence does not exclude commercial use.",
 ]
 outputs = ["logits"]
-uses = ["mlx_matting", "mlx_port", "mlx_seg", "mlx_vit", "mlx_wrap", "seg_size", "seginfer", "swin_sr"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_matting", "mlx_port", "mlx_seg", "mlx_vit", "mlx_wrap", "seg_size", "seginfer", "swin_sr"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/huggingface/transformers"
@@ -39,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "seg_up", "dpt_fused"]
+kernels = ["flash_hacc", "seg_up", "dpt_fused", "vit_gemm", "mask_up", "cudnn_hacc", "fvm_conv", "torch_ln", "dw_conv", "torch_resize"]
 
 [output]
 label_set = "ade20k-150"

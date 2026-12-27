@@ -1,0 +1,80 @@
+schema = 2
+name = "Depth Anything 3 (multi-view)"
+summary = "Depth Anything 3 (Lin et al. 2025, ByteDance) on several unposed views: depth, confidence and camera of every view in one forward pass. One DINOv2 ViT alternates attention within a view and over all views; a dual DPT head decodes depth and a small decoder the cameras. The same checkpoints on single images are the `depth` family `depth_anything_3`."
+tier = "stable"
+uses = ["cv2_resize", "mlx_vit", "patches", "rope2d"]  # shared modules imported directly by this family
+outputs = ["depth", "confidence", "intrinsics", "cam_to_world"]
+
+limitations = [
+  "Given poses (the original's camera encoder), the ray-map pose estimate and the Gaussian head are not ported: cameras come from the camera decoder.",
+]
+
+licence_notes = [
+  "The Small and Base weights are Apache-2.0 but their training data terms are unchecked (a note only); the Large and Giant weights are CC-BY-NC-4.0 (`no`).",
+]
+
+[output]
+kind = "scale_invariant"  # depth and translations share one unknown scale
+
+[upstream]
+repo = "https://github.com/ByteDance-Seed/Depth-Anything-3"
+commit = "3d835ec"
+
+[licence]
+code = "Apache-2.0"
+weights = "Apache-2.0"  # Small, Base; the others override below
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "Public academic datasets only (model cards); teacher-student training on synthetic and real multi-view data per the paper"
+evidence = "https://github.com/ByteDance-Seed/Depth-Anything-3/blob/main/README.md (Model Cards table) and the Hugging Face model cards (DA3-LARGE-1.1's card says Apache 2.0, the repository table CC BY-NC 4.0; the table is recorded)"
+
+[io]
+input = "imagenet"  # the runner resizes (OpenCV cubic / area, longer side to long_side, multiple of 14) and normalises
+pad = "none"
+
+[options]
+long_side = { default = 504, min = 14, aliases = ["process_res"] }  # longer side of the network input (original inference's process_res)
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["flash_hacc", "dpt_fused", "dpt_resize", "cv_resample", "torch_ln", "rope_affine", "vit_gemm", "torch_resize"]
+kernel_targets = { torch_ln = ["linux:sm_120"], rope_affine = ["linux:sm_120"], vit_gemm = ["linux:sm_120"] }
+
+[[papers]]
+title = "Depth Anything 3: Recovering the Visual Space from Any Views"
+url = "https://arxiv.org/abs/2511.10647"
+date = "2025-11-13"
+venue = "arXiv"
+
+[[variants]]
+id = "da3-small-multiview"
+revision = 1
+params = { arch = "small" }
+omit_kernels = ["vit_gemm"]
+weights = [{ name = "DA3-SMALL/model.safetensors", size = 137248940, sha256 = "364492e38a3a06d221ac75da7f6621ada3f2361cd24fde11ba79091e9f40efcf", url = "https://huggingface.co/depth-anything/DA3-SMALL/resolve/e08cab65ca0ec38e7826075418411ab90cab4da3/model.safetensors" }]
+
+[[variants]]
+id = "da3-base-multiview"
+revision = 1
+params = { arch = "base" }
+omit_kernels = ["vit_gemm"]
+weights = [{ name = "DA3-BASE/model.safetensors", size = 541518028, sha256 = "e01067dc1659613083d9145a9a2547ccdbe6ccbbf83c4fe7b3e8a4e2bdae78b5", url = "https://huggingface.co/depth-anything/DA3-BASE/resolve/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/model.safetensors" }]
+
+[[variants]]
+id = "da3-large-1.1-multiview"
+revision = 1
+params = { arch = "large" }
+omit_kernels = ["vit_gemm"]
+licence = { weights = "CC-BY-NC-4.0" }
+weights = [{ name = "DA3-LARGE-1.1/model.safetensors", size = 1643843860, sha256 = "739905c423cf0d6ccaf9e61a8401d82ba1ac32d7f4d3ee6dca8f92b377633f64", url = "https://huggingface.co/depth-anything/DA3-LARGE-1.1/resolve/0e109ae307c5982f319a67cf6f9f99ccdc0ec97c/model.safetensors" }]
+
+[[variants]]
+id = "da3-giant-1.1-multiview"
+revision = 1
+params = { arch = "giant" }
+licence = { weights = "CC-BY-NC-4.0" }
+weights = [{ name = "DA3-GIANT-1.1/model.safetensors", size = 5422814644, sha256 = "1e47a08338ca73a6d6a21d37fd060b26b993b672bc6ddf6295fe474df2592001", url = "https://huggingface.co/depth-anything/DA3-GIANT-1.1/resolve/72ee9f89ce4e50d704e9d55ee9c646ec8dc25a19/model.safetensors" }]

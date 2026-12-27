@@ -1,13 +1,14 @@
-"""Marigold normals LCM runners: weights -> network and the portable / kernels forward passes.
+"""Marigold normals runners: weights -> network and the portable / kernels forward passes.
 
 Both follow diffusers `MarigoldNormalsPipeline.__call__` with `ensemble_size=1` and `use_full_z_range`: map to
 `[-1, 1]`, resize the longest side to `long_side` (bilinear, antialiased, sides truncated), pad the bottom / right to a
-multiple of 8 (replicate), encode with the VAE (posterior mean x 0.18215), denoise a Gaussian latent in `steps` LCM
-steps (v-prediction) with the UNet conditioned on the image latent and the empty-prompt CLIP embedding, decode, clip to
-`[-1, 1]`, normalise, remove the padding, resize to the input size (bilinear, not antialiased) and normalise again.
+multiple of 8 (replicate), encode with the VAE (posterior mean x 0.18215), denoise a Gaussian latent in `steps` steps
+(v-prediction; LCM for v0.1, Marigold depth's DDIM for v1-1) with the UNet conditioned on the image latent and the
+empty-prompt CLIP embedding, decode, clip to `[-1, 1]`, normalise, remove the padding, resize to the input size
+(bilinear, not antialiased) and normalise again.
 Marigold's normals point x right, y up, z towards the camera; they are returned in the camera frame (y down, z forward).
 
-The initial latent and the noise of every step but the last are drawn in that order from one CPU generator seeded with
+The initial latent and LCM's noise of every step but the last are drawn in that order from one CPU generator seeded with
 `seed` (float32, then moved to the device): the values equal diffusers' with a seeded CPU generator (float32), but
 differ from a CUDA generator's. The noise is drawn eagerly (`Noise`) and kept for the last latent shape, outside the
 traced graph, so `module()` compiles and exports; a traced or exported module reuses the noise of its traced shape.
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     import torch.nn.functional as F
 
     from fastforks.depth._runner import Context
+    from fastforks.depth.models.marigold.net.ddim import DDIM
     from fastforks.shared.sd2 import Noise, SD2Net
 
     from .net.lcm import LCM
@@ -47,7 +49,8 @@ _CAMERA = (1.0, -1.0, -1.0)  # fixed: Marigold's (x right, y up, z to the viewer
 class Params:
     """Load options."""
 
-    steps: int  # LCM denoising steps
+    scheduler: str  # "lcm" or "ddim"
+    steps: int  # denoising steps
     long_side: int  # longest side of the network input; 0 = the input size
     seed: int  # noise seed
 
@@ -85,16 +88,29 @@ def finish(n: torch.Tensor, pad: tuple[int, int], size: tuple[int, ...]) -> torc
     return n.permute(0, 2, 3, 1)
 
 
-def infer(net: SD2Net, image: torch.Tensor, params: Params, noise: Noise, lcm: LCM) -> torch.Tensor:
+def _schedule(p: Params) -> tuple[LCM | DDIM, Noise]:
+    """The variant's denoising steps and their noise: the initial latent; LCM draws once more per step but the last."""
+    from fastforks.shared.sd2 import Noise  # noqa: PLC0415 - torch
+
+    if p.scheduler == "ddim":
+        from fastforks.depth.models.marigold.net.ddim import DDIM  # noqa: PLC0415
+
+        return DDIM(p.steps), Noise(p.seed)
+    from .net.lcm import LCM  # noqa: PLC0415
+
+    return LCM(p.steps), Noise(p.seed, draws=p.steps)
+
+
+def infer(net: SD2Net, image: torch.Tensor, params: Params, noise: Noise, schedule: LCM | DDIM) -> torch.Tensor:
     """The pipeline on one image (the plain modules, in the dtype of `net`)."""
     dtype = net.empty_text.dtype
     x, pad = prepare(image, params.long_side)
     rgb = net.vae.encode_mean(x.to(dtype)) * LATENT_SCALE
     z, *step_noise = noise(rgb.shape, rgb.device, dtype)
     ctx = net.empty_text.to(dtype).expand(rgb.shape[0], -1, -1)
-    for i, t in enumerate(lcm.timesteps):
+    for i, t in enumerate(schedule.timesteps):
         v = net.unet(torch.cat([rgb, z], dim=1), device_tensor(t, device=rgb.device), ctx)
-        z = lcm.step(v, t, z, step_noise[i] if i < len(step_noise) else None)
+        z = schedule.step(v, t, z, *step_noise[i : i + 1])
     return finish(net.vae.decode(z / LATENT_SCALE), pad, image.shape[-2:])
 
 
@@ -108,19 +124,16 @@ class Portable(DiffusionStage, Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        from fastforks.shared.sd2 import Noise, load_net  # noqa: PLC0415 - torch
-
-        from .net.lcm import LCM  # noqa: PLC0415
+        from fastforks.shared.sd2 import load_net  # noqa: PLC0415 - torch
 
         self.net = load_net(ctx)
         self.dtype = torch.float16 if ctx.dtype == "float16" else torch.float32
         self.net.to(self.dtype)
-        self.noise = Noise(ctx.params.seed, draws=ctx.params.steps)
         with torch.inference_mode(False):  # noqa: FBT003 - constants of the traced module(); positional (dynamo)
-            self.lcm = LCM(ctx.params.steps)
+            self.schedule, self.noise = _schedule(ctx.params)
 
     def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
-        return infer(self.net, image, self.ctx.params, self.noise, self.lcm)
+        return infer(self.net, image, self.ctx.params, self.noise, self.schedule)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
@@ -137,7 +150,7 @@ class Portable(DiffusionStage, Runner):
 
 
 class Kernels(DiffusionStage, Runner):
-    """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt and the timesteps computed once."""
+    """float16 channels-last, fused convs, constants of the prompt and the timesteps computed once."""
 
     batch = 1
     Params = Params
@@ -146,18 +159,15 @@ class Kernels(DiffusionStage, Runner):
         """Build the network, convert it and precompute the constants."""
         super().__init__(ctx)
         from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - torch
-        from fastforks.shared.sd2 import Noise, load_net  # noqa: PLC0415
+        from fastforks.shared.sd2 import load_net  # noqa: PLC0415
         from fastforks.shared.sd2.net.fast import Fast  # noqa: PLC0415
-
-        from .net.lcm import LCM  # noqa: PLC0415
 
         cudnn_hacc.load(ctx.device)
         self.net = load_net(ctx).half().to(memory_format=torch.channels_last)
-        self.lcm = LCM(ctx.params.steps)
+        self.schedule, self.noise = _schedule(ctx.params)
         with torch.inference_mode():
-            self.fast = Fast(self.net.unet, self.net.empty_text.half(), self.lcm.timesteps)
+            self.fast = Fast(self.net.unet, self.net.empty_text.half(), self.schedule.timesteps)
             self.fast.release_constant_projections()
-        self.noise = Noise(ctx.params.seed, draws=ctx.params.steps)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
@@ -168,9 +178,9 @@ class Kernels(DiffusionStage, Runner):
         x, pad = prepare(image, p.long_side)
         rgb = f.encode_mean(self.net.vae, x.half()) * LATENT_SCALE
         z, *step_noise = self.noise(rgb.shape, rgb.device, torch.float16)
-        for i, t in enumerate(self.lcm.timesteps):
+        for i, t in enumerate(self.schedule.timesteps):
             v = f.unet_forward(torch.cat([rgb, z], dim=1), t)
-            z = self.lcm.step(v, t, z, step_noise[i] if i < len(step_noise) else None)
+            z = self.schedule.step(v, t, z, *step_noise[i : i + 1])
         return finish(f.decode(self.net.vae, z / LATENT_SCALE), pad, image.shape[-2:])
 
 
@@ -209,8 +219,8 @@ def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
 class MlxPortable(Runner):
     """Apple MLX (`device="mlx"`): the hand-written SD2 UNet and VAE (`fastforks.shared.sd2.mlx_net`).
 
-    NumPy in and out (`arrays`). The LCM loop and the noise stay on the host (NumPy float32, the noise equal to the
-    CPU generator's up to the last bit of `log` / `cos`); one evaluated UNet call per step, the latent float32
+    NumPy in and out (`arrays`). The denoising loop and the noise stay on the host (NumPy float32, the noise equal to
+    the CPU generator's up to the last bit of `log` / `cos`); one evaluated UNet call per step, the latent float32
     between steps. The antialiased resize and the final bilinear resize are MLX matrix products.
     """
 
@@ -224,10 +234,12 @@ class MlxPortable(Runner):
         """Convert or read the cached weights and build the MLX network."""
         super().__init__(ctx)
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - needs the mlx extra
+        from fastforks.depth.models.marigold.model import ddim_coefficients  # noqa: PLC0415
         from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
 
         self.unet, self.vae = mlx_net.load(ctx, EMPTY_PROMPT)
-        self.steps = lcm_coefficients(ctx.params.steps)
+        self.ddim = ctx.params.scheduler == "ddim"
+        self.steps = (ddim_coefficients if self.ddim else lcm_coefficients)(ctx.params.steps)
         self.noise: tuple[tuple[int, ...], list[np.ndarray]] | None = None
         request_cache(self, self.cache_mb)
 
@@ -252,14 +264,19 @@ class MlxPortable(Runner):
         mx.eval(rgb)
         shape = (rgb.shape[0], rgb.shape[3], rgb.shape[1], rgb.shape[2])  # NCHW, as torch draws it
         if self.noise is None or self.noise[0] != shape:
-            draws = mlx_net.randn(shape, p.seed, p.steps)
+            draws = mlx_net.randn(shape, p.seed, 1 if self.ddim else p.steps)
             self.noise = (shape, [d.transpose(0, 2, 3, 1) for d in draws])
         z = mx.array(self.noise[1][0])
-        for i, (t, (sa, sb, c_out, c_skip, sp, sq)) in enumerate(self.steps):
+        for i, (t, coefficients) in enumerate(self.steps):
             v = self.unet(mx.concatenate([rgb, z.astype(dt)], axis=-1), t).astype(mx.float32)
-            z = c_out * (sa * z - sb * v) + c_skip * z
-            if i + 1 < len(self.steps):
-                z = sp * z + sq * mx.array(self.noise[1][i + 1])
+            if self.ddim:
+                sa, sb, sp, sq = coefficients
+                z = sp * (sa * z - sb * v) + sq * (sa * v + sb * z)
+            else:
+                sa, sb, c_out, c_skip, sp, sq = coefficients
+                z = c_out * (sa * z - sb * v) + c_skip * z
+                if i + 1 < len(self.steps):
+                    z = sp * z + sq * mx.array(self.noise[1][i + 1])
             mx.eval(z)
         y = mx.clip(self.vae.decode((z / LATENT_SCALE).astype(dt)).astype(mx.float32), -1.0, 1.0)
         y = y / mx.maximum(mx.sqrt(mx.sum(y * y, axis=-1, keepdims=True)), 1e-6)

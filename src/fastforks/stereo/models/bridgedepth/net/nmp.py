@@ -6,6 +6,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn, Tensor
 from fastforks._core.mlx_cast import to_run_dtype  # fastforks: run-dtype casts on MLX
+from fastforks._core.upload import retain_for_cuda_graph
 
 
 # fastforks: einops' rearrange / repeat as view / permute / expand (the runtime has no einops); two shared helpers:
@@ -32,14 +33,16 @@ def mask_windows_of(img_mask, hs, ws):
 
 def cached_mask(cache, key, make):
     """fastforks: attention masks kept per module and key (input size, device) instead of rebuilt in every call (our
-    fork's `prepare_fp16` mask cache); the last few keys only, built afresh while compiling / exporting."""
+    fork's `prepare_fp16` mask cache); the last few used keys only, built afresh while compiling / exporting."""
     if torch.compiler.is_compiling():
         return make()
-    mask = cache.get(key)
+    mask = cache.pop(key, None)
     if mask is None:
         if len(cache) >= 4:
-            cache.clear()
-        mask = cache[key] = make()
+            del cache[next(iter(cache))]
+        mask = make()
+    cache[key] = mask  # last: the least recently used one goes first
+    retain_for_cuda_graph(mask)  # a graph reads it again after the cache has dropped it
     return mask
 
 

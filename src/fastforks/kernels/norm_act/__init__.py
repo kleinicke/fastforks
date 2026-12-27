@@ -64,7 +64,7 @@ def group_silu(norm: torch.nn.GroupNorm, x: torch.Tensor, *, inplace: bool) -> t
 def instance_norm_prelu_(x: torch.Tensor, rstd: torch.Tensor, shift: torch.Tensor, prelu: torch.Tensor) -> bool:
     """`prelu(x * rstd + shift)` in place over a channels-last fp16 map, fp32 `[N, C]` affine, fp32 `[C]` slopes.
 
-    False where the kernel does not apply (older builds, other layouts): nothing is written then.
+    False where the kernel does not apply (other layouts or dtypes): nothing is written then.
     """
     n, c = x.shape[:2]
     if not (
@@ -76,9 +76,6 @@ def instance_norm_prelu_(x: torch.Tensor, rstd: torch.Tensor, shift: torch.Tenso
         and rstd.numel() == shift.numel() == n * c
     ):
         return False
-    library = load(x.device)
-    if "in_prelu_cl" not in library.symbols:
-        return False
     vectors = x.numel() // 8
-    library.launch("in_prelu_cl", *linear(vectors), x, rstd, shift, prelu, vectors, x[0, 0].numel(), c)
+    load(x.device).launch("in_prelu_cl", *linear(vectors), x, rstd, shift, prelu, vectors, x[0, 0].numel(), c)
     return True

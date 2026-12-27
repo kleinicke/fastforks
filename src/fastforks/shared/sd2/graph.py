@@ -1,4 +1,4 @@
-"""Local CUDA graph calibration for fixed-prompt depth and surface normal networks."""
+"""CUDA graphs for fixed-prompt depth and surface normal networks."""
 
 from __future__ import annotations
 

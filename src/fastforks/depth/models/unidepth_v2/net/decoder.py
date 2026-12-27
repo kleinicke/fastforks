@@ -462,10 +462,6 @@ class Decoder(nn.Module):
             "rays": rays,
         }
 
-    @torch.jit.ignore
-    def no_weight_decay_keywords(self):
-        return {"latents_pos", "level_embeds"}
-
     def build(self, config):
         input_dims = config["model"]["pixel_encoder"]["embed_dims"]
         hidden_dim = config["model"]["pixel_decoder"]["hidden_dim"]

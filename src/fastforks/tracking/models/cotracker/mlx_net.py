@@ -52,7 +52,7 @@ CORR = TAPS * TAPS  # 2401 correlations per level
 CORR_PAD = 2408  # CORR rounded up to a multiple of 8
 ITERS = 6  # upstream predictors' iterations
 SUPPORT_GRID = 6  # the offline predictor's support grid (6 x 6 frame-0 queries)
-THRESHOLD = {False: 0.9, True: 0.6}  # upstream predictors' visibility thresholds (offline, online)
+THRESHOLD = 0.6  # upstream's evaluation threshold on visibility x confidence
 HIDDEN = 384  # the transformer's width
 HEADS = 8
 HEAD_DIM = 48
@@ -595,9 +595,9 @@ class MlxCotracker:
         mx.eval(sup)
         coords = mx.broadcast_to(mx.array(qxy)[None], (n, len(qs), 2))
         zeros = mx.zeros((n, len(qs)), mx.float32)
-        coords, vis, _ = self.refine(levels, sup, coords, zeros, zeros)
+        coords, vis, conf = self.refine(levels, sup, coords, zeros, zeros)
         tracks = coords[:, :nq] * STRIDE / mx.array(sc)
-        visibility = _calibrate(mx.sigmoid(vis[:, :nq]), THRESHOLD[False])
+        visibility = _calibrate(mx.sigmoid(vis[:, :nq]) * mx.sigmoid(conf[:, :nq]), THRESHOLD)
         i = mx.arange(nq)
         qfm = mx.array(qf[:nq].astype(np.int32))
         tracks[qfm, i] = mx.array(q[:, 1:])
@@ -661,5 +661,5 @@ class MlxCotracker:
             cache = [mx.contiguous(f[-step * h * w :]) for f, (h, w) in zip(full, self.shapes, strict=True)]
             mx.eval(coords_p, vis_p, conf_p, sup, cache)
             levels = full = []
-        visibility = _calibrate(mx.sigmoid(vis_p) * mx.sigmoid(conf_p), THRESHOLD[True])
+        visibility = _calibrate(mx.sigmoid(vis_p) * mx.sigmoid(conf_p), THRESHOLD)
         return coords_p / mx.array(sc), visibility

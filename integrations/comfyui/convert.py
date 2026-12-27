@@ -1,4 +1,4 @@
-"""Tensor conversions between ComfyUI and fastforks (torch only, no ComfyUI import).
+"""Tensor conversions between ComfyUI and fastforks (no ComfyUI import).
 
 ComfyUI passes images as IMAGE `[B, H, W, C]` float32 in `[0, 1]` and masks as MASK `[B, H, W]` float32 in `[0, 1]`;
 fastforks takes channel-first images `[3, H, W]` in `[0, 1]` and returns maps on the model's device.
@@ -17,6 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
+
+from fastforks.matting.foreground import estimate
+from fastforks.pose import _openpose
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -175,49 +178,94 @@ def drop_ahead() -> None:
     _AHEAD.drop()
 
 
-def to_image(maps: Sequence[torch.Tensor], device: torch.device | str = "cpu") -> torch.Tensor:
+class Batch:
+    """A node's output batch on `device`, filled map by map: `add` copies a map into the next slot and lets go of it.
+
+    So the GPU holds the maps of one model call, not of the whole clip. A map is an image `[3, H, W]` or a mask
+    `[H, W]` in `[0, 1]` (clamped), or with `clamp=False` an optical flow `[2, H, W]`. A download goes through pinned
+    memory while the next image runs; maps above `_PIN_MAX` bytes are copied directly.
+    """
+
+    def __init__(self, count: int, device: torch.device | str = "cpu", *, clamp: bool = True) -> None:
+        """Room for `count` maps (allocated with the first one, which gives the size)."""
+        self._count, self._device, self._clamp = count, device, clamp
+        self._out: torch.Tensor | None = None
+        self._used = 0
+        self._flight: tuple[torch.Tensor, torch.Tensor, torch.cuda.Event] | None = None  # slot, pinned copy, its end
+
+    def add(self, m: torch.Tensor) -> None:
+        """Copy the next map (on any device) into the batch as float32, channels last."""
+        x = m.detach().float()
+        x = x.permute(1, 2, 0) if x.ndim == 3 else x  # noqa: PLR2004 - [C, H, W]
+        x = x.clamp(0, 1) if self._clamp else x
+        if self._out is None:
+            self._out = torch.empty(self._count, *x.shape, device=self._device)
+        elif x.shape != self._out.shape[1:]:
+            msg = f"the images differ in size: {sorted({tuple(self._out.shape[1:]), tuple(x.shape)})}"
+            raise ValueError(msg)
+        slot = self._out[self._used]
+        self._used += 1
+        if x.device.type != "cuda" or slot.device.type != "cpu" or x.numel() * x.element_size() > _PIN_MAX:
+            slot.copy_(x)
+            return
+        pinned = torch.empty(x.shape, pin_memory=True).copy_(x, non_blocking=True)
+        done = torch.cuda.current_stream(x.device).record_event()
+        self._land()
+        self._flight = (slot, pinned, done)
+
+    def _land(self) -> None:
+        if self._flight is not None:
+            slot, pinned, done = self._flight
+            done.synchronize()
+            slot.copy_(pinned)
+            self._flight = None
+
+    def result(self) -> torch.Tensor:
+        """The batch: IMAGE `[B, H, W, 3]`, MASK `[B, H, W]` or flow `[B, H, W, 2]`, float32."""
+        if self._out is None:
+            msg = "no images to return"
+            raise ValueError(msg)
+        self._land()
+        return self._out
+
+
+def to_image(maps: Sequence[torch.Tensor], device: torch.device | str = "cpu", *, clamp: bool = True) -> torch.Tensor:
     """RGB maps of fastforks `[3, H, W]` in `[0, 1]` (one per image, on any device) -> IMAGE `[B, H, W, 3]` float32."""
-    return _batch([m.detach().float().permute(1, 2, 0) for m in maps], device)
+    out = Batch(len(maps), device, clamp=clamp)
+    for m in maps:
+        out.add(m)
+    return out.result()
 
 
 def to_mask(maps: Sequence[torch.Tensor], device: torch.device | str = "cpu") -> torch.Tensor:
     """Masks or alpha maps `[H, W]` (bool or float in `[0, 1]`, one per image) -> MASK `[B, H, W]` float32."""
-    return _batch([m.detach().float() for m in maps], device)
+    return to_image(maps, device)
 
 
-def to_flow(flows: Sequence[torch.Tensor], device: torch.device | str = "cpu") -> torch.Tensor:
-    """Optical flows `[2, H, W]` (pixels, one per pair) -> `[B, H, W, 2]` float32, unclamped."""
-    return _batch([f.detach().float().permute(1, 2, 0) for f in flows], device, clamp=False)
+def cut_out(image: torch.Tensor, alpha: torch.Tensor, device: torch.device) -> torch.Tensor:
+    """IMAGE `[B, H, W, C]` and its MASK `[B, H, W]` -> RGBA IMAGE `[B, H, W, 4]` where the mask is.
 
-
-def _batch(maps: Sequence[torch.Tensor], device: torch.device | str, *, clamp: bool = True) -> torch.Tensor:
-    """`torch.stack(maps).clamp(0, 1)` on `device`, each map clamped where it is and copied into its slot.
-
-    Stacking on the GPU first held a second copy of every output there (+760 MiB at 32 x 1080p) for the same
-    download time; a map already on `device` (e.g. an input frame) is not moved.
+    Half-transparent pixels get the colour of the foreground alone: with the photo's, hair and soft edges keep a rim of
+    the old background on a new one. Computed on `device`, one image at a time.
     """
-    if not maps:
-        msg = "no images to return"
-        raise ValueError(msg)
-    if any(m.shape != maps[0].shape for m in maps):
-        msg = f"the images differ in size: {sorted({tuple(m.shape) for m in maps})}"
-        raise ValueError(msg)
-    out = torch.empty(len(maps), *maps[0].shape, device=device)
-    for o, m in zip(out, maps, strict=True):
-        o.copy_(m.clamp(0, 1) if clamp else m)
+    out = torch.empty(*alpha.shape, 4, device=alpha.device)
+    out[..., 3] = alpha
+    for i in range(alpha.shape[0]):
+        x, a = frame(image, i, device), alpha[i].to(device)
+        rgb = torch.where(a > 0, estimate(x, a), x)
+        out[i, ..., :3] = rgb.permute(1, 2, 0).to(out.device)
     return out
-
-
-def with_alpha(image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """IMAGE `[B, H, W, C]` and MASK `[B, H, W]` -> RGBA IMAGE `[B, H, W, 4]` (alpha = mask)."""
-    rgb = image[..., :_RGB].expand(*image.shape[:-1], _RGB) if image.shape[-1] == 1 else image[..., :_RGB]
-    return torch.cat([rgb, mask.to(rgb).unsqueeze(-1)], dim=-1)
 
 
 def from_mask(mask: torch.Tensor, i: int, device: torch.device) -> torch.Tensor:
     """Mask `i` of a MASK batch (or the only one) as `[H, W]` float32 on `device`."""
     m = mask if mask.ndim == 2 else mask[min(i, mask.shape[0] - 1)]  # noqa: PLR2004 - one unbatched mask
     return m.to(device=device, dtype=torch.float32)
+
+
+def gray_image(maps: torch.Tensor) -> torch.Tensor:
+    """Maps `[B, H, W]` as IMAGE `[B, H, W, 3]`: a view, without a copy per channel."""
+    return maps.unsqueeze(-1).expand(*maps.shape, _RGB)
 
 
 def depth_image(
@@ -232,25 +280,61 @@ def depth_image(
     and `1 - clip` quantiles of its valid pixels instead, so that a few outliers do not squash the rest of the map to
     one gray (the pixels beyond them saturate to black / white).
     """
+    inv = _nearness(depth, inverse_depth, kind)
+    lo, hi = _quantiles(inv, torch.isfinite(inv), clip) if clip else _range(inv)
+    return _gray(inv, lo, hi).unsqueeze(0).expand(_RGB, *inv.shape)
+
+
+def depth_clip(
+    depth: torch.Tensor | None,
+    inverse_depth: torch.Tensor | None,
+    *,
+    kind: str | None = None,
+    device: torch.device | str = "cpu",
+) -> torch.Tensor:
+    """The maps `[T, H, W]` of a video as IMAGE `[T, H, W, 3]` on `device`: `depth_image` with one scale for the clip.
+
+    One frame at a time: the clip can fill most of the GPU, so that no second copy of it fits.
+    """
+    maps = depth if inverse_depth is None else inverse_depth
+    count = 0 if maps is None else len(maps)
+
+    def near(t: int) -> torch.Tensor:
+        return _nearness(*(None if m is None else m[t] for m in (depth, inverse_depth)), kind)
+
+    ranges = [_range(near(t)) for t in range(count)]
+    if maps is None or not ranges:
+        msg = "the model returned no depth maps"
+        raise ValueError(msg)
+    lo, hi = torch.stack([r[0] for r in ranges]).amin(), torch.stack([r[1] for r in ranges]).amax()
+    out = torch.empty(*maps.shape, _RGB, device=device)
+    for t in range(count):
+        out[t] = _gray(near(t), lo, hi).unsqueeze(-1).to(device)
+    return out
+
+
+def _nearness(depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, kind: str | None) -> torch.Tensor:
+    """A map that is larger for nearer pixels (see `depth_image`)."""
     if inverse_depth is not None:
-        inv = torch.as_tensor(inverse_depth).float()  # the array runners (stereo) return NumPy
-    elif depth is not None:
-        d = torch.as_tensor(depth).float()
-        if kind in ("affine_invariant", "affine_invariant_log"):
-            inv = -d
-        else:
-            inv = torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
-    else:
+        return torch.as_tensor(inverse_depth).float()  # the array runners (stereo) return NumPy
+    if depth is None:
         msg = "the model returned neither depth nor inverse_depth"
         raise ValueError(msg)
-    valid = torch.isfinite(inv)
-    # the valid pixels' range without a host sync (none valid: every pixel is black below)
-    if clip:
-        lo, hi = _quantiles(inv, valid, clip)
-    else:
-        lo, hi = torch.where(valid, inv, math.inf).amin(), torch.where(valid, inv, -math.inf).amax()
-    scaled = ((inv - lo) / (hi - lo).clamp_min(torch.finfo(torch.float32).tiny)).clamp(0, 1)
-    return torch.where(valid, scaled, 0).unsqueeze(0).expand(_RGB, *inv.shape)
+    d = torch.as_tensor(depth).float()
+    if kind in ("affine_invariant", "affine_invariant_log"):
+        return -d
+    return torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
+
+
+def _range(values: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Smallest and largest finite value, without a host sync (none finite: inf, -inf; `_gray` is black then)."""
+    valid = torch.isfinite(values)
+    return torch.where(valid, values, math.inf).amin(), torch.where(valid, values, -math.inf).amax()
+
+
+def _gray(values: torch.Tensor, lo: torch.Tensor, hi: torch.Tensor) -> torch.Tensor:
+    scaled = ((values - lo) / (hi - lo).clamp_min(torch.finfo(torch.float32).tiny)).clamp(0, 1)
+    return torch.where(torch.isfinite(values), scaled, 0)
 
 
 def _quantiles(values: torch.Tensor, valid: torch.Tensor, clip: float) -> tuple[torch.Tensor, torch.Tensor]:
@@ -342,6 +426,9 @@ SUBJECTS: dict[str, frozenset[str]] = {
     "coco-keypoints-17": _PEOPLE,
     "coco-wholebody-133": _PEOPLE,
     "halpe-26": _PEOPLE,
+    "mhr-70": _PEOPLE,
+    "smpl-24": _PEOPLE,
+    "soma-77": _PEOPLE,
     "ap10k-17": _ANIMALS,
 }
 
@@ -371,6 +458,10 @@ def subject_boxes(detections: str, i: int, label_set: str) -> list[list[float]] 
         raise ValueError(form) from e
 
 
+_DENSE = 200  # limbs; a face mesh (GNM: 637 lines) is drawn in thin green lines, as Google draws it
+_GREEN = (0, 255, 0)
+
+
 def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
     keypoints: torch.Tensor,
     scores: torch.Tensor,
@@ -379,8 +470,11 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
     *,
     threshold: float,
     width: int,
+    style: str = "skeleton",
+    names: Sequence[str] = (),
+    image: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Skeletons on black, `[3, H, W]` in `[0, 1]`: limbs and keypoints scoring at least `threshold`.
+    """Poses on black, `[3, H, W]` in `[0, 1]`: limbs and keypoints scoring at least `threshold`.
 
     Args:
         keypoints: `[P, K, 2]` pixels.
@@ -388,20 +482,35 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
         skeleton: Limbs as keypoint index pairs.
         size: `(H, W)`.
         threshold: Minimum keypoint score to draw.
-        width: Line width in pixels.
+        width: Line width in pixels (`skeleton`).
+        style: `openpose` (the pose ControlNet picture) needs the COCO body points; other models get `skeleton`.
+        names: The model's keypoint names (`openpose`).
+        image: `[3, H, W]` in `[0, 1]` to draw on instead of black (`skeleton`).
     """
     from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
 
+    if style == "openpose" and _openpose.has_body(names):
+        whole = len(names) == _openpose.WHOLEBODY
+        kp, sc = keypoints.float().cpu().numpy(), scores.float().cpu().numpy()
+        drawn = _openpose.draw_pose(kp, sc, size, body=True, hands=whole, face=whole, thr=threshold)
+        return torch.from_numpy(drawn.copy()).permute(2, 0, 1).float().div_(255)
     h, w = size
-    canvas = Image.new("RGB", (w, h))
+    if image is None:
+        canvas = Image.new("RGB", (w, h))
+    else:
+        canvas = Image.fromarray(image.mul(255).round().byte().permute(1, 2, 0).cpu().numpy())
     draw = ImageDraw.Draw(canvas)
+    dense = len(skeleton) >= _DENSE
+    dot = max(width // 4, 1) if dense else width
     for kp, sc in zip(keypoints.tolist(), scores.tolist(), strict=True):
         for j, (a, b) in enumerate(skeleton):
             if sc[a] >= threshold and sc[b] >= threshold:
-                draw.line([tuple(kp[a]), tuple(kp[b])], fill=_COLOURS[j % len(_COLOURS)], width=width)
+                draw.line(
+                    [tuple(kp[a]), tuple(kp[b])], fill=_GREEN if dense else _COLOURS[j % len(_COLOURS)], width=dot
+                )
         for (x, y), s in zip(kp, sc, strict=True):
             if s >= threshold:
-                draw.ellipse([x - width, y - width, x + width, y + width], fill=(255, 255, 255))
+                draw.ellipse([x - dot, y - dot, x + dot, y + dot], fill=_GREEN if dense else (255, 255, 255))
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
 
 

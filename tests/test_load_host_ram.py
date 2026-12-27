@@ -37,10 +37,6 @@ def anon():
         return next(int(line.split()[1]) << 10 for line in f if line.startswith("RssAnon"))
 
 
-peak, done = [anon()], [False]
-base = peak[0]
-
-
 def sample():
     while not done[0]:
         peak[0] = max(peak[0], anon())
@@ -52,6 +48,9 @@ def net():
         return nn.Sequential(*[nn.Linear(2048, 2048, bias=False) for _ in range(16)])
 
 
+net()  # what PyTorch imports for the first network is not part of the load
+peak, done = [anon()], [False]
+base = peak[0]
 threading.Thread(target=sample, daemon=True).start()
 sd = load_state_dict(Path(path))
 m = net()

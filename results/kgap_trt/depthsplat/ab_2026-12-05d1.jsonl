@@ -1,2 +1,0 @@
-{"side": "before", "ref": "depthsplat-small-re10k", "input": "336x518", "ms": 82.893, "rounds": [83.117, 82.893, 82.864], "first_call_s": 0.656, "load_s": 0.95, "resident_mib": 94, "peak_over_resident_mib": 516.6}
-{"side": "after", "ref": "depthsplat-small-re10k", "input": "336x518", "ms": 70.936, "rounds": [70.936, 70.925, 70.95], "first_call_s": 0.649, "load_s": 0.74, "resident_mib": 94, "peak_over_resident_mib": 516.4}

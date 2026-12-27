@@ -1,9 +1,9 @@
 [project]
 name = "fastforks-core"
-version = "0.5.0"
+version = "0.5.1"
 description = "Fast, typed inference for published vision models: portable PyTorch and custom-kernel backends."
 readme = "README.md"
-license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + shared/cnn_kernels (MIT) and the CUTLASS-linked kernels (BSD-3-Clause); tests/test_policy.py checks
+license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + e.g. shared/cnn_kernels (MIT), shared/aliked (BSD-3-Clause); tests/test_policy.py checks
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/fastforks/shared/*/LICENSE*"]
 authors = [{ name = "Florian Nick", email = "coding@f-kleinicke.de" }]
 requires-python = ">=3.10"
@@ -64,7 +64,7 @@ transformers = ["transformers>=5.19,<6", "scipy>=1.10"]  # scipy: transformers b
 # `matching.sfm.reconstruct` / `fastforks sfm --reconstruct`: COLMAP's mapper (3.12: also GLOMAP's global mapper).
 sfm = ["pycolmap>=3.11"]
 # `ocr.scan_codes` / `ocr.scan(codes=True)`: barcodes and 2D codes (tapirscan: Rust, MIT OR Apache-2.0).
-codes = ["tapirscan>=1.5"]
+codes = ["tapirscan>=2.0.1"]
 # `device="mlx"`: Apple's MLX runs the families that have a port (card `mlx_dtypes`) on Apple-silicon GPUs.
 mlx = ["mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # Every optional library at once (not TensorRT: CUDA-version specific); MLX comes with it on Apple silicon only (the
@@ -100,7 +100,7 @@ docs = [
 cpu = ["torch>=2.8", "torchvision>=0.23"]
 cu130 = ["torch>=2.10", "torchvision>=0.25"]
 # Vision model libraries for the classification / segmentation families and fastforks.patch() tests.
-vision = ["timm==1.0.30", "transformers==5.19.0",
+vision = ["tapirscan>=2.0.1", "timm==1.0.30", "transformers==5.19.0",
   "scipy==1.17.1; python_version >= '3.11'", "scipy==1.15.3; python_version < '3.11'"]
 # Export checks: ONNX export + onnxruntime parity (CPU suite), TensorRT engines (GPU checks, CUDA 13 torch).
 export = ["onnx==1.23.2", "onnxscript==0.7.2", "onnxruntime==1.23.2"]
@@ -123,7 +123,12 @@ packages = ["src/fastforks"]
 # A plain build (`pip install .`) carries every model family, like `pip install -e .`, but no golden files and no
 # kernel sources; its licence metadata names only the core licences (see each model card). tools/build_dists.py builds
 # the release wheels: it extends this exclude so the core one keeps the permissive families, plus dists.toml's.
-exclude = ["src/fastforks/*/models/*/golden.toml", "src/fastforks/kernels/*/*.cu"]
+exclude = [
+  "src/fastforks/*/models/*/golden.toml",
+  "src/fastforks/kernels/*.h",
+  "src/fastforks/kernels/*/*.cu",
+  "src/fastforks/kernels/*/*.h",
+]
 
 [tool.uv]
 default-groups = ["dev", "cu130"]
@@ -208,7 +213,6 @@ runtime-evaluated-base-classes = []
   "S603",   # subprocess argv built from repo files and fixed tool names, no shell
   "S607",   # `git` from PATH in developer tools
 ]
-"review/run_scripts/*.py" = ["T201", "INP001"]  # maintainers' run scripts: print their report, not a package
 "space/**" = [
   "T201",   # the data script prints
   "INP001", # the Hugging Face Space demo: scripts, not a package
@@ -413,6 +417,7 @@ markers = [
   "gpu: needs a CUDA GPU",
   "mps: needs an Apple GPU (MPS)",
   "mlx: needs an Apple GPU and the mlx extra (device='mlx')",
+  "builds: the kernel binaries of every platform belong to the sources (an own CI job: red until the release builds)",
   "slow: takes > 1 s; skipped without --slow (release suite, the tests of changed code)",
 ]
 

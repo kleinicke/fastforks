@@ -1,5 +1,262 @@
 # Changelog
 
+## 0.5.1 (2026-12-28)
+
+The main change is speed: `kernels` mode takes 21 % less time and 2 % less memory than the numbers published with 0.5.0
+(medians of 623 models, float16, RTX 5060 Ti). There are also 25 new models. Read "Results that change" and "Removed and
+renamed" before you update.
+
+### New models
+
+- `pose`: Google GNM. `gnm-landmarks-s` and `gnm-landmarks-l` find 729 face points with an uncertainty per point,
+  `gnm-head` gives a 3D head mesh with identity, expression, pose and position in metres.
+- `multiview`: Depth Anything 3 with several views, `da3-small-multiview`, `da3-base-multiview`, `da3-large-1.1-multiview`
+  and `da3-giant-1.1-multiview`: depth, confidence, intrinsics and poses of all views. `depthsplat-small-dl3dv`, trained on
+  general scenes.
+- `depth`: `da3-small` and `da3-base` (Apache-2.0). `marigold-normals-v1-1`: mean angle on NYUv2 16.4 instead of 18.5 degrees
+  at one step.
+- `detection`: `dfine-s-obj2coco`, `-m-`, `-l-` and `-x-`, D-FINE trained on Objects365 first: more accurate on COCO at the
+  same speed (published AP of L: 57.3 instead of 54.0).
+- `matting`: `birefnet-matting`, `birefnet-hr-matting` (2048 x 2048) and `birefnet-portrait`, for soft edges (MIT).
+- `classification`: `eva02_base_patch14_448` (89.0 % ImageNet top-1) and `freepik-nsfw-eva02-base`, which finds 75 % of the
+  explicit images of UnsafeBench where `falconsai-nsfw-vit` finds 41 %, at the same precision.
+- `vision_language`: `florence-2-large`, `florence-2-base-ft` and `florence-2-large-ft`.
+- `restoration`: `realesr-animevideov3` for anime video and `realesr-general-wdn-x4v3`. `load("realesr-general-x4v3",
+  denoise=0.5)` keeps more of the image's noise and texture (default 1, as before).
+
+### Results that change
+
+- CLIP, SigLIP 2, BioCLIP and PE-Core resize photos to the square they were trained at (`model.input_size`), as their
+  authors do. Embeddings change: compute stored ones again, or pass `size=(height, width)` to keep the old ones. ImageNet
+  kNN top-1 rises (`siglip2-b16-256` 34.7 -> 41.7 %, `clip-b16-openai` 31.5 -> 34.0 %), 2 to 9 times as fast.
+- `ocr.scan`, `ocr.extract_tables` and the ComfyUI OCR nodes use PP-OCRv6 small: about a quarter of the wrong characters of
+  PP-OCRv5 mobile on our 255 test pages. `ocr="ppocrv5-mobile"` (`reader=` for tables) brings the old reader back.
+- `detect_tiled` uses tiles of the network's input size with 20 % overlap and counts objects on tile borders once: AP on 4K
+  mosaics dfine-n 27.7 -> 38.8, yolox-s 25.4 -> 38.7. AP of small objects falls for 3 of 4 models (faster-rcnn 27.1 -> 19.9);
+  `tile_size=400` brings the old tiles back.
+- MVSplat: `depth` is the depth along the optical axis, not the distance to the camera.
+- UniDepth V2 and UniK3D: `confidence` is higher where the depth is better. It was the predicted error.
+- DepthSplat and ReSplat work at the scene scale they were trained at: depth error on five DTU scans 0.098 -> 0.029
+  (DepthSplat), 0.423 -> 0.030 (`resplat-small-dl3dv`) and 0.140 -> 0.025 (`resplat-base-re10k`).
+- VGGT pads portrait photos to a square, as its authors' loader can: the depth error falls by a third at 3:4 and by half at
+  9:16; a call takes as long as for square photos.
+- FlowFormer runs images larger than its training size in overlapping tiles, as its authors evaluate it. On KITTI pairs
+  resized to 1080p the error falls from 20.6 to 3.9 px (Things) and from 4.1 to 2.5 px (Sintel). `portable` takes 31 %
+  longer at 375x1242 for it, with 29 % less memory.
+- CoTracker3 offline decides visibility as its authors' evaluation does: AJ 65.1 -> 67.9 on ten DAVIS clips. The tracks are
+  unchanged.
+- OMNI-DC places the samples of a depth prompt of another size than the photo at the pixels they belong to (iBims-1, 192x256
+  prompt: AbsRel 0.025 -> 0.005).
+- `video_scene` gives LingBot-Map the whole video in one call: the camera error is 1.4 to 5 times lower on 13 of 17 test
+  pieces and higher on 2, for up to twice the memory (6.3 -> 12.3 GB). `window=24` brings the windows back.
+- FILM, `ema-vfi` and `ema-vfi-small` reach other times than the middle by middle frames of middle frames (+1.5 to +4.1 dB at
+  0.25 and 0.75). A frame at 0.25 takes two runs.
+- RTMW-l / RTMW-x 384: keypoint scores are on the scale of the other pose models (divided by 10).
+- The portable 3D body models (GEM-X, NLF, SAM 3D Body) run in float16 by default on NVIDIA GPUs: 1.2 to 3.6 times as fast
+  with about half the memory. `dtype="float32"` gives the old behaviour.
+- RF-DETR and LW-DETR decode boxes and joints in float32: no more steps of a pixel in large images, visible as jitter.
+- Cellpose-SAM no longer drops cells that touch another cell by mistake (as upstream v4.3).
+- BiRefNet's mask is resized back with antialiasing, as in the authors' code.
+- LoopMap in `kernels` mode samples its global attention in scenes of more than about 80 views, as its authors' newer code
+  does: 185 views take 26 instead of 78 s with equally accurate poses. Repeated runs differ slightly.
+- Florence-2, SAM and other models round differently in `kernels` mode, so a few texts, boxes and mask pixels change. They are
+  as close to float32 as before.
+- A `.png` of a relative depth map uses the full 16-bit range. It was nearly black or clipped.
+- The documentation said that `gravity` of calibration results points down; it points up, `(0, -1, 0)` for a level camera.
+- The published accuracy of HRNet in float16 was up to 1 AP too high. Measured again, it equals the original's within 0.1.
+
+### New features
+
+- `fastforks.patch` speeds up networks of any architecture with the CUDA kernels: torchvision, timm, Hugging Face or your own.
+  - Repeated input shapes run from a CUDA graph: 1.8 to 7 times as fast for one 224x224 image, with 30 to 112 MiB more memory
+    (`release_graphs()` frees the graphs).
+  - The outputs are compared with float32 on test images first; a network that fails runs portable or in float32 with a
+    warning.
+  - Kernels have no backward: `mode="portable"` keeps gradients.
+  - Patched models run inside `torch.autocast`, on any GPU, and can be copied with `copy.deepcopy`.
+- Videos:
+  - `flow`: `model.video(frames)` reads and encodes each frame once: SEA-RAFT 19 to 23 % faster at 1080p, RAFT 13 to 14 %.
+    MEMFOF also uses the frame before each pair (error on DAVIS 1.96 -> 1.71 px).
+  - `interpolation`: `model.video(frames, timesteps=(0.5,))`: RIFE on 1080p PNG frames 53 -> 11.5 ms per pair.
+  - `restoration`: SeedVR2 restores videos with `model.video(frames)`. 1280 x 720 output fits on 16 GB; use `tile=384` for
+    1920 x 1080.
+  - `promptable_segmentation`: `iter_video` and `iter_concept_video` give the masks frame by frame, also from a camera, with
+    constant memory. EdgeTAM tracks objects in videos.
+  - `tracking`: `iter_video` of TAPNext and Track-On takes a camera and returns the points of each frame at once.
+  - Every function that takes a video also takes a folder of images. Trackers read the next frames while the GPU works.
+- `generate_masks(image)` finds the objects of an image without a prompt, for SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2.1,
+  EdgeTAM and SAM 3.
+- SAM 3 and SAM 3.1 take clicks (`input_points`, `input_labels`) and `input_masks` on images. SAM 3 and CLIPSeg take several
+  texts at once, `text=["car", "person"]`. Results of a text prompt have `pred_masks`, the mask logits.
+- `restoration.restore_faces(photo)` restores every face of a photo with GFPGAN or CodeFormer. `pose.align_faces` cuts out the
+  aligned faces that LVFace needs.
+- MediaPipe: face landmarks with depth and 52 expression scores (`blendshapes=True`); hands with 3D keypoints in metres and the
+  probability that it is a right hand.
+- `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.
+  `result.gaussians.render(...)` draws a splatting scene from any camera.
+- Cut-outs have no rim of the old background: `result.save("cutout.png", image="photo.jpg")` and `result.foreground(image)`.
+- `multiview`:
+  - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` with 26 and 36 % less memory.
+  - VGGT, VGGT-Omega, Pi3, Pi3X, LoopMap and MapAnything take photos of different sizes in one scene.
+  - `mvs_views` chooses source views and depth ranges from a COLMAP model or our SfM result for MVSAnywhere and PatchmatchNet.
+  - Pi3 returns `intrinsics`, so `save_scene` works for it.
+- `stereo`: option `max_disp` (up to 416 pixels) for Fast-FoundationStereo, C-FoundationStereo, MonSter, RT-MonSter++ and
+  MoCha-Stereo, for close objects: bad-2 of `fast-foundationstereo` on Middlebury half size 4.8 -> 2.2 %, at 1.5 times the time
+  and twice the memory.
+- `interpolation`: option `flow_scale` (1.0, 0.5, 0.25) of RIFE, EMA-VFI and GIMM-VFI for 2K and 4K frames.
+- GeoCalib says how sure it is: `roll_uncertainty`, `pitch_uncertainty` and `vfov_uncertainty` in `result.extras`.
+- `classification.load(name, weights=...)` takes fine-tuned weights with any number of classes. Grounding DINO accepts any
+  number of class names.
+- `tracking.load("alltracker", height=768, width=1024)`: the frame size is a load option.
+- `volume`: nnInteractive sessions can start from a mask, `session(volume, mask=...)`. `volume.statistics` marks labels that
+  the scan cuts off (`cut`). nnU-Net models trained on fold `all` load.
+- `export_onnx` and `export_tensorrt`: `batch=(1, 16)` exports a range of batch sizes (classification, features, detection).
+  Pose models export at their own input size. `export_tensorrt` warns when an engine's values differ from PyTorch's.
+- `restoration.load(path)` reads more ESRGAN files: BSRGAN, RealSR, SPAN without `norm`, and 1x, 2x and 8x files in the oldest
+  layout.
+- `fastforks doctor MODEL` runs a model once and says what is wrong or slow on this machine, and `fastforks doctor` lists models
+  whose kernels cannot load, with the reason and the fix. `fastforks env` lists every `FASTFORKS_*` variable that is set.
+- A batch that does not fit the GPU is split and runs in parts instead of ending with an out-of-memory error.
+- Downloads continue where they stopped, try again after a network error, and run once for several processes. `HF_ENDPOINT` (an
+  `https://` mirror) works for all Hugging Face files.
+- New warnings, once per process: the GPU cannot be used by the installed PyTorch, the model returned NaN, a PIL image has a
+  rotation that is not applied, a uint16 image holds only 10 or 12 bits, the GPU memory is full on Windows, and `mlx` is missing
+  on a Mac.
+
+### Speed and memory
+
+Time and peak memory in `kernels` mode on an RTX 5060 Ti, against the numbers published with 0.5.0. All are in the
+[benchmarks](docs/benchmarks.md).
+
+| Task | Median time | Examples |
+|---|---|---|
+| stereo | -18 % | PSMNet and GwcNet -40 to -45 %, Fast-FoundationStereo 135 -> 100 ms, CREStereo 229 -> 204 ms |
+| flow | -34 % | SEA-RAFT S 12.4 -> 8.4 ms, MemFlow 90 -> 43 ms, GMFlow with refinement 116 -> 45 ms |
+| matching | -41 % | RoMa v2 327 -> 168 ms, DeDoDe v2 B 189 -> 79 ms, XFeat with LighterGlue 19.8 -> 13.4 ms and 445 -> 153 MB |
+| tracking | -43 % | Track-On2 633 -> 200 ms, TAPIR 88 -> 49 ms, AllTracker 191 -> 115 ms |
+| detection, OCR | -23 %, -18 % | RF-DETR M 3.5 -> 2.4 ms, PP-OCRv5 mobile 34 -> 25 ms |
+| segmentation | -20 % | Mask2Former 50 -> 34 ms, OneFormer 70 -> 41 ms and 1687 -> 798 MB |
+| promptable segmentation | -14 % | EdgeTAM 7.2 -> 3.3 ms, MobileSAM 7.1 -> 4.1 ms, EfficientViT-SAM L1 5.2 -> 3.3 ms |
+| depth, calibration | -8 %, -60 % | MiDaS BEiT-L 50 -> 27 ms, ZoeDepth 70 -> 32 ms, OMNI-DC 246 -> 156 ms, GeoCalib 29 -> 9 ms |
+| multiview | -17 % | ReSplat small 303 -> 184 ms, MVSplat 89 -> 55 ms and 1169 -> 692 MB, VGGT 541 -> 452 ms |
+| restoration, matting | -30 %, -28 % | DAT x4 867 -> 443 ms, NAFNet 28 -> 16 ms, DRCT-L 1591 -> 758 MB, MatAnyone 459 -> 240 ms |
+| interpolation | -12 % | RIFE 4.26 at 1080p 18.3 -> 6.2 ms |
+| classification, features | -26 %, -9 % | 12-megapixel photo: `resnet18` 0.97 -> 0.49 ms, `clip-b16-openai` 7.4 -> 1.75 ms |
+| pose | -25 % | HRNet-W48 13.2 -> 9.9 ms, NLF 13.6 -> 10.3 ms |
+| volume, vision-language | -27 %, -58 % | TotalSegmentator 3 mm 27.7 -> 18.6 ms per window and 900 -> 528 MB, Florence-2 Base 58 -> 25 ms |
+
+- Slower: DINOv3 ViT-H+ and ViT-L 224x224 (7 and 2 %, for more exact sums), CoAtNet 2 at 384x384 (4 %) and Sapiens2 pose 1B (2 %).
+- More memory: EdgeTAM 40 MB, NMRF, Fast-ACVNet and AANet 40 MB at 375x1242, SAM 3.1 156 MB, some small classifiers 30 MB.
+- On Linux, CUDA graphs work for any input size, layout and weights. Each model times itself while it runs and keeps a graph only
+  where it saves time (see [repeated sizes](docs/usage.md#video-and-repeated-sizes)). `FASTFORKS_CUDA_GRAPHS=0` turns them off.
+- Videos in `kernels` mode: sam2.1-hiera-tiny 16.0 instead of 21.1 ms a frame (8 objects 69 instead of 114), SAM 3 with 4
+  objects 125 instead of 151 ms, MatAnyone 27 to 39 % less time.
+- Prompts: 200 boxes on one image need 1.0 to 1.7 GB instead of 3.7 to 6.9 GB. SAM 3 takes a known text in 13.4 instead of
+  15.4 ms, a new one in 21.5 instead of 15.3 ms; with `stream=True` one image needs 630 instead of 1155 MB.
+- `match_pairs` with LoFTR and RoMa v1 keeps the features of each image: 18 to 36 % less time per pair.
+- Groups of people: SAM 3D Body, GEM-X and NLF run the people of several images in one network call (NLF 48 -> 24 ms for 8
+  images). MediaPipe is 3 times as fast on pictures with six or more faces.
+- OCR pages with many short lines are read 1.3 to 2 times as fast. PARSeq reads lists of word crops in batches, up to 4 times as
+  fast.
+- Medical volumes: nnU-Net and TotalSegmentator need up to 45 % less GPU memory on large CTs. Cellpose-SAM needs 1.5 instead of
+  7 GB for an image with 1500 cells.
+- SeedVR2 7B 512x512 in `kernels` mode 1810 -> 1404 ms and 3.2 -> 2.2 GB, 3B 1351 -> 941 ms. Marigold V2 3.70 -> 2.68 s.
+- Large frames: MEMFOF and portable NeuFlow v2 no longer run out of memory at 2160 x 3840, GIMM-VFI not either. The point trackers
+  need 0.4 to 0.8 GB for 24 such frames instead of 3.1 GB.
+- `portable` mode is unchanged for most models; classifiers replay CUDA graphs or run fused convolutions: ConvNeXt-T
+  3.5 -> 1.2 ms.
+- CPU: convolutional models are about 15 % faster on x86 (median of 20, Ryzen 5800X). GeoCalib shrinks a 1080p photo in 54
+  instead of 219 ms.
+- Loading: Marigold needs 1.36 GB less to download, Lotus and StableNormal 0.68 GB. `portable` loading needs about half the GPU
+  memory for large ViTs. RF-DETR loads in 0.3 to 0.6 instead of 2.5 s. Weights that are not in the file cache are read 4 times as
+  fast on our SSD.
+- Files: a 1080p PNG is written in 190 instead of 450 ms (16-bit: 120 instead of 810 ms).
+- Anomaly detection: `fit(images, coreset=...)` on 200 images takes minutes instead of about 20.
+- `del model` frees the GPU memory at once for every family.
+- `mode="auto"` uses the kernels for every model that has them; 15 models stayed on `portable` before.
+
+### Kernels and platforms
+
+- Datacentre cards, time against the kernels of 0.5.0: A100 -13 % (87 models), H100 -23 % (72), B200 -37 % (21).
+- CUDA kernels for Turing cards (RTX 20 series, T4): on a T4 1.5 times as fast as `portable` in the median of 34 models. RTX 20
+  itself is not tested. GTX 16 cards stay on `portable`.
+- On Linux, NVIDIA drivers from 525 on work for all model families (CUDA 12.x). Not yet tested on drivers older than a build's
+  toolkit. Windows needs driver 580 or newer.
+- Linux with glibc 2.28 or newer (RHEL 8, Ubuntu 20.04, Debian 11; it was 2.34).
+- Apple MLX: Depth Anything 3 with several views, GNM Landmarks and GNM Head run through MLX in 32 and 16 bit, without
+  PyTorch. PP-OCRv6 works with `device="mlx"`; in 0.5.0 it failed at its first load.
+- Jetson and other Arm Linux machines: `pip install fastforks` stays on 0.5.0, whose kernels are built for them. 0.5.1 has none;
+  installed from source it runs in `portable` there.
+
+### Removed and renamed
+
+- `model.tune_cuda_graphs`, `model.tune_cuda_graphs_for` and the option `fp32_accumulate` are no longer needed. They still work
+  with a warning and are removed after 2027-01-20.
+- The 0.1.1 names that warned until 2026-12-15 are gone:
+  - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
+    `class_names=`.
+  - `model.export_size()` is `model.size_range().export_size`.
+  - `stereo.PairResult`, `stereo.StereoPairResult` and the constructor `StereoResult(disparity, ...)`: use the
+    `StereoResult` a call returns. `stereo.write_disparity(path, d)` is `result.save(path)`,
+    `stereo.pipeline.PairViews` is `stereo.calibrated.PairViews`.
+  - `threshold=` of SAM 3 is `score_threshold=`, `zyx=` of `VolumeSession.add_point` is `point=`, the ReSplat
+    option `refine` is `iters`.
+  - `ModelCard`, `Backend`, `ImageLike`, `SizeRange` and `TensorRTEngine` are only in `fastforks`, not in the task
+    packages. `ModelCard.option_renamed` is gone.
+- `ocr.scan_codes` and the ComfyUI node Scan codes need tapirscan 2.0.1, which reads more small, blurred and light-on-dark
+  codes. Its group `all` now has 40 formats: write `extended` for the old 18. `common1D` is
+  `["retail", "Code128", "Code39", "ITF"]` and the effort `very-high` is `high`; choose again in saved workflows.
+- Embeddings of SAM 3 saved with an older version must be computed again before they take clicks.
+- RF-DETR no longer needs transformers or torchvision.
+
+### ComfyUI pack
+
+- It installs `fastforks-core` with the libraries it needs instead of `fastforks`, so no CPU `onnxruntime` any more. That
+  package can replace the `onnxruntime-gpu` of other node packs; see [how to repair it](docs/comfyui.md#install).
+- It no longer upgrades transformers. The models that need version 5.19 or newer say so in the node, with the pip command.
+- Detect objects, Track objects and Track and segment objects start with `dfine-l-coco`, which needs no transformers. Saved
+  workflows keep their model. To find objects by any text, pick Grounding DINO or OWLv2.
+- Pose and Track poses draw the OpenPose picture that pose ControlNets need. `style` switches to `skeleton` or `overlay`.
+- New node Head / body mesh, which also writes `.glb`, `.ply`, `.obj` or `.stl`.
+- The depth nodes have an output `raw` with the model's own values as 32-bit floats, to save as EXR.
+- Interpolate repeats the last frame at a scene cut instead of mixing the two scenes.
+- A node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw the loaded
+  diffusion model out. Video depth takes clips three times as long.
+
+### Fixed
+
+- Windows: loading a model no longer hangs when the cache folder is not writable (0.5.0 did).
+- `kernels` mode: MonSter++ (mean error 0.13 -> 0.003 px against float32), overflow of large sums, a NaN input that gave a
+  clean-looking result, DISK on images without features, LoFTR on pairs without matches, empty inputs and LoopMap's
+  `ValueError: expected finite poses`.
+- NMRF and BridgeDepth (`kernels`) and C-FoundationStereo (`portable`) read memory that was already freed, so results could be wrong
+  or NaN when the image size changed between calls.
+- `portable` mode: ViTMatte on images at most 224 px high and wider than that.
+- PyTorch 2.16: checkpoints saved before PyTorch 1.6 did not load (`WeightsError`), among them U²-Net, RetinaFace, GFPGAN, VGG
+  and AANet.
+- PyTorch defaults that the calling program changed (default dtype or device, `cudnn.benchmark`) no longer change results or
+  break a load. A hang after an error inside a model with streamed weights.
+- An image in page-locked memory that is overwritten right after the call (a camera's ring buffer) could give the model the next
+  frame. `run_many` with a generator that reuses one array paired the wrong images.
+- Cameras given as an expanded CPU tensor (`K.expand(8, 3, 3)`) raised a RuntimeError on CUDA. Float64 `cam_to_world` far from the
+  origin (UTM coordinates) keeps its precision in the splatting models.
+- When the GPU memory was nearly full, a model gave up on its CUDA graph for good. RANSAC stayed on the slow path after one
+  failed download of its kernels.
+- DICOM: a series with a missing slice, an unreadable file or a localizer among the slices raises `InputError` instead of
+  returning a wrong volume. A tilted gantry gives right coordinates (they were up to centimetres off).
+- Errors instead of useless results: NaN voxels in nnInteractive and nnFoundation, nnInteractive boxes through several slices, an
+  empty depth prompt for OMNI-DC and Any2Full.
+- `result.matches()`, `result.verify()`, `zero_shot` and `Instances.cpu()` with NumPy outputs, `verify` with negative match
+  scores, ReSplat on invalid points, S2M2 at some resolutions, `retrieval.pairs` with fewer than 21 images, LaMa with bool masks.
+- Odometry, stitching, mosaics, change detection, volume statistics and board calibration on Apple MPS (float64 does not exist
+  there).
+- `.glb` meshes have the right colours in viewers. `result.save` creates a missing folder. On Windows, a cache made in an elevated
+  prompt could not be read by a normal one.
+- Memory: MatAnyone locked 15 GB for a minute of 1080p video, `pooler_output` embeddings kept all image tokens on the GPU, SAM 2
+  and EdgeTAM used memory on the first GPU also when loaded elsewhere.
+- 0.4.1 showed `moge-2-vits-normal`, `moge-2-vitb-normal`, `moge-2-vitl-normal` and `moge-3-vitl` without the non-commercial label.
+  Their weights are CC-BY-NC-SA-4.0; the label is there since 0.5.0.
+
 ## 0.5.0 (2026-12-21)
 
 - Added 13 model variants. See the [usage guide](docs/usage.md) for examples and installation options.

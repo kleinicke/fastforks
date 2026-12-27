@@ -520,7 +520,7 @@ def _git(*a: str) -> str:
 
 
 # The version the models and results not in any release yet will ship in.
-UNRELEASED = "0.5.0"
+UNRELEASED = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 @functools.cache

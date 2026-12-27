@@ -16,4 +16,5 @@ class Params:
     filters: int  # feature width of the finest level
     flow_convs: tuple[int, ...]  # 3 x 3 convs of the flow predictors, finest first
     flow_filters: tuple[int, ...]  # their widths
+    middle_only: bool  # other times by middle frames of middle frames (`InterpolationModel`)
     cuda_graphs: bool  # kernels: replay the network from a CUDA graph

@@ -21,14 +21,14 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
-from fastforks._core.upload import device_tensor
+from fastforks._core.upload import device_tensor, to_device
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
 
 _TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for graph replay (then the context)
-_MAX_CACHED_CHARACTERS = 16_384  # fixed: bound the prompt strings retained per text cache entry
+_MAX_CACHED_VALUES = 1 << 25  # fixed: largest text matrix kept for the next call (128 MB: 65 536 labels x 512)
 
 
 def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformers output holding the pooled features
@@ -66,9 +66,15 @@ class Portable(Texts, Runner):
             net = build(ctx)
         else:
             net = pretrained(ctx, config=0, weights=1)
-        self.net: Any = net.to(ctx.device, ctx.torch_dtype)
         self._tokenizer()
+        self.net: Any = net
+        if self.sigmoid:  # half of the weights: 256 000 words, of which a batch of texts reads a few hundred
+            words = self.net.text_model.embeddings.token_embedding
+            self.words = words.weight.detach().to(ctx.torch_dtype)  # stays in host memory
+            words.weight = None
+        self.net.to(ctx.device, ctx.torch_dtype)
         self._text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=4)
+        self._long_text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=1)  # over TEXT_BATCH texts
         self.scale = float(self.net.logit_scale.exp())
         self.bias = float(self.net.logit_bias) if self.sigmoid else 0.0
 
@@ -103,24 +109,36 @@ class Portable(Texts, Runner):
         """
         return device_tensor(self.rows(texts), device=self.ctx.device)
 
-    def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
-        return F.normalize(_tensor(self.net.get_text_features(input_ids=ids)).float(), dim=-1)
+    def _text_inputs(self, texts: list[str]) -> torch.Tensor:
+        """The text tower's input: `tokens` for CLIP, their embeddings `[N, L, C]` for SigLIP 2."""
+        if not self.sigmoid:
+            return self.tokens(texts)
+        ids, index = np.unique(self.rows(texts), return_inverse=True)
+        words = to_device(self.words[torch.from_numpy(ids)], self.ctx.device)
+        return F.embedding(device_tensor(index.reshape(len(texts), -1), device=self.ctx.device), words)
+
+    def _text_features(self, x: torch.Tensor) -> torch.Tensor:
+        """Unit embeddings of a batch of `_text_inputs`."""
+        if self.sigmoid:  # transformers' `SiglipTextModel.forward` after the token table
+            net = self.net.text_model
+            h = net.encoder(inputs_embeds=net.embeddings(inputs_embeds=x)).last_hidden_state
+            out = net.head(net.final_layer_norm(h)[:, -1])
+        else:
+            out = _tensor(self.net.get_text_features(input_ids=x))
+        return F.normalize(out.float(), dim=-1)
 
     @host  # tokenizer and a loop over text batches; the network call `_text_features` is compiled
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
-        batches = []
-        for i in range(0, len(texts), TEXT_BATCH):
-            group = tuple(texts[i : i + TEXT_BATCH])
-            # Bound retained key storage as well as the number and size of the embeddings.
-            if sum(map(len, group)) <= _MAX_CACHED_CHARACTERS:
-                batches.append(self._text_cache.get(group, self._encode_group))
-            else:
-                batches.append(self._encode_group(group))
-        return torch.cat(batches)  # callers may mutate the result; the cached embeddings stay private
+        key = tuple(texts)
+        if len(key) * self.ctx.params.dim > _MAX_CACHED_VALUES:
+            return self._encode_texts(key)
+        cache = self._text_cache if len(key) <= TEXT_BATCH else self._long_text_cache
+        return cache.get(key, self._encode_texts).clone()  # callers may mutate the result
 
-    def _encode_group(self, texts: tuple[str, ...]) -> torch.Tensor:
-        return self._text_features(self.tokens(list(texts)))
+    def _encode_texts(self, texts: tuple[str, ...]) -> torch.Tensor:
+        groups = (list(texts[i : i + TEXT_BATCH]) for i in range(0, len(texts), TEXT_BATCH))
+        return torch.cat([self._text_features(self._text_inputs(group)) for group in groups])
 
     def module(self) -> torch.nn.Module:
         """The image tower with its pre-processing: `[B, 3, H, W]` in `[0, 1]` -> descriptors `[B, dim]`."""
@@ -128,7 +146,6 @@ class Portable(Texts, Runner):
 
 
 _QUICK_GELU = 1.702  # fixed: CLIP's quick_gelu, y * sigmoid(1.702 y) = silu(1.702 y) / 1.702
-_ACT = {"quick_gelu": 3, "gelu": 5, "gelu_pytorch_tanh": 6}  # fixed: the fused epilogue's codes (SiLU, GELU, tanh GELU)
 
 
 def _w4(w: torch.Tensor) -> torch.Tensor:
@@ -155,23 +172,25 @@ class Kernels(Portable):
     """fp16: the image tower's encoder layers with fused GEMM epilogues (`fvm_conv`), replayed from a CUDA graph.
 
     Each vision encoder layer runs one qkv GEMM, SDPA, and `_optimize.conv_ops.lin` GEMMs with bias / activation
-    (CLIP's QuickGELU via rescaled SiLU, BioCLIP's GELU, SigLIP's tanh GELU) / residual epilogues, all
-    accumulating in fp16; the embeddings, the pooling and the projection are transformers' modules. The image tower
+    (CLIP's QuickGELU via rescaled SiLU, BioCLIP's GELU, SigLIP's tanh GELU) / residual epilogues;
+    the embeddings, the pooling and the projection are transformers' modules. The image tower
     after the resize runs from one CUDA graph per batch size (captured on its second call). The text tower is the
     portable one.
     """
 
     def __init__(self, ctx: Context) -> None:
         """The portable network with the fused filters attached to the vision layers; the graph cache."""
+        from fastforks._optimize.conv_ops import GELU, GELU_TANH, SILU  # noqa: PLC0415 - kernels mode only
+
         super().__init__(ctx)
         vcfg = self.net.config.vision_config
-        act = _ACT[vcfg.hidden_act]
+        act = {"quick_gelu": SILU, "gelu": GELU, "gelu_pytorch_tanh": GELU_TANH}[vcfg.hidden_act]
         for lay in self.net.vision_model.encoder.layers:
             a, m = lay.self_attn, lay.mlp
             with torch.no_grad():
                 wqkv = torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight])
                 bqkv = torch.cat([a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]).half()
-                f = _QUICK_GELU if act == _ACT["quick_gelu"] else 1.0
+                f = _QUICK_GELU if act == SILU else 1.0
                 bufs = {"ff_qkv": _w4(wqkv), "ff_bqkv": bqkv, "ff_o": _w4(a.out_proj.weight)}
                 bufs |= {"ff_1": _w4(m.fc1.weight.float() * f), "ff_b1": (m.fc1.bias.float() * f).half()}
                 bufs["ff_2"] = _w4(m.fc2.weight.float() / f)
@@ -187,32 +206,27 @@ class Kernels(Portable):
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised fp16 network input -> unit descriptors `[B, dim]` float32."""
-        with fp16_accumulate():
-            return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
+        return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         x = self.pixels(image).to(self.ctx.torch_dtype)
         out = self.graphs.run((x.device, x.shape[0]), x) if x.is_cuda else None
         return self._descriptor(x) if out is None else out
 
-    def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
-        """The text tower from one CUDA graph per batch size (eager when none is admitted).
+    def _text_features(self, x: torch.Tensor) -> torch.Tensor:
+        """The text tower from one CUDA graph per batch size (eager without one).
 
         The texts are padded to the next of `_TEXT_LENGTHS` (the context at most); the tower is causal, so the end-token
         embedding of each text is the same.
         """
-        n, length = ids.shape
-        if not ids.is_cuda or length > self.ctx.params.context:
-            return super()._text_features(ids)
+        n, length = x.shape[:2]
+        if not x.is_cuda or length > self.ctx.params.context:
+            return super()._text_features(x)
         width = next(w for w in (*_TEXT_LENGTHS, self.ctx.params.context) if w >= length)
-        ids = F.pad(ids, (0, width - length))  # eager and replay run the same shapes (the same bits)
-        out = self.text_graphs.run((ids.device, n, width), ids) if graph_replay_allowed() else None
-        return super()._text_features(ids) if out is None else out
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self.graphs.release()
-        self.text_graphs.release()
+        if width > length:  # token ids: SigLIP 2's texts have the context's length
+            x = F.pad(x, (0, width - length))  # eager and replay run the same shapes (the same bits)
+        out = self.text_graphs.run((x.device, n, width), x) if graph_replay_allowed() else None
+        return super()._text_features(x) if out is None else out
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the kernels are not PyTorch operations.

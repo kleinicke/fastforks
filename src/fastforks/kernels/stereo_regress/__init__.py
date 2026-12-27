@@ -12,14 +12,14 @@ from pathlib import Path
 import torch
 
 from fastforks._core.errors import KernelUnavailableError
-from fastforks._core.kernels import cubin_library, linear
+from fastforks._core.kernels import cubin_library, linear, shared_memory
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in regress.cu)
 SIGNATURES = dict.fromkeys(("upsample_soft_argmax_half", "upsample_soft_argmax_float"), "pppiiiiiilllllllllfff")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 _THREADS = 128  # fixed: pixels per block
-_SMEM = 96 * 1024  # fixed: shared-memory cap per block (sm_80+: >= 99 KB opt-in)
+_SMEM = 96 * 1024  # fixed: shared-memory cap per block
 
 
 def upsample_soft_argmax(
@@ -31,8 +31,11 @@ def upsample_soft_argmax(
     The sizes must be integer multiples of the volume's. None if the library is unavailable or `d` does not fit.
     """
     b, _, d, h, w = cost.shape
-    threads = _THREADS if d * _THREADS * 4 <= _SMEM else _THREADS // 2
-    if cost.dtype not in (torch.float16, torch.float32) or d * threads * 4 > _SMEM:
+    if not cost.is_cuda or cost.dtype not in (torch.float16, torch.float32):
+        return None
+    limit = min(_SMEM, shared_memory(cost.device))
+    threads = _THREADS if d * _THREADS * 4 <= limit else _THREADS // 2
+    if d * threads * 4 > limit:
         return None
     try:
         lib = load(cost.device)

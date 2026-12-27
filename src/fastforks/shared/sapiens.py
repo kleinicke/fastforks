@@ -11,7 +11,7 @@ from fastforks.shared.cuda_graphs import TunableImageStage
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from fastforks.kernels.fastbb import Flash64
+    from fastforks.kernels.flash_hacc import Flash64
 
 
 class SapiensStage(TunableImageStage[torch.Tensor]):

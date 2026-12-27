@@ -2,4 +2,6 @@
 
 `models/` (aggregator, `VGGTOmega`, heads, layers) and `utils/{pose_enc,rotation}.py`; changes: absolute `vggt_omega.`
 imports made relative.
+
+Definitions of upstream that nothing here uses are left out.
 """

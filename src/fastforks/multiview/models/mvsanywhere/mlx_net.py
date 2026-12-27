@@ -65,6 +65,7 @@ IMG_LAYERS = (1, 3, 5, 6, 9, 12)  # 1-based image-encoder blocks (upstream 0-bas
 CV_LAYERS = (2, 5, 8, 11)  # 0-based cost-volume ViT blocks whose input takes a fuser and whose output is a decoder map
 PLANES = 64  # upstream matching_num_depth_bins
 MATCH = 4  # matching features at 1/4 of the network size
+SAME_PLACE = 0.01  # a source this close to the reference, of the largest distance, does not set the depth range
 MULTIPLE = 16  # the network size is a multiple of the ViT stride (16 after the 14/16 resize)
 PATCH = 14
 VIT_DEPTH, VIT_HEADS, VIT_EPS = 12, 12, 1e-6
@@ -261,7 +262,9 @@ def geometry(k: np.ndarray, c2w: np.ndarray, h: int, w: int) -> Geometry:
         cray=cray,
         pose=np.stack([_unit_max(fp), r, _unit_max(tm)], 1).astype(f32),
         cams=cur_t_src[:, :3, 3],
-        rng=np.array([dist.min() * fx_over_w, dist.max() * fx_over_w / f32(0.01)], f32),
+        rng=np.array(
+            [dist[dist >= f32(SAME_PLACE) * dist.max()].min() * fx_over_w, dist.max() * fx_over_w / f32(0.01)], f32
+        ),
     )
 
 

@@ -1,6 +1,0 @@
-{"side": "before", "ref": "pidinet", "input": "1080x1920", "ms": 12.267, "rounds": [12.267, 12.268, 12.266], "first_call_s": 0.561, "load_s": 0.22, "resident_mib": 25, "peak_over_resident_mib": 313.5}
-{"side": "after", "ref": "pidinet", "input": "1080x1920", "ms": 8.759, "rounds": [8.752, 8.759, 8.764], "first_call_s": 0.199, "load_s": 0.17, "resident_mib": 27, "peak_over_resident_mib": 239.8}
-{"side": "before", "ref": "pidinet", "input": "1024x1024", "ms": 6.395, "rounds": [6.395, 6.402, 6.391], "first_call_s": 0.558, "load_s": 0.17, "resident_mib": 13, "peak_over_resident_mib": 178.1}
-{"side": "after", "ref": "pidinet", "input": "1024x1024", "ms": 4.855, "rounds": [4.85, 4.855, 4.857], "first_call_s": 0.197, "load_s": 0.17, "resident_mib": 15, "peak_over_resident_mib": 137.0}
-{"side": "before", "ref": "pidinet", "input": "480x640", "ms": 9.345, "rounds": [9.345, 9.348, 9.345], "first_call_s": 0.565, "load_s": 0.17, "resident_mib": 5, "peak_over_resident_mib": 240.4}
-{"side": "after", "ref": "pidinet", "input": "480x640", "ms": 6.947, "rounds": [6.941, 6.947, 6.951], "first_call_s": 0.198, "load_s": 0.17, "resident_mib": 6, "peak_over_resident_mib": 183.4}

@@ -13,7 +13,10 @@ image. `install(aliked)` keeps the four levels as they are and:
   and the samples' bilinear interpolation (zero padding) of those pixels as upstream's `grid_sample`.
 
 `detection_maps` returns `(*levels, score_map, nms_scores)`; `forward` reads it. `graph_maps(aliked)` replays the
-feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers.
+feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers. `fuse_stem(aliked)`
+runs block1, its pool, the first level, the score head and its NMS in `aliked_stem` kernels; `fuse_describe(aliked)`
+reads the patches and samples in `aliked_sddh` kernels; `fuse_deform(aliked)` runs the deformable convolutions of
+block3 and block4 in `deform_conv` kernels.
 """
 
 from __future__ import annotations
@@ -27,6 +30,9 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import aliked_sddh, aliked_stem
+from fastforks.kernels import deform_conv as deform_kernels
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.aliked import InputPadder, simple_nms
@@ -34,10 +40,11 @@ from .net.aliked import InputPadder, simple_nms
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .net.aliked import ALIKED, DKD, SDDH
+    from .net.aliked import ALIKED, DKD, SDDH, DeformableConv2d, ResBlock
 
 _EPS = 1e-12  # fixed: F.normalize's default eps (upstream's call)
 _DIV_BY = 32  # fixed: extract_dense_map's padding
+_K3, _ONE = (3, 3), (1, 1)  # fuse_deform: ResBlock's deformable convolutions (stride, padding, dilation 1)
 
 
 def install(aliked: ALIKED) -> None:
@@ -50,6 +57,138 @@ def install(aliked: ALIKED) -> None:
     override(aliked, forward)
 
 
+def fuse_stem(aliked: ALIKED) -> None:
+    """Run ALIKED's full-resolution stem and score head as `aliked_stem` kernels.
+
+    After `install`, before `graph_maps`. block1, its pool, the first level and the score head run as two kernels
+    instead of cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. Its NMS runs as
+    one more kernel (`aliked_stem.nms`, the same bits). Covers the float32 ALIKED without descriptors (FlexGlue: float32
+    FMA kernels; `detection_maps` returns the three coarse levels only) and the float16 one with descriptors
+    (LightGlue: block1 and the first level on tensor cores in autocast's precision, the first level and the pool in
+    float16 channels last, as autocast's; block2, the second level and block3's pool as one more such kernel).
+    """
+    if aliked.fp16 != aliked.describe:
+        msg = "aliked_stem covers the float32 ALIKED without descriptors and the float16 one with them"
+        raise NotImplementedError(msg)
+    vars(aliked)["stem_params"] = aliked_stem.pack(aliked)
+    projections = [aliked.conv1, aliked.conv2, aliked.conv3, aliked.conv4]
+    weight = cast("torch.nn.Conv2d", aliked.score_head[0]).weight.detach()
+    coarse = weight.split([p.out_channels for p in projections], dim=1)[1:]
+    # the coarse levels' score-head slices as `_term` reads them: [C, 8] float16 for LightGlue's GEMMs
+    vars(aliked)["term_weights"] = tuple(w.flatten(1).t().half() if aliked.describe else w for w in coarse)
+    if aliked.describe:
+        vars(aliked)["block2_params"] = aliked_stem.pack_block2(aliked)
+    override(aliked, _fused_detection_maps, "detection_maps")
+
+
+def _term(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    """A coarse level's score-head term: float32 `[B, 8, h, w]` (`aliked_stem.score` reads either layout).
+
+    LightGlue's float16 channels-last level is one GEMM in its own layout, with float16 weights and float32
+    accumulation: about a fifth of the time of the float32 convolution it replaces (a float copy, cuDNN's layout
+    conversion and the convolution), at the precision cuDNN gave the largest level (TF32). FlexGlue's float32 level
+    stays a convolution.
+    """
+    if x.dtype != torch.float16:
+        return F.conv2d(x, weight)
+    b, c, h, w = x.shape
+    y = torch.mm(x.permute(0, 2, 3, 1).reshape(-1, c), weight, out_dtype=torch.float32)
+    return y.view(b, h, w, -1).permute(0, 3, 1, 2)
+
+
+def fuse_describe(aliked: ALIKED) -> None:
+    """Read SDDH's patches and samples of the normalized map from the levels in `aliked_sddh` kernels (LightGlue).
+
+    After `install`. The pixel gathers, coarse-level `grid_sample`s, concatenations and norms of `describe` become two
+    kernel launches per image, and SDDH's 1 x 1 `sf_conv` and aggregation two float32 GEMMs on the samples' rows: the
+    descriptors of `describe` with exact float32 convolutions, up to rounding (cuDNN runs `sf_conv` in TF32 by default).
+    """
+    if aliked.desc_head.kernel_size != aliked_sddh.PATCH:
+        msg = "aliked_sddh covers SDDH's 3 x 3 patches"
+        raise NotImplementedError(msg)
+    vars(aliked)["fused_describe"] = True
+
+
+def fuse_deform(aliked: ALIKED) -> None:
+    """Run the deformable convolutions of block3 and block4 as `deform_conv` kernels (the float16 ALIKED: LightGlue).
+
+    After `install`, before `graph_maps`. Each block's two 3 x 3 deformable convolutions with their BatchNorm become
+    one kernel each (sampling and sums in float32, the BatchNorm as its epilogue) instead of the plain-PyTorch op's
+    gathers and products; the offsets stay cuDNN convolutions. The levels come out channels last, as `aliked_sddh`
+    reads them. The same maps up to float16 rounding: as close to the float32 model as autocast's path.
+    """
+    blocks = (aliked.block3, aliked.block4)
+    convs = [(block.conv1, block.bn1) for block in blocks] + [(block.conv2, block.bn2) for block in blocks]
+    reasons = [] if aliked.fp16 else ["covers the float16 ALIKED"]
+    reasons += [r for conv, _ in convs if (r := _deform_reason(conv))]
+    if reasons:
+        msg = f"deform_conv {reasons[0]}"
+        raise NotImplementedError(msg)
+    for conv, bn in convs:
+        rc = conv.regular_conv
+        s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
+        if rc.bias is not None:
+            t = t + rc.bias.float() * s
+        vars(conv)["deform_params"] = (deform_kernels.pack_weight(rc.weight), s, t.contiguous(), rc.out_channels)
+    for block in blocks:
+        override(block, _deform_block)
+
+
+def _deform_reason(conv: torch.nn.Module) -> str | None:
+    """Why `conv` is not a convolution `fuse_deform` covers (None: it is)."""
+    rc = getattr(conv, "regular_conv", None)
+    if not isinstance(rc, torch.nn.Conv2d) or conv.mask or (rc.kernel_size, rc.stride, rc.padding) != (_K3, _ONE, _ONE):
+        return "covers maskless 3 x 3 deformable convolutions with stride 1 and padding 1"
+    return deform_kernels.fit_reason(rc.in_channels, 1)
+
+
+def _deform(conv: DeformableConv2d, x: torch.Tensor) -> torch.Tensor:
+    """`bn(conv(x))` of a `fuse_deform` convolution: channels-last float16."""
+    limit = max(x.shape[2:]) / 4.0
+    offsets = conv.offset_conv(x).clamp_(-limit, limit)
+    weight, s, t, out_channels = vars(conv)["deform_params"]
+    return deform_kernels.deform_conv(x, offsets, weight, out_channels, _K3, _ONE, _ONE, _ONE, 1, None, s, t)
+
+
+def _deform_block(self: ResBlock, x: torch.Tensor) -> torch.Tensor:
+    """`ResBlock.forward` with `fuse_deform`'s kernels (under autocast)."""
+    gate = cast("Callable[[torch.Tensor], torch.Tensor]", self.gate)
+    conv1, conv2 = cast("tuple[DeformableConv2d, DeformableConv2d]", (self.conv1, self.conv2))
+    x = x.contiguous(memory_format=torch.channels_last)
+    out = _deform(conv2, gate(_deform(conv1, x)))
+    out += x if self.downsample is None else self.downsample(x)
+    return gate(out)
+
+
+def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """`detection_maps` with block1, the first level and the score head in `aliked_stem` (`fuse_stem`).
+
+    The coarse levels replay from `graph_maps`'s graph of the pool when there is one.
+    """
+    stem, head = vars(self)["stem_params"]
+    h, w = image.shape[-2:]
+    left, right, top, bottom = InputPadder(h, w, _DIV_BY)._pad  # noqa: SLF001
+    offset, size = (top, left), (h + top + bottom, w + left + right)
+    with torch.autocast(image.device.type, enabled=False):
+        if self.describe:
+            pooled, first, fine = aliked_stem.stem_fine(image, stem, offset, size)
+            out: tuple[torch.Tensor, ...] = (fine,)
+        else:
+            pooled, first = aliked_stem.stem(image, stem, offset, size)
+            out = ()
+    cache: GraphCache | None = vars(self).get("maps_graphs")
+    levels = None if cache is None else cache.run((image.device, image.dtype, tuple(image.shape)), pooled, post=_static)
+    if levels is None:
+        levels = _coarse_levels(self, pooled)
+    del pooled
+    with torch.autocast(image.device.type, enabled=False):
+        t2, t3, t4 = (_term(x, weight) for x, weight in zip(levels, vars(self)["term_weights"], strict=True))
+        score_map = aliked_stem.score(first, (t2, t3, t4), head, offset, (h, w))
+    radius = self.dkd.radius
+    nms = aliked_stem.nms(score_map) if radius == aliked_stem.NMS_RADIUS else simple_nms(score_map, radius)
+    return *out, *levels, score_map, nms
+
+
 def graph_maps(aliked: ALIKED, graphs: int = 2) -> GraphCache:
     """Replay ALIKED's feature levels from a CUDA graph per input size; returns the cache.
 
@@ -57,8 +196,11 @@ def graph_maps(aliked: ALIKED, graphs: int = 2) -> GraphCache:
     extraction at a time, and none of the extraction's outputs is a view of them.
     """
     # The cache holds the bound method weakly, so it releases the pool when the model goes away.
-    # Keep the full-resolution stem and projection out of the Linux native graph's private pool.
-    coarse = sys.platform == "linux" and torch.cuda.get_allocator_backend() == "native"
+    # Keep the full-resolution stem and projection out of the Linux native graph's private pool; `fuse_stem`'s
+    # kernels compute them outside any graph.
+    coarse = "stem_params" in vars(aliked) or (
+        sys.platform == "linux" and torch.cuda.get_allocator_backend() == "native"
+    )
     override(aliked, _coarse_levels if coarse else _feature_levels, "feature_levels")
     forward = cast("Callable[[torch.Tensor], tuple[torch.Tensor, ...]]", aliked.feature_levels)
     cache = GraphCache(forward, graphs=graphs)
@@ -96,9 +238,15 @@ def _feature_levels(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ..
 
 
 def _coarse_levels(self: ALIKED, pooled: torch.Tensor) -> tuple[torch.Tensor, ...]:
-    """The three lower-resolution levels used by the Linux native graph."""
+    """The three lower-resolution levels used by the Linux native graph (and `fuse_stem`'s maps)."""
+    params = vars(self).get("block2_params")
     with torch.autocast(pooled.device.type, dtype=torch.float16, enabled=self.fp16):
-        return _coarse_projections(self, _coarse_blocks(self, pooled))
+        if params is None:
+            return _coarse_projections(self, _coarse_blocks(self, pooled))
+        level2, x = aliked_stem.block2(pooled, params)  # x: block3's input, the 4 x 4 pool of block2's output
+        x3 = self.block3(x)
+        x4 = self.block4(self.pool4(x3))
+        return level2, self.gate(self.conv3(x3)), self.gate(self.conv4(x4))
 
 
 def _graph_feature_levels(self: ALIKED, image: torch.Tensor, cache: GraphCache) -> tuple[torch.Tensor, ...]:
@@ -187,7 +335,8 @@ def forward(self: ALIKED, data: dict) -> dict:
     out = {"keypoints": wh * (torch.stack(keypoints) + 1) / 2.0 + 0.0, "keypoint_scores": torch.stack(kptscores)}
     if self.describe:
         pad = InputPadder(h, w, _DIV_BY)._pad  # noqa: SLF001 - [left, right, top, bottom]
-        out["descriptors"] = torch.stack(describe(self.desc_head, levels, (pad[2], pad[0]), (h, w), keypoints))
+        run = _fused_describe if vars(self).get("fused_describe") else describe
+        out["descriptors"] = torch.stack(run(self.desc_head, levels, (pad[2], pad[0]), (h, w), keypoints))
     return out
 
 
@@ -229,6 +378,37 @@ def describe(
         features = features.reshape(-1, n_kpts, n_pos, 1).permute(1, 0, 2, 3)  # [N_kpts, C, n_pos, 1]
         features = torch.selu_(head.sf_conv(features)).squeeze(-1)  # [N_kpts, C, n_pos]
         descs = torch.einsum("ncp,pcd->nd", features, head.agg_weights)  # [N_kpts, C]
+        descriptors.append(F.normalize(descs, p=2.0, dim=1))
+    return descriptors
+
+
+def _fused_describe(
+    head: SDDH,
+    levels: list[torch.Tensor],
+    offset: tuple[int, int],
+    size: tuple[int, int],
+    keypoints: list[torch.Tensor],
+) -> list[torch.Tensor]:
+    """`describe` with the patches and samples read by `aliked_sddh` kernels (`fuse_describe`)."""
+    h, w = size
+    wh = device_tensor([[w - 1, h - 1]], device=levels[0].device)
+    max_offset = max(h, w) / 4.0
+    maps = aliked_sddh.prepare(levels)
+    # sf_conv (1 x 1) and the aggregation as float32 GEMMs on the samples' rows (cuDNN would run the conv in TF32)
+    sf_conv = head.sf_conv
+    agg = cast("torch.Tensor", head.agg_weights).flatten(0, 1)  # [n_pos * C, C]
+    descriptors = []
+    for ib, kptsi in enumerate(keypoints):
+        if not len(kptsi):
+            weights = cast("torch.Tensor", head.agg_weights)
+            descriptors.append(weights.new_empty((0, weights.shape[-1])))
+            continue
+        kptsi_wh = (kptsi / 2 + 0.5) * wh
+        patch = aliked_sddh.patches(maps, ib, offset, size, kptsi_wh)  # [N_kpts, C, ps, ps]
+        off = head.offset_conv(patch)  # [N_kpts, 2*n_pos, 1, 1], clamped in the kernel
+        features = aliked_sddh.samples(maps, ib, offset, size, kptsi_wh, off, max_offset)  # [N_kpts, n_pos, C]
+        features = torch.selu_(F.linear(features, sf_conv.weight[:, :, 0, 0], sf_conv.bias))  # [N_kpts, n_pos, C]
+        descs = features.flatten(1) @ agg  # [N_kpts, C]
         descriptors.append(F.normalize(descs, p=2.0, dim=1))
     return descriptors
 

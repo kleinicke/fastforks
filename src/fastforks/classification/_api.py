@@ -11,7 +11,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.arguments import legacy_labels, typo_checked_load
+from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
@@ -24,8 +24,10 @@ from fastforks._core.preprocess import (
     resize_crop,
     resize_crop_host,
     resize_crop_scale_kernel,
+    resize_library,
     scale,
     scale_host,
+    unit_float,
 )
 from fastforks.shared.ranking import top_k_stable
 
@@ -42,10 +44,6 @@ if TYPE_CHECKING:
 __all__ = ["Backend", "ClassificationModel", "ClassificationResult", "list_models", "load", "model_card"]
 
 TASK = "classification"
-
-# Single-image CUDA measurements: the launch cost outweighed the crop saving
-# through 5.76 MP. ResNet-152 stayed faster on the standard path even at 12 MP.
-_RESIZE_MIN_PIXELS = 8_000_000
 
 
 @dataclass(frozen=True)
@@ -125,15 +123,7 @@ class ClassificationModel(core.Model):
         """Wrap a runner (built by `load`)."""
         super().__init__(runner, backend, options)
         self._class_names = label_set(self.variant.output_info["label_set"])
-        self._resize: Any = None  # `torch_resize` where the card's kernels list it: resize, crop and scale in one
-        if (
-            backend.mode == "kernels"
-            and self.variant.ref != "resnet152.tv2_in1k@1"
-            and "torch_resize" in self.card.kernel_libs_on(runner.ctx.device)
-        ):
-            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
-
-            self._resize = torch_resize
+        self._resize = resize_library(self)
 
     @property
     def class_names(self) -> tuple[str, ...]:
@@ -194,9 +184,9 @@ class ClassificationModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._resize is not None)
         self._check_size(x)
-        out = self._batched(self._run, x, graph_input=image)
+        out = self._batched(self._run, x)
         logits = self._check_outputs(out, {"logits": (x.shape[0], len(self.class_names))})["logits"]
         return ClassificationResult(
             logits if is_batch(image) else logits[0],
@@ -211,13 +201,8 @@ class ClassificationModel(core.Model):
         io = self.variant.io
         if self._device is arrays.HOST:  # an array runner: NumPy
             return self._runner(scale_host(resize_crop_host(cast("Any", x), io), io))  # ty: ignore[invalid-argument-type]
-        if (
-            self._resize is not None
-            and x.shape[-2] * x.shape[-1] >= _RESIZE_MIN_PIXELS
-            and (y := resize_crop_scale_kernel(x, io, self._resize)) is not None
-        ):
-            return self._runner(y)
-        return self._runner(scale(resize_crop(x, io), io))
+        y = resize_crop_scale_kernel(x, io, self._resize)
+        return self._runner(scale(resize_crop(unit_float(x), io), io) if y is None else y)
 
 
 def bench_inputs(model: ClassificationModel, size: BenchSize) -> BenchInputs:
@@ -249,12 +234,12 @@ def load(  # noqa: PLR0913 - the arguments of every task plus `class_names`
         device: Default: `"cuda"` if available, else `"mps"` for a family validated on it, else `"cpu"`.
         dtype: `None` (the validated one), `"float32"` (portable only), `"float16"` or `"bfloat16"`; see
             `fastforks.stereo.load`.
-        weights: Your own weights file instead of the recorded one, e.g. a fine-tune; not hash-checked, loaded
-            strictly (see `fastforks.stereo.load`), so its head has the card's number of classes.
+        weights: Your own weights file instead of the recorded one, e.g. the `state_dict` of a fine-tuned timm or
+            torchvision network; not hash-checked, loaded strictly (see `fastforks.stereo.load`). Its head may have
+            another number of classes (families built by timm or torchvision).
         class_names: Class names in logit order for such weights (`model.class_names`, `id2label` and the results
-            use them);
-            exactly one per logit of the head (`num_classes` of the card's label set). Only the names change: the
-            input handling and the meaning of the logits stay those of the family.
+            use them), exactly one per logit of the head; without it a head of another size gives `"0"`, `"1"`, ...
+            Only the names change: the input handling and the meaning of the logits stay those of the family.
         **options: Overrides of the model's load options (card `[options]`).
 
     Raises:
@@ -263,23 +248,34 @@ def load(  # noqa: PLR0913 - the arguments of every task plus `class_names`
         BackendUnavailableError: `mode="kernels"` cannot run here. Never raised for `"auto"`.
         WeightsError: Weights cannot be found, downloaded or verified, or `weights` does not fit.
     """
-    given = legacy_labels(class_names, options)
-    n = None if given is None else len(label_set(model_card(model).output_info["label_set"]))
-    names = None if n is None else _class_names(cast("Sequence[str]", given), n)
+    names = None if class_names is None else _class_names(class_names)
+    if names is not None and weights is None:  # before anything is loaded
+        _check_count(names, len(label_set(model_card(model).output_info["label_set"])))
     m = _load(model, mode=mode, device=device, dtype=dtype, weights=weights, **options)
+    if weights is not None:
+        from fastforks.shared.libnet import own_classes  # noqa: PLC0415 - imports torch
+
+        n = own_classes(m._runner.ctx) or m.num_classes  # noqa: SLF001 - this task's own model
+        if names is not None:
+            _check_count(names, n)
+        elif n != m.num_classes:
+            names = tuple(map(str, range(n)))
     if names is not None:
         m._class_names = names  # noqa: SLF001 - the documented way to set them
     return m
 
 
-def _class_names(class_names: Sequence[str], n: int) -> tuple[str, ...]:
-    """`class_names` as a tuple, checked before anything is loaded: one string per logit of the head."""
+def _class_names(class_names: Sequence[str]) -> tuple[str, ...]:
+    """`class_names` as a tuple of non-empty strings."""
     ok = isinstance(class_names, Iterable) and not isinstance(class_names, str | bytes)
     names = tuple(class_names) if ok else ()
     if not names or not all(isinstance(x, str) and x for x in names):
         msg = f"class_names must be a sequence of class-name strings (non-empty), got {type(class_names).__name__}"
         raise OptionsError(msg)
+    return names
+
+
+def _check_count(names: tuple[str, ...], n: int) -> None:
     if len(names) != n:
         msg = f"class_names has {len(names)} names, the classifier head has {n} classes"
         raise OptionsError(msg)
-    return names

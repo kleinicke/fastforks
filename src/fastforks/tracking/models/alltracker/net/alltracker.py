@@ -259,12 +259,17 @@ class CorrPyramid:
         self.levels = []
         for level in range(CORR_LEVELS):
             s, _, h2, w2 = fmap2.shape
-            corr = (a @ fmap2.reshape(s, c, h2 * w2)) / torch.tensor(float(c)).sqrt()  # as upstream: divide after
+            corr = self.products(a, fmap2.reshape(s, c, h2 * w2))
             self.levels.append(corr.reshape(s * h * w, 1, h2, w2))
             if level + 1 < CORR_LEVELS:
                 fmap2 = F.interpolate(fmap2, scale_factor=0.5, mode="area")
         r = torch.linspace(-CORR_RADIUS, CORR_RADIUS, 2 * CORR_RADIUS + 1, device=fmap1.device)
         self.delta = torch.stack(torch.meshgrid(r, r, indexing="ij"), -1)  # (dy, dx) added to (x, y), as upstream
+
+    @staticmethod
+    def products(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """`a` `[N, C]` @ `b` `[S, C, M]` / sqrt(C)."""
+        return (a @ b) / torch.tensor(float(a.shape[1])).sqrt()  # as upstream: divide after
 
     def __call__(self, coords: torch.Tensor) -> torch.Tensor:
         """`[S, 5 * 81, H, W]` float32 correlations around `coords` `[S, 2, H, W]` (x, y at 1/8)."""

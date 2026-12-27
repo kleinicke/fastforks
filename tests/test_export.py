@@ -17,12 +17,14 @@ import pytest
 import torch
 from torch._subclasses.fake_tensor import FakeTensorMode
 
+import fastforks
 from fastforks import Backend
 from fastforks._core import model as core_model
 from fastforks._core import registry
 from fastforks._core.errors import BackendUnavailableError, InputError
 from fastforks._core.export import flat_outputs, output_names
 from fastforks._core.preprocess import resize_crop, scale
+from fastforks._core.sizes import size_range
 from fastforks._core.tasks import spec
 from fastforks.pose.models.rtmpose.net import ScaleNorm
 from fastforks.stereo import _module  # noqa: F401 - registers the kernels custom op
@@ -74,10 +76,6 @@ _GRAPH_BREAKS = {  # torch.compile graph-breaks (fine without fullgraph); torch.
     "dedode-v2-b@1": "sparse match counts use nonzero; non-strict torch.export captures the dynamic output",
     "loftr-outdoor@1": "sparse match counts use nonzero; non-strict torch.export captures the dynamic output",
     "loma-b64@1": "sparse match counts use nonzero; non-strict torch.export captures the dynamic output",
-    "rf-detr-keypoint-preview@1": "pinned upstream disables Dynamo for positional interpolation to preserve"
-    " antialiased bicubic gradients; non-strict torch.export still captures this fixed-shape inference",
-    "rf-detr-seg-n-coco@1": "pinned upstream disables Dynamo for positional interpolation (as RF-DETR keypoint);"
-    " non-strict torch.export still captures this fixed-shape inference",
     "grounding-dino-tiny@1": (
         "transformers' torch_compilable_check calls Tensor.item() (15 graph breaks); torch.export captures"
     ),
@@ -98,7 +96,7 @@ _CAMERAS = ("intrinsics", "cam_to_world", "depth_range")  # the multiview inputs
 _CPU_RAM_HEAVY = {  # compile + torch.export on the CPU need more RAM than the suite's 20 GB cgroup
     "marigold-depth-v1-1@1": "CPU torch.export of the Stable Diffusion UNet + VAE is OOM-killed at 20 GB RAM (also"
     " before export-all); run it alone in a larger cgroup with FASTFORKS_HEAVY_CPU_TESTS=1",
-    "marigold-normals-lcm-v0-1@1": "the same Stable Diffusion UNet + VAE as Marigold depth; run it alone in a larger"
+    "marigold-normals-v1-1@1": "the same Stable Diffusion UNet + VAE as Marigold depth; run it alone in a larger"
     " cgroup with FASTFORKS_HEAVY_CPU_TESTS=1",
     "lotus-normal-d-v1-1@1": "the same Stable Diffusion UNet + VAE as Marigold depth; run it alone in a larger cgroup"
     " with FASTFORKS_HEAVY_CPU_TESTS=1",
@@ -117,7 +115,7 @@ _ONNX_PLANNED = {  # the cards' `[planned] onnx`: export_onnx raises BackendUnav
 }
 _ONNX_SKIP_DEPTH = {  # exports, but too big for the CPU suite
     "marigold-depth-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
-    "marigold-normals-lcm-v0-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
+    "marigold-normals-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
     "lotus-normal-d-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
     "stablenormal-turbo@1": "Stable Diffusion UNet + ControlNet + VAE (> 2 GB graph); checked on the GPU",
     "depthfm-v1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
@@ -201,10 +199,11 @@ def _inputs(ref: str, model: Any) -> tuple[torch.Tensor, ...]:
     shape = _shape(model)
     if TASK[ref] == "pose" and hasattr(model._runner, "landmark_size"):  # one-stage landmarkers: module() takes crops
         shape = (*SHAPE[:2], model._runner.landmark_size, model._runner.landmark_size)
-    elif TASK[ref] == "pose" and model._runner.needs_boxes:  # module() receives network-sized crops
+    elif TASK[ref] == "pose" and (model._runner.needs_boxes or model.boxes_optional):  # module() takes network crops
         params = model._runner.ctx.params
-        if hasattr(params, "height") and hasattr(params, "width"):
-            shape = (*SHAPE[:2], params.height, params.width)
+        side = getattr(params, "size", None)
+        if height := getattr(params, "height", side):
+            shape = (*SHAPE[:2], height, getattr(params, "width", side))
     pair = _pair(shape)
     if TASK[ref] == "classification":  # the module takes transformed images (the model call's [io] transform)
         io = model.variant.io
@@ -604,6 +603,9 @@ def test_export_defaults_per_task():
     assert all(spec(t).inputs == ("image",) for t in ("classification", "segmentation"))
     assert [spec(t).export_size for t in ("stereo", "depth", "segmentation")] == [None] * 3  # no legacy default size
     assert spec("features").export_size == (224, 224)
+    for ref, side in (("rtmpose-l-384", (384, 288)), ("rtmpose-m-hand5", (256, 256)), ("gnm-head", (252, 252))):
+        card, variant = registry.resolve_any(ref)
+        assert size_range(variant, card).export_size == side  # the pose network's own crop
 
 
 @pytest.mark.slow
@@ -919,9 +921,28 @@ def test_fixed_size_vit_export(tmp_path):
     torch.testing.assert_close(torch.from_numpy(got), want, rtol=1e-3, atol=1e-4)
 
 
-@pytest.mark.parametrize("nan", [False, True])
-def test_tensorrt_engine_all_nan_is_removed(tmp_path, monkeypatch, nan):
-    """An engine whose output is NaN everywhere (a TensorRT fusion bug, MVSAnywhere) is removed with a clear error."""
+@pytest.mark.slow  # ~10 s
+@_needs_onnx
+def test_onnx_batch_range(tmp_path):
+    """`batch=(min, max)` frees the batch axis: one file for each number of images."""
+    ort, torchvision = pytest.importorskip("onnxruntime"), pytest.importorskip("torchvision")
+    torch.save(torchvision.models.resnet18().state_dict(), weights := tmp_path / "resnet18.pth")
+    model = fastforks.load("resnet18.tv_in1k", mode="portable", device="cpu", weights=weights)
+    path = model.export_onnx(tmp_path / "m.onnx", 64, 64, batch=(1, 16))
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    for batch in (1, 3, 16):
+        (x,) = model.example_inputs(64, 64, batch=batch)
+        with torch.no_grad():
+            want = model.module()(x)
+        (got,) = session.run(None, {"image": x.numpy()})
+        torch.testing.assert_close(torch.from_numpy(got), want, rtol=1e-3, atol=1e-3)
+    with pytest.raises(InputError, match="min < max"):
+        model.export_onnx(tmp_path / "m.onnx", 64, 64, batch=(4, 4))
+
+
+@pytest.mark.parametrize("factor", [1.0, 1.5, torch.nan])
+def test_tensorrt_engine_is_compared_with_pytorch(tmp_path, monkeypatch, caplog, factor):
+    """An engine whose output is NaN everywhere (a TensorRT fusion bug, MVSAnywhere) is removed; wrong values warn."""
     from fastforks._core import export  # noqa: PLC0415
 
     class Engine:
@@ -929,17 +950,21 @@ def test_tensorrt_engine_all_nan_is_removed(tmp_path, monkeypatch, nan):
             assert device == torch.device("cpu")
 
         def run(self, x):
-            return {"depth": torch.full_like(x, torch.nan if nan else 1.0), "mask": torch.ones(1, dtype=torch.bool)}
+            return {"depth": torch.ones_like(x) * factor, "mask": torch.ones(1, dtype=torch.bool)}
 
     monkeypatch.setattr(export, "TensorRTEngine", Engine)
     path = tmp_path / "m.engine"
     path.write_bytes(b"plan")
     model = SimpleNamespace(
-        example_inputs=lambda h, w, *, batch: (torch.zeros(batch, 3, h, w),), variant=SimpleNamespace(ref="m@1")
+        example_inputs=lambda h, w, *, batch: (torch.zeros(batch, 3, h, w),),
+        module=lambda: lambda x: {"depth": torch.ones_like(x), "mask": torch.ones(1, dtype=torch.bool)},
+        variant=SimpleNamespace(ref="m@1"),
+        card=SimpleNamespace(task="depth"),
     )
-    if not nan:
+    if factor == factor:  # noqa: PLR0124 - not NaN
         export._check_engine(model, path, 8, 8, 1)
         assert path.exists()
+        assert ("m@1: the TensorRT engine" in caplog.text) is (factor != 1)
         return
     with pytest.raises(BackendUnavailableError, match=r"m@1: the TensorRT engine outputs NaN everywhere \('depth'\)"):
         export._check_engine(model, path, 8, 8, 1)
@@ -1133,7 +1158,7 @@ def test_failed_tensorrt_build_is_one_clear_error(monkeypatch, tmp_path, dynamic
         BackendUnavailableError, match=r"build failed: Inconsistent strides In compileGraph\. Try float32"
     ) as error:
         export.build_tensorrt(tmp_path / "m.onnx", tmp_path / "m.engine", profile=profile)
-    assert ("omit --size-range" in str(error.value)) == dynamic
+    assert ("no size or batch range" in str(error.value)) == dynamic
 
 
 def test_failed_tensorrt_context_reports_allocator_error(monkeypatch, tmp_path):

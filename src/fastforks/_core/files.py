@@ -18,15 +18,18 @@ Lookup order for a file `name` of a `group` (e.g. a model family or a kernel lib
 
 Every file is checked against its SHA-256. A successful check is remembered in a small stamp file per path
 (`<cache>/stamps/`, keyed by the resolved path, holding file identity, size and timestamps), so unchanged weights skip
-repeated hashing. Concurrent processes never rewrite a shared database.
+repeated hashing, also in a container whose image or volume holds the cache. Concurrent processes never rewrite a shared
+database.
 
 With `FASTFORKS_OFFLINE=1` (or `HF_HUB_OFFLINE=1`) nothing is downloaded: steps 1 to 3 run as usual and a file that
 is not found raises an error naming the file and the `fastforks download` command that fetches it.
 
 Our own Hugging Face repos (`huggingface.co/fastforks/...`: kernel binaries, golden outputs, converted weights) can be
 redirected to a stand-in with the same layout: `FASTFORKS_HF_ENDPOINT=file:///path/to/standin` (or another server)
-replaces `https://huggingface.co` in their URLs. Other URLs are never rewritten. For private repos (pre-release),
-`HF_TOKEN` is sent as a bearer token to those URLs only, and not along a redirect (the file host gets none).
+replaces `https://huggingface.co` in their URLs. `HF_ENDPOINT`, the variable of `huggingface_hub`, does the same for
+every Hugging Face URL if it is an `https://` address (the files are hash-checked all the same). For private repos
+(pre-release), `HF_TOKEN` is sent as a bearer token to those URLs only, and not along a redirect (the file host gets
+none).
 
 fastforks never handles your Hugging Face token. A file of any other `huggingface.co` repo is first downloaded
 plainly (no token). If that is refused (HTTP 401/403: gated or private) and `huggingface_hub` is installed, the file is
@@ -52,12 +55,14 @@ import logging
 import os
 import re
 import shutil
+import stat
+import sys
 import tarfile
-import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
+import uuid
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,18 +75,22 @@ from fastforks._core.errors import OptionsError, WeightsDownloadError, WeightsHa
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
 
+    from fastforks._core.transfer import Download
+
 log = logging.getLogger(__name__)
 
 _CHUNK = 1 << 22
 _INSECURE_OK = False  # tests only: allow http:// and file:// URLs without `FASTFORKS_HF_ENDPOINT`
 _UNSIZED_CAP = 4 << 30  # fetch limit when a spec has no size (cards and manifests always have one)
 _STALE_DOWNLOAD_S = 24 * 3600
+_LOCK_WAIT_S, _LOCK_POLL_S = 3600.0, 0.5
 _PROGRESS_LOG_S = 10.0  # fixed: a download in progress logs its progress this often
 _PROGRESS_REPORT_S = 0.25  # fixed: and calls the `download_progress` callback at most this often
 _REPLACE_TRIES = 8  # Windows: tries to rename a verified download onto a blob a concurrent rename is placing (~1.4 s)
 HF_ENDPOINT_ENV = "FASTFORKS_HF_ENDPOINT"
 OFFLINE_ENV = "FASTFORKS_OFFLINE"
 READ_CACHES_ENV = "FASTFORKS_READ_CACHES"
+_HF_HOST = "https://huggingface.co/"
 _OUR_HF = re.compile(r"https://huggingface\.co/((?:datasets/)?fastforks/.+)")
 # `mirror = true`: no card uses it since 2026-11-15 (the legacy repo `fastforks/mirrors` is private; weights whose
 # licence is only assumed are not hosted)
@@ -161,10 +170,13 @@ _WARNED: set[str] = set()
 
 
 def hub_url(url: str) -> str:
-    """`url`, redirected to `FASTFORKS_HF_ENDPOINT` if set and `url` is in one of our Hugging Face repos."""
-    endpoint = os.environ.get(HF_ENDPOINT_ENV)
-    match = _OUR_HF.fullmatch(url)
-    return f"{endpoint.rstrip('/')}/{match[1]}" if endpoint and match else url
+    """`url`, redirected to `FASTFORKS_HF_ENDPOINT` (our Hugging Face repos) or `HF_ENDPOINT` (every one) if set."""
+    endpoint, mirror = os.environ.get(HF_ENDPOINT_ENV), os.environ.get("HF_ENDPOINT", "")
+    if endpoint and (match := _OUR_HF.fullmatch(url)):
+        return f"{endpoint.rstrip('/')}/{match[1]}"
+    if mirror.startswith("https://") and url.startswith(_HF_HOST):
+        return f"{mirror.rstrip('/')}/{url.removeprefix(_HF_HOST)}"
+    return url
 
 
 def _scheme_allowed(url: str) -> bool:
@@ -182,17 +194,74 @@ def _opener() -> urllib.request.OpenerDirector:
     """The download opener, built on first use: building it loads the system certificates (~12 ms of an import)."""
     import urllib.request  # noqa: PLC0415 - downloads only (http.client, email and ssl: ~7 ms of an import)
 
-    from fastforks._core.redirects import HttpsRedirects  # noqa: PLC0415 - imports urllib.request
+    from fastforks._core.transfer import HttpsRedirects  # noqa: PLC0415 - imports urllib.request
 
     return urllib.request.build_opener(HttpsRedirects)
 
 
 def _mkdir_private(path: Path) -> None:
-    """`mkdir -p` that creates every missing directory with mode 0700 (the cache holds code that gets loaded)."""
+    """`mkdir -p` that creates every missing directory with mode 0700 (the cache holds code that gets loaded).
+
+    Windows: with the rights of the parent folder. There 0700 means "the owner only", and the owner of what an
+    elevated prompt makes is the group of administrators, so the same user could not read the cache later.
+    """
     missing = [path, *path.parents]
     for d in reversed([d for d in missing if not d.exists()]):
         with contextlib.suppress(FileExistsError):
-            d.mkdir(mode=0o700)
+            d.mkdir(mode=0o777 if sys.platform == "win32" else 0o700)
+
+
+def _download_dir(parent: Path) -> Path:
+    """A new folder in `parent` for one download (`tempfile.mkdtemp`, but see `_mkdir_private` for Windows)."""
+    path = parent / f".download.{uuid.uuid4().hex[:12]}"
+    _mkdir_private(path)
+    return path
+
+
+def _try_lock(fd: int) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt  # noqa: PLC0415 - Windows only
+
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415 - not on Windows
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):  # another process or thread has it
+        return False
+    return True
+
+
+def _unlink(path: Path) -> None:
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+@contextlib.contextmanager
+def _only_downloader(dest: Path) -> Generator[bool]:
+    """Wait until no other process or thread downloads `dest`; yields whether one did.
+
+    Without file locks (some network drives), or after `_LOCK_WAIT_S`, both download: the rename at the end is atomic.
+    """
+    lock = dest.parent / f".{dest.name}.lock"
+    waited = False
+    with contextlib.ExitStack() as stack:
+        with contextlib.suppress(OSError):
+            fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+            if sys.platform == "win32":  # an open file cannot be removed there: after the close below
+                stack.callback(_unlink, lock)
+            stack.callback(os.close, fd)
+            end = time.monotonic() + _LOCK_WAIT_S
+            while not _try_lock(fd) and time.monotonic() < end:
+                if not waited:
+                    log.warning("waiting for another process that downloads %s", dest.name)
+                waited = True
+                time.sleep(_LOCK_POLL_S)
+        try:
+            yield waited
+        finally:
+            _unlink(lock)
 
 
 def _sweep_stale_downloads(parent: Path) -> None:
@@ -433,8 +502,10 @@ def _write_stamp(resolved: Path, snapshot: dict[str, object]) -> None:
     tmp: Path | None = None
     try:
         _mkdir_private(stamp.parent)
-        fd, name = tempfile.mkstemp(dir=stamp.parent, suffix=".tmp")
-        tmp = Path(name)
+        name = stamp.with_name(f"{uuid.uuid4().hex}.tmp")
+        # not `mkstemp`: in a folder without write permission it tries 2**31 names on Windows, a hang
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        tmp = name
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(snapshot))
         tmp.replace(stamp)
@@ -456,9 +527,42 @@ def stamped(path: Path, spec: FileSpec) -> bool:
 
 
 def _matches_stamp(resolved: Path, snapshot: dict[str, object]) -> bool:
+    stamp = _stamp_file(resolved)
     try:
-        return json.loads(_stamp_file(resolved).read_text(encoding="utf-8")) == snapshot
+        seen = json.loads(stamp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return False
+    return seen == snapshot or (_same_blob(seen, snapshot) and _only_ours(resolved) and _only_ours(stamp))
+
+
+def _same_blob(seen: object, now: dict[str, object]) -> bool:
+    """Whether `seen` describes the same blob of a cache in a container image or volume.
+
+    Each container sees other device and inode numbers and change times, and layers keep modification times in
+    seconds. Only files named by their SHA-256: a file of any other name may be replaced by another version of it.
+    """
+
+    def key(stamp: dict[str, object]) -> tuple[object, ...]:
+        return stamp.get("path"), stamp.get("size"), stamp.get("sha256"), int(str(stamp.get("mtime_ns", 0))) // 10**9
+
+    named_by_hash = Path(str(now["path"])).name == now["sha256"]
+    return named_by_hash and isinstance(seen, dict) and key(seen) == key(now)
+
+
+_WRITABLE_BY_OTHERS = 0o022  # group and world; in a sticky folder (/tmp) they cannot replace our files
+
+
+def _only_ours(path: Path) -> bool:
+    """Whether only this user and root can change or replace `path` (owners and modes up to `/`; never on Windows)."""
+    if not hasattr(os, "getuid"):
+        return False
+    owners = (0, os.getuid())
+    try:
+        return all(
+            st.st_uid in owners and (not st.st_mode & _WRITABLE_BY_OTHERS or st.st_mode & stat.S_ISVTX)
+            for st in map(os.stat, (path, *path.parents))
+        )
+    except OSError:
         return False
 
 
@@ -526,14 +630,14 @@ def download(
         WeightsDownloadError: Network or HTTP failure, or the archive has no such member.
         WeightsHashError: The downloaded bytes do not match `spec` (size or SHA-256).
     """
-    url = hub_url(url)
+    asked, url = url, hub_url(url)
     if not _scheme_allowed(url):
         msg = f"refusing URL scheme of {url!r}"
         raise WeightsDownloadError(msg)
     try:
         _mkdir_private(dest.parent)
         _sweep_stale_downloads(dest.parent)
-        tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".download."))
+        tmp = _download_dir(dest.parent)
     except OSError as e:  # read-only file system, no permission, disk full
         msg = (
             f"cannot write to the cache {dest.parent} ({e}); point FASTFORKS_CACHE at a writable directory, or"
@@ -542,24 +646,28 @@ def download(
         raise WeightsDownloadError(msg) from e
     n = spec.archive_size if spec.member else spec.size  # what goes over the wire: the whole archive (TM-8)
     size = f", {_human_size(n)}" if n else ""
-    if _announce(burst):
-        what = f"{url}{f' ({spec.member})' if spec.member else ''}{size}"
-        what = (
-            f"kernel files, starting with {what} (a model has several kernel libraries: more files follow)"
-            if burst is not None
-            else what
-        )
-        log.warning("downloading %s (once; cached in %s)", what, dest.parent)
-    else:
-        log.debug("downloading %s%s (part of the kernel download above)", url, size)
     try:
-        _check_space(dest.parent, n)
-        if spec.member is None:
-            _place(tmp / "file", _fetch(url, tmp / "file", _limit(spec.size), spec.size), spec, dest, url)
-            return
-        _from_archive(url, tmp, spec, dest, also)
+        with _only_downloader(dest) as waited:
+            if waited and dest.is_file():
+                return
+            if _announce(burst):
+                what = f"{url}{f' ({spec.member})' if spec.member else ''}{size}"
+                what = (
+                    f"kernel files, starting with {what} (a model has several kernel libraries: more files follow)"
+                    if burst is not None
+                    else what
+                )
+                log.warning("downloading %s (once; cached in %s)", what, dest.parent)
+            else:
+                log.debug("downloading %s%s (part of the kernel download above)", url, size)
+            _check_space(dest.parent, n)
+            if spec.member is None:
+                _place(tmp / "file", _fetch(url, tmp / "file", _limit(spec.size), spec.size), spec, dest, url)
+            else:
+                _from_archive(url, tmp, spec, dest, also)
     except (OSError, zipfile.BadZipFile, tarfile.TarError) as e:  # URLError and HTTPError are OSErrors
-        msg = f"download of {url} failed: {e}"
+        by = "" if url == asked else " (redirected by HF_ENDPOINT or FASTFORKS_HF_ENDPOINT)"
+        msg = f"download of {url}{by} failed: {e}"
         raise WeightsDownloadError(msg) from e
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -670,7 +778,7 @@ def _check_space(directory: Path, n: int | None) -> None:
         raise OSError(errno.ENOSPC, msg)
 
 
-def _copy(src: IO[bytes], out: Path, limit: int | None, what: str, progress: _Progress | None = None) -> str:
+def _copy(src: IO[bytes] | Download, out: Path, limit: int | None, what: str, progress: _Progress | None = None) -> str:
     """Stream `src` into `out`, at most `limit` bytes; returns the SHA-256 of the bytes."""
     h, n = hashlib.sha256(), 0
     with out.open("wb") as f:
@@ -731,22 +839,16 @@ def _ping(url: str) -> None:
 
 def _fetch(url: str, out: Path, limit: int | None, total: int | None) -> str:
     """Stream `url` into `out`, at most `limit` bytes (`total`: the recorded size); returns the SHA-256 of the bytes."""
-    try:
-        resp = _opener().open(_request(url), timeout=60)
-    except urllib.error.HTTPError as e:
-        # The error holds its response (also one ending a redirect chain) open; the exception often lives on in a
-        # reference cycle (a skipped test, the mirror fallback), and gc may then finalize the socket first:
-        # "ResourceWarning: unclosed <ssl.SSLSocket [closed]>". Redirect responses are closed by urllib itself.
-        e.close()
-        raise
-    with resp:
-        return _copy(resp, out, limit, url, _Progress(url, total or _content_length(resp)))
+    from fastforks._core.transfer import Download  # noqa: PLC0415 - downloads only
 
+    def get(start: int) -> IO[bytes]:
+        req = _request(url)
+        if start:
+            req.add_header("Range", f"bytes={start}-")
+        return _opener().open(req, timeout=60)
 
-def _content_length(resp: IO[bytes]) -> int | None:
-    """The response's `Content-Length` (for the progress of a file without a recorded size), None if not sent."""
-    value = getattr(resp, "headers", {}).get("Content-Length")
-    return int(value) if value and value.isdigit() else None
+    with contextlib.closing(Download(url, get)) as src:
+        return _copy(src, out, limit, url, _Progress(url, total or src.size))
 
 
 def _place(part: Path, digest: str, spec: FileSpec, dest: Path, url: str) -> None:

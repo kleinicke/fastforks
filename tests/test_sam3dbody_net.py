@@ -1,4 +1,4 @@
-"""Weight-free: SAM 3D Body's float16 key / value projections (the kernels runner's cross-attention) match float32;
+"""Weight-free: SAM 3D Body's float16 decoder products (`half_linears`, the kernels runner) match float32;
 the block-sparse pose correctives match the dense layer; the keypoint feature samples equal `F.grid_sample`."""
 
 from __future__ import annotations
@@ -10,22 +10,33 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from fastforks._optimize.conv_ops import half_linears
 from fastforks.pose.models.sam3dbody import host, mhr, net
 
 
 @pytest.mark.parametrize("tokens", [1, 64])
-def test_half_context_attention_matches_float32(tokens):
+def test_half_linears_attention_matches_float32(tokens):
     torch.manual_seed(0)
     ref = net.Attention(net.CONTEXT).eval()
     half = copy.deepcopy(ref)
-    half.half_context_()
+    half_linears(half)
     query = torch.randn(2, 5, net.DIM)
     key, value = torch.randn(2, tokens, net.CONTEXT), torch.randn(2, tokens, net.CONTEXT)
     with torch.inference_mode():
         want, got = ref(query, key, value), half(query, key, value)
-    assert half.k_proj.weight.dtype == half.v_proj.weight.dtype == torch.float16
-    assert half.q_proj.weight.dtype == half.proj.weight.dtype == torch.float32
-    assert got.dtype == torch.float32
+    assert {p.dtype for p in half.parameters()} == {got.dtype} == {torch.float16}
+    torch.testing.assert_close(got.float(), want, atol=2e-3, rtol=1e-2)
+
+
+def test_half_linears_keep_the_decoder_layer_float32():
+    torch.manual_seed(0)
+    ref = net.DecoderLayer(first=False).eval()
+    half = copy.deepcopy(ref)
+    half_linears(half)
+    x, image = torch.randn(2, 5, net.DIM), torch.randn(2, 9, net.CONTEXT)
+    with torch.inference_mode():
+        want, got = (layer(x, image, x.flip(1), image.flip(1)) for layer in (ref, half))
+    assert half.ln1.weight.dtype == got.dtype == torch.float32
     torch.testing.assert_close(got, want, atol=2e-3, rtol=1e-2)
 
 

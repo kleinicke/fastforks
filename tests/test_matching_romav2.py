@@ -10,11 +10,13 @@ import torch
 from fastforks import matching
 from fastforks._core import registry
 from fastforks._core.errors import WeightsError
-from fastforks._core.patch import override
+from fastforks._core.runner import Context
 from fastforks.kernels import romav2 as lib
 from fastforks.matching.models.romav2 import model as family
 from fastforks.matching.models.romav2.net.geometry import get_normalized_grid
 from fastforks.matching.models.romav2.net.local_correlation import local_correlation
+from fastforks.matching.models.romav2.net.refiner import Block
+from fastforks.matching.models.romav2.net.vit import MatchTransformer
 
 
 def test_card() -> None:
@@ -109,20 +111,21 @@ def test_kernel_local_correlation_matches_portable(c: int, radius: int, height: 
 
 @pytest.mark.gpu
 @pytest.mark.parametrize(("c", "height", "width", "batch"), [(512, 13, 22, 2), (128, 9, 7, 1), (32, 6, 33, 1)])
-def test_kernel_depthwise_matches_cudnn(c: int, height: int, width: int, batch: int) -> None:
-    """The fused depthwise 5x5 + bias + ReLU equals cuDNN's bf16 conv, bias add and ReLU (borders, ragged widths)."""
+def test_refiner_block_on_our_kernels(c: int, height: int, width: int, batch: int) -> None:
+    """Depthwise 5x5, bias, ReLU and the 1x1 conv in fp16 against the float32 block (borders, ragged widths)."""
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA")
     torch.manual_seed(0)
-    x = torch.randn(batch, c, height, width, device="cuda", dtype=torch.bfloat16)
-    weight = torch.randn(c, 1, 5, 5, device="cuda", dtype=torch.bfloat16) / 5
-    bias = torch.randn(c, device="cuda", dtype=torch.bfloat16)
-    want = torch.nn.functional.conv2d(x.to(memory_format=torch.channels_last), weight, bias, padding=2, groups=c).relu()
-    wt = weight.reshape(c, 25).t().contiguous()
-    for layout in (torch.contiguous_format, torch.channels_last):  # the first block's input is NCHW
-        got = family._kernel_depthwise(lib.load(torch.device("cuda")), wt, bias, x.contiguous(memory_format=layout))
-        assert got.is_contiguous(memory_format=torch.channels_last)
-        torch.testing.assert_close(got, want, rtol=0, atol=0)
+    block = Block(c, c, 5, 0.1, enable_amp=True).cuda().eval()
+    block.norm = torch.nn.Identity()  # folded
+    x = torch.randn(batch, c, height, width, device="cuda").half()
+    with torch.inference_mode():
+        want = block(x.float())
+        family._prepare_block(block)
+        for layout in (torch.contiguous_format, torch.channels_last):
+            got = block(x.contiguous(memory_format=layout))
+            assert got.is_contiguous(memory_format=torch.channels_last)
+            torch.testing.assert_close(got.float(), want, rtol=0, atol=5e-3)
 
 
 @pytest.mark.parametrize(
@@ -234,7 +237,8 @@ def test_rotary_projection_keeps_table_precision(prefix: int, precision: torch.d
 
 @pytest.mark.gpu
 @torch.inference_mode()
-def test_refiner_overlap_is_independent_of_covariance() -> None:
+def test_refiner_heads_run_as_one_conv() -> None:
+    """Without the covariance outputs, which feed neither the warp nor the overlap."""
     cfg = family.ConvRefiner.Cfg(feat_dim=64, proj_dim=12, displacement_emb_dim=8, local_corr_radius=None, patch_size=1)
     layer = family.ConvRefiner(cfg).eval().cuda()
     features = torch.randn(1, 21, 33, 64, dtype=torch.bfloat16, device="cuda")
@@ -246,9 +250,54 @@ def test_refiner_overlap_is_independent_of_covariance() -> None:
         "scale_factor": torch.ones(2, device="cuda"),
     }
     expected = layer(**args, prev_confidence=confidence)
-    layer.cfg = replace(cfg, confidence_dim=1)
-    override(layer.confidence_head, family._overlap)
-    override(layer, family._project_features, "_project")
+    family.cudnn_hacc.load(features.device)
+    family._fuse_heads(layer)
     actual = layer(**args, prev_confidence=confidence[..., :1])
-    assert torch.equal(actual["warp"], expected["warp"])
-    assert torch.equal(actual["confidence"], expected["confidence"][..., :1])
+    torch.testing.assert_close(actual["warp"], expected["warp"], atol=1e-4, rtol=0)
+    torch.testing.assert_close(actual["confidence"], expected["confidence"][..., :1], atol=2e-3, rtol=0)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_projection_matches_float32() -> None:
+    """In fp16, 12 outputs padded to 16."""
+    cfg = family.ConvRefiner.Cfg(feat_dim=64, proj_dim=12, displacement_emb_dim=8, local_corr_radius=None, patch_size=1)
+    layer = family.ConvRefiner(cfg).eval().cuda()
+    features = torch.randn(1, 21, 33, 64, device="cuda").half()
+    expected = layer._project(features)
+    family._prepare_projection(layer)
+    torch.testing.assert_close(layer._project(features).float(), expected, atol=4e-3, rtol=0)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_matcher_vit_on_our_kernels(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Four random blocks (two over both views, two per view with RoPE) in fp16 against upstream's module in fp32."""
+    from fastforks.features.models.dinov3.config import CONFIGS  # noqa: PLC0415
+    from fastforks.matching.models.romav2 import vits  # noqa: PLC0415
+
+    net = MatchTransformer(
+        in_dim=2048,
+        out_dim=1024,
+        use_rope=True,
+        dim=768,
+        depth=4,
+        num_heads=12,
+        ffn_ratio=4,
+        multiview=True,
+        mv_position_mode="same",
+        mv_attention_mode="alternating",
+        pos_embed_rope_dtype="fp32",
+    )
+    net.init_weights()
+    for block in net.blocks:
+        torch.nn.init.normal_(block.attn.qkv.bias, std=0.5)  # the key bias too: it matters with RoPE
+    monkeypatch.setitem(CONFIGS, "vitb16-tokens", replace(CONFIGS["vitb16-tokens"], num_layers=4))
+    card = matching.model_card("romav2")
+    ctx = Context(card, card.variants[0], "kernels", torch.device("cuda"), "bfloat16", None)  # ty: ignore[invalid-argument-type]
+    ours = vits.MatcherViT(ctx, {f"matcher.mv_vit.{k}": v for k, v in net.state_dict().items()})
+    ours.rope_embed = net.rope_embed  # ours is upstream's, rounded to bf16
+    x = torch.randn(2, 2, 9, 13, 2048, device="cuda")
+    got, want = (m(x)["x_norm_patchtokens"].float() for m in (ours, net.cuda()))
+    assert got.shape == want.shape
+    assert (got - want).norm() < 5e-3 * want.norm()

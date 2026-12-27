@@ -50,6 +50,7 @@ def test_top_k() -> None:
 def test_pairs() -> None:
     d = torch.nn.functional.normalize(torch.tensor([[1.0, 0], [0.9, 0.1], [0, 1.0], [0.1, 0.9]]), dim=1)
     assert retrieval.pairs(d, k=1).tolist() == [[0, 1], [2, 3]]
+    assert len(retrieval.pairs(d)) == 6  # four images have fewer than 20 others
     p = retrieval.pairs(d, k=3)
     assert p.tolist() == [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
 

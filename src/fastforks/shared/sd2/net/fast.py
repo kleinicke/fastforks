@@ -1,9 +1,9 @@
 # fastforks: written for fastforks (not vendored).
 """Max-mode forward passes of the SD2 UNet and VAE (fp16, channels-last).
 
-Same modules and weights as `unet.py` / `vae.py`, run functionally: convolutions as cuDNN fp16-accumulate graphs
-(`cudnn_hacc`; nearest 2x + conv as one transposed conv), GroupNorm (+ SiLU) on the channels-last map (`group_norm`), no
-layout copies around the transformers, their linears as fp16-accumulate `vit_gemm` GEMMs with fused epilogues (packed
+Same modules and weights as `unet.py` / `vae.py`, run functionally: convolutions through `cudnn_hacc`
+(nearest 2x + conv as one transposed conv), GroupNorm (+ SiLU) on the channels-last map (`group_norm`), no
+layout copies around the transformers, their linears as `vit_gemm` GEMMs with fused epilogues (packed
 q | k | v, bias + residual, GEGLU), the time-embedding projections of every resnet folded into its first conv's bias and
 the cross-attention keys / values of the (constant) empty prompt computed once at load.
 """
@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import cudnn_hacc, flash_hacc, group_silu, vit_gemm
+from fastforks._optimize.conv_ops import Deconv
+from fastforks.kernels import cudnn_hacc, group_silu, vit_gemm
 from fastforks.shared.up_deconv import up_deconv_weight
 
 from .unet import (
@@ -33,7 +34,7 @@ from .unet import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .vae import AttentionBlock, AutoencoderKL
+    from .vae import AttentionBlock, AutoencoderKL, Decoder, Encoder
 
 
 def _group_affine(x: torch.Tensor, m: torch.nn.GroupNorm) -> tuple[torch.Tensor, torch.Tensor]:
@@ -72,10 +73,6 @@ def group_norm(x: torch.Tensor, m: torch.nn.GroupNorm, *, silu: bool = False, fu
     """
     scale, shift = _group_affine(x, m)
     return _affine_silu(x, scale, shift, fused=fused) if silu else torch.addcmul(shift, x, scale)
-
-
-FLASH_MIN_TOKENS = 1024
-"""Tokens from which the flash kernel beats SDPA (361 tokens: slower; 5766: 1.7x)."""
 
 
 _ATTN_ROWS = (
@@ -129,64 +126,24 @@ def _pack(blk: BasicTransformerBlock) -> torch.Tensor:
     return a.qkv
 
 
-class Fast:
-    """The fp16 channels-last network plus the per-timestep and per-prompt constants."""
+class FastVAE:
+    """The fp16 channels-last VAE passes."""
 
     fuse_affine_silu = True
+    reuse_resnet_activation = False
     vae_tile_bytes = 48 << 20  # bound one high-resolution VAE intermediate
 
-    def __init__(
+    def __init__(self) -> None:
+        self.upconvs: dict[torch.nn.Conv2d, Deconv] = {}
+
+    def conv(
         self,
-        unet: UNet2DConditionModel,
-        text: torch.Tensor,
-        timesteps: Sequence[float],
-        labels: torch.Tensor | None = None,
-        *,
-        reuse_resnet_activation: bool = False,
-    ) -> None:
-        """`timesteps`: the UNet's timesteps (diffusion steps, or flow-matching times in [0, 1]).
-
-        `labels`: the `[1, class_embed]` class labels of a UNet with a class embedding (constant).
-        """
-        self.unet = unet
-        self.reuse_resnet_activation = reuse_resnet_activation
-        self.up_weights: dict[torch.nn.Conv2d, torch.Tensor] = {}
-        self.kv: dict[BasicTransformerBlock, tuple[torch.Tensor, torch.Tensor]] = {}
-        self.qkv: dict[BasicTransformerBlock, torch.Tensor] = {}
-        self.gemm = vit_gemm.load(text.device) if text.dtype == torch.float16 and text.is_cuda else None
-        for m in unet.modules():
-            if isinstance(m, BasicTransformerBlock):
-                a = m.attn2
-                k = a.to_k(text).view(1, text.shape[1], a.heads, -1).transpose(1, 2)
-                v = a.to_v(text).view(1, text.shape[1], a.heads, -1).transpose(1, 2)
-                self.kv[m] = (k, v)
-                if self.gemm is not None:
-                    self.qkv[m] = _pack(m)
-        resnets = [m for m in unet.modules() if isinstance(m, ResnetBlock2D) and m.time_emb_proj is not None]
-        self.temb: dict[float, dict[ResnetBlock2D, torch.Tensor]] = {}
-        for t in timesteps:
-            tf = timestep_features(torch.tensor([t], device=text.device), unet.conv_in.out_channels).to(text.dtype)
-            e = unet.time_embedding(tf)
-            if unet.class_embedding is not None:
-                e = e + unet.class_embedding(labels.to(text.dtype))
-            e = F.silu(e)
-            self.temb[t] = {r: r.conv1.bias + r.time_emb_proj(e)[0] for r in resnets}  # conv1 bias + projection
-
-    def release_constant_projections(self) -> None:
-        """Drop weights used only to compute the fixed prompt and timestep tables.
-
-        Only for a kernels runner that owns this UNet exclusively. The original
-        UNet forward can no longer be used after the projections are removed.
-        """
-        for block in self.kv:
-            del block.attn2.to_k, block.attn2.to_v
-        for r in next(iter(self.temb.values())):
-            r.time_emb_proj = None
-        del self.unet.time_embedding
-        self.unet.class_embedding = None
-
-    def conv(self, x: torch.Tensor, c: torch.nn.Conv2d, bias: torch.Tensor | None = None) -> torch.Tensor:
-        """A 2-D conv as a cuDNN fp16-accumulate graph (bias, default `c.bias`, in the same plan), channels-last out."""
+        x: torch.Tensor,
+        c: torch.nn.Conv2d,
+        bias: torch.Tensor | None = None,
+        res: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """`c(x) (+ res)` through `cudnn_hacc` (`bias`, default `c.bias`, in the same pass), channels-last out."""
         return cudnn_hacc.conv_half_acc(
             x,
             c.weight,
@@ -194,17 +151,8 @@ class Fast:
             list(c.padding),
             list(c.stride),
             list(c.dilation),
-            fuse_bias=True,
+            res=res,
         )
-
-    def linear(
-        self, x: torch.Tensor, lin: torch.nn.Linear, res: torch.Tensor | None = None, *, inplace: bool = False
-    ) -> torch.Tensor:
-        """`lin(x) (+ res)`: one fp16-accumulate `vit_gemm` (into `res` with `inplace`), else torch."""
-        if self.gemm is None:
-            y = lin(x)
-            return y if res is None else (res.add_(y) if inplace else y.add_(res))
-        return self.gemm.gemm(x, lin.weight, lin.bias, res=res, out=res if inplace else None)
 
     def _vae_rows(self, x: torch.Tensor, channels: int) -> int:
         """Return the stripe height when three or more stripes are needed."""
@@ -261,16 +209,15 @@ class Fast:
         h = self._vae_norm_conv(x, r.norm1, r.conv1, rows)
         return self._vae_norm_conv(h, r.norm2, r.conv2, rows, skip=x, shortcut=r.conv_shortcut)
 
-    def upconv(self, x: torch.Tensor, c: torch.nn.Conv2d) -> torch.Tensor:
-        """`c(nearest_2x(x))` as one fp16-accumulate transposed conv (`shared.up_deconv`).
+    def upconv(self, x: torch.Tensor, c: torch.nn.Conv2d, *, exact: bool = False) -> torch.Tensor:
+        """`c(nearest_2x(x))` as one transposed conv (`shared.up_deconv`); `exact`: see `conv_ops.conv_fused`.
 
         4 instead of 9 multiply-adds per output pixel and no upsampled input map.
         """
-        w = self.up_weights.get(c)
-        if w is None:
-            w = self.up_weights[c] = up_deconv_weight(c.weight).contiguous(memory_format=torch.channels_last)
-        y = cudnn_hacc.deconv_half_acc(x, w, (1, 1), (2, 2))
-        return y if c.bias is None else y.add_(c.bias.view(1, -1, 1, 1))
+        d = self.upconvs.get(c)
+        if d is None:
+            d = self.upconvs[c] = Deconv(up_deconv_weight(c.weight), (1, 1), (2, 2), exact=exact)
+        return d(x, c.bias)
 
     def resnet(self, r: ResnetBlock2D, x: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
         """`ResnetBlock2D.forward`; `bias`: conv1's bias plus the time-embedding projection (`self.temb`)."""
@@ -280,15 +227,120 @@ class Fast:
             h = _affine_silu(h, scale, shift, fused=self.fuse_affine_silu, inplace=True)
         else:
             h = group_norm(h, r.norm2, silu=True, fused=self.fuse_affine_silu)
+        if r.conv_shortcut is None:
+            return self.conv(h, r.conv2, res=x)
         h = self.conv(h, r.conv2)
-        if r.conv_shortcut is not None:
-            x = self.conv(x, r.conv_shortcut)
-        return h.add_(x)
+        return self.conv(x, r.conv_shortcut, res=h)
+
+    def vae_attention(self, m: AttentionBlock, x: torch.Tensor) -> torch.Tensor:
+        """`vae.AttentionBlock.forward` on a channels-last map."""
+        b, c, h, w = x.shape
+        t = group_norm(x, m.group_norm).permute(0, 2, 3, 1).reshape(b, h * w, c)
+        q, k, v = (lin(t)[:, None] for lin in (m.query, m.key, m.value))
+        o = (
+            _long_attention(q[:, 0], k[:, 0], v[:, 0])
+            if h * w > _ATTN_ROWS
+            else F.scaled_dot_product_attention(q, k, v)[:, 0]
+        )
+        return m.proj_attn(o).view(b, h, w, c).permute(0, 3, 1, 2).add_(x)
+
+    def vae_mid(self, m: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
+        """`vae.MidBlock.forward`."""
+        x = self.resnet(m.resnets[0], x, None)
+        x = self.vae_attention(m.attentions[0], x)
+        return self.resnet(m.resnets[1], x, None)
+
+    def encoder(self, e: Encoder, x: torch.Tensor) -> torch.Tensor:
+        """`vae.Encoder.forward`."""
+        x = self.conv(x.contiguous(memory_format=torch.channels_last), e.conv_in)
+        for blk in e.down_blocks:
+            for r in blk.resnets:  # ty: ignore[not-iterable] - ModuleList
+                x = self._vae_resnet(r, x)
+            if blk.downsamplers is not None:
+                x = self.conv(F.pad(x, (0, 1, 0, 1)), blk.downsamplers[0].conv)
+        x = self.vae_mid(e.mid_block, x)
+        return self.conv(group_norm(x, e.conv_norm_out, silu=True, fused=self.fuse_affine_silu), e.conv_out)
+
+    def decoder(self, d: Decoder, z: torch.Tensor) -> torch.Tensor:
+        """`vae.Decoder.forward`."""
+        x = self.vae_mid(d.mid_block, self.conv(z.contiguous(memory_format=torch.channels_last), d.conv_in))
+        for blk in d.up_blocks:
+            for r in blk.resnets:  # ty: ignore[not-iterable] - ModuleList
+                x = self._vae_resnet(r, x)
+            if blk.upsamplers is not None:
+                x = self.upconv(x, blk.upsamplers[0].conv)
+        rows = self._vae_rows(x, x.shape[1])
+        if rows:
+            return self._vae_norm_conv(x, d.conv_norm_out, d.conv_out, rows)
+        return self.conv(group_norm(x, d.conv_norm_out, silu=True, fused=self.fuse_affine_silu), d.conv_out)
+
+
+class Fast(FastVAE):
+    """The fp16 channels-last network plus the per-timestep and per-prompt constants."""
+
+    def __init__(
+        self,
+        unet: UNet2DConditionModel,
+        text: torch.Tensor,
+        timesteps: Sequence[float],
+        labels: torch.Tensor | None = None,
+        *,
+        reuse_resnet_activation: bool = False,
+    ) -> None:
+        """`timesteps`: the UNet's timesteps (diffusion steps, or flow-matching times in [0, 1]).
+
+        `labels`: the `[1, class_embed]` class labels of a UNet with a class embedding (constant).
+        """
+        super().__init__()
+        self.unet = unet
+        self.reuse_resnet_activation = reuse_resnet_activation
+        self.kv: dict[BasicTransformerBlock, tuple[torch.Tensor, torch.Tensor]] = {}
+        self.qkv: dict[BasicTransformerBlock, torch.Tensor] = {}
+        self.gemm = vit_gemm.load(text.device) if text.dtype == torch.float16 and text.is_cuda else None
+        for m in unet.modules():
+            if isinstance(m, BasicTransformerBlock):
+                a = m.attn2
+                k = a.to_k(text).view(1, text.shape[1], a.heads, -1).transpose(1, 2)
+                v = a.to_v(text).view(1, text.shape[1], a.heads, -1).transpose(1, 2)
+                self.kv[m] = (k, v)
+                if self.gemm is not None:
+                    self.qkv[m] = _pack(m)
+        resnets = [m for m in unet.modules() if isinstance(m, ResnetBlock2D) and m.time_emb_proj is not None]
+        self.temb: dict[float, dict[ResnetBlock2D, torch.Tensor]] = {}
+        for t in timesteps:
+            tf = timestep_features(torch.tensor([t], device=text.device), unet.conv_in.out_channels).to(text.dtype)
+            e = unet.time_embedding(tf)
+            if unet.class_embedding is not None:
+                e = e + unet.class_embedding(labels.to(text.dtype))
+            e = F.silu(e)
+            self.temb[t] = {r: r.conv1.bias + r.time_emb_proj(e)[0] for r in resnets}  # conv1 bias + projection
+
+    def release_constant_projections(self) -> None:
+        """Drop weights used only to compute the fixed prompt and timestep tables.
+
+        Only for a kernels runner that owns this UNet exclusively. The original
+        UNet forward can no longer be used after the projections are removed.
+        """
+        for block in self.kv:
+            del block.attn2.to_k, block.attn2.to_v
+        for r in next(iter(self.temb.values())):
+            r.time_emb_proj = None
+        del self.unet.time_embedding
+        self.unet.class_embedding = None
+
+    def linear(
+        self, x: torch.Tensor, lin: torch.nn.Linear, res: torch.Tensor | None = None, *, inplace: bool = False
+    ) -> torch.Tensor:
+        """`lin(x) (+ res)`: one `vit_gemm` (into `res` with `inplace`), else torch."""
+        if self.gemm is None:
+            y = lin(x)
+            return y if res is None else (res.add_(y) if inplace else y.add_(res))
+        return self.gemm.gemm(x, lin.weight, lin.bias, res=res, out=res if inplace else None)
 
     def self_attention(self, blk: BasicTransformerBlock, x: torch.Tensor) -> torch.Tensor:
         """The attention part of `blk.attn1(x)` (without `to_out`) as `[B, N, C]`.
 
-        Packed q | k | v GEMM; long fp16 head-dim-40/64/80 sequences use the fp16-accumulate flash kernel.
+        Packed q | k | v GEMM.
         """
         a = blk.attn1
         b, n, c = x.shape
@@ -297,9 +349,7 @@ class Fast:
         else:
             qkv = self.gemm.gemm(x, self.qkv[blk]).view(b, n, 3, a.heads, -1)
             q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
-        flash = n >= FLASH_MIN_TOKENS and c // a.heads in flash_hacc.NATIVE_DIMS and x.dtype == torch.float16
-        o = flash_hacc.attention(q, k, v) if flash else F.scaled_dot_product_attention(q, k, v)
-        return o.transpose(1, 2).reshape(b, n, c)
+        return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
 
     def transformer(self, m: Transformer2DModel, x: torch.Tensor) -> torch.Tensor:
         """`Transformer2DModel.forward` on a channels-last map (the token views need no copies)."""
@@ -345,7 +395,8 @@ class Fast:
                 x = self.transformer(blk.attentions[i], x)
         if blk.upsamplers is not None:
             if size is None:
-                x = self.upconv(x, blk.upsamplers[0].conv)
+                # exact: rounding errors at the few latent pixels spread over the image (DepthFM's golden: 0.023 -> 0.007)
+                x = self.upconv(x, blk.upsamplers[0].conv, exact=True)
             else:
                 x = self.conv(F.interpolate(x, size=size, mode="nearest"), blk.upsamplers[0].conv)
         return x
@@ -366,16 +417,10 @@ class Fast:
             skips += s
         return self.mid(u.mid_block, x, temb), skips
 
-    def unet_forward(
-        self, x: torch.Tensor, t: float, residuals: tuple[list[torch.Tensor], torch.Tensor] | None = None
-    ) -> torch.Tensor:
-        """`UNet2DConditionModel.forward(x, t, empty prompt, residuals=...)` for one of the load-time timesteps."""
+    def unet_decode(self, x: torch.Tensor, skips: list[torch.Tensor], t: float) -> torch.Tensor:
+        """`UNet2DConditionModel.decode` for one of the load-time timesteps."""
         u, temb = self.unet, self.temb[t]
-        odd = any(s % 2 ** (len(u.up_blocks) - 1) for s in x.shape[-2:])
-        x, skips = self.encode(x, t)
-        if residuals is not None:
-            skips = [s.add_(r) for s, r in zip(skips, residuals[0], strict=True)]
-            x = x.add_(residuals[1])
+        odd = any(s % 2 ** (len(u.up_blocks) - 1) for s in skips[0].shape[-2:])
         for blk in u.up_blocks:
             mine = skips[-len(blk.resnets) :]
             del skips[-len(blk.resnets) :]
@@ -383,28 +428,9 @@ class Fast:
             x = self.up(blk, x, mine, temb, size)
         return self.conv(group_norm(x, u.conv_norm_out, silu=True, fused=self.fuse_affine_silu), u.conv_out)
 
-    def control(self, x: torch.Tensor, t: float) -> tuple[list[torch.Tensor], torch.Tensor]:
-        """`ControlNetEncoder.forward` (this `Fast` holds the ControlNet as `unet`)."""
-        x, skips = self.encode(x, t)
-        return skips, x
-
-    def vae_attention(self, m: AttentionBlock, x: torch.Tensor) -> torch.Tensor:
-        """`vae.AttentionBlock.forward` on a channels-last map."""
-        b, c, h, w = x.shape
-        t = group_norm(x, m.group_norm).permute(0, 2, 3, 1).reshape(b, h * w, c)
-        q, k, v = (lin(t)[:, None] for lin in (m.query, m.key, m.value))
-        o = (
-            _long_attention(q[:, 0], k[:, 0], v[:, 0])
-            if h * w > FLASH_MIN_TOKENS
-            else F.scaled_dot_product_attention(q, k, v)[:, 0]
-        )
-        return m.proj_attn(o).view(b, h, w, c).permute(0, 3, 1, 2).add_(x)
-
-    def vae_mid(self, m: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
-        """`vae.MidBlock.forward`."""
-        x = self.resnet(m.resnets[0], x, None)
-        x = self.vae_attention(m.attentions[0], x)
-        return self.resnet(m.resnets[1], x, None)
+    def unet_forward(self, x: torch.Tensor, t: float) -> torch.Tensor:
+        """`UNet2DConditionModel.forward(x, t, empty prompt)` for one of the load-time timesteps."""
+        return self.unet_decode(*self.encode(x, t), t)
 
     def encode_mean(self, vae: AutoencoderKL, x: torch.Tensor) -> torch.Tensor:
         """`AutoencoderKL.encode_mean`."""
@@ -412,28 +438,10 @@ class Fast:
 
     def encode_moments(self, vae: AutoencoderKL, x: torch.Tensor) -> torch.Tensor:
         """`AutoencoderKL.encode_moments`."""
-        e = vae.encoder
-        x = self.conv(x.contiguous(memory_format=torch.channels_last), e.conv_in)
-        for blk in e.down_blocks:
-            for r in blk.resnets:  # ty: ignore[not-iterable] - ModuleList
-                x = self._vae_resnet(r, x)
-            if blk.downsamplers is not None:
-                x = self.conv(F.pad(x, (0, 1, 0, 1)), blk.downsamplers[0].conv)
-        x = self.vae_mid(e.mid_block, x)
-        x = self.conv(group_norm(x, e.conv_norm_out, silu=True, fused=self.fuse_affine_silu), e.conv_out)
-        return self.conv(x, vae.quant_conv)
+        return self.conv(self.encoder(vae.encoder, x), vae.quant_conv)
 
     def decode(self, vae: AutoencoderKL, z: torch.Tensor) -> torch.Tensor:
         """`AutoencoderKL.decode`."""
-        d = vae.decoder
-        x = self.conv(self.conv(z.contiguous(memory_format=torch.channels_last), vae.post_quant_conv), d.conv_in)
-        x = self.vae_mid(d.mid_block, x)
-        for blk in d.up_blocks:
-            for r in blk.resnets:  # ty: ignore[not-iterable] - ModuleList
-                x = self._vae_resnet(r, x)
-            if blk.upsamplers is not None:
-                x = self.upconv(x, blk.upsamplers[0].conv)
-        rows = self._vae_rows(x, x.shape[1])
-        if rows:
-            return self._vae_norm_conv(x, d.conv_norm_out, d.conv_out, rows)
-        return self.conv(group_norm(x, d.conv_norm_out, silu=True, fused=self.fuse_affine_silu), d.conv_out)
+        return self.decoder(
+            vae.decoder, self.conv(z.contiguous(memory_format=torch.channels_last), vae.post_quant_conv)
+        )

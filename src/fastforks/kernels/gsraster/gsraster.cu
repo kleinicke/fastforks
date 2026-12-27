@@ -13,12 +13,10 @@
 #define PPT (TILE * TILE / CTA)    // pixels per thread
 #define ROW_STRIDE (CTA / TILE)
 #define SH 16
-#define EPS2D 0.1f                 // upstream's eps2d (antialiased mode)
 #define ALPHA_MIN (1.0f / 255.0f)  // gsplat ALPHA_THRESHOLD
 #define ALPHA_MAX 0.99f            // gsplat MAX_ALPHA
 #define T_MIN 1e-4f                // gsplat TRANSMITTANCE_THRESHOLD
 #define EXTEND 3.33f               // gsplat GAUSSIAN_EXTEND
-#define MIN_COMP 0.005f            // gsplat MIN_COMPENSATION
 
 struct Bbox { int x0, y0, nx, ny; };
 
@@ -55,7 +53,9 @@ extern "C" __global__ void __launch_bounds__(256) gsr_project(
     float* __restrict__ depth,         // [V*N]
     Bbox* __restrict__ bbox,           // [V*N]
     int* __restrict__ cnt,             // [V*N] tiles touched
-    int n, int v, int h, int w, float near, float far)
+    int n, int v, int h, int w, float near, float far,
+    float blur,                        // px^2 added to the projected variances
+    float floor_)                      // least opacity compensation (1: none)
 {
     const int gid = blockIdx.x * blockDim.x + threadIdx.x;
     if (gid >= n * v) return;
@@ -100,10 +100,10 @@ extern "C" __global__ void __launch_bounds__(256) gsr_project(
     const float b2 = t10 * j00 + t12 * j02;
     float c = t11 * j11 + t12 * j12;
     const float det0 = a * c - b * b2;
-    a += EPS2D;
-    c += EPS2D;
+    a += blur;
+    c += blur;
     const float det = a * c - b * b2;
-    const float comp = sqrtf(fmaxf(det0 / det, MIN_COMP * MIN_COMP));
+    const float comp = sqrtf(fmaxf(det0 / det, floor_ * floor_));
     const float o = opac[g] * comp;
     const float px = fx * x * rz + cx, py = fy * y * rz + cy;
     const float ext = fminf(sqrtf(2.f * logf(fmaxf(o, ALPHA_MIN) / ALPHA_MIN)), EXTEND);

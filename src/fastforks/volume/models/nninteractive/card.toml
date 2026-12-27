@@ -1,6 +1,6 @@
 schema = 2
 name = "nnInteractive"
-summary = "nnInteractive (Isensee et al. 2025): DKFZ's promptable 3D segmentation for CT, MRI, PET and 3D microscopy. Point, box (2D or 3D) and scribble prompts, positive or negative, refine one object mask in a session; a ResEnc-L U-Net on 192³ patches with AutoZoom (zooms out up to 4x while the mask grows past the patch, then refines the changed region at full resolution). Lasso prompts and initial masks are not ported."
+summary = "nnInteractive (Isensee et al. 2025): DKFZ's promptable 3D segmentation for CT, MRI, PET and 3D microscopy. Point, box (in one slice) and scribble prompts, positive or negative, refine one object mask in a session; a ResEnc-L U-Net on 192³ patches with AutoZoom (zooms out up to 4x while the mask grows past the patch, then refines the changed region at full resolution). A session can start from an existing mask. Lasso prompts are not ported."
 tier = "experimental"
 outputs = ["mask"]
 uses = ["mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
@@ -32,7 +32,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "vol_norm"]  # portable + InstanceNorm + LeakyReLU in place; fp16-accumulate 3x3x3 convs
+kernels = ["cudnn_hacc", "fvm_conv", "vol_norm"]  # 3x3x3 convs that apply the InstanceNorm and LeakyReLU before them
 
 [[papers]]
 title = "nnInteractive: Redefining 3D Promptable Segmentation"

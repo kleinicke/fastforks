@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 from typing import Any
 
 import numpy as np
@@ -15,7 +16,7 @@ from fastforks._core import registry
 from fastforks._core.errors import WeightsError
 from fastforks.matching import SparseMatchingResult
 from fastforks.matching.models.lightglue.model import Matcher, Params
-from fastforks.shared.lightglue import LightGlue, match_many, resize_long
+from fastforks.shared.lightglue import LightGlue, batched, match_many, prepare, resize_long
 
 
 def test_cards() -> None:
@@ -58,27 +59,36 @@ def _features(gen: torch.Generator, n: int, size: tuple[int, int]) -> dict[str, 
     }
 
 
-def test_match_many_equals_the_per_pair_forward() -> None:
-    """The packed forward of many pairs gives every pair the matches of upstream's forward, with its own adaptive
-    depth (stop layer) and width (pruning)."""
+def _adaptive_case() -> tuple[LightGlue, list[tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]]]:
+    """A random-weight LightGlue whose stop and pruning rules fire at different layers for different pairs, and its
+    pairs (the last: no keypoints on one side)."""
     gen = torch.Generator().manual_seed(0)
     torch.manual_seed(0)
     net = LightGlue(features="aliked").eval()
-    # random weights: make the stop and pruning rules fire at different layers for different pairs
     net.confidence_thresholds = torch.linspace(0.42, 0.56, net.conf.n_layers)
     net.conf.width_confidence = 0.5
     net.conf.filter_threshold = 0.0  # random weights give tiny scores: every mutual nearest neighbour counts
-    net.pruning_keypoint_thresholds = {**net.pruning_keypoint_thresholds, "cpu": 8}
+    net.pruning_keypoint_thresholds = {**net.pruning_keypoint_thresholds, "cpu": 8, "flash": 8}
     sizes = [(64, 48), (80, 40), (32, 32), (48, 64), (64, 64)]
     feats = [(_features(gen, 10 + 7 * k, sizes[k]), _features(gen, 30 - 5 * k, sizes[-1 - k])) for k in range(5)]
-    feats.append((_features(gen, 0, sizes[0]), feats[0][1]))  # no keypoints on one side
+    feats.append((_features(gen, 0, sizes[0]), feats[0][1]))
+    return net, feats
+
+
+def _check_adaptive(singles: list[dict[str, Any]]) -> None:
+    assert len({s["stop"] for s in singles}) > 1  # several stop layers in the batch
+    assert any(int((s["prune0"] > 1).sum()) for s in singles)  # pruning happened
+    assert sum(len(s["matches"][0]) for s in singles) >= 10  # enough matches for the comparison to mean something
+
+
+def test_match_many_equals_the_per_pair_forward() -> None:
+    """The packed forward of many pairs gives every pair the matches of upstream's forward, with its own adaptive
+    depth (stop layer) and width (pruning)."""
+    net, feats = _adaptive_case()
     with torch.inference_mode():
         outs = match_many(net, feats)
         singles = [net({"image0": f0, "image1": f1}) for f0, f1 in feats]
-    stops = {s["stop"] for s in singles}
-    assert len(stops) > 1, stops  # several stop layers in the batch
-    assert any(int((s["prune0"] > 1).sum()) for s in singles)  # pruning happened
-    assert sum(len(s["matches"][0]) for s in singles) >= 10  # enough matches for the comparison to mean something
+    _check_adaptive(singles)
     for out, single in zip(outs, singles, strict=True):
         assert torch.equal(out["matches"], single["matches"][0])
         assert torch.allclose(out["scores"], single["scores"][0], atol=1e-5)
@@ -121,6 +131,69 @@ def test_match_many_does_not_prune_survivors_twice(device: str) -> None:
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize(("half", "fused"), [(False, False), (True, False), (True, True)])
+@torch.inference_mode()
+def test_match_many_cuda_equals_the_per_pair_forward(
+    monkeypatch: pytest.MonkeyPatch, *, half: bool, fused: bool
+) -> None:
+    """CUDA (varlen flash attention; `half`: float16 GEMM operands, float32 accumulation; `fused`: `lightglue_ops`):
+    the matches of upstream's CUDA forward with its stop and pruning rules, in one run or in runs of a few pairs (the
+    L2 budget); on a shuffled copy, every match pairs a point with its copy."""
+    net, feats, perm = _cuda_case()
+    weights = prepare(net, half=half, fused=fused)
+    assert weights.half == half
+    assert (weights.ops is not None) == fused
+    outs = match_many(net, feats, weights)
+    singles = [net({"image0": f0, "image1": f1}) for f0, f1 in feats]
+    _check_adaptive(singles)
+    for out, single in zip(outs, singles, strict=True):
+        assert torch.equal(out["matches"], single["matches"][0])
+        torch.testing.assert_close(out["scores"], single["scores"][0], rtol=0, atol=2e-3 if half else 1e-4)
+    assert torch.equal(perm[outs[-1]["matches"][:, 1].cpu()], outs[-1]["matches"][:, 0].cpu())
+    assert len(outs[-1]["matches"]) > 50
+    budget = batched._token_budget(feats[0][0]["keypoints"].device)
+    assert len(batched._chunks(feats, list(range(len(feats))), budget)) == 1  # the pairs above went in one run
+    monkeypatch.setattr(batched, "_token_budget", lambda _: 64)  # runs of 1-3 pairs
+    for out, again in zip(outs, match_many(net, feats, weights), strict=True):
+        assert torch.equal(out["matches"], again["matches"])
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_match_many_hacc_agrees_with_float32_accumulation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`hacc` (GEMMs and P V with float16 accumulation): the matches of the float32-accumulation path up to
+    near-ties, the same in runs of a few pairs; on the shuffled copy every match pairs a point with its copy."""
+    net, feats, perm = _cuda_case()
+    refs = match_many(net, feats, prepare(net, half=True, fused=True))
+    weights = prepare(net, half=True, fused=True, hacc=True)
+    assert weights.gemm is not None
+    outs = match_many(net, feats, weights)
+    for out, ref in zip(outs, refs, strict=True):
+        got = {tuple(m): sc for m, sc in zip(out["matches"].tolist(), out["scores"].tolist(), strict=True)}
+        want = {tuple(m): sc for m, sc in zip(ref["matches"].tolist(), ref["scores"].tolist(), strict=True)}
+        common = got.keys() & want.keys()
+        assert len(common) >= 0.97 * max(len(got), len(want)), (len(common), len(got), len(want))
+        assert max((abs(got[m] - want[m]) for m in common), default=0) < 0.02
+    assert torch.equal(perm[outs[-1]["matches"][:, 1].cpu()], outs[-1]["matches"][:, 0].cpu())
+    assert len(outs[-1]["matches"]) > 50
+    monkeypatch.setattr(batched, "_token_budget", lambda _: 64)  # runs of 1-3 pairs (vit_gemm tiles by row count)
+    for out, again in zip(outs, match_many(net, feats, weights), strict=True):
+        assert torch.equal(out["matches"], again["matches"])
+        torch.testing.assert_close(out["scores"], again["scores"], rtol=0, atol=1e-3)
+
+
+def _cuda_case() -> tuple[LightGlue, list, torch.Tensor]:
+    """`_adaptive_case` plus a pair of a point set and its shuffled copy (`perm`), on CUDA."""
+    net, feats = _adaptive_case()
+    gen = torch.Generator().manual_seed(1)
+    f0 = _features(gen, 97, (64, 48))
+    perm = torch.randperm(97, generator=gen)
+    feats.append((f0, {**f0, "keypoints": f0["keypoints"][:, perm], "descriptors": f0["descriptors"][:, perm]}))
+    feats = [({k: v.cuda() for k, v in f0.items()}, {k: v.cuda() for k, v in f1.items()}) for f0, f1 in feats]
+    return net.cuda(), feats, perm
+
+
 @pytest.mark.parametrize("extractor", ["aliked", "disk"])
 def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
     """`dtype="float16"` autocasts only the dense network: keypoints and descriptors come out float32 (the matcher's
@@ -141,23 +214,31 @@ def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
 
 
 @pytest.mark.gpu
-def test_disk_split_head_preserves_dense_scores() -> None:
-    """Check all logits before NMS, including maps on both sides of the CUTLASS tile change."""
+def test_disk_split_head_preserves_dense_scores(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check all logits before NMS. On one tile: 128 outputs may take tile 5 or 6, whose sums differ in the last bit."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+    from fastforks._optimize import conv_ops  # noqa: PLC0415
     from fastforks.shared import cnn_kernels  # noqa: PLC0415
 
+    monkeypatch.setattr(conv_ops, "tile", lambda *_a, **_k: 3)
+    monkeypatch.setattr(conv_ops, "_geometry", functools.lru_cache(conv_ops._geometry.__wrapped__))
     try:
         model = fastforks.load("disk-lightglue", mode="kernels", device="cuda")
     except WeightsError as e:
         pytest.skip(f"disk-lightglue weights not available: {e}")
     head = model._runner.net.extractor.unet.unet.path_up[-1].conv[3]
+    weight = torch.cat([head.desc.weight, head.heat.weight])
+    whole = torch.nn.Conv2d(*weight.shape[1::-1], weight.shape[2:], padding=head.desc.padding, device="cuda")
+    whole.weight.data, whole.bias.data = weight.float(), torch.cat([head.desc.bias, head.heat.bias]).float()
+    cnn_kernels.prepare_convs(whole)
     gen = torch.Generator(device="cuda").manual_seed(7)
     with torch.inference_mode():
         for h, w in ((64, 96), (80, 96), (240, 320)):
-            x = torch.randn((1, head.full.in_channels, h, w), generator=gen, device="cuda", dtype=torch.float16)
+            x = torch.randn((1, whole.in_channels, h, w), generator=gen, device="cuda", dtype=torch.float16)
             x = x.contiguous(memory_format=torch.channels_last)
-            torch.testing.assert_close(head(x), cnn_kernels.conv_ep(head.full, x), rtol=0, atol=0)
+            full = cnn_kernels.conv_ep(whole, x)[:, : head.out_channels]
+            torch.testing.assert_close(head(x), full, rtol=0, atol=0)
 
 
 @pytest.mark.gpu
@@ -302,8 +383,6 @@ def test_fused_assignment_matches_filter_matches(m: int, n: int) -> None:
     from fastforks.kernels import dual_softmax  # noqa: PLC0415
     from fastforks.shared.lightglue.net.lightglue import filter_matches, sigmoid_log_double_softmax  # noqa: PLC0415
 
-    if not dual_softmax.has_assignment(torch.device("cuda")):
-        pytest.skip("this dual_softmax build lacks the optional LightGlue assignment kernels")
     torch.manual_seed(0)
     sim = torch.randn(1, m, n, device="cuda") * 3
     k = min(m, n) // 2

@@ -74,10 +74,10 @@ def test_cuda_letterbox_matches_portable(h: int, w: int, size: int) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("people", [1, 3, rtmo.DCC_ROWS, rtmo.DCC_ROWS + 6])  # graph (padded), graph, eager
+@pytest.mark.parametrize("people", [1, *rtmo.DCC_ROWS, rtmo.DCC_ROWS[0] + 1, rtmo.DCC_ROWS[-1] + 6])  # the last: eager
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_graphed_dcc_matches_eager(people: int) -> None:
-    """Kernels' `_GraphedDCC` pads the people to `DCC_ROWS` copies: the real rows keep the eager values."""
+    """Kernels' `_GraphedDCC` pads the people to one of `DCC_ROWS`: the real rows keep the eager values."""
     from fastforks.pose.models.rtmo.net import DCC, Arch  # noqa: PLC0415
 
     torch.manual_seed(0)
@@ -95,4 +95,4 @@ def test_graphed_dcc_matches_eager(people: int) -> None:
             got, want = graphed(*inputs), dcc(*inputs)
             assert got.shape == want.shape == (people, 17, 2)
             torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-3)
-    assert (graphed.graphs.cache is not None and len(graphed.graphs.cache.graphs) == 1) == (people <= rtmo.DCC_ROWS)
+    assert (graphed.graphs.cache is not None and len(graphed.graphs.cache.graphs) == 1) == (people <= rtmo.DCC_ROWS[-1])

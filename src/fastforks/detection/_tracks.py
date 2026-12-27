@@ -24,6 +24,7 @@ frame costs well under a millisecond on the CPU, so the tracker runs there (a GP
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -31,6 +32,7 @@ import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
+from fastforks._core.image import video_frames
 from fastforks._core.lazy import lazy
 from fastforks.shared import box_kalman
 
@@ -185,13 +187,10 @@ class _Track:
         self.activated = False
         self.frame = self.start = 0
 
-    def box(self) -> np.ndarray:
-        """`(x0, y0, x1, y1)` of the current state."""
-        return box_kalman.to_xyxy(self.mean[None])[0]
-
 
 def _boxes(tracks: Sequence[_Track]) -> np.ndarray:
-    return np.stack([t.box() for t in tracks]) if tracks else np.zeros((0, 4))
+    """`[N, 4]` `(x0, y0, x1, y1)` of the current states."""
+    return box_kalman.to_xyxy(np.stack([t.mean for t in tracks])) if tracks else np.zeros((0, 4))
 
 
 def _join(a: list[_Track], b: Iterable[_Track]) -> list[_Track]:
@@ -423,7 +422,7 @@ def _detections(detections: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:  
 
 
 def track_objects(
-    video: Iterable[Any],
+    video: Iterable[Any] | str | os.PathLike[str],
     detector: Callable[..., Any] | None = None,
     *,
     classes: Sequence[int | str] | None = None,
@@ -433,8 +432,8 @@ def track_objects(
     """Track the objects of a whole video (ByteTrack); `ByteTracker` is the online version.
 
     Args:
-        video: The frames (anything `detector` takes), or with `detector=None` the detections of every frame
-            (`DetectionResult`s or `[N, 5]` arrays).
+        video: The frames (anything `detector` takes) or a folder of images, or with `detector=None` the detections of
+            every frame (`DetectionResult`s or `[N, 5]` arrays).
         detector: A `fastforks.detection` model (load it with a low `score_threshold` option, e.g. 0.1: the second
             association uses detections down to 0.1), called once per frame.
         classes: Track only detections of these classes, by name (`["person"]`) or id (`[0]`); default all.
@@ -462,8 +461,11 @@ def track_objects(
     return out
 
 
-def _per_frame(video: Iterable[Any], detector: Callable[..., Any] | None, batch_size: int) -> Iterator[Any]:
+def _per_frame(
+    video: Iterable[Any] | str | os.PathLike[str], detector: Callable[..., Any] | None, batch_size: int
+) -> Iterator[Any]:
     """The detections of every frame: `video` itself, one `detector` call per frame, or per `batch_size` frames."""
+    video = video_frames(video, "video") if isinstance(video, str | os.PathLike) else video
     if detector is None:
         yield from video
     elif batch_size > 1 and getattr(video, "ndim", 0) == 4:  # noqa: PLR2004 - a BHWC / BCHW array of frames

@@ -256,34 +256,13 @@ class PlainPointTransformer(nn.Module):
         return x
 
 
-def _to_maps(x, v, h, w):  # fastforks: einops.rearrange "b (v h w) c -> (b v) c h w"
-    return x.unflatten(1, (v, h, w)).flatten(0, 1).permute(0, 3, 1, 2)
-
-
-def _to_tokens(x, v):  # fastforks: einops.rearrange "(b v) c h w -> b (v h w) c"
-    return x.unflatten(0, (-1, v)).permute(0, 1, 3, 4, 2).flatten(1, 3)
-
-
 class MultViewLowresAttn(nn.Module):
-    def __init__(self, channels,
-        down_factor=4,
-        attn_proj_channels=None,
-        ):
+    # fastforks: without the unused options (down_factor 8, attn_proj_channels, cross attention); the pixel (un)shuffles
+    # act on the channels-last tokens, in one copy each
+    def __init__(self, channels, down_factor=4):
         super().__init__()
 
         self.down_factor = down_factor
-
-        self.attn_proj_channels = attn_proj_channels
-
-        if attn_proj_channels:
-            ori_channels = channels
-            self.proj0 = nn.Linear(channels, attn_proj_channels)
-            channels = attn_proj_channels
-
-        if self.down_factor == 8:
-            down_factor = 4
-        else:
-            down_factor = self.down_factor
 
         self.proj1 = nn.Linear(channels * down_factor ** 2, channels)
         self.norm1 = nn.LayerNorm(channels)
@@ -293,10 +272,7 @@ class MultViewLowresAttn(nn.Module):
 
         self.conv = nn.Conv2d(channels, channels, 3, 1, 1)
 
-        if attn_proj_channels:
-            self.proj3 = nn.Linear(channels, ori_channels)
-
-        num_heads = 1 if self.attn_proj_channels else 4
+        num_heads = 4
 
         if channels % 32 != 0 and channels % 16 == 0:
             # flash attention 3 head_size should be a multiple of 8
@@ -308,22 +284,15 @@ class MultViewLowresAttn(nn.Module):
 
         self.attn = Block(channels, num_heads, attn_class=SdpaAttention)  # fastforks: upstream MemEffAttention = SDPA
 
-    def forward(self, x, v=None, h=None, w=None):  # fastforks: without the cross-attention variant (unused)
-        residual = x
-        if self.attn_proj_channels:
-            x = self.proj0(x)
+    def add_conv(self, x, residual):  # fastforks: the kernels runner adds the residual in the conv
+        return self.conv(x) + residual
 
-        x = _to_maps(x, v, h, w)
+    def forward(self, x, v=None, h=None, w=None):
+        f, c = self.down_factor, x.shape[-1]
+        size = (-1, h, w, c)
+        residual = x.reshape(size).permute(0, 3, 1, 2)
 
-        if self.down_factor == 8:
-            x = F.interpolate(x, scale_factor=0.5, mode='bilinear', align_corners=True)
-            down_factor = 4
-        else:
-            down_factor = self.down_factor
-
-        x = F.pixel_unshuffle(x, down_factor)
-
-        x = _to_tokens(x, v)
+        x = x.reshape(-1, h // f, f, w // f, f, c).permute(0, 1, 3, 5, 2, 4).reshape(x.shape[0], -1, c * f * f)
         x = self.proj1(x)
         x = self.norm1(x)
 
@@ -332,17 +301,10 @@ class MultViewLowresAttn(nn.Module):
         x = self.proj2(x)
         x = self.norm2(x)
 
-        x = _to_maps(x, v, h // self.down_factor, w // self.down_factor)
-        x = F.pixel_shuffle(x, down_factor)
-        x = self.conv(x)
-        if self.down_factor == 8:
-            x = F.interpolate(x, scale_factor=2, mode='bilinear', align_corners=True)
-        x = _to_tokens(x, v)
-        if self.attn_proj_channels:
-            x = self.proj3(x)
-        x = x + residual
-
-        return x
+        b = x.shape[0]
+        x = x.reshape(-1, h // f, w // f, c, f, f).permute(0, 1, 4, 2, 5, 3).reshape(size).permute(0, 3, 1, 2)
+        x = self.add_conv(x, residual)
+        return x.permute(0, 2, 3, 1).reshape(b, -1, c)
 
 
 class PointLinearWrapper(nn.Module):

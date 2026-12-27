@@ -116,13 +116,13 @@ def visual_odometry(  # noqa: PLR0913 - the frames, the camera and the tracking 
     if any(d.dim() != 2 for d in dep):  # noqa: PLR2004
         msg = "every depth map must be [H, W]"
         raise InputError(msg)
-    poses = torch.eye(4, dtype=torch.float64, device=device).repeat(n, 1, 1)
-    inl = torch.zeros(n, dtype=torch.int64, device=device)
-    key = torch.zeros(n, dtype=torch.bool, device=device)
-    lost = torch.zeros(n, dtype=torch.bool, device=device)
+    poses = torch.eye(4, dtype=torch.float64).repeat(n, 1, 1)  # on the CPU: MPS has no float64
+    inl = torch.zeros(n, dtype=torch.int64)
+    key = torch.zeros(n, dtype=torch.bool)
+    lost = torch.zeros(n, dtype=torch.bool)
     key[0] = True
     ref, ref_pose = 0, poses[0]  # keyframe index and its camera -> world pose
-    velocity = torch.eye(4, dtype=torch.float64, device=device)
+    velocity = torch.eye(4, dtype=torch.float64)
 
     def track(r: int, j: int) -> tuple[torch.Tensor | None, int]:
         """Pose of frame `j` relative to keyframe `r` (x_j = T x_r) and its inlier count."""
@@ -138,8 +138,8 @@ def visual_odometry(  # noqa: PLR0913 - the frames, the camera and the tracking 
         count = int(pose.inliers.sum())
         if not bool(pose.ok) or count < _MIN_MATCHES:
             return None, count
-        t = torch.eye(4, dtype=torch.float64, device=device)
-        t[:3, :3], t[:3, 3] = pose.R.double(), pose.t.double()
+        t = torch.eye(4, dtype=torch.float64)
+        t[:3, :3], t[:3, 3] = pose.R, pose.t
         return t, count
 
     for j in range(1, n):
@@ -156,7 +156,7 @@ def visual_odometry(  # noqa: PLR0913 - the frames, the camera and the tracking 
         poses[j] = ref_pose @ _inverse(rel)
         inl[j] = count
         velocity = _inverse(poses[j - 1]) @ poses[j]
-    return Trajectory(poses.cpu(), inl.cpu(), key.cpu(), lost.cpu())
+    return Trajectory(poses, inl, key, lost)
 
 
 def _far(t: torch.Tensor, limit: tuple[float, float]) -> bool:

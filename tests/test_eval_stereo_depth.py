@@ -9,7 +9,9 @@ from threading import current_thread, main_thread
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+import numpy as np
 import torch
+from PIL import Image
 
 import eval_stereo_depth as evaluator
 
@@ -42,8 +44,9 @@ def test_depth_read_ahead_resumes_in_order(tmp_path: Path, monkeypatch: pytest.M
         note="",
         backend="test",
         kind="relative",
+        wants_camera=False,
         prep=tuple,
-        call=lambda images, _ds: (images[0], "depth"),
+        call=lambda images, _ds, _camera: (images[0], "depth"),
     )
     monkeypatch.setattr(evaluator, "Predictor", lambda *_args, **_kwargs: predictor)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
@@ -61,3 +64,18 @@ def test_depth_read_ahead_resumes_in_order(tmp_path: Path, monkeypatch: pytest.M
     records = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
     assert [row["key"] for row in records if "key" in row] == list(names)
     assert [row["prediction"] for row in records if "prediction" in row] == decoded
+
+
+def test_cameras_are_in_pixels_of_the_image(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """NYUv2 / iBims-1 store the matrix in units of the image size, the stereo sets in pixels."""
+    monkeypatch.setattr(evaluator, "MONO", tmp_path)
+    monkeypatch.setattr(evaluator, "STEREO", tmp_path)
+    item = tmp_path / "NYUv2/7"
+    item.mkdir(parents=True)
+    Image.new("RGB", (200, 100)).save(item / "image.jpg")
+    (item / "meta.json").write_text('{"intrinsics": [[0.8, 0, 0.5], [0, 1.6, 0.4], [0, 0, 1]]}', encoding="utf-8")
+    assert np.allclose(evaluator.depth_camera("nyu", "7"), [[160, 0, 100], [0, 160, 40], [0, 0, 1]])
+    pair = tmp_path / "ETH3D/two_view_training/a"
+    pair.mkdir(parents=True)
+    (pair / "calib.txt").write_text("cam0=[700 0 300; 0 700 200; 0 0 1]\nbaseline=60\ndoffs=0\n", encoding="utf-8")
+    assert np.allclose(evaluator.depth_camera("eth3d", "a"), [[700, 0, 300], [0, 700, 200], [0, 0, 1]])

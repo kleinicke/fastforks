@@ -1,20 +1,15 @@
 # modified: import identical helpers through timm's current public layers module.
 # modified: explicit ij indexing preserves upstream's historical meshgrid behavior.
 import torch
-import math
 import torch.nn as nn
 import torch.nn.functional as F
-from torch import einsum
 
-from ...ffops import Rearrange  # modified: torch-only inference helper
-from ...ffops import rearrange  # modified: torch-only inference helper
 
-from ...utils import coords_grid, bilinear_sampler, upflow8
+from ...utils import coords_grid, bilinear_sampler
 from fastforks._core.upload import to_device  # fastforks
 from .attention import MultiHeadAttention, LinearPositionEmbeddingSine, ExpPositionEmbeddingSine
-from typing import Optional, Tuple
 
-from ...compat import DropPath, to_2tuple, trunc_normal_
+from ...compat import DropPath
 
 from .gru import BasicUpdateBlock, GMAUpdateBlock
 from .gma import Attention
@@ -117,38 +112,6 @@ class MemoryDecoderLayer(nn.Module):
         C = self.cfg.query_latent_dim
         x_global = x_global.view(B, H1, W1, C).permute(0, 3, 1, 2)
         return x_global, k, v
-
-class ReverseCostExtractor(nn.Module):
-    def __init__(self, cfg):
-        super(ReverseCostExtractor, self).__init__()
-        self.cfg = cfg
-
-    def forward(self, cost_maps, coords0, coords1):
-        """
-            cost_maps   -   B*H1*W1, cost_heads_num, H2, W2
-            coords      -   B, 2, H1, W1
-        """
-        BH1W1, heads, H2, W2 = cost_maps.shape
-        B, _, H1, W1 = coords1.shape
-
-        assert (H1 == H2) and (W1 == W2)
-        assert BH1W1 == B*H1*W1
-
-        cost_maps = cost_maps.reshape(B, H1* W1*heads, H2, W2)
-        coords = coords1.permute(0, 2, 3, 1)
-        corr = bilinear_sampler(cost_maps, coords) # [B, H1*W1*heads, H2, W2]
-        corr = rearrange(corr, 'b (h1 w1 heads) h2 w2 -> (b h2 w2) heads h1 w1', b=B, heads=heads, h1=H1, w1=W1, h2=H2, w2=W2)
-        
-        r = 4
-        dx = torch.linspace(-r, r, 2*r+1)
-        dy = torch.linspace(-r, r, 2*r+1)
-        delta = torch.stack(torch.meshgrid(dy, dx, indexing='ij'), axis=-1).to(coords0.device)
-        centroid = coords0.permute(0, 2, 3, 1).reshape(BH1W1, 1, 1, 2)
-        delta = delta.view(1, 2*r+1, 2*r+1, 2)
-        coords = centroid + delta
-        corr = bilinear_sampler(corr, coords)
-        corr = corr.view(B, H1, W1, -1).permute(0, 3, 1, 2)
-        return corr
 
 class MemoryDecoder(nn.Module):
     def __init__(self, cfg):

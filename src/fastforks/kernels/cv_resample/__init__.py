@@ -39,8 +39,8 @@ def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) 
     iy, wy = _tables(height, h, kind, x.device)
     out = x.new_empty((b, c, h, w), dtype=torch.float32)
     lib = load(x.device)
-    # The original cubic kernel also rounds levels. Newer builds optimize that case.
-    if kind == "cubic" and levels and "cv_cubic_lv" in lib.symbols:
+    # `cv_cubic` rounds levels too; `cv_cubic_lv` is the faster kernel for them
+    if kind == "cubic" and levels:
         lib.launch(
             "cv_cubic_lv",
             *linear(out.numel()),
@@ -80,6 +80,21 @@ def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) 
         rounding,
         out.numel(),
     )
+    return out
+
+
+def tapped(
+    x: torch.Tensor, rows: tuple[torch.Tensor, torch.Tensor], columns: tuple[torch.Tensor, torch.Tensor]
+) -> torch.Tensor:
+    """Output row `i` is the sum of `weights[i] * x[rows[i]]`, the columns alike, in float32.
+
+    `rows`, `columns`: `(int64 indices, float32 weights)`, both `[size, taps]`, packed. `x`: `[B, C, H, W]`.
+    """
+    (iy, wy), (ix, wx), (b, c, height, width) = rows, columns, x.shape
+    (h, ny), (w, nx) = iy.shape, ix.shape
+    out = x.new_empty((b, c, h, w), dtype=torch.float32)
+    sizes = height, width, h, w, nx, ny, 0, out.numel()
+    load(x.device).launch("cv_area", *linear(out.numel()), x.float().contiguous(), ix, wx, iy, wy, out, *sizes)
     return out
 
 

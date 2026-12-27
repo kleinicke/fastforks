@@ -413,6 +413,67 @@ def test_doctor_names_noncommercial_weights_apart_from_missing_libraries(capsys,
     assert "install the libraries" not in line
 
 
+def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), *, name="NVIDIA L4", cuda=True):  # noqa: PLR0913 - test helper
+    """`doctor`'s models without their kernels on a patched GPU and driver: {reason: number of models}."""
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    monkeypatch.setattr(kernels, "driver_version", lambda: driver)
+    monkeypatch.setattr(kernels, "driver_with_gpu", lambda: driver)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    monkeypatch.setattr(kernels, "sys", types.SimpleNamespace(platform="linux"))  # it names Linux's driver branch
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: name)
+    monkeypatch.setattr(kernels, "locate", lambda *_a, **_k: pytest.fail("looked for a binary"))
+    monkeypatch.setattr(torch.backends.cudnn, "version", lambda: 92400)  # its first call looks at the real GPU
+    assert cli.main(["doctor"]) == 0
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("slower than possible")]
+    return {x.partition(": ")[2]: int(x.split()[3]) for x in lines}
+
+
+def test_doctor_counts_the_models_an_old_driver_keeps_on_portable(monkeypatch, capsys):
+    assert _doctor_kernels(monkeypatch, capsys, (12, 2)) == {}
+    ((reason, models),) = _doctor_kernels(monkeypatch, capsys, (11, 8)).items()
+    assert reason == "driver supports CUDA 11.8, kernels need >= 12.0; update the NVIDIA driver to >= 525"
+    assert models > 500
+
+
+def test_doctor_names_the_gpu_and_torch_as_reasons(monkeypatch, capsys):
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(6, 1))
+    assert reason == "no binary for sm_61; the kernels need an RTX 20 series / T4 GPU or newer"
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(7, 5), name="NVIDIA GeForce GTX 1660")
+    assert reason == "NVIDIA GeForce GTX 1660 has no tensor cores; the kernels need an RTX 20 series / T4 GPU or newer"
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (12, 2), cuda=False)
+    assert "has no usable CUDA; `pip install" in reason
+    assert reason.endswith("whl/cu126`")
+
+
+def test_doctor_model_says_what_load_picks(monkeypatch, capsys):
+    from fastforks._core import model as core_model  # noqa: PLC0415
+
+    monkeypatch.setattr(core_model, "resolve_device", lambda _device, _card: torch.device("cpu"))
+    monkeypatch.setenv("FASTFORKS_CUDA_GRAPHS", "1")
+    assert cli.main(["doctor", "raft-small"]) == 0
+    rows = dict(x.split(maxsplit=1) for x in capsys.readouterr().out.splitlines())
+    assert rows["model"] == "raft-small@1"
+    assert rows["mode"] == "portable"
+    assert rows["why"].endswith("kernels need a GPU")
+    monkeypatch.setattr(core_model, "resolve_device", lambda _device, _card: torch.device("cuda", 0))
+    monkeypatch.setattr(core_model, "claim_kernels_device", lambda _device, **_: None)
+    monkeypatch.setattr(core_model, "_kernel_tags", lambda *_: ("raft_flow@1", "dw_conv@2"))
+    assert cli.main(["doctor", "raft-small"]) == 0
+    out = capsys.readouterr().out
+    assert "kernels, float16" in out
+    assert "raft_flow@1, dw_conv@2" in out
+    assert cli.main(["env"]) == 0
+    assert "FASTFORKS_CUDA_GRAPHS=1" in capsys.readouterr().out
+
+
+def test_doctor_reports_no_kernels_line_without_an_nvidia_driver(apple_gpu, capsys):
+    assert cli.main(["doctor"]) == 0
+    assert "slower than possible" not in capsys.readouterr().out
+
+
 def test_list_installed_and_info_requires(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, "timm", None)
     monkeypatch.setitem(sys.modules, "torchvision", None)
@@ -542,7 +603,7 @@ def test_download_skips_unused_descriptor_kernels(monkeypatch, capsys):
     seen = _fake_kernel_files(monkeypatch)
     assert cli.main(["download", "loma-b64", "--kernels-only", "--all-archs", "--dry-run"]) == 0
     assert "loma_descriptor" in seen
-    assert {"dpt_fused", "fastbb"}.isdisjoint(seen)
+    assert "dpt_fused" not in seen
     capsys.readouterr()
 
 
@@ -643,10 +704,11 @@ def test_download_dry_run_and_check_handle_noncommercial_weights(monkeypatch, ca
     assert "non-commercial weights" in capsys.readouterr().err
 
 
-def test_info_shows_option_bounds_and_auto_choice(capsys):
+def test_info_shows_option_bounds_and_auto_choice(monkeypatch, capsys):
     assert cli.main(["info", "igev-stereo-sceneflow"]) == 0
     assert "iters=32 (>= 1)" in capsys.readouterr().out
-    assert cli.main(["info", "u2netp"]) == 0  # in auto_portable.json
+    monkeypatch.setattr("fastforks._core.model._auto_portable", lambda: frozenset(["bioclip-2"]))
+    assert cli.main(["info", "bioclip-2"]) == 0
     assert "auto: portable on CUDA" in capsys.readouterr().out
 
 
@@ -740,21 +802,21 @@ def test_list_task_name_as_pattern_points_to_the_task_flag(capsys):
 
 def test_conditional_download_requests_per_target(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    entries = [registry.resolve_any("clip-b16-openai")]
+    entries = [registry.resolve_any("da3mono-large")]
     requests = dict(cli._kernel_requests(entries, ["sm_87", "12.0", "121"], all_archs=False))
-    assert requests["torch_ln"] == ["sm_87", "12.0", "121"]
-    assert requests["flash_hacc"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_80
+    assert requests["dpt_fused"] == ["sm_87", "12.0", "121"]
+    assert requests["torch_ln"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_75
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (8, 7))
     requests = dict(cli._kernel_requests(entries, [], all_archs=False))
-    assert requests["torch_ln"] == []
-    assert "flash_hacc" not in requests
-    assert dict(cli._kernel_requests(entries, [], all_archs=True))["flash_hacc"] == ["sm_120"]
-    mixed = [*entries, registry.resolve_any("cellpose-sam")]
-    assert dict(cli._kernel_requests(mixed, [], all_archs=True))["flash_hacc"] == []
+    assert requests["dpt_fused"] == []
+    assert "torch_ln" not in requests
+    assert dict(cli._kernel_requests(entries, [], all_archs=True))["torch_ln"] == ["sm_120"]
+    mixed = [*entries, registry.resolve_any("clip-b16-openai")]
+    assert dict(cli._kernel_requests(mixed, [], all_archs=True))["torch_ln"] == []
     monkeypatch.setattr(sys, "platform", "win32")
-    assert "flash_hacc" not in dict(cli._kernel_requests(entries, ["120"], all_archs=False))
-    assert "flash_hacc" not in dict(cli._kernel_requests(entries, [], all_archs=True))
+    assert "torch_ln" not in dict(cli._kernel_requests(entries, ["120"], all_archs=False))
+    assert "torch_ln" not in dict(cli._kernel_requests(entries, [], all_archs=True))
 
 
 def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, capsys):
@@ -762,12 +824,7 @@ def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, caps
 
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
     monkeypatch.setattr(sys, "platform", "linux")
-    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
-    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
-    assert flash
-    assert all(":sm_120:" in line for line in flash)
-    monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
-    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
-    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
-    assert flash  # an sm_120 Arm GPU JIT-compiles the compute_87 PTX; the Jetson's sm_87 build is not for sm_120
-    assert all(":compute_87:" in line for line in flash)
+    assert cli.main(["download", "da3mono-large", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("torch_ln@")]
+    assert lines
+    assert all(":sm_120:" in line for line in lines)

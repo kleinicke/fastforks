@@ -15,11 +15,10 @@ import torch.nn.functional as F
 
 from fastforks._core.half import pure_half
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.midas_beit import HEAD_SCALE, DPTDepthModel, dpt_beit_large, scale_head, use_sdpa_attention
 from fastforks.shared.midas_beit import load as load_state
-from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, to_kernels
+from fastforks.shared.midas_beit.fast import decoder, encode, to_kernels
 
 from .params import Params, network_size
 
@@ -80,15 +79,15 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """fp16 BEiT (SDPA attention with the bias mask, fp16-accumulating GEMMs) and a cuDNN fp16-accumulate DPT head."""
+    """fp16 BEiT (fused GEMMs, flash attention with a bias table) and a DPT head on fused convs."""
 
+    replays = False  # no CUDA graphs
     batch = None
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and convert it."""
         super().__init__(ctx)
-        cudnn_hacc.load(ctx.device)
         self.net = _net(ctx)
         to_kernels(self.net)
 
@@ -96,8 +95,7 @@ class Kernels(Runner):
         """Relative inverse depth of a batch."""
         x = _prepare(self.ctx, image)
         h, w = x.shape[-2:]
-        with fp16_accumulate():
-            y = decoder(self.net, encode(self.net, x), h, w)[0]
+        y = decoder(self.net, encode(self.net, x), h, w)[0]
         last = self.net.scratch.output_conv[4]
         d = F.relu(F.conv2d(y.float(), last.weight.float(), last.bias.float()))  # 32 -> 1 channel in fp32
         return {"inverse_depth": _restore(d[:, 0], image.shape[-2:])}

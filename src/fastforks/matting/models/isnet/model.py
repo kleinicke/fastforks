@@ -6,9 +6,9 @@ the first side output `d1` (sigmoid), resized back to the image size (bilinear) 
 
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16; in fp16 each BatchNorm is folded into its conv (as in
 U²-Net, unnormalised conv outputs can exceed the float16 range). `kernels`: fp16 channels-last; each conv ->
-BatchNorm -> ReLU block (`REBNCONV`) is one cuDNN fp16-accumulate conv (`cudnn_hacc`), the BatchNorm folded into it,
-with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`); where the card lists `torch_resize`, the input
-resize, normalisation and layout change are one kernel and the resize back with its min-max two (same bits).
+BatchNorm -> ReLU block (`REBNCONV`) is one fused kernel (`shared.cnn_kernels`), the BatchNorm folded into the conv;
+where the card lists `torch_resize`, the input resize, normalisation and layout change are one kernel and the resize
+back with its min-max two (same bits).
 """
 
 from __future__ import annotations
@@ -21,10 +21,12 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.preprocess import mean_std
 from fastforks._optimize.cnn import replace_maxpool
+from fastforks._optimize.fold import trace
+from fastforks._optimize.graph import graph_module
 from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn, prepare_generic
 from fastforks.shared.cuda_graphs import TunableImageGraph
 
 from .net import ISNetDIS
@@ -88,18 +90,18 @@ class Portable(_Matting):
             self.net.to(memory_format=torch.channels_last)
 
 
-def _d1_only(net: torch.nn.Module, *, per_pixel: bool = False) -> torch.fx.GraphModule:
+def _d1_only(net: torch.nn.Module) -> torch.fx.GraphModule:
     """Fuse resize + concatenation, drop the five auxiliary side maps (only `d1` is read), max pools on `fvm_conv`.
 
     Each RSU block's residual add runs in the epilogue of its last conv.
     """
-    graph = tracer(REBNCONV).trace(net)
+    graph = trace(tracer(REBNCONV), net)
     for node in graph.nodes:
         if node.op == "output":
             node.args = (((node.args[0][0][0],),),)  # ([d1..d6], [features]) -> ([d1],)
-    fuse_resize_cat(graph, per_pixel=per_pixel)
+    fuse_resize_cat(graph)
     fold_residual_adds(net, graph, REBNCONV)
-    traced = torch.fx.GraphModule(net, graph)
+    traced = graph_module(net, graph)
     replace_maxpool(traced)
     graph.eliminate_dead_code()
     graph.lint()
@@ -109,25 +111,22 @@ def _d1_only(net: torch.nn.Module, *, per_pixel: bool = False) -> torch.fx.Graph
 
 def _rebnconv(m: REBNCONV, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
     """`relu(bn(conv(x))) [+ r]` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU (+ r) epilogue."""
-    return conv_ep(m.conv_s1, x, act=ACT["relu"]) if r is None else conv_relu_add(m.conv_s1, x, r)
+    return conv_ep(m.conv_s1, x, act=ACT["relu"], r=r, after=r is not None)
 
 
 class Kernels(_Matting):
-    """fp16 channels-last network, cuDNN fp16-accumulate convs with BatchNorm + ReLU epilogues."""
+    """fp16 channels-last network: each conv with its BatchNorm, ReLU and residual as one kernel."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, fold each BatchNorm into its conv and the ReLU into the conv's epilogue."""
         super().__init__(ctx)
-        per_pixel = "resize_cat_px" in ctx.card.kernel_libs_on(ctx.device)  # same bits
-        net = _d1_only(_cpu_net(ctx, fold=True), per_pixel=per_pixel).to(ctx.device)
+        net = _d1_only(_cpu_net(ctx, fold=True)).to(ctx.device)
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
-        prepare_generic(net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
-        # 64-channel convs on CUTLASS too: no separate epilogue / residual pass (1080p 9.90 -> 8.92 ms, RTX 5060 Ti)
-        fuse_narrow(net)
+        prepare_generic(net, ctx.device)
         self.dtype = torch.float16
         self.net = net
         self.resize = self.norm = None

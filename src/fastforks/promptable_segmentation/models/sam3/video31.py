@@ -18,7 +18,7 @@ from .params import DIM, GRID, history_frames
 from .video import LOW, MAX_PTRS, NO_OBJ, NUM_MASKMEM
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
 
 # Bound per-frame activations independently of the object count. One mask batch
@@ -146,6 +146,35 @@ class MultiplexTracker:
             self.interactive_pe = model.interactive_sam_prompt_encoder.get_dense_pe()
             self.propagation_pe = model.image_pe_layer((GRID, GRID))[None]
 
+    def click_levels(self, levels: list[torch.Tensor]) -> list[torch.Tensor]:
+        """The interactive neck's levels of one image as `decode` takes them: the 288, 144 and 72 px maps."""
+        dec = self.m.interactive_sam_mask_decoder
+        image = levels[-1] + self.m.interactivity_no_mem_embed.view(1, DIM, 1, 1)
+        return [dec.conv_s0(levels[0]), dec.conv_s1(levels[1]), image]
+
+    def decode(  # noqa: PLR0913, PLR0917 - as `video.Tracker.decode`
+        self,
+        image: torch.Tensor,
+        high_res: list[torch.Tensor],
+        coords: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        mask_in: torch.Tensor | None,
+        multimask: bool,  # noqa: FBT001
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The interactive prompt encoder and mask decoder: mask logits, predicted IoU, mask tokens, object score."""
+        model = self.m
+        points = None if coords is None or labels is None else (coords, labels)
+        sparse, dense = model.interactive_sam_prompt_encoder(points, None, mask_in)
+        return model.interactive_sam_mask_decoder(
+            image_embeddings=image,
+            image_pe=self.interactive_pe,
+            sparse_prompt_embeddings=sparse,
+            dense_prompt_embeddings=dense,
+            multimask_output=multimask,
+            repeat_image=True,
+            high_res_features=high_res,
+        )
+
     def _interactive(
         self,
         image: torch.Tensor,
@@ -154,18 +183,7 @@ class MultiplexTracker:
         labels: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         model = self.m
-        dec = model.interactive_sam_mask_decoder
-        sparse, dense = model.interactive_sam_prompt_encoder((coords, labels), None, None)
-        multi = labels.shape[1] <= 1
-        low, iou, tokens, obj = dec(
-            image_embeddings=image,
-            image_pe=self.interactive_pe,
-            sparse_prompt_embeddings=sparse,
-            dense_prompt_embeddings=dense,
-            multimask_output=multi,
-            repeat_image=True,
-            high_res_features=high_res,
-        )
+        low, iou, tokens, obj = self.decode(image, high_res, coords, labels, None, labels.shape[1] <= 1)
         best = iou.argmax(1)
         rows = torch.arange(len(low), device=low.device)
         low = low[rows, best][:, None].float()
@@ -215,9 +233,7 @@ class MultiplexTracker:
         if coords is None or labels is None:
             msg = "Expected coordinates and labels for a SAM 3.1 point prompt"
             raise ValueError(msg)
-        image = initial[-1] + self.m.interactivity_no_mem_embed.view(1, DIM, 1, 1)
-        dec = self.m.interactive_sam_mask_decoder
-        high_res = [dec.conv_s0(initial[0]), dec.conv_s1(initial[1])]
+        *high_res, image = self.click_levels(initial)
         rows = [
             self._interactive(image, high_res, xy, lab)
             for xy, lab in zip(coords.split(SLOTS), labels.split(SLOTS), strict=True)
@@ -338,7 +354,7 @@ class MultiplexTracker:
             ptr = ptr.bfloat16()
         return memory, image, ptr
 
-    def run(  # noqa: PLR0913 - frame source, output callback and the alternative prompt kinds
+    def run(  # noqa: PLR0913 - frame source and the alternative prompt kinds
         self,
         frames: Iterable[tuple[list[torch.Tensor] | None, list[torch.Tensor]]],
         n_frames: int,
@@ -347,13 +363,12 @@ class MultiplexTracker:
         labels: torch.Tensor | None,
         mask: torch.Tensor | None,
         size: tuple[int, int],
-        emit: Callable[[int, torch.Tensor, torch.Tensor], None],
-    ) -> None:
-        """Use interactive features on frame zero and propagation features on every frame."""
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
+        """Use interactive features on frame zero and propagation features on every frame; `(low, score)` of each."""
         if n_frames == 1 and mask is None:
             initial, _ = next(iter(frames))
             low, _, obj = self.initial_points(_initial_features(initial), coords, labels, size, propagate=False)
-            emit(0, low, obj)
+            yield low, obj
             return
         model = self.m
         prompt = mask if mask is not None else coords
@@ -394,4 +409,4 @@ class MultiplexTracker:
                     del mem[t - NUM_MASKMEM + 1], images[t - NUM_MASKMEM + 1]
                 if t >= MAX_PTRS:
                     del ptrs[t - MAX_PTRS + 1]
-            emit(t, low, obj)
+            yield low, obj

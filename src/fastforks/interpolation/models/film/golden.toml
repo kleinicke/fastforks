@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 5e-05  # measured 3.0e-06 (128x192, vs the TorchScript release)
@@ -13,21 +12,3 @@ gpu_p99 = 0.005  # measured fp16 5.5e-04 portable, 1.3e-03 kernels
 sha256 = "fc81fdb197a477068cabc27d3de129f61c22ca34d39ee5e4b95f81da1af74c7d"
 upstream = "https://github.com/dajes/frame-interpolation-pytorch@33bf477ea2c65a2ed1b5f2280ee1f02be06910e8"
 settings = "CPU float32, the TorchScript release as inference.py, dt 0.5, zero pad to 64 centred (util.pad_batch), clamp [0, 1], skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
-
-[validated."film@1"]
-kernels = ["cudnn_hacc@cudnn92400", "ema_warp@4974d6834555:sm_120", "raft_flow@6e1c8530f1b3:sm_120", "sr_conv@dd0c4e65928d:sm_120"]
-symbols = {"ema_warp" = {"warp_f16" = "d293b62a785d8071", "warp_f16x4" = "d293b62a785d8071", "warp_f32" = "d293b62a785d8071", "warp_write_f16" = "d293b62a785d8071", "warp_write_f16x4" = "d293b62a785d8071", "warp_write_f32" = "d293b62a785d8071"}, "raft_flow" = {"avgpool2" = "9c55ce10fef6374b"}, "sr_conv" = {"sr_conv3x3" = "c7d9eccab64f1a5b"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00023
-p99_px = 0.00099
-
-[validated."film@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "ema_warp@4974d6834555:sm_120"]
-symbols = {"ema_warp" = {"warp_f16" = "d293b62a785d8071", "warp_f16x4" = "d293b62a785d8071", "warp_f32" = "d293b62a785d8071", "warp_write_f16" = "d293b62a785d8071", "warp_write_f16x4" = "d293b62a785d8071", "warp_write_f32" = "d293b62a785d8071"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-01"
-mean_px = 0.00024
-p99_px = 0.00099

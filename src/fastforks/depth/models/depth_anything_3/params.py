@@ -15,7 +15,7 @@ _SKY_MAX = 200.0  # fixed: upstream nested sky depth cap (metres)
 _MIN_DEPTH, _MIN_METRIC = 1e-3, 1e-2  # fixed: upstream compute_alignment_mask thresholds
 _POS_RATIO = 0.1  # fixed: upstream DualDPT._add_pos_embed ratio
 
-Arch = Literal["mono", "metric", "large", "giant", "nested"]
+Arch = Literal["mono", "metric", "small", "base", "large", "giant", "nested"]
 
 
 @dataclass(frozen=True)
@@ -24,19 +24,25 @@ class _Config:
     layers: tuple[int, ...]  # blocks whose tokens feed the head
     alt: int  # first block with camera token, alternating global attention, qk-norm and RoPE (-1: none)
     dual: bool  # DualDPT (depth + confidence) and camera decoder, else DPT with sky head
+    features: int = 256  # head width
+    channels: tuple[int, ...] = (256, 512, 1024, 1024)  # head channels per level
 
 
 _DPT_L = _Config("vitl", (4, 11, 17, 23), -1, dual=False)  # upstream da3mono-large / da3metric-large.yaml
 _CONFIGS = {
     "mono": (_DPT_L,),
     "metric": (_DPT_L,),
+    "small": (
+        _Config("vits", (5, 7, 9, 11), 4, dual=True, features=64, channels=(48, 96, 192, 384)),
+    ),  # da3-small.yaml
+    "base": (
+        _Config("vitb", (5, 7, 9, 11), 4, dual=True, features=128, channels=(96, 192, 384, 768)),
+    ),  # da3-base.yaml
     "large": (_Config("vitl", (11, 15, 19, 23), 8, dual=True),),  # da3-large.yaml
     "giant": (_Config("vitg", (19, 27, 33, 39), 13, dual=True),),  # da3-giant.yaml
 }
 _CONFIGS["nested"] = (_CONFIGS["giant"][0], _DPT_L)  # da3nested-giant-large.yaml: any-view + metric
-_EMBED = {"vitl": 1024, "vitg": 1536}
-_OUT_CHANNELS = (256, 512, 1024, 1024)
-_FEATURES = 256
+_EMBED = {"vits": 384, "vitb": 768, "vitl": 1024, "vitg": 1536}
 
 
 @dataclass(frozen=True)

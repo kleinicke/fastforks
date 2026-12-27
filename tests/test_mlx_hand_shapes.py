@@ -122,6 +122,8 @@ SHAPES = [
     Shape("vggt-omega-1b-512", (237, 331), batch=False, views=3),
     Shape("loopmap", (237, 331), batch=False, views=3),
     Shape("mapanything-apache", (237, 331), batch=False, views=3),
+    # five views: the head runs on more than one group of four, and a reference view is chosen
+    Shape("da3-small-multiview", (237, 331), batch=False, views=5, tol=2e-2),
     Shape("mvsplat-re10k", (237, 331), batch=False, views=3),  # resized to the 16-multiple network size, outputs back
     # scale_frames 2 and window 1: the odd count of 5 views streams (a ring of one frame, evictions)
     Shape("lingbot-map", (237, 331), batch=False, views=5, load=(("scale_frames", 2), ("window", 1))),

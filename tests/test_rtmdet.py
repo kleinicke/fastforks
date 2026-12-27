@@ -22,8 +22,8 @@ from torch import nn
 from fastforks import WeightsError, detection
 from fastforks._core import registry
 from fastforks.detection._cv2_resize import cv2_linear
-from fastforks.detection._ops import _NMS_WHEELS
-from fastforks.detection.models.rtmdet.model import SPLIT, classwise_nms, fit
+from fastforks.detection._ops import _NMS_WHEELS, SPLIT, batched_nms, classwise_nms
+from fastforks.detection.models.rtmdet.model import fit
 from fastforks.detection.models.rtmdet.net import STRIDES, Arch, RTMDet, convert, decode, points
 from fastforks.shared.cspnext import BN_EPS
 from synth import image
@@ -94,6 +94,23 @@ def test_resize_strided_byte_batches_keep_the_two_roundings(size: tuple[int, int
     actual = cv2_linear(gpu, 24, 32)
     assert torch.equal(actual.cpu(), expected)
     assert torch.equal(gpu.cpu(), batch)
+
+
+@pytest.mark.gpu
+def test_the_resize_kernel_equals_cv2_linear() -> None:
+    from fastforks.kernels import ocr_levels  # noqa: PLC0415
+
+    _cuda("cuda")
+    if torch.version.hip:
+        pytest.skip("needs the OCR resize kernel")
+    rng = np.random.default_rng(0)
+    pairs = [((64, 48), (64, 48)), ((64, 48), (32, 24)), ((64, 48), (32, 48)), ((1, 1), (7, 5))]  # same, half, one axis
+    pairs += [(tuple(rng.integers(1, 700, 2).tolist()), tuple(rng.integers(1, 641, 2).tolist())) for _ in range(20)]
+    for size, out in pairs:
+        u8 = torch.from_numpy(rng.integers(0, 256, (2, *size, 3), np.uint8)).cuda().permute(0, 3, 1, 2)  # strided
+        want = cv2_linear(u8, *out).float()
+        assert torch.equal(ocr_levels.cv2_linear(u8, *out), want), (size, out)
+        assert torch.equal(ocr_levels.cv2_linear(u8.float() / 255, *out, 255.0), want), (size, out)
 
 
 @pytest.mark.gpu
@@ -169,15 +186,28 @@ def test_classwise_nms_in_several_calls_keeps_what_one_call_per_class_keeps() ->
     labels = torch.randint(0, 7, (n,), generator=g)
     labels[: SPLIT + 300] = 3  # one class larger than a call's limit
     scores = torch.rand(n, generator=g)
-    kept = classwise_nms(boxes, labels, scores, 0.65)
+    kept = classwise_nms(boxes, scores, labels, 0.65)
     want = torch.cat([m[nms(boxes[m], scores[m], 0.65)] for c in range(7) for m in [(labels == c).nonzero()[:, 0]]])
     assert sorted(kept.tolist()) == sorted(want.tolist())
     assert (scores[kept].diff() <= 0).all()
-    few = classwise_nms(boxes[:500], labels[:500], scores[:500], 0.65)
+    few = classwise_nms(boxes[:500], scores[:500], labels[:500], 0.65)
     one = torch.cat(
         [m[nms(boxes[m], scores[m], 0.65)] for c in range(7) for m in [(labels[:500] == c).nonzero()[:, 0]]]
     )
     assert sorted(few.tolist()) == sorted(one.tolist())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("n", [1, 10, 1000, SPLIT, 2 * SPLIT])
+def test_batched_nms_keeps_what_torchvision_keeps(n: int) -> None:
+    _cuda("cuda")
+    ops = pytest.importorskip("torchvision.ops")
+    g = torch.Generator().manual_seed(n)
+    xy = torch.rand(n, 2, generator=g) * 600
+    boxes = torch.cat([xy, xy + 5 + torch.rand(n, 2, generator=g) * 60], 1).cuda()
+    scores, labels = torch.rand(n, generator=g).cuda(), torch.randint(0, 80, (n,), generator=g).cuda()
+    assert torch.equal(batched_nms(boxes, scores, labels, 0.65), ops.batched_nms(boxes, scores, labels, 0.65))
+    assert batched_nms(boxes[:0], scores[:0], labels[:0], 0.65).numel() == 0
 
 
 @pytest.mark.gpu
@@ -388,20 +418,16 @@ def test_kernels_graph_replays_new_images_like_the_eager_network(ref: str) -> No
 def test_a_batch_matches_per_image_calls(ref: str, device: str, mode: Mode) -> None:
     """One network call on a batch: the same detections as one call per image (candidates and NMS per image).
 
-    float16 (CUDA) reorders the near-tied scores of a synthetic image: there the best 10 scores are compared, and
-    each of their boxes must be among the best 20 of the batch call (same label).
+    Near-tied scores of a synthetic image may change places, so each box must be among the batch call's boxes of its
+    label: all of them on the CPU; in float16 (CUDA) the best 10 among the best 20.
     """
     model = _load(ref, device, mode, score_threshold=0.01)
     imgs = np.stack([image(240, 320, seed=s) for s in range(3)])
-    n = None if device == "cpu" else 10
+    n = 100 if device == "cpu" else 10
     for img, got in zip(imgs, model(imgs), strict=True):
         want = model(img)
         assert len(want.scores) > 0
         torch.testing.assert_close(got.scores[:n], want.scores[:n], atol=2e-3, rtol=0)  # sorted: order-free
-        if n is None:
-            assert torch.equal(got.labels, want.labels)
-            torch.testing.assert_close(got.boxes, want.boxes, atol=0.5, rtol=0)
-            continue
         dist = (got.boxes[None, : 2 * n] - want.boxes[:n, None]).abs().amax(-1)  # [n, 2n] largest side difference
         same = got.labels[None, : 2 * n] == want.labels[:n, None]
         assert bool((dist.masked_fill(~same, float("inf")).amin(1) <= 0.5).all())

@@ -204,49 +204,13 @@ def SpatialTransformer_grid(x, y, disp_range_samples):
 
     return y_warped, x_warped
 
-class Propagation(nn.Module):
-    def __init__(self):
-        super(Propagation, self).__init__()
-        self.replicationpad = nn.ReplicationPad2d(1)
-        # fastforks: the constant filter is built once (not per call on the host), so the pass can be a CUDA graph
-        one_hot_filter = torch.zeros(5, 1, 3, 3)
-        one_hot_filter[0, 0, 0, 0] = 1.0
-        one_hot_filter[1, 0, 1, 1] = 1.0
-        one_hot_filter[2, 0, 2, 2] = 1.0
-        one_hot_filter[3, 0, 2, 0] = 1.0
-        one_hot_filter[4, 0, 0, 2] = 1.0
-        self.register_buffer("one_hot_filter", one_hot_filter, persistent=False)
-
-    def forward(self, disparity_samples):
-
-        disparity_samples = self.replicationpad(disparity_samples)
-        aggregated_disparity_samples = F.conv2d(disparity_samples,
-                                                    self.one_hot_filter.to(disparity_samples.dtype),padding=0)
-                                                    
-        return aggregated_disparity_samples
-        
-
-class Propagation_prob(nn.Module):
-    def __init__(self):
-        super(Propagation_prob, self).__init__()
-        self.replicationpad = nn.ReplicationPad3d((1, 1, 1, 1, 0, 0))
-        # fastforks: the constant filter is built once (not per call on the host), so the pass can be a CUDA graph
-        one_hot_filter = torch.zeros(5, 1, 1, 3, 3)
-        one_hot_filter[0, 0, 0, 0, 0] = 1.0
-        one_hot_filter[1, 0, 0, 1, 1] = 1.0
-        one_hot_filter[2, 0, 0, 2, 2] = 1.0
-        one_hot_filter[3, 0, 0, 2, 0] = 1.0
-        one_hot_filter[4, 0, 0, 0, 2] = 1.0
-        self.register_buffer("one_hot_filter", one_hot_filter, persistent=False)
-
-    def forward(self, prob_volume):
-        prob_volume = self.replicationpad(prob_volume)
-        prob_volume_propa = F.conv3d(prob_volume, self.one_hot_filter.to(prob_volume.dtype),padding=0)
+def propagate(x):
+    """fastforks: upstream's five one-hot 3 x 3 filters on the replicate-padded maps `[B, 1, ..., H, W]`, as slices."""
+    h, w = x.shape[-2:]
+    x = F.pad(x, (1, 1, 1, 1) + (0, 0) * (x.dim() - 4), mode="replicate")
+    return torch.cat([x[..., i:i + h, j:j + w] for i, j in ((0, 0), (1, 1), (2, 2), (2, 0), (0, 2))], 1)
 
 
-        return prob_volume_propa
-        
-        
 def context_upsample(depth_low, up_weights):
     ###
     # cv (b,1,h,w)

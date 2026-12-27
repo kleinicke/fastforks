@@ -4,7 +4,6 @@ from fastforks.shared.pi3.net.dinov2.layers import Mlp
 import torch.nn as nn
 from functools import partial
 from torch.utils.checkpoint import checkpoint
-import torch.nn.functional as F
    
 class TransformerDecoder(nn.Module):
     def __init__(
@@ -54,33 +53,6 @@ class TransformerDecoder(nn.Module):
                 hidden = blk(hidden, xpos=xpos)
         out = self.linear_out(hidden)
         return out
-
-class LinearPts3d (nn.Module):
-    """ 
-    Linear head for dust3r
-    Each token outputs: - 16x16 3D points (+ confidence)
-    """
-
-    def __init__(self, patch_size, dec_embed_dim, output_dim=3,):
-        super().__init__()
-        self.patch_size = patch_size
-
-        self.proj = nn.Linear(dec_embed_dim, (output_dim)*self.patch_size**2)
-
-    def forward(self, decout, img_shape):
-        H, W = img_shape
-        tokens = decout[-1]
-        B, S, D = tokens.shape
-
-        # extract 3D points
-        feat = self.proj(tokens)  # B,S,D
-        feat = feat.transpose(-1, -2).view(B, -1, H//self.patch_size, W//self.patch_size)
-        feat = F.pixel_shuffle(feat, self.patch_size)  # B,3,H,W
-
-        # permute + norm depth
-        return feat.permute(0, 2, 3, 1)
-    
-
 
 class ContextOnlyTransformerDecoder(nn.Module):
     def __init__(

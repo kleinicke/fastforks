@@ -193,6 +193,8 @@ class MlxAANet:
             px = mx.arange(0, wo * stride, stride, dtype=mx.float32)[None, :, None] + tx  # [1, wo, k]
             # align_corners: the grid is in pixels
             sy, sx = (runtime_scalar(2.0 / max(n_ - 1, 1), mx.float32) for n_ in (h, wd))
+            if h == 1 or wd == 1:  # a zero row / column: align_corners=True maps a one-pixel axis to that pixel
+                x = mx.pad(x, [(0, 0), (0, int(h == 1)), (0, int(wd == 1)), (0, 0)])
             y = bias
             for g in range(dg):
                 gx = (px + off[:, :, :, g, :, 1]) * sx - 1.0

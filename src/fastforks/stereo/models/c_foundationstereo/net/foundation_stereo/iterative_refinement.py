@@ -253,11 +253,6 @@ def pool2x(x):
     return F.avg_pool2d(x, 3, stride=2, padding=1)
 
 
-def pool4x(x):
-    """Average 4x pool helper function"""
-    return F.avg_pool2d(x, 5, stride=4, padding=1)
-
-
 def interp(x, dest):
     """Returns interpolation with the following specs."""
     interp_args = {'mode': 'bilinear', 'align_corners': True}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import sys
 from dataclasses import dataclass, field
-from itertools import chain
+from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -14,17 +14,25 @@ from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
-from fastforks._core.image import ImageLike, to_rgb_batches, to_rgb_pair, unbatch
+from fastforks._core.errors import InputError
+from fastforks._core.image import (
+    ImageLike,
+    VideoLike,
+    read_ahead,
+    to_rgb_batches,
+    to_rgb_pair,
+    unbatch,
+    video_frames,
+)
 from fastforks._core.io import FLOW_SUFFIXES, write_flow
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks.flow._runner import crop, scale, scale_host
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     import torch
 
@@ -150,15 +158,8 @@ class FlowModel(core.Model):
         Raises:
             InputError: Unsupported, mismatched or too small inputs.
         """
-        # On Linux, measured graph profiles for flow apply only to single pairs. Elsewhere
-        # a runner with graph support can replay batches and should keep its usual path.
-        adjacent = getattr(self._runner, "adjacent", None)
-        if (
-            adjacent is not None
-            and (sys.platform == "linux" or not hasattr(self._runner, "_graphs"))
-            and not hasattr(self._runner, "_ff_eager")
-            and _neighbors(image1, image2)
-        ):
+        adjacent = self._adjacent()
+        if adjacent is not None and _neighbors(image1, image2):
             # The next batch contains every input except the first frame. Convert, check and upload each once.
             initial = cast("torch.Tensor | np.ndarray", image1)[:1]
             t1, t2 = to_rgb_batches((initial, image2), self._device)
@@ -168,8 +169,74 @@ class FlowModel(core.Model):
         else:
             t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
             self._check_size(t1)
-            maps = unbatch(self._batched(self._run, t1, t2, graph_input=ImagePair(image1, image2)), image1)
+            maps = unbatch(self._batched(self._run, t1, t2), image1)
         return FlowResult(maps["flow"], self.variant.ref, self.backend, self.options)
+
+    def _adjacent(self) -> Callable[[Iterable[torch.Tensor]], Iterator[torch.Tensor]] | None:
+        """The runner's pass over consecutive frames that encodes each once, where it is the faster one."""
+        # On Linux, measured graph profiles for flow apply only to single pairs. Elsewhere
+        # a runner with graph support can replay batches and should keep its usual path.
+        r = self._runner
+        if (sys.platform != "linux" and hasattr(r, "_graphs")) or hasattr(r, "_ff_eager"):
+            return None
+        return getattr(r, "adjacent", None)
+
+    def video(self, frames: VideoLike) -> Iterator[FlowResult]:
+        """Estimate the flow from each frame of a video to the next: `len(frames) - 1` results, one at a time.
+
+        ```python
+        for result in model.video("clip/frames"):
+            dx, dy = result.flow
+        ```
+
+        Each frame is read, converted and (where the network allows it) encoded once. The results are those of
+        `model(frames[i], frames[i + 1])`, except for MEMFOF on PyTorch: it also sees the frame before the pair, as it
+        was trained, and is more accurate.
+
+        Args:
+            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images.
+
+        Returns:
+            An iterator of `FlowResult` (no batch dimension).
+
+        Raises:
+            InputError: Fewer than two frames, or (while iterating) frames of different sizes or too small ones.
+        """
+        clip = video_frames(frames)
+        if len(clip) < 2:  # noqa: PLR2004 - a pair
+            msg = f"a video needs at least 2 frames, got {len(clip)}"
+            raise InputError(msg)
+        return self._video(read_ahead(clip))
+
+    def _video(self, clip: Sequence[ImageLike]) -> Iterator[FlowResult]:
+        r = self._runner
+        io = self.variant.io
+        sc: Any = scale_host if self._device is arrays.HOST else scale
+        first: list[Any] = []  # shape and padding of the first frame
+
+        def prepared() -> Iterator[torch.Tensor]:
+            for i in range(len(clip)):
+                (x,) = to_rgb_batches((clip[i],), self._device)
+                if not first:
+                    self._check_size(x)
+                shape = first[0] if first else (1, *x.shape[1:])
+                if tuple(x.shape) != shape:
+                    msg = f"frame {i} is {list(x.shape)}, expected {list(shape)}: one image per frame, all of one size"
+                    raise InputError(msg)
+                x, region = r.pad(r.resize(sc(x, io)))
+                first[:] = shape, region
+                yield x
+
+        run = getattr(r, "video", None) or self._adjacent()
+        flows = run(prepared()) if run else (r(a, b)["flow"][0] for a, b in pairwise(prepared()))
+        for _ in range(len(clip) - 1):
+            with self._session():  # per frame: other calls can run while the caller uses the result
+                flow = next(flows)[None]
+                shape, region = first
+                flow = r.restore(crop(flow, region), shape[-2:])
+                out = self._check_outputs({"flow": flow}, {"flow": (1, 2, *shape[-2:])})["flow"][0]
+            yield FlowResult(out, self.variant.ref, self.backend, self.options)
 
     def _consecutive(
         self,

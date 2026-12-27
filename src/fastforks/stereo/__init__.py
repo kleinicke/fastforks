@@ -23,9 +23,6 @@ r = stereo.from_photos("a.jpg", "b.jpg")  # no intrinsics: Hartley rectification
 ```
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
-from fastforks.stereo import io as _io
 from fastforks.stereo._api import StereoModel, StereoResult, list_models, load, model_card
 from fastforks.stereo.calibrated import StereoView
 from fastforks.stereo.photos import PhotoStereo, from_photos
@@ -40,14 +37,3 @@ __all__ = [
     "load",
     "model_card",
 ]
-
-_RESULT = ("fastforks.stereo.StereoResult", StereoResult)
-__getattr__ = renamed_attributes(
-    __name__,
-    {
-        **OLD_TASK_NAMES,
-        "PairResult": _RESULT,
-        "StereoPairResult": _RESULT,
-        "write_disparity": ("StereoResult.save(path) (a .png is the KITTI format)", _io.write_disparity),
-    },
-)

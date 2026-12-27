@@ -15,8 +15,9 @@ import numpy as np
 from fastforks.pose._runner import Runner
 from fastforks.shared.tflite_parse import parse
 
-from .host import anchor_centres, decode, letterbox, project, rois, warp, weighted_nms
-from .params import Params
+from .face import FaceGraph
+from .host import anchor_centres, decode, letterbox, nobody, people, rois, warp, weighted_nms
+from .params import FaceParams, Params
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,6 +62,7 @@ class MlxLandmarker(Runner):
         self.det = MlxTfliteNet(parse(files[self.detector]), ctx.dtype)
         self.net = MlxTfliteNet(parse(files[self.landmarker]), ctx.dtype)
         self.anchors = anchor_centres(self.detector_size)
+        self.prepare(files)
         request_cache(self, self.CACHE_MB)
 
     def detect(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -68,40 +70,46 @@ class MlxLandmarker(Runner):
         lo, hi = self.detector_range
         x = letterbox(image, self.detector_size) * np.float32(hi - lo) + np.float32(lo)
         reg, cls = self.det.arrays(x)
-        score, box, kp = decode(reg, cls, self.anchors, self.detector_size, self.keypoints)
         p: Params = self.ctx.params
-        return weighted_nms(score[0], box[0], kp[0], p.score_threshold, self.nms_iou)
+        found = decode(reg[0], cls[0], self.anchors, self.detector_size, self.keypoints, p.score_threshold)
+        return weighted_nms(*found, self.nms_iou)
 
-    def landmarks(self, crops: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Raw landmarks `[N, K, 3]` (crop pixels) and presence scores `[N]` of crops `[N, 3, S, S]` in 0..1."""
+    def landmarks(self, crops: np.ndarray) -> tuple[np.ndarray, ...]:
+        """Raw landmarks `[N, K, 3]` (crop pixels), presence scores `[N]` of crops `[N, 3, S, S]`, `extras`' inputs."""
         raise NotImplementedError
+
+    @staticmethod
+    def extras(raw: tuple[np.ndarray, ...], side: np.ndarray, rot: np.ndarray) -> dict[str, np.ndarray]:
+        """`extra_shapes` outputs per crop, from the raw landmarks and `landmarks`' further outputs."""
+        raise NotImplementedError
+
+    def prepare(self, files: dict[str, bytes]) -> None:
+        """Read what else the runner needs from the bundle."""
+
+    def refine(self, found: dict[str, np.ndarray]) -> None:
+        """Add the `extra_shapes` outputs that come from the finished landmarks of `host.people`, in place."""
 
     def people(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """The faces / hands in `image` `[1, 3, H, W]` with their landmarks."""
         p: Params = self.ctx.params
         score, box, kp = self.detect(image)
         if not len(score):
-            z = np.zeros(0, np.float32)
-            k = self.landmark_points
-            return {
-                "keypoints": z.reshape(0, k, 2),
-                "keypoint_scores": z.reshape(0, k),
-                "scores": z,
-                "boxes": z.reshape(0, 4),
-            }
+            return nobody(self.landmark_points, self.extra_shapes)
         centre, side, rot = rois(box, kp, (image.shape[-2], image.shape[-1]), **self.roi)  # ty: ignore[invalid-argument-type]
-        lm, presence = self.landmarks(warp(image, centre, side, rot, self.landmark_size))
-        keep = presence >= p.presence_threshold
-        pts = project(lm, centre, side, rot, self.landmark_size)[keep]
-        score, presence = score[keep], presence[keep]
-        order = np.argsort(-score, kind="stable")
-        pts, score, presence = pts[order], score[order], presence[order]
-        return {
-            "keypoints": pts,
-            "keypoint_scores": np.repeat(presence[:, None], pts.shape[1], 1),
-            "scores": score,
-            "boxes": np.concatenate([pts.min(1), pts.max(1)], -1),
-        }
+        lm, presence, *more = self.landmarks(warp(image, centre, side, rot, self.landmark_size))
+        outs = people(
+            score,
+            lm,
+            presence,
+            self.extras((lm, *more), side, rot),
+            centre=centre,
+            side=side,
+            rot=rot,
+            size=self.landmark_size,
+            threshold=p.presence_threshold,
+        )
+        self.refine(outs)
+        return outs
 
     def estimate_batch(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
         self, images: np.ndarray, boxes: list[np.ndarray]
@@ -118,17 +126,10 @@ class MlxLandmarker(Runner):
         return self.people(image)
 
 
-class MlxPortable(MlxLandmarker):
+class MlxPortable(FaceGraph, MlxLandmarker):
     """Face: BlazeFace short-range -> face mesh (478 landmarks)."""
 
-    detector = "face_detector.tflite"
-    landmarker = "face_landmarks_detector.tflite"
-    detector_size = 128
-    detector_range = (-1.0, 1.0)
-    keypoints = 6
-    landmark_size = 256
-    landmark_points = 478
-    roi: ClassVar[dict[str, float]] = {"start": 0, "end": 1, "target": 0.0, "scale": 1.5, "shift_y": 0.0}
+    Params = FaceParams
 
     def landmarks(self, crops: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Landmarks `[N, 478, 3]` in crop pixels and the presence probability `[N]`."""

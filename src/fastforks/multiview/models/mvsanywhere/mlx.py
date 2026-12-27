@@ -31,6 +31,7 @@ class MlxPortable(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
+    range_from_baselines = True
     per_view = False
     min_views = 2
     batch = None

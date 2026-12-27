@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import types
 import weakref
 
 import pytest
@@ -11,9 +12,12 @@ import torch.nn.functional as F
 
 from fastforks import matting
 from fastforks._core import registry
+from fastforks._core.errors import KernelUnavailableError
+from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import capture_uploads
+from fastforks.kernels import torch_ln, vit_gemm
 from fastforks.matting.models.birefnet import model
-from fastforks.matting.models.birefnet.net.birefnet import image2patches
+from fastforks.matting.models.birefnet.net.birefnet import SUM_CAT, _cat_tail, _sum, image2patches
 from fastforks.matting.models.birefnet.net.modules.aspp import _ASPPModuleDeformable
 from fastforks.shared.swin_v1 import SwinTransformer, fast
 from fastforks.shared.swin_v1.fast import _geometry, geometry_stamp
@@ -40,6 +44,35 @@ def test_image2patches() -> None:
         [x[:, c, i * 2 : i * 2 + 2, j * 2 : j * 2 + 2] for c in range(3) for i in range(2) for j in range(3)], 1
     )
     assert torch.equal(got, want)
+
+
+@pytest.mark.parametrize("fused", [False, True], ids=["upstream", "sum-cat"])
+def test_sum_cat_is_the_concatenation(*, fused: bool) -> None:
+    """The decoder's `cat((a + b, tail), 1)` as `_sum` + `_cat_tail`: the same values, channels-last when fused."""
+    g = torch.Generator().manual_seed(0)
+    a, b, tail = (
+        torch.randn(1, c, 6, 10, generator=g).half().contiguous(memory_format=torch.channels_last) for c in (8, 8, 3)
+    )
+    token = SUM_CAT.set(fused)
+    try:
+        got = _cat_tail(_sum(a, b, tail.shape[1]), tail)
+        assert torch.equal(_sum(a, b, 0), a + b)  # no detail branch: the plain sum
+    finally:
+        SUM_CAT.reset(token)
+    assert torch.equal(got, torch.cat((a + b, tail), 1))
+    assert got.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_infinite_batchnorm_variance_keeps_the_output() -> None:
+    """`birefnet-hr-matting` publishes one variance as inf: the channel is its bias, now without the inf."""
+    torch.manual_seed(0)
+    bn = torch.nn.BatchNorm2d(4).eval()
+    bn.running_var[1], bn.running_mean[1], bn.bias.data[1] = torch.inf, 57.5, 0.25
+    x = torch.randn(1, 4, 5, 6) * 100
+    want = bn(x)
+    model._finite_batchnorms(bn)
+    assert torch.isfinite(bn.running_var).all()
+    assert torch.equal(bn(x), want)
 
 
 def test_merged_offset_conv() -> None:
@@ -105,3 +138,88 @@ def test_swin_capture_cannot_build_a_missing_cuda_geometry(monkeypatch: pytest.M
     with capture_uploads(), pytest.raises(RuntimeError, match="Swin geometry was evicted"):
         _geometry(9, 13, 7, 3, torch.device("cuda:0"), torch.float16)
     assert geometry_stamp() == before
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_swin_gemm_path_is_as_close_as_the_modules() -> None:
+    """`fast(gemm=vit_gemm)` (BiRefNet, BEN2, InSPyReNet): qkv, projection and MLP on `vit_gemm` are as close to the
+    fp32 network as the modules' fp16-accumulate cuBLAS GEMMs (padded windows and shifts: 72 x 88 input)."""
+    try:
+        gemm = vit_gemm.load(torch.device("cuda"))
+    except KernelUnavailableError as e:
+        pytest.skip(str(e))
+    calls = []
+
+    class Spy:
+        def gemm(self, *args, **kwargs):  # forwards to `VitGemm.gemm`
+            calls.append(args[1].shape)
+            return gemm.gemm(*args, **kwargs)
+
+    torch.manual_seed(0)
+    nets = [
+        SwinTransformer(embed_dim=64, depths=[2, 2], num_heads=[2, 4], window_size=4, out_indices=(0, 1))
+        for _ in range(3)
+    ]
+    for n in nets[1:]:
+        n.load_state_dict(nets[0].state_dict())
+    for n in nets:
+        n.eval()  # upstream's `train` returns None
+    ref, plain, kern = (n.cuda() for n in nets)
+    fast(ref)
+    fast(plain.half())
+    fast(kern.half(), gemm=Spy())  # ty: ignore[invalid-argument-type]
+    x = torch.randn(1, 3, 72, 88, device="cuda")
+    want = ref(x)
+    with fp16_accumulate():
+        got_plain, got_kern = plain(x.half()), kern(x.half())
+    assert len(calls) == 16  # 4 blocks: qkv, projection, fc1, fc2
+    for w, p, k in zip(want, got_plain, got_kern, strict=True):
+        err_plain, err_kern = (p.float() - w).abs(), (k.float() - w).abs()
+        assert err_kern.max() <= 1.25 * err_plain.max() + 1e-3
+        assert err_kern.mean() <= 1.25 * err_plain.mean()
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_swin_norm_path_is_as_close_as_the_modules() -> None:
+    """`fast(norm=torch_ln)` (BiRefNet, BEN2, InSPyReNet): the blocks' roll, window gather and padding inside their two
+    norms, as close to the fp32 network as the modules' fp16 LayerNorms (padded windows and shifts: 72 x 88 input)."""
+    try:
+        torch_ln.load(torch.device("cuda"))
+    except KernelUnavailableError as e:
+        pytest.skip(str(e))
+    calls = []
+
+    def spy(name):  # records the call and forwards to `torch_ln.<name>`
+        def call(*args, **kwargs):
+            calls.append((name, kwargs.get("shift", 0)))
+            return getattr(torch_ln, name)(*args, **kwargs)
+
+        return call
+
+    funcs = {n: spy(n) for n in ("layer_norm_windows", "add_layer_norm")}
+    norm = types.SimpleNamespace(fits_windows=torch_ln.fits_windows, **funcs)
+    torch.manual_seed(0)
+    nets = [
+        SwinTransformer(embed_dim=64, depths=[2, 2], num_heads=[2, 4], window_size=4, out_indices=(0, 1))
+        for _ in range(3)
+    ]
+    for n in nets[1:]:
+        n.load_state_dict(nets[0].state_dict())
+    for n in nets:
+        n.eval()  # upstream's `train` returns None
+    ref, plain, kern = (n.cuda() for n in nets)
+    fast(ref)
+    fast(plain.half())
+    fast(kern.half(), norm=norm)  # ty: ignore[invalid-argument-type]
+    x = torch.randn(1, 3, 72, 88, device="cuda")
+    want, got_plain, got_kern = ref(x), plain(x.half()), kern(x.half())
+    # 4 blocks (2 shifted by 2): both norms each
+    assert sorted(calls) == sorted(
+        [("layer_norm_windows", 0), ("layer_norm_windows", 2), ("add_layer_norm", 0), ("add_layer_norm", 2)] * 2
+    )
+    for w, p, k in zip(want, got_plain, got_kern, strict=True):
+        err_plain, err_kern = (p.float() - w).abs(), (k.float() - w).abs()
+        assert err_kern.max() <= 1.25 * err_plain.max() + 1e-3
+        assert err_kern.mean() <= 1.25 * err_plain.mean()

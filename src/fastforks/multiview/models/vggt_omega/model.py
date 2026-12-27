@@ -11,8 +11,8 @@ The fp16 and kernels paths are `vggt_omega/fast.py` (`FastVGGTOmega`): DINOv3 pa
 embed (24 blocks) and aggregator (24 frame + 24 inter-frame blocks) with fp16 weights / GEMMs / attention and an fp32
 residual stream (upstream runs them under bf16 autocast with fp32 LayerNorms and RoPE), the k-bias mask folded into the
 qkv bias, LayerScale + residual as addcmul into the fp32 stream; DPT dense head fp16 channels-last with the two final
-1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `fastbb`
-head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
+1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `flash_hacc`
+head-dim-64 flash kernel with fp16 accumulation, `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
 the Triton fusions as the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k
 LayerNorm + RoPE with the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q
 overflows on real views).
@@ -23,20 +23,20 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import itertools
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks.multiview._dense import fuse_pyramid
-from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
+from fastforks.multiview._runner import Forward, Runner, TunableViews, invert, resize_views
 from fastforks.shared import mlx_wrap
+from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, sdpa_tokens
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
-from fastforks.shared.sine_position import add_uv_position_, add_uv_table_, eager_uv, uv_table
+from fastforks.shared.sine_position import add_kept_uv_position_, eager_uv
 
 from .net.models.aggregator import slice_expand_and_flatten
 from .net.models.heads.dense_head import custom_interpolate
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
 
 _POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size
-SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
+SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (the flash kernel's threshold)
 
 
 def _net(ctx: Context) -> VGGTOmega:
@@ -94,14 +94,14 @@ class _Common(TunableViews, Runner):
     per_view = True
     min_views = 1
     batch = None
+    uint8_input = True
+    mixed_sizes = True
     Params = Params
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
         hn, wn = network_size(h0, w0, self.ctx.params.area_side)
-        if (hn, wn) != (h0, w0):
-            images = F.interpolate(images, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        return images, hn, wn
+        return resize_views(images, (hn, wn)), hn, wn
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""
@@ -139,7 +139,11 @@ class _Base(_Common):
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for VGGT-Omega block transfers"
             raise OptionsError(msg)
-        self.net = _net(ctx)
+        self.net = self.network(ctx)
+
+    def network(self, ctx: Context) -> Any:  # noqa: ANN401 - LoopMap runs these blocks with its own network
+        """The network on the CPU with its weights."""
+        return _net(ctx)
 
 
 class _StagedCalls:
@@ -240,15 +244,11 @@ def _rot(x: torch.Tensor, p: int, sin: torch.Tensor, cos: torch.Tensor) -> torch
     return torch.cat((x[:, :p], y), 1) if p else y
 
 
-def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if on else contextlib.nullcontext()
-
-
 class _Fast(_Base):
     """`FastVGGTOmega` (see the module docstring); float32 keeps the upstream modules."""
 
-    fast_attention = False  # fastbb flash attention for large enough calls
-    gacc = False  # fp16-accumulate GEMMs (except the MLP fc2)
+    fast_attention = False  # flash attention for large enough calls
+    fused = False  # kernels runners: block weights packed for the fused GEMMs
     dense_chunk = 8  # views per dense-head chunk (upstream frames_chunk_size)
 
     def __init__(self, ctx: Context) -> None:
@@ -269,22 +269,24 @@ class _Fast(_Base):
             raise ValueError(msg)
         target = torch.device("cpu") if ctx.params.stream else ctx.device
         groups = [
-            [_Blk(b, target, kernels=self.gacc) for b in modules]
+            [_Blk(b, target, kernels=self.fused) for b in modules]
             for modules in (pe.blocks, agg.frame_blocks, agg.inter_frame_blocks)
         ]
         self.pe_blocks, self.frame, self.inter = self._stage(*groups) if ctx.params.stream else groups
         # The prepared weights replace the FP32 transformer. Only the heads and token/position parameters move next.
         pe.blocks, agg.frame_blocks, agg.inter_frame_blocks = nn.ModuleList(), nn.ModuleList(), nn.ModuleList()
         dh = net.dense_head
-        last = (dh.proj, dh.proj_conf)
-        dh.proj = dh.proj_conf = None
+        last = {name: getattr(dh, name) for name in ("proj", "proj_conf") if hasattr(dh, name)}  # LoopMap: depth only
+        for name in last:
+            setattr(dh, name, None)
         dh.half().to(memory_format=torch.channels_last)
-        dh.proj, dh.proj_conf = last
+        for name, conv in last.items():
+            setattr(dh, name, conv)
         net.to(ctx.device)
         self.pe_conv = (pe.patch_embed.proj.weight.detach().half(), pe.patch_embed.proj.bias.detach().half())
         self.pe_norm = (pe.norm.weight.detach().float(), pe.norm.bias.detach().float(), pe.norm.eps)
-        self.head_w = torch.cat([last[0].weight.flatten(1), last[1].weight.flatten(1)]).float()  # [2 r^2, 256]
-        self.head_b = torch.cat([last[0].bias, last[1].bias]).float()
+        self.head_w = torch.cat([conv.weight.flatten(1) for conv in last.values()]).float()  # [maps * r^2, 256]
+        self.head_b = torch.cat([conv.bias for conv in last.values()]).float()
         self.head_norm = (dh.norm.weight.detach().float(), dh.norm.bias.detach().float(), dh.norm.eps)
 
     def _stage(self, patch: Any, frame: Any, inter: Any) -> tuple[list[_Stage], list[_Stage], list[_Stage]]:  # noqa: ANN401
@@ -305,9 +307,7 @@ class _Fast(_Base):
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
         """`[B, N, heads, 64]` q / k / v -> `[B, N, heads * 64]` (torch SDPA)."""
-        b, n, h, d = q.shape
-        o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), scale=scale)
-        return o.transpose(1, 2).reshape(b, n, h * d)
+        return sdpa_tokens(q, k, v, scale)
 
     def _qk_attn(self, p: _Blk, qkv: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor] | None, pre: int) -> Any:  # noqa: ANN401
         d = qkv.shape[-1]
@@ -331,13 +331,7 @@ class _Fast(_Base):
         x = torch.addcmul(x, o.view(b, n, c), p.g1)
         del o
         y = F.gelu(F.linear(self.ln(x, p.n2, p.eps2), p.w1, p.b1))
-        if self.gacc:  # fc2 accumulates in fp32 (`nofc2`)
-            torch.backends.cuda.matmul.allow_fp16_accumulation = False
-            o = F.linear(y, p.w2, p.b2)
-            torch.backends.cuda.matmul.allow_fp16_accumulation = True
-        else:
-            o = F.linear(y, p.w2, p.b2)
-        o = o.view(b, n, c)
+        o = F.linear(y, p.w2, p.b2).view(b, n, c)
         return torch.addcmul(x, o, p.g2) if torch.is_grad_enabled() else x.addcmul_(o, p.g2)
 
     def patch_embed(self, x: torch.Tensor) -> torch.Tensor:
@@ -373,9 +367,23 @@ class _Fast(_Base):
         b, s, _, h, w = images.shape
         cam = slice_expand_and_flatten(agg.camera_token, b, s)
         reg = slice_expand_and_flatten(agg.register_token, b, s)
-        tokens = torch.cat([cam, reg, pt], 1).float()
-        _, n, c = tokens.shape
-        sin, cos = agg.rope_embed(H=h // agg.patch_size, W=w // agg.patch_size)
+        out, special, _ = self.alternate(
+            torch.cat([cam, reg, pt], 1).float().unflatten(0, (b, s)), h // agg.patch_size, w // agg.patch_size
+        )
+        return out, special
+
+    def alternate(
+        self, tokens: torch.Tensor, rows: int, cols: int, *, dense: bool = True
+    ) -> tuple[list[torch.Tensor | None], torch.Tensor, torch.Tensor]:
+        """The frame and inter-frame blocks on FP32 `[B, S, N, C]` tokens (not modified).
+
+        Returns:
+            The cached layers' normalized FP16 patch features (`dense`), the last layer's camera and register tokens
+            `[B, S, 1 + R, 2 C]` and its inter-frame tokens `[B, S, N, C]`, both FP32.
+        """
+        agg: Any = self.net.aggregator
+        b, s, n, c = tokens.shape
+        sin, cos = agg.rope_embed(H=rows, W=cols)
         rope = self.rope_tables(sin, cos)
         pre = agg.patch_token_start
         out: list[torch.Tensor | None] = []
@@ -388,14 +396,14 @@ class _Fast(_Base):
                 cr = self.inter[i](self.block, fr[:, :, :pre].reshape(b, s * pre, c)).view(b, s, pre, c)
                 t4 = torch.cat([cr, fr[:, :, pre:]], 2)
             tokens = t4
-            if i in agg.cached_layer_indices:
+            if dense and i in agg.cached_layer_indices:
                 patches = self._head_tokens(fr[:, :, pre:], t4[:, :, pre:])
                 out.append(patches.view(b, s, n - pre, 2 * c))
                 del patches
             else:
                 out.append(None)
             if i + 1 == agg.depth:
-                return out, torch.cat((fr[:, :, :pre], t4[:, :, :pre]), dim=-1)
+                return out, torch.cat((fr[:, :, :pre], t4[:, :, :pre]), dim=-1), t4
         msg = "VGGT-Omega aggregator has no blocks"
         raise RuntimeError(msg)
 
@@ -406,40 +414,33 @@ class _Fast(_Base):
             )
             pe = position_grid_to_embed(pe, x.shape[1]) * 0.1
             return x + pe.permute(2, 0, 1)[None].to(x.dtype)
-        # A captured graph must own the table even after later sizes evict it.
-        with torch.cuda.device(x.device):
-            if torch.cuda.is_current_stream_capturing():
-                return add_uv_position_(x, width / height, 0.1, coord_dtype=torch.float32)
-            stream = torch.cuda.current_stream(x.device).cuda_stream
-        key = (tuple(x.shape[1:]), width, height, x.dtype, x.device, stream)
-        if key not in self._pos:
-            if len(self._pos) >= _POS_SIZES:
-                del self._pos[next(iter(self._pos))]
-            self._pos[key] = uv_table(x, width / height, 0.1, coord_dtype=torch.float32)
-        return add_uv_table_(x, self._pos[key])
+        return add_kept_uv_position_(self._pos, x, width / height, 0.1, coord_dtype=torch.float32, sizes=_POS_SIZES)
 
     def _dense_chunk(  # noqa: PLR0913, PLR0917 - one chunk of the dense head
         self, toks: list[torch.Tensor | None], b: int, s0: int, s1: int, h: int, w: int
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        o = self.dense_logits(toks, s0, s1, h, w)  # depth, confidence
+        depth = torch.exp(o[:, 0])[..., None]
+        conf = 1.0 + torch.exp(o[:, 1])
+        return depth.view(b, s1 - s0, h, w, 1), conf.view(b, s1 - s0, h, w)
+
+    def dense_logits(self, toks: list[torch.Tensor | None], s0: int, s1: int, h: int, w: int) -> torch.Tensor:
+        """The dense head on views `s0` to `s1`: FP32 `[B * (s1 - s0), maps, h, w]` before the exponential."""
         dh: Any = self.net.dense_head
         ph, pw = h // dh.patch_size, w // dh.patch_size
-        n = (s1 - s0) * b
         feats = []
         for fi, li in enumerate(dh.intermediate_layer_idx):
             t = toks[li]
             if t is None:
                 msg = f"VGGT-Omega: aggregator layer {li} is not cached"
                 raise RuntimeError(msg)
-            y = dh.projects[fi](t[:, s0:s1].reshape(n, ph, pw, -1).permute(0, 3, 1, 2))
+            y = dh.projects[fi](t[:, s0:s1].reshape(-1, ph, pw, t.shape[-1]).permute(0, 3, 1, 2))
             feats.append(dh.resize_layers[fi](self._pos_embed(y, w, h)))
         fused = fuse_pyramid(dh.scratch, feats, custom_interpolate) if eager_uv(feats[0]) else dh.scratch_forward(feats)
         fused = self._pos_embed(fused, w, h)
         r = dh.final_shuffle_factor
-        o = F.linear(fused.permute(0, 2, 3, 1).float(), self.head_w, self.head_b)  # [n, h, w, 2 r^2] fp32
-        o = F.pixel_shuffle(o.permute(0, 3, 1, 2), r)  # [n, 2, H, W]: depth, confidence logits
-        depth = torch.exp(o[:, 0])[..., None]
-        conf = 1.0 + torch.exp(o[:, 1])
-        return depth.view(b, s1 - s0, h, w, 1), conf.view(b, s1 - s0, h, w)
+        o = F.linear(fused.permute(0, 2, 3, 1).float(), self.head_w, self.head_b)  # [n, h, w, maps * r^2] fp32
+        return F.pixel_shuffle(o.permute(0, 3, 1, 2), r)
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """`FastVGGTOmega.__call__`."""
@@ -448,9 +449,9 @@ class _Fast(_Base):
     def _predict(self, x: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]) -> dict[str, torch.Tensor]:
         b, s, _, h, w = x.shape
         stage = self.staged.session() if self.staged is not None else contextlib.nullcontext()
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc), stage:
+        with torch.autocast("cuda", enabled=False), stage:
             toks, camera = self.aggregate(x, encode(x))
-        pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])  # ty: ignore[call-non-callable]
+        pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])
         c = self.dense_chunk
         ds, cs = zip(*[self._dense_chunk(toks, b, i, min(i + c, s), h, w) for i in range(0, s, c)], strict=True)
         return {"pose_enc": pose, "depth": torch.cat(ds, 1), "depth_conf": torch.cat(cs, 1)}
@@ -477,9 +478,9 @@ class Portable(_Fast):
 
 
 class Kernels(_Fast):
-    """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc `dpt_fused` GEMMs, `vggt_omega` fusions."""
+    """kernels: flash attention (fp16 accumulation), `dpt_fused` GEMMs, `vggt_omega` fusions, fused convs."""
 
-    gacc = True
+    fused = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
 
     def encoded_video_window(
@@ -494,16 +495,23 @@ class Kernels(_Fast):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks._optimize.conv_ops import half_linears  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc  # noqa: PLC0415 - kernels only
 
-        fastbb.load(ctx.device)
-        self.flash = fastbb.Flash64("hh")
+        flash_hacc.load(ctx.device)
+        self.flash = flash_hacc.Flash64()
         from fastforks.kernels import vggt_omega  # noqa: PLC0415 - kernels only
 
         self.kv = vggt_omega.load(ctx.device)
         self.dpt = dpt_fused.load(ctx.device)
         self.max_c = vggt_omega.LN_MAX_C
         self.qk_rows = vggt_omega.QK_ROWS
+        cudnn_hacc.load(ctx.device)
+        dense, camera = cast("Any", (self.net.dense_head, self.net.camera_head))
+        cudnn_hacc.route_convs(dense.modules())
+        for b in camera.trunk:
+            b.attn.qkv.bias.data *= b.attn.qkv.bias_mask  # its own forward does this in every call
+        half_linears(camera.trunk)
 
     def rope_tables(self, sin: torch.Tensor, cos: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """fp32 tables (the kernel rotates in fp32, as the Triton kernel)."""
@@ -577,18 +585,14 @@ class Kernels(_Fast):
         y = torch.empty(b * n, c, device=x.device, dtype=torch.float16)
         self._ln_launch("omega_add_ln", b * n, x, o, p.g1, x1, y, p.n2[0], p.n2[1], c, p.eps2)
         del o
-        hdn = self.dpt.gemm(y, p.w1, p.b1, act=self.dpt.gelu)  # fc1 + bias + erf GELU in one epilogue
+        hdn = self.dpt.gemm(y, p.w1, p.b1, act="gelu")  # fc1 + bias + erf GELU in one epilogue
         del y
-        # fc2 accumulates in fp16 too: ETH3D (13 sets) AbsRel / a2 / a5 / a10 as with fp32 accumulation, -13 % runtime
         o = self.dpt.gemm(hdn, p.w2, p.b2)
         return x1.addcmul_(o.view(b, n, c), p.g2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`fastbb` flash64 (fp16 in / out, fp16 P.V accumulation) on `[B, N, heads, 64]` views; SDPA when tiny."""
-        b, n, h, d = q.shape
-        if d != 64 or b * n * h * d < SMALL_WORK:  # noqa: PLR2004 - the kernel's head dim
-            return super().attention(q, k, v, scale)
-        return self.flash(q, k, v, scale).view(b, n, h * d)
+        """`Flash64` (fp16 in / out, fp16 P.V accumulation) on `[B, N, heads, 64]` views; SDPA when tiny."""
+        return sdpa_tokens(q, k, v, scale) if q.numel() < SMALL_WORK else flash_attention(q, k, v, scale, self.flash)
 
 
 class _Upstream(Portable):

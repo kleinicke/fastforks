@@ -1,4 +1,4 @@
-"""RAFT-Stereo kernels (`raft_kernels.cu`: normalization, GRU gates, correlation, resampling, upsampling)."""
+"""RAFT-Stereo kernels (`raft_kernels.cu`: normalization, correlation, resampling, upsampling)."""
 
 from __future__ import annotations
 
@@ -19,14 +19,9 @@ SIGNATURES = {
     "init_coords": "pil",
     "upsample_out": "ppiiiiiipi",
     "corr_gemm": "pppif",
-    "affine_act": "pipipipppiliipi",
-    "gru_zr": "ppppil",
     "flow_head_out_br_run": "ppiippp",
-    "pool2x_dual": "piiippiiii",
-    "interp_dual": "piiippiiii",
-    "gru_update": "ppppipl",
+    "pool2x_into": "piiippiiii",
+    "interp_into": "piiippiiii",
 }
 
-# The previous desktop export has the same argument layout. CubinModule loads only symbols in the selected build.
-_PREVIOUS = {"flow_head_out_br": SIGNATURES["flow_head_out_br_run"]}
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | _PREVIOUS)
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)

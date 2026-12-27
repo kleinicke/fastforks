@@ -73,38 +73,6 @@ class ConvBnReLU3D(nn.Module):
         return F.relu(self.bn(self.conv(x)), inplace=True)
 
 
-class ConvBnReLU1D(nn.Module):
-    """Implements 1d Convolution + batch normalization + ReLU."""
-
-    def __init__(
-        self,
-        in_channels: int,
-        out_channels: int,
-        kernel_size: int = 3,
-        stride: int = 1,
-        pad: int = 1,
-        dilation: int = 1,
-    ) -> None:
-        """initialization method for convolution1D + batch normalization + relu module
-        Args:
-            in_channels: input channel number of convolution layer
-            out_channels: output channel number of convolution layer
-            kernel_size: kernel size of convolution layer
-            stride: stride of convolution layer
-            pad: pad of convolution layer
-            dilation: dilation of convolution layer
-        """
-        super(ConvBnReLU1D, self).__init__()
-        self.conv = nn.Conv1d(
-            in_channels, out_channels, kernel_size, stride=stride, padding=pad, dilation=dilation, bias=False
-        )
-        self.bn = nn.BatchNorm1d(out_channels)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """forward method"""
-        return F.relu(self.bn(self.conv(x)), inplace=True)
-
-
 class ConvBn(nn.Module):
     """Implements of 2d convolution + batch normalization."""
 
@@ -200,4 +168,3 @@ def depth_regression(p: torch.Tensor, depth_values: torch.Tensor) -> torch.Tenso
 
 def is_empty(x: torch.Tensor) -> bool:
     return x.numel() == 0
-

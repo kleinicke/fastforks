@@ -18,24 +18,22 @@ from __future__ import annotations
 import math
 import re
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.kernels import linear
 from fastforks._core.mps import release
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.kernels import cudnn_hacc, shift_windows
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     attention,
     checkpoint_upsampler,
@@ -46,9 +44,11 @@ from fastforks.shared.swin_sr import (
     shift_mask,
     shifted_window_regions,
     stripe_pixelshuffle,
+    token_attention,
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
+from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import (
     QKV_TILE_BYTES,
     WINDOW_STREAM_BYTES,
@@ -167,6 +167,9 @@ def _ocab(m: OCAB, x: torch.Tensor, x_size: tuple[int, int], rpi: torch.Tensor) 
     return residual_mlp_(m, x) if attached(m) else x + m.mlp(m.norm2(x))
 
 
+_STRIPE_BYTES = 192 << 20  # QKV per stripe of `_ocab_stripes`
+
+
 def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """Bound overlapping attention QKV by rows, including the neighboring keys and values."""
     height, width = size
@@ -176,13 +179,24 @@ def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tens
     p = (ow - ws) // 2
     image = x.view(batch, height, width, dim)
     out = torch.empty_like(image)
-    budget = 192 << 20
-    step = ws * max(1, budget // (ws * width * 3 * c * x.element_size()))
+    step = ws * max(1, _STRIPE_BYTES // (ws * width * 3 * c * x.element_size()))
     for n in range(batch):
         for start in range(0, height, step):
             stop = min(start + step, height)
             lo, hi = max(0, start - p), min(height, stop + p)
             base = image[n : n + 1, lo:hi]
+            if token_attention.attached(m):
+                attended = token_attention.overlap_attention(
+                    m,
+                    token_attention.aligned_norm(m.norm1, base.flatten(1, 2)),
+                    (hi - lo, width),
+                    first=start - lo,
+                    rows=stop - start,
+                )
+                tile = residual_mlp_(m, image[n : n + 1, start:stop].flatten(1, 2), add=attended)
+                out[n : n + 1, start:stop].copy_(tile.view(1, stop - start, width, dim))
+                del attended, tile
+                continue
             qkv = m.qkv(m.norm1(base))
             q = qkv[:, start - lo : stop - lo, :, :c]
             q = window_partition(q, ws).reshape(-1, ws * ws, heads, c // heads).transpose(1, 2)
@@ -202,6 +216,10 @@ def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tens
 def _cuda_ocab(m: OCAB, x: torch.Tensor, size: tuple[int, int], rpi: torch.Tensor) -> torch.Tensor:
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, size, m.window_size):
         return _ocab_stripes(m, x, size)
+    if token_attention.attached(m):
+        return residual_mlp_(
+            m, x, add=token_attention.overlap_attention(m, token_attention.aligned_norm(m.norm1, x), size)
+        )
     return _ocab(m, x, size, rpi)
 
 
@@ -282,7 +300,7 @@ class Portable(TunableUpscaler[HAT], Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-_CHANNEL_ALIGN = 8  # fixed: cuDNN pads NHWC fp16 convolutions to multiples of 8 channels with an extra copy
+_CHANNEL_ALIGN = 8  # fixed: the fused conv takes multiples of 8 channels, others are copied into a padded map
 
 
 def _pad_conv(conv: torch.nn.Conv2d, *, cin: int, cout: int) -> None:
@@ -298,15 +316,16 @@ def _pad_conv(conv: torch.nn.Conv2d, *, cin: int, cout: int) -> None:
 
 
 def _pad_cab(m: CAB) -> None:
-    """Pad the CAB's convolutions to multiples of `_CHANNEL_ALIGN` channels, except its input (the block's norm).
+    """Pad the CAB's convolutions to multiples of `_CHANNEL_ALIGN` channels, its input as `token_attention.aligned`.
 
     The padded channels stay exactly zero (zero weights and biases, GELU(0) = 0, a zero map times any attention),
-    so `_cab` slices them off as a view. 512x512 on an RTX 5060 Ti: 180->60 + 60->180 convolutions 4.6 -> 3.5 ms.
+    so `_cab` slices them off as a view. The first one reads the token path's 192-wide norm
+    (`token_attention.aligned_norm`) as it is, without a padded copy.
     """
     up, down, squeeze, expand = (c for c in m.modules() if isinstance(c, torch.nn.Conv2d))  # in forward order
     c, mid, s = up.in_channels, up.out_channels, squeeze.out_channels
     pc, pmid = -(-c // _CHANNEL_ALIGN) * _CHANNEL_ALIGN, -(-mid // _CHANNEL_ALIGN) * _CHANNEL_ALIGN
-    _pad_conv(up, cin=c, cout=pmid)
+    _pad_conv(up, cin=token_attention.aligned(c), cout=pmid)
     _pad_conv(down, cin=pmid, cout=pc)
     _pad_conv(squeeze, cin=pc, cout=s)
     _pad_conv(expand, cin=s, cout=pc)
@@ -314,15 +333,24 @@ def _pad_cab(m: CAB) -> None:
     override(m, _cab)
 
 
+def _cab_up(m: CAB, x: torch.Tensor) -> torch.Tensor:
+    """The CAB's first convolution of the padded (`token_attention.aligned_norm`) or the plain `channels`-wide norm."""
+    up = cast("torch.nn.Conv2d", m.cab[0])
+    if x.shape[1] == up.in_channels:
+        return up(x)
+    w = up.weight[:, : x.shape[1]].contiguous(memory_format=torch.channels_last)  # 70 KB: the large-image paths
+    return cudnn_hacc.conv_half_acc(x.half(), w, up.bias, up.padding, up.stride, up.dilation)  # ty: ignore[invalid-argument-type]
+
+
 def _cab(m: CAB, x: torch.Tensor) -> torch.Tensor:
     """`CAB.forward` on the padded convolutions of `_pad_cab`: the real channels as a view."""
-    return m.cab(x)[:, : m.channels]
+    return m.cab[1:](_cab_up(m, x))[:, : m.channels]
 
 
 def _cab_parts(m: CAB, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Return the convolution and its channel gate separately for the window residual kernel."""
-    up, activation, down, squeeze = m.cab
-    expanded = down(torch.ops.aten.gelu_(up(x), approximate=activation.approximate))
+    _, activation, down, squeeze = m.cab
+    expanded = down(torch.ops.aten.gelu_(_cab_up(m, x), approximate=activation.approximate))
     return expanded, squeeze.get_submodule("attention")(expanded)
 
 
@@ -408,9 +436,22 @@ def _shifted_block(
     m: HAB, x: torch.Tensor, x_size: tuple[int, int], rpi_sa: torch.Tensor, attn_mask: torch.Tensor
 ) -> torch.Tensor:
     """Partition the hybrid-attention windows and reverse them while adding the residuals."""
+    h, w = x_size
+    if token_attention.attached(m):
+        c = x.shape[-1]
+        normalized = token_attention.aligned_norm(m.norm1, x)
+        pixels = normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)
+        # large images: the attention after the CAB, in bands with their own norm; neither holds the other's buffers
+        large = x.numel() * x.element_size() >= WINDOW_STREAM_BYTES
+        attended = None if large else token_attention.attention(m, x, x_size, normalized=normalized)
+        conv, gate = _cab_parts(m.conv_block, pixels)
+        del normalized, pixels  # `x + attended + conv_scale * conv * gate` in the MLP kernel (2026-12-22_mlp_residual)
+        if attended is None:
+            attended = token_attention.attention(m, x, x_size)
+        conv, gate = conv[:, :c].flatten(2).transpose(1, 2), gate.flatten(1)[:, :c].contiguous()
+        return residual_mlp_(m, x, add=attended, add2=conv, scale2=m.conv_scale, gate=gate)
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         return _hat_window_epilogue(m, x, x_size)
-    h, w = x_size
     normalized = m.norm1(x)
     att = m.attn(
         rearrange(normalized, x_size, m.window_size, m.shift_size), rpi=rpi_sa, mask=attn_mask if m.shift_size else None
@@ -440,40 +481,38 @@ def _forward_recompute_shallow(net: HAT, image: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`), channel-aligned CABs (`_pad_cab`)."""
+    """float16, fused GEMMs and convolutions (`cudnn_hacc`), channel-aligned CABs (`_pad_cab`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
-        fast_layer_norm(self.net, ctx.device)
         for m in list(self.net.modules()):
             if isinstance(m, HAB):
                 override(m, _shifted_block)
                 attach(m)
+                token_attention.attach(m)
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
                 attach(m)
+                token_attention.attach_overlap(m)
             if isinstance(m, CAB):
                 _pad_cab(m)
-            if is_base(m, torch.nn.Conv2d):
-                # the bias inside cuDNN's conv + bias plan: hat-s-x4 512^2 691 -> 671 ms, fp32 mean 4.06e-4 -> 4.13e-4
-                # (DAT's convs gained nothing: 1045 -> 1047 ms)
-                override(m, cudnn_hacc.module_conv_fused_bias)
+        cudnn_hacc.route_convs(self.net.modules())
+        fuse_pixelshuffle(self.net)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        with fp16_accumulate():
-            x = image.to(torch.float16)
-            shallow_bytes = x.shape[0] * math.prod(x.shape[-2:]) * self.net.conv_first.out_channels * x.element_size()
-            if self.net.upsampler == "pixelshuffle" and shallow_bytes >= _SHALLOW_RECOMPUTE_BYTES:
-                return {"image": _forward_recompute_shallow(self.net, x)}
-            return {"image": self._net(x)}
+        x = image.to(torch.float16)
+        shallow_bytes = x.shape[0] * math.prod(x.shape[-2:]) * self.net.conv_first.out_channels * x.element_size()
+        if self.net.upsampler == "pixelshuffle" and shallow_bytes >= _SHALLOW_RECOMPUTE_BYTES:
+            return {"image": _forward_recompute_shallow(self.net, x)}
+        return {"image": self._net(x)}
 
 
 def _skeleton(p: Params) -> HAT:

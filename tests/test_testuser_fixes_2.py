@@ -123,7 +123,8 @@ class _Probe(Runner):
 
 
 def test_kernels_call_is_a_graph_break_in_a_user_compile():  # TG-9
-    ctx = types.SimpleNamespace(card=None, variant=None, device=torch.device("cpu"), user_weights=None)
+    card, variant = types.SimpleNamespace(task="probe"), types.SimpleNamespace(ref="probe")
+    ctx = types.SimpleNamespace(card=card, variant=variant, device=torch.device("cpu"), user_weights=None)
     m = Model(_Probe(ctx), Backend("kernels", "cpu", "float32", ()), {})
     r = m._runner
     assert isinstance(r, _Probe)

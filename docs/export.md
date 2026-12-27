@@ -72,7 +72,9 @@ Rules for every task:
 
 - Only the portable backend exports. `kernels` raises `BackendUnavailableError` from `export_onnx` / `export_tensorrt`
   (ONNX cannot hold our kernels); load with `mode="portable"`. There is no silent fallback.
-- An export has a fixed batch size (`batch=` argument). It uses one image size by default. Supported models can
+- An export has a fixed batch size (`batch=` argument) and one image size by default. In classification, features and
+  detection `batch=(1, 16)` takes any number of images from 1 to 16 in one file (an engine is tuned for the largest);
+  the file is run at both ends and must match PyTorch there, else the export raises `InputError`. Supported models can
   vary image height and width within a size range. An image size below the model's minimum raises `InputError`.
 - The graph keeps the model's compute dtype: `dtype="float32"` exports float32 (closest to the original reference); the
   default keeps the model's tested fp16 casts, and TensorRT builds it strongly typed, in exactly that precision.
@@ -81,6 +83,8 @@ Rules for every task:
 - **An engine only runs on the GPU model and TensorRT version it was built with: build it on the target machine.**
   `TensorRTEngine(path)` checks the count, dtype, shape and device of its inputs (`InputError` otherwise) and runs on
   torch's current CUDA stream.
+- `export_tensorrt` compares the new engine with PyTorch on a synthetic input: a WARNING gives the difference if the
+  values are wrong, and an engine that returns only NaN is removed (`BackendUnavailableError`).
 - `fastforks export --format trt` builds the engine, then compares it with portable on the synthetic input (mean /
   max |difference| of every output, the worst one shown; stereo also the share of pixels off by > 1 px) and times both.
   DETR / RT-DETR: the queries scoring > 0.3 are matched by box (RT-DETR's encoder top-k picks and orders the 300
@@ -174,4 +178,27 @@ reproduces with fastforks 0.2.0.
 variant per family at its standard size, same run). At 994x1482 the engine is faster for LAS2-S (10.3 vs 14.3 ms),
 the same for Depth Anything V2 S (4.5 ms) and slower for HITNet, CREStereo, IGEV, RAFT and S2M2 (`kernels` 1.2-1.3x
 faster). `kernels` uses the same weights and accepts any supported input size without a build step.
+
+In general the engine is faster for small networks and the kernels for the larger ones. A value above 1 means that the
+engine is faster; it is timed alone, without resizing, NMS and the result object, which the kernels call includes:
+
+<!-- engine:begin (tools/gen_docs.py, from docs/data/speed*.jsonl) -->
+| task | measured pairs | kernels call / TensorRT engine (median) |
+|---|---|---|
+| retrieval | 11 | 1.23 |
+| classification | 103 | 1.17 |
+| detection | 54 | 1.11 |
+| features | 60 | 1.07 |
+| depth | 47 | 0.93 |
+| interpolation | 8 | 0.91 |
+| edges | 12 | 0.85 |
+| multiview | 8 | 0.79 |
+| matting | 13 | 0.72 |
+| stereo | 62 | 0.67 |
+| segmentation | 27 | 0.49 |
+| flow | 46 | 0.47 |
+| restoration | 31 | 0.46 |
+| matching | 5 | 0.44 |
+<!-- engine:end -->
+
 A TensorRT engine is tied to its GPU model, TensorRT version and fixed size or optimization profile.

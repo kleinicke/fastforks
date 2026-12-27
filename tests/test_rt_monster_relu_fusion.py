@@ -1,7 +1,7 @@
 """RT-MonSter++ kernels: ReLUs in the conv / InstanceNorm epilogues and the motion encoders' in-place cat slices give
-the bits of the standalone ReLU passes and `torch.cat` (`prepare_part(fuse_relu=False)`); the fused ConvGRU (merged z|r
-conv, fp32 gate kernels) and the update blocks filling the GRU input in place stay within fp16 rounding of the upstream
-ones (`fuse_gru=False`)."""
+the bits of the standalone ReLU passes and `torch.cat` (the upstream forwards on the same convs, `prepare_generic`); the
+fused ConvGRU (merged z|r conv, gates in the epilogues) and the update blocks filling the GRU input in place stay within
+fp16 rounding of the upstream ones."""
 
 import copy
 from types import SimpleNamespace
@@ -10,6 +10,7 @@ import pytest
 import torch
 from torch import nn
 
+from fastforks.shared.cnn_kernels import igev, prepare_generic
 from fastforks.stereo.models.rt_monster_plusplus.kernels.inference import prepare_part
 from fastforks.stereo.models.rt_monster_plusplus.net import update
 
@@ -19,6 +20,30 @@ PLANES = 9 * (2 * R + 1)
 
 def _x(b: int, c: int, dtype: torch.dtype = torch.float16) -> torch.Tensor:
     return torch.randn(b, c, H, W, device="cuda", dtype=dtype).contiguous(memory_format=torch.channels_last)
+
+
+def _fused(kind: str, mod: nn.Module, inputs: tuple[torch.Tensor, ...]) -> torch.Tensor:
+    """What the update blocks run for a prepared `mod`."""
+    if kind == "disp_head":
+        return igev.disp_head(mod, *inputs)
+    if kind == "motion":
+        disp, mono, corr = inputs
+        branches = (
+            (mod.convc1, mod.convc2, corr),
+            (mod.convd1, mod.convd2, disp),
+            (mod.convd1_mono, mod.convd2_mono, mono),
+        )
+        parts = [igev.motion_part(mod.conv, disp, *branches)]
+    elif kind == "motion_mix2":
+        d, c, flaw, d_mono, c_mono, flaw_mono = inputs
+        parts = [
+            igev.motion_fill(mod, d, torch.cat([c, flaw], 1)),
+            igev.motion_fill(mod, d_mono, torch.cat([c_mono, flaw_mono], 1), "_mono"),
+        ]
+    else:
+        return mod(*inputs)
+    h = _x(inputs[0].shape[0], 8)
+    return igev.gru_inputs(h, parts, copies=1)[0][:, 8:]
 
 
 def _case(kind: str, b: int) -> tuple[nn.Module, tuple[torch.Tensor, ...]]:
@@ -49,8 +74,9 @@ def test_relu_fusion_is_exact(kind: str, batch: int) -> None:
             m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
     ref, new = copy.deepcopy(mod), copy.deepcopy(mod)
     dev = torch.device("cuda")
-    assert prepare_part(ref, dev, fuse_relu=False) == prepare_part(new, dev)
-    expected, actual = ref(*inputs), new(*inputs)
+    prepare_generic(ref, dev)
+    prepare_part(new, dev)
+    expected, actual = ref(*inputs), _fused(kind, new, inputs)
     assert actual.shape == expected.shape
     assert torch.equal(actual.float(), expected.float())
 
@@ -68,14 +94,33 @@ def test_gru_fusion_matches_upstream(hd: int, batch: int) -> None:
             m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
     ref, new = copy.deepcopy(mod), copy.deepcopy(mod)
     dev = torch.device("cuda")
-    prepare_part(ref, dev, fuse_gru=False)
+    prepare_generic(ref, dev)
     prepare_part(new, dev)
     h = torch.tanh(_x(batch, hd))
-    ctx = _x(batch, 3 * hd).split(hd, 1)  # channel slices of the context conv output, as upstream
+    ctx = _x(batch, 3 * hd)  # [cz | cr | cq], the context conv's output
     xs = (_x(batch, 128), _x(batch, 64).contiguous())  # channels-last motion features, an NCHW interpolated state
-    expected = ref(h.clone(), *ctx, *xs).float()
-    actual = new(h.clone(), *ctx, *xs).float()
-    assert (actual - expected).abs().max().item() < 4e-3
+    expected = ref(h.clone(), *ctx.split(hd, 1), *xs).float()
+    igev.conv_gru(new, h, ctx, xs)
+    assert (h.float() - expected).abs().max().item() < 4e-3
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@torch.no_grad()
+def test_gru_context_beyond_fp16_is_inf() -> None:
+    """MonSter++'s context sums reach 1.6e5; as NaN they would spread over the GRU states."""
+    torch.manual_seed(0)
+    conv = nn.Conv2d(16, 48, 3, padding=1).cuda()
+    nn.init.normal_(conv.weight, std=0.3)
+    x = _x(1, 16) * 12000
+    expected = nn.functional.conv2d(x.float().relu(), conv.weight.half().float(), conv.bias, padding=1)
+    prepare_generic(conv, torch.device("cuda"))
+    ctx = igev.gru_init([(x, x)], [conv])[1][0].float()
+    assert expected.abs().max() > 1e5
+    assert not ctx.isnan().any()
+    big = ctx.isinf()
+    assert (expected[big].abs() > 65000).all()
+    assert (ctx - expected)[~big].abs().max() < 64  # two fp16 steps at 65504
 
 
 def _block_inputs(b: int) -> tuple[list, list, list]:
@@ -104,7 +149,7 @@ def test_update_block_fill_matches_upstream(case: str, batch: int) -> None:
             m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
     ref, new = copy.deepcopy(mod), copy.deepcopy(mod)
     dev = torch.device("cuda")
-    prepare_part(ref, dev, fuse_gru=False)
+    prepare_generic(ref, dev)
     prepare_part(new, dev)
     net, inp, xs = _block_inputs(batch)
     i = {"16": 2, "08": 1}.get(case, 0)

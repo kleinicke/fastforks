@@ -6,9 +6,11 @@ uses = ["cspnext", "mlx_flow", "rope2d", "sine_position"]
 outputs = ["depth", "intrinsics", "cam_to_world"]
 limitations = [
   "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.",
+  "Kernels mode samples the global attention above 53,248 tokens (about 80 views of 512x336), as the authors' newer code does. Repeated runs can then differ slightly. Portable mode always reads every token.",
+  "The refinement runs until it settles, at most `max_steps` = 32 rounds, so the time depends on the scene: 96 photos of 480x640 that did not settle took 91 s (2.7 s per round, RTX 5060 Ti). Set `max_steps` to bound it.",
   "The standalone TensorRT benchmark times the full eight-view call. TensorRT decodes depth in two groups of four views. PyTorch runs the encoder, adaptive loop and camera head. The full model uses data-dependent stopping. See tools/trt_debug/loopmap_depth.py.",
   "CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.",
-  "offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes disable cross-scene feature reuse.",
+  "offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes run in portable mode only and disable cross-scene feature reuse.",
 ]
 [output]
 kind = "scale_invariant"
@@ -30,14 +32,13 @@ long_side = { default = 512, min = 16 }
 max_steps = { default = 32, min = 1 }
 cutoff = { default = 0.2, min = 0.0 }
 offload = { default = false, effect = "speed" }
-chunk_tokens = { default = 0, min = 0, effect = "speed" }
+chunk_tokens = { default = 0, min = 0, zero = "no chunks", effect = "speed" }
 [modes.portable]
 cuda_dtype = "bfloat16"
 mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
-status = "none"
-reason = "The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode."
+kernels = ["flash_hacc", "key_sampling", "vggt_omega", "dpt_fused", "cudnn_hacc", "fvm_conv", "torch_ln", "torch_resize"]
 [[papers]]
 title = "Structure-from-Motion by Looping a Feedforward Transformer"
 url = "https://arxiv.org/abs/2612.10865"

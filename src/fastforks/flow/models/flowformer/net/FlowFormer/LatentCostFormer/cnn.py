@@ -2,9 +2,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ...compat import Mlp, DropPath, to_2tuple, trunc_normal_
-import math
-import numpy as np
 
 class ResidualBlock(nn.Module):
     def __init__(self, in_planes, planes, norm_fn='group', stride=1):
@@ -168,14 +165,6 @@ class BasicEncoder(nn.Module):
         self.in_planes = dim
         return nn.Sequential(*layers)
 
-    def compute_params(self):
-        num = 0
-        for param in self.parameters():
-            num +=  np.prod(param.size())
-
-        return num
-
-
     def forward(self, x):
 
         # if input is list, combine batch dimension
@@ -277,23 +266,6 @@ class SmallEncoder(nn.Module):
 
         return x
 
-class ConvNets(nn.Module):
-    def __init__(self, in_dim, out_dim, inter_dim, depth, stride=1):
-        super(ConvNets, self).__init__()
-
-        self.conv_first = nn.Conv2d(in_dim, inter_dim, kernel_size=3, padding=1, stride=stride)
-        self.conv_last = nn.Conv2d(inter_dim, out_dim, kernel_size=3, padding=1, stride=stride)
-        self.relu = nn.ReLU(inplace=True)
-        self.inter_convs = nn.ModuleList(
-            [ResidualBlock(inter_dim, inter_dim, norm_fn='none', stride=1) for i in range(depth)])
-
-    def forward(self, x):
-        x = self.relu(self.conv_first(x))
-        for inter_conv in self.inter_convs:
-            x = inter_conv(x)
-        x = self.conv_last(x)
-        return x
-
 class FlowHead(nn.Module):
     def __init__(self, input_dim=128, hidden_dim=256):
         super(FlowHead, self).__init__()
@@ -370,46 +342,6 @@ class BasicMotionEncoder(nn.Module):
         out = F.relu(self.conv(cor_flo))
         return torch.cat([out, flow], dim=1)
 
-class BasicFuseMotion(nn.Module):
-    def __init__(self, args):
-        super(BasicFuseMotion, self).__init__()
-        cor_planes = args.motion_feature_dim 
-        out_planes = args.query_latent_dim
-
-        self.normf1 = nn.InstanceNorm2d(128)
-        self.normf2 = nn.InstanceNorm2d(128)
-
-        self.convf1 = nn.Conv2d(2, 128, 3, padding=1)
-        self.convf2 = nn.Conv2d(128, 128, 3, padding=1)
-        self.convf3 = nn.Conv2d(128, 64, 3, padding=1)
-
-        s = 1
-        self.normc1 = nn.InstanceNorm2d(256*s)
-        self.normc2 = nn.InstanceNorm2d(256*s)
-        self.normc3 = nn.InstanceNorm2d(256*s)
-
-        self.convc1 = nn.Conv2d(cor_planes+128, 256*s, 1, padding=0)
-        self.convc2 = nn.Conv2d(256*s, 256*s, 3, padding=1)
-        self.convc3 = nn.Conv2d(256*s, 256*s, 3, padding=1)
-        self.convc4 = nn.Conv2d(256*s, 256*s, 3, padding=1)
-        self.conv = nn.Conv2d(256*s + 64, out_planes, 1, padding=0)
-
-    def forward(self, flow, feat, context1=None):
-        flo = F.relu(self.normf1(self.convf1(flow)))
-        flo = F.relu(self.normf2(self.convf2(flo)))
-        flo = self.convf3(flo)
-
-        feat = torch.cat([feat, context1], dim=1)
-        feat = F.relu(self.normc1(self.convc1(feat)))
-        feat = F.relu(self.normc2(self.convc2(feat)))
-        feat = F.relu(self.normc3(self.convc3(feat)))
-        feat = self.convc4(feat)
-
-        feat = torch.cat([flo, feat], dim=1)
-        feat = F.relu(self.conv(feat))
-
-        return feat
-
 class BasicUpdateBlock(nn.Module):
     def __init__(self, args, hidden_dim=128, input_dim=128):
         super(BasicUpdateBlock, self).__init__()
@@ -434,145 +366,3 @@ class BasicUpdateBlock(nn.Module):
         mask = .25 * self.mask(net)
         return net, mask, delta_flow
 
-class DirectMeanMaskPredictor(nn.Module):
-    def __init__(self, args):
-        super(DirectMeanMaskPredictor, self).__init__()
-        self.flow_head = FlowHead(args.predictor_dim, hidden_dim=256)
-        self.mask = nn.Sequential(
-            nn.Conv2d(args.predictor_dim, 256, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(256, 64*9, 1, padding=0))
-
-    def forward(self, motion_features):
-        delta_flow = self.flow_head(motion_features)
-        mask = .25 * self.mask(motion_features)
-
-        return mask, delta_flow
-
-class BaiscMeanPredictor(nn.Module):
-    def __init__(self, args, hidden_dim=128):
-        super(BaiscMeanPredictor, self).__init__()
-        self.args = args
-        self.encoder = BasicMotionEncoder(args)
-        self.flow_head = FlowHead(hidden_dim, hidden_dim=256)
-
-        self.mask = nn.Sequential(
-            nn.Conv2d(128, 256, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(256, 64*9, 1, padding=0))
-
-    def forward(self, latent, flow):
-        motion_features = self.encoder(flow, latent)
-        delta_flow = self.flow_head(motion_features)
-        mask = .25 * self.mask(motion_features)
-
-        return mask, delta_flow
-
-class BasicRPEEncoder(nn.Module):
-    def __init__(self, args):
-        super(BasicRPEEncoder, self).__init__()
-        self.args = args
-        dim = args.query_latent_dim
-        self.encoder = nn.Sequential(
-            nn.Linear(2, dim // 2),
-            nn.ReLU(inplace=True),
-            nn.Linear(dim // 2, dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(dim, dim)
-        )
-
-    def forward(self, rpe_tokens):
-        return self.encoder(rpe_tokens)
-
-from .twins import Block, CrossBlock
-
-class TwinsSelfAttentionLayer(nn.Module):
-    def __init__(self, args):
-        super(TwinsSelfAttentionLayer, self).__init__()
-        self.args = args
-        embed_dim = 256
-        num_heads = 8
-        mlp_ratio = 4
-        ws = 7
-        sr_ratio = 4
-        dpr = 0.
-        drop_rate = 0.
-        attn_drop_rate=0.
-
-        self.local_block = Block(dim=embed_dim, num_heads=num_heads, mlp_ratio=mlp_ratio, drop=drop_rate,
-                attn_drop=attn_drop_rate, drop_path=dpr, sr_ratio=sr_ratio, ws=ws, with_rpe=True)
-        self.global_block = Block(dim=embed_dim, num_heads=num_heads, mlp_ratio=mlp_ratio, drop=drop_rate,
-                attn_drop=attn_drop_rate, drop_path=dpr, sr_ratio=sr_ratio, ws=1, with_rpe=True)
-
-        self.apply(self._init_weights)
-
-    def _init_weights(self, m):
-        if isinstance(m, nn.Linear):
-            trunc_normal_(m.weight, std=.02)
-            if isinstance(m, nn.Linear) and m.bias is not None:
-                nn.init.constant_(m.bias, 0)
-        elif isinstance(m, nn.LayerNorm):
-            nn.init.constant_(m.bias, 0)
-            nn.init.constant_(m.weight, 1.0)
-        elif isinstance(m, nn.Conv2d):
-            fan_out = m.kernel_size[0] * m.kernel_size[1] * m.out_channels
-            fan_out //= m.groups
-            m.weight.data.normal_(0, math.sqrt(2.0 / fan_out))
-            if m.bias is not None:
-                m.bias.data.zero_()
-        elif isinstance(m, nn.BatchNorm2d):
-            m.weight.data.fill_(1.0)
-            m.bias.data.zero_()
-
-    def forward(self, x, tgt, size):
-        x = self.local_block(x, size)
-        x = self.global_block(x, size)
-
-        tgt = self.local_block(tgt, size)
-        tgt = self.global_block(tgt, size)
-        return x, tgt
-
-class TwinsCrossAttentionLayer(nn.Module):
-    def __init__(self, args):
-        super(TwinsCrossAttentionLayer, self).__init__()
-        self.args = args
-        embed_dim = 256
-        num_heads = 8
-        mlp_ratio = 4
-        ws = 7
-        sr_ratio = 4
-        dpr = 0.
-        drop_rate = 0.
-        attn_drop_rate=0.
-
-        self.local_block = Block(dim=embed_dim, num_heads=num_heads, mlp_ratio=mlp_ratio, drop=drop_rate,
-                attn_drop=attn_drop_rate, drop_path=dpr, sr_ratio=sr_ratio, ws=ws, with_rpe=True)
-        self.global_block = CrossBlock(dim=embed_dim, num_heads=num_heads, mlp_ratio=mlp_ratio, drop=drop_rate,
-                attn_drop=attn_drop_rate, drop_path=dpr, sr_ratio=sr_ratio, ws=1, with_rpe=True)
-
-        self.apply(self._init_weights)
-
-    def _init_weights(self, m):
-        if isinstance(m, nn.Linear):
-            trunc_normal_(m.weight, std=.02)
-            if isinstance(m, nn.Linear) and m.bias is not None:
-                nn.init.constant_(m.bias, 0)
-        elif isinstance(m, nn.LayerNorm):
-            nn.init.constant_(m.bias, 0)
-            nn.init.constant_(m.weight, 1.0)
-        elif isinstance(m, nn.Conv2d):
-            fan_out = m.kernel_size[0] * m.kernel_size[1] * m.out_channels
-            fan_out //= m.groups
-            m.weight.data.normal_(0, math.sqrt(2.0 / fan_out))
-            if m.bias is not None:
-                m.bias.data.zero_()
-        elif isinstance(m, nn.BatchNorm2d):
-            m.weight.data.fill_(1.0)
-            m.bias.data.zero_()
-
-    def forward(self, x, tgt, size):
-        x = self.local_block(x, size)
-        tgt = self.local_block(tgt, size)
-        x, tgt = self.global_block(x, tgt, size)
-
-        return x, tgt

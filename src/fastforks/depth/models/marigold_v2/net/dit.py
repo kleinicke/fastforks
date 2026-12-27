@@ -20,13 +20,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from .nf4 import BF, NF4Linear
+from .nf4 import BF, SCALE, NF4Linear
 
 from ..params import AXES, HEAD_DIM, HEADS, MAX_POS, N_MOD  # noqa: F401
 
 if TYPE_CHECKING:
     from fastforks.shared.host_blocks import HostBlocks
-
 
 
 def _rope_axis(index: torch.Tensor, dim: int) -> torch.Tensor:
@@ -76,7 +75,8 @@ class Block(nn.Module):
     """One double-stream block; the last block has no text output (upstream drops it)."""
 
     def __init__(
-        self, t: dict[str, torch.Tensor], index: int, *, last: bool, fused: bool = False, exact_mask: bool = False
+        self, t: dict[str, torch.Tensor], index: int, *, last: bool, fused: bool = False, exact_mask: bool = False,
+        fp16: bool = False,
     ) -> None:
         """Take the block's tensors (`transformer_blocks.{index}.*`) from `t`; `fused`: see `NF4Linear`;
         `exact_mask`: pass upstream's all-true attention mask (see the module docstring)."""
@@ -97,6 +97,14 @@ class Block(nn.Module):
             self.register_buffer(ours, t[p + f"attn.{theirs}.weight"].float())
         self.register_buffer("img_mod", t[p + "img_mod"].to(BF))  # [6 * dim]: the folded modulation
         self.register_buffer("txt_mod", t[p + "txt_mod"].to(BF))
+        self.use_fp16(fp16=fp16)
+
+    def use_fp16(self, *, fp16: bool) -> None:
+        """Products and attention in fp16 (`NF4Linear.fp16`)."""
+        self.fp16 = fp16
+        for m in self.children():
+            if isinstance(m, NF4Linear):
+                m.fp16 = fp16
 
     @staticmethod
     def _mods(v: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
@@ -110,7 +118,7 @@ class Block(nn.Module):
     def _mod(self, x: torch.Tensor, m: tuple[torch.Tensor, torch.Tensor, torch.Tensor]) -> torch.Tensor:
         y = F.layer_norm(x, x.shape[-1:], eps=1e-6)
         if self.fused and NF4Linear.epi is not None:
-            return NF4Linear.epi.mod_bf16(y, m[1], m[0])
+            return NF4Linear.epi.mod_half(y, m[1], m[0], SCALE) if self.fp16 else NF4Linear.epi.mod_bf16(y, m[1], m[0])
         return y.mul_(m[1]).add_(m[0]).to(BF)
 
     def _qk(  # noqa: PLR0913 - the two streams and their projections and normalization weights
@@ -125,7 +133,7 @@ class Block(nn.Module):
     ) -> torch.Tensor:
         """Joint query or key: project each stream, normalize its heads, and apply the rotary embedding."""
         if self.fused and NF4Linear.epi is not None and xt.shape[0] == 1:
-            out = torch.empty(1, xt.shape[1] + xi.shape[1], HEADS, HEAD_DIM, dtype=BF, device=xt.device)
+            out = torch.empty(1, xt.shape[1] + xi.shape[1], HEADS, HEAD_DIM, dtype=xt.dtype, device=xt.device)
             project_text.rms_rope(xt, wt, f, out, 0)
             project_image.rms_rope(xi, wi, f, out, xt.shape[1])
             return out.transpose(1, 2)
@@ -180,6 +188,7 @@ class Transformer(nn.Module):
         """
         super().__init__()
         self.fused, self.exact_mask = fused, exact_mask
+        self.fp16 = fused and not exact_mask
         self.img_in = NF4Linear(t, "img_in", fused=fused)
         self.register_buffer("txt", t["txt"].float()[None])
         scale, shift = t["norm_out.linear"].float().chunk(2)
@@ -196,7 +205,13 @@ class Transformer(nn.Module):
             self.blocks = nn.ModuleList()
         else:
             self.n = 1 + max(int(k.split(".")[1]) for k in t if k.startswith("transformer_blocks."))
-            self.blocks = nn.ModuleList(Block(t, i, last=i == self.n - 1, fused=fused, exact_mask=exact_mask) for i in range(self.n))
+            self.blocks = nn.ModuleList(Block(t, i, last=i == self.n - 1, fused=fused, exact_mask=exact_mask, fp16=self.fp16) for i in range(self.n))
+
+    def use_fp16(self, *, fp16: bool) -> None:
+        """fp16 products and attention in every block, or bf16."""
+        self.fp16 = fp16
+        for blk in self.blocks:
+            blk.use_fp16(fp16=fp16)
 
     def freqs(self, h: int, w: int) -> torch.Tensor:
         """RoPE frequencies of the text tokens then the `h x w` image tokens, `[T, 1, D / 2]` complex."""
@@ -209,7 +224,7 @@ class Transformer(nn.Module):
                 img, txt = blk(img, txt, f_all)
             return img
         for i, t in enumerate(self.host.run(img.device)):
-            blk = Block(t, i, last=i == self.n - 1, fused=self.fused, exact_mask=self.exact_mask)
+            blk = Block(t, i, last=i == self.n - 1, fused=self.fused, exact_mask=self.exact_mask, fp16=self.fp16)
             img, txt = blk(img, txt, f_all)
         return img
 

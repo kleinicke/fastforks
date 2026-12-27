@@ -29,6 +29,7 @@ class MlxPortable(Runner):
     Params = Params
     prompt_depth = "required"
     prompt_sparse = True
+    prompt_scale = True
     cache_mb = 128  # the default: 256 / 512 end to end changed warm by under 2 % (s, l, both dtypes) and raised nothing
 
     def __init__(self, ctx: Context) -> None:

@@ -63,7 +63,7 @@ def test_several_files_need_a_directory(tmp_path):
     assert len(names) > 1
     f = tmp_path / "unet.safetensors"
     f.write_bytes(b"")
-    with pytest.raises(WeightsError, match=r"is a file, but .* has 3 weight files"):
+    with pytest.raises(WeightsError, match=r"is a file, but .* has 2 weight files"):
         user_weights(v, f)
     for n in names[:-1]:
         (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)
@@ -258,8 +258,8 @@ _USED = {
 _NOT_FLAGGED = {("vitpose", "add"), ("yolox", "add"), ("yolox", "shape"), ("vjepa2", "add")}
 # families without a state dict to perturb: the network is built from the tensors of safetensors files read in place
 # (marigold-v2, seedvr2), from a Paddle program (ppocrv5/6, pplcnet: `paddle_params.read` checks every shape against
-# the program and rejects trailing bytes), or from the tflite graphs of a MediaPipe `.task` bundle
-_UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe")
+# the program and rejects trailing bytes), or from tflite graphs (MediaPipe `.task` bundles, GNM)
+_UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe", "gnm")
 # families whose library reads the safetensors file itself (transformers' `from_pretrained`): a changed copy is passed
 _FILE_READ = ("florence-2",)
 
@@ -278,15 +278,15 @@ def _change(sd: dict, change: str, used: str | tuple[str, ...] = "") -> None:
 
 
 def _perturbed(change: str, used: str | tuple[str, ...] = ""):
-    """`load_state_dict` with one change to the first state dict it returns (a multi-file family reads several)."""
+    """`load_state_dict` with one change to the first file it reads, on every read (a family may have several files)."""
     real = load_state_dict
-    done = []
+    first = []
 
-    def load(*args, **kwargs):
-        sd = real(*args, **kwargs)
-        if done:
+    def load(path, *args, **kwargs):
+        sd = real(path, *args, **kwargs)
+        first.append(path)
+        if path != first[0]:
             return sd
-        done.append(1)
         # the checkpoint's wrapper (the family unwraps it)
         _change(sd["state_dict"] if isinstance(sd.get("state_dict"), dict) else sd, change, used)
         return sd
@@ -360,9 +360,9 @@ SAM3_SKIPPED = ("tracker_model.", "tracker_neck.", *sam3_net.UNUSED)
 
 # family -> (module whose `load_strict` the family calls, the load it used before it became strict): upstream's
 # `my_load_state_dict` (s2m2), `strict=False` (aanet), a filter that kept known prefixes and dropped any other key
-# (SAM 2.1, SAM 3); SAM 2.1 loads through `Context.checkpoint_build`, which imports `load_strict` when it runs
+# (SAM 2.1, SAM 3); S2M2 and SAM 2.1 load through `Context.checkpoint_build`, which imports `load_strict` when it runs
 LENIENT = {
-    "s2m2": ("fastforks.stereo.models.s2m2.model", lambda net, state, *_, **__: net.my_load_state_dict(state)),
+    "s2m2": ("fastforks._core.checkpoint", lambda net, state, *_, **__: net.my_load_state_dict(state)),
     "aanet": (
         "fastforks.stereo.models.aanet.model",
         lambda net, state, *_, **__: net.load_state_dict(state, strict=False),

@@ -14,11 +14,12 @@ official training scenes (valid = finite GT < 1000, bad > 2 px), all pixels, the
 evaluation code. Depth: NYUv2 (654) and iBims-1 (100) of the MoGe eval set, ETH3D (27) / Middlebury trainingH (15)
 left images with depth = f * B / (disp + doffs); least-squares scale + shift in the prediction's space (disparity for
 inverse-depth outputs), clamp to the GT range, AbsRel and delta1 < 1.25; metric models also the raw metric AbsRel /
-delta1. Normals-only models (`--datasets nyu-normals,ibims-normals`): NYUv2 test (654) and iBims-1 (100) of Marigold's
-normals evaluation set (DSINE's GT), angular error in degrees over the pixels with a GT normal, per image mean, median
-and % within 11.25 / 30 degrees, averaged over images. A prediction of another size is resized bilinearly to the GT
-(noted). Non-finite predictions count as 0 (the
-fraction is recorded; > 1 % of an item's pixels makes the tier an `error` row). ms = CUDA-synchronised call, mean over
+delta1 (a model whose metres assume a camera, Metric3D and DA3 metric, gets the data set's intrinsics; its original has
+no metric columns). Normals-only models (`--datasets nyu-normals,ibims-normals`): NYUv2 test (654) and iBims-1 (100)
+of Marigold's normals evaluation set (DSINE's GT), angular error in degrees over the pixels with a GT normal, per image
+mean, median and % within 11.25 / 30 degrees, averaged over images. A prediction of another size is resized bilinearly
+to the GT (noted). Non-finite predictions count as 0 (the fraction is recorded; > 1 % of an item's pixels makes the tier
+an `error` row). ms = CUDA-synchronised call, mean over
 items without the process's first call; peak = max allocated / reserved during the calls (inputs and model included).
 """
 
@@ -46,6 +47,7 @@ MONO = DATA / "mono/moge_eval"
 NORMALS = DATA / "mono/marigold_normals_eval"  # Marigold's normals evaluation_dataset.zip (DSINE's NYUv2 / iBims-1)
 DATASETS = {"stereo": ("eth3d", "middH"), "depth": ("nyu", "ibims", "eth3d", "middH")}
 NORMALS_SETS = {"nyu-normals": "nyuv2/test", "ibims-normals": "ibims/ibims"}  # depth task, normals-only models
+ASSUMED_CAMERA = ("metric3d-vit-large", "da3metric-large")  # originals: metres of a fixed focal length, not the image's
 _ANGLES = (11.25, 30.0)  # degrees: the share of pixels within (Marigold's normals eval)
 BAD = {"eth3d": (1.0, 512.0), "middH": (2.0, 1000.0)}
 NONFINITE_MAX = 0.01
@@ -186,6 +188,18 @@ def _align(pred: Any, gt: Any, m: Any, space: str) -> Any:  # noqa: ANN401
     return (a.clamp(lo, hi) if space == "depth" else 1.0 / a.clamp(1.0 / hi, 1.0 / lo)).float()
 
 
+def depth_camera(ds: str, key: str) -> np.ndarray:
+    """The pixel matrix `[3, 3]` of one image of `depth_items(ds)`."""
+    if ds in {"nyu", "ibims"}:
+        root = Path(MONO, "NYUv2" if ds == "nyu" else "iBims-1", key)
+        with Image.open(root / "image.jpg") as im:
+            w, h = im.size
+        k = json.loads((root / "meta.json").read_text(encoding="utf-8"))["intrinsics"]  # in units of the image size
+        return np.array(k) * [[w], [h], [1]]
+    sub = "ETH3D/two_view_training" if ds == "eth3d" else "Middlebury/MiddEval3/trainingH"
+    return read_calib(f"{STEREO}/{sub}/{key}/calib.txt")[0]
+
+
 class Predictor:
     """One tier of one model: `call(uint8 HWC images...) -> (map, space)`; prep untimed, the call timed."""
 
@@ -194,12 +208,15 @@ class Predictor:
 
         self.task, self.tier, self.note = task, tier, ""
         self.kind = "relative"
+        self.wants_camera = False
         if tier.startswith("upstream"):
             import _original  # noqa: PLC0415
 
             self.orig = _original.load(task, ref, tier)
             _, _, variant = _original.full_ref(task, ref)
             self.kind = variant.output_info.get("kind", "relative") if task == "depth" else ""
+            if ref.partition("@")[0] in ASSUMED_CAMERA:
+                self.kind = "affine_invariant"  # its metres are those of the assumed camera
             inv = getattr(self.orig.adapter, "key", "") == "inverse_depth" and "inverse_depth" in variant.outputs
             self.space = "normals" if variant.outputs == ("normals",) else "disparity" if inv else "depth"
             self.mode, self.dtype, self.how, self.note = "upstream", self.orig.dtype, self.orig.how, self.orig.note
@@ -220,6 +237,7 @@ class Predictor:
         self.backend = str(self.model.backend)
         if task == "depth":
             self.kind = self.model.variant.output_info["kind"]
+            self.wants_camera = bool(self.model._runner.assumed_camera)  # noqa: SLF001
         del torch
 
     def prep(self, ims: list[np.ndarray]) -> tuple[Any, ...]:  # noqa: D102
@@ -228,12 +246,12 @@ class Predictor:
         xs = tuple(torch.from_numpy(i).permute(2, 0, 1).contiguous().cuda() for i in ims)
         return self.orig.prep(xs) if self.orig is not None else xs
 
-    def call(self, args: tuple[Any, ...], ds: str = "") -> tuple[Any, str]:  # noqa: D102
+    def call(self, args: tuple[Any, ...], ds: str = "", camera: np.ndarray | None = None) -> tuple[Any, str]:  # noqa: D102
         if self.orig is not None:
             if ds in NORMALS_SETS and self.space != "normals":
                 raise RuntimeError("the original adapter returns no normals")  # noqa: TRY003, EM101
             return self.orig(*args), self.space
-        r = self.model(*args)
+        r = self.model(*args) if camera is None else self.model(*args, intrinsics=camera)
         if self.task == "stereo":
             return r.disparity, "disparity"
         if ds in NORMALS_SETS:
@@ -363,11 +381,12 @@ def run_one(a: argparse.Namespace, ref: str, t0: float) -> int:  # noqa: C901, P
                 ds, key, data = next(inputs)
                 gt = data[-1]
                 args = pr.prep(list(data[:-1]))
+                camera = depth_camera(ds, key) if pr.wants_camera and ds not in NORMALS_SETS else None
                 torch.cuda.synchronize()
                 torch.cuda.reset_peak_memory_stats()
                 tc = time.perf_counter()
                 try:
-                    pred, space = pr.call(args, ds)
+                    pred, space = pr.call(args, ds, camera)
                     torch.cuda.synchronize()
                 except Exception as e:  # noqa: BLE001
                     f.write(json.dumps({"ds": ds, "key": key, "error": f"call: {type(e).__name__}: {e}"[:400]}) + "\n")

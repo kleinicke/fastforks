@@ -2,9 +2,10 @@
 
 Reference: `vision.HandLandmarker` (`hand_landmarker.task`, num_hands 10, detection and presence confidence 0.5 as the
 card's options) on MediaPipe's `woman_hands.jpg` test image (mediapipe-assets, 640 x 960, two hands; `IMAGE_SHA256`;
-stored as `input`), CPU. The Tasks API returns normalised x, y (and z) per landmark and no scores: stored are
-`keypoints` `[P, 21, 2]` in input
-pixels (x, y) and `boxes` (their extents, as the runner defines `boxes`). The reference runs in its own environment
+stored as `input`), CPU. The Tasks API returns normalised x, y (and z) per landmark, world landmarks in metres, the hand
+side with its score, and no detection scores: stored are `keypoints` `[P, 21, 2]` in input pixels (x, y), `keypoints_3d`
+`[P, 21, 3]`, `right_hand` `[P]` (probability) and `boxes` (their extents, as the runner defines `boxes`).
+The reference runs in its own environment
 (`ref-venvs/mediapipe`: mediapipe 1.2.3, numpy, Pillow; reference only, never imported by fastforks); this tool calls
 itself there with `--reference` and writes the golden from the fastforks environment.
 
@@ -26,7 +27,7 @@ REF_PYTHON = Path(__file__).resolve().parents[3] / "ref-venvs" / "mediapipe" / "
 
 
 def reference(task: str, png: str, out: str) -> None:
-    """In the mediapipe environment: the landmarks `[P, 21, 2]` (normalised) of the image, saved to `out` (.npy)."""
+    """In the mediapipe environment: the image's hands, saved to `out` (.npz; `landmarks` normalised)."""
     import mediapipe as mp  # noqa: PLC0415 - reference environment
     import numpy as np  # noqa: PLC0415
     from mediapipe.tasks import python as mpt  # noqa: PLC0415
@@ -41,7 +42,13 @@ def reference(task: str, png: str, out: str) -> None:
     )
     rgb = np.ascontiguousarray(Image.open(png).convert("RGB"))  # the same decoder as the stored `input`
     res = vision.HandLandmarker.create_from_options(opts).detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-    np.save(out, np.array([[[p.x, p.y] for p in f] for f in res.hand_landmarks], np.float64))
+    side = [h[0] for h in res.handedness]  # the likelier side
+    np.savez(
+        out,
+        landmarks=np.array([[[p.x, p.y] for p in f] for f in res.hand_landmarks], np.float64),
+        world=np.array([[[p.x, p.y, p.z] for p in f] for f in res.hand_world_landmarks], np.float64),
+        right=np.array([c.score if c.category_name == "Right" else 1 - c.score for c in side], np.float64),
+    )
 
 
 def main() -> None:
@@ -57,9 +64,10 @@ def main() -> None:
         msg = f"{png} is not mediapipe-assets' woman_hands.jpg"
         raise SystemExit(msg)
     with tempfile.TemporaryDirectory() as tmp:
-        out = str(Path(tmp) / "lm.npy")
+        out = str(Path(tmp) / "hands.npz")
         subprocess.run([py[0] if py else str(REF_PYTHON), __file__, "--reference", task, png, out], check=True)
-        norm = np.load(out)
+        with np.load(out) as hands:
+            norm, world, right = hands["landmarks"], hands["world"], hands["right"]
     img = np.asarray(Image.open(png).convert("RGB"))
     h, w = img.shape[:2]
     pts = norm * np.array([w, h])
@@ -82,7 +90,15 @@ def main() -> None:
     kscores = ours.keypoint_scores.numpy().astype(np.float64)
     write(
         "mediapipe-hand-landmarker@1",
-        {"input": img, "keypoints": pts, "boxes": boxes, "scores": scores, "keypoint_scores": kscores},
+        {
+            "input": img,
+            "keypoints": pts,
+            "boxes": boxes,
+            "scores": scores,
+            "keypoint_scores": kscores,
+            "keypoints_3d": world[near],
+            "right_hand": right[near],
+        },
         family="mediapipe_hand",
         upstream=f"{UPSTREAM}@{COMMIT}",
         patch=None,

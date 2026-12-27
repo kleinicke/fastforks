@@ -1,18 +1,15 @@
-"""Reduce global two-channel flow estimates without writing the softmax matrix; local matching without samples."""
+"""Local matching and propagation without samples, and the residual layer norms of GMFlow's transformer."""
 
 from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cubin_library, linear
+from fastforks._core.kernels import cubin_library
 
 SIGNATURES = {
-    "expectation2": "pppiii",
     "local_softmax": "pppiiii",
     "local_propagate": "ppppiiii",
     **{f"add_ln_v{v}": "pppppliiilf" for v in (1, 2, 4)},
-    "gru_zr": "ppppppplii",
-    "gru_q": "pppppplii",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -37,13 +34,10 @@ def local_softmax(feature0: torch.Tensor, feature1: torch.Tensor, radius: int) -
         and 0 < radius <= LOCAL_MAX_RADIUS
     ):
         return None
-    library = load(feature0.device)
-    if "local_softmax" not in library.symbols:
-        return None
     f0, f1 = (t.permute(0, 2, 3, 1).contiguous() for t in (feature0, feature1))
     flow = f0.new_empty((b, 2, h, w))
     grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
-    library.launch("local_softmax", grid, (32 * LOCAL_WARPS, 1, 1), f0, f1, flow, h, w, c, radius)
+    load(feature0.device).launch("local_softmax", grid, (32 * LOCAL_WARPS, 1, 1), f0, f1, flow, h, w, c, radius)
     return flow
 
 
@@ -51,7 +45,7 @@ def local_propagate(query: torch.Tensor, key: torch.Tensor, flow: torch.Tensor, 
     """Upstream `SelfAttnPropagation`'s local-window attention: the flow `[B, 2, H, W]` averaged over each window.
 
     `query`, `key`: the projected float32 features `[B, H, W, C]` (contiguous), `flow` float32 `[B, 2, H, W]`. None
-    where the kernel does not apply (other dtypes or channel counts, a build without it).
+    where the kernel does not apply (other dtypes or channel counts).
     """
     b, h, w, c = query.shape
     if not (
@@ -66,12 +60,9 @@ def local_propagate(query: torch.Tensor, key: torch.Tensor, flow: torch.Tensor, 
         and 0 < radius <= LOCAL_MAX_RADIUS
     ):
         return None
-    library = load(query.device)
-    if "local_propagate" not in library.symbols:
-        return None
     out = flow.new_empty((b, 2, h, w))
     grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
-    library.launch(
+    load(query.device).launch(
         "local_propagate", grid, (32 * LOCAL_WARPS, 1, 1), query, key, flow.contiguous(), out, h, w, c, radius
     )
     return out
@@ -106,71 +97,15 @@ def add_layer_norm(
         and source.stride(0) % 4 == 0
     ):
         return None
-    library = load(update.device)
-    if "add_ln_v1" not in library.symbols:
-        return None
     g = 1  # threads per row (up to a warp), 8 channels per vector
     while g < 32 and g * 8 < ch:  # noqa: PLR2004 - warp size
         g *= 2
     v = next(v for v in (1, 2, 4) if g * 8 * v >= ch)
     rows = bsz * per
-    library.launch(
+    load(update.device).launch(
         f"add_ln_v{v}",
         ((rows * g + 255) // 256, 1, 1),
         (256, 1, 1),
         update, norm.weight, norm.bias, source, out, rows, ch, g, per, source.stride(0), norm.eps,
     )  # fmt: skip
-    return out
-
-
-def has_gru(device: torch.device) -> bool:
-    """Whether this build has the fp16 GRU kernels (`gru_zr`, `gru_q`)."""
-    return "gru_zr" in load(device).symbols
-
-
-def _nhwc(t: torch.Tensor) -> bool:
-    return t.dtype == torch.float16 and t.dim() == 4 and t.is_contiguous(memory_format=torch.channels_last)  # noqa: PLR2004 - NCHW
-
-
-def gru_zr(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
-    zc: torch.Tensor, rc: torch.Tensor, bz: torch.Tensor, br: torch.Tensor, h: torch.Tensor, hx: torch.Tensor
-) -> torch.Tensor:
-    """The fp16 SepConvGRU's gates from its unbiased gate convs `zc`, `rc`: `z` returned, `r h` into `hx[:, :C]`.
-
-    fp16 channels-last maps (`hx` the `[h | x]` buffer), fp16 biases; upstream's fp16 roundings. Needs a build with
-    the kernel (`has_gru`).
-    """
-    c = h.shape[1]
-    if not (
-        h.is_cuda
-        and all(_nhwc(t) for t in (zc, rc, h, hx))
-        and zc.shape == rc.shape == h.shape
-        and hx.shape[0] == h.shape[0]
-        and hx.shape[2:] == h.shape[2:]
-        and c % 8 == 0
-        and hx.shape[1] % 8 == 0
-        and all(b.dtype == torch.float16 and b.shape == (c,) and b.is_contiguous() for b in (bz, br))
-        and all(t.data_ptr() % 16 == 0 for t in (zc, rc, h, hx, bz, br))
-    ):
-        msg = "Expected fp16 channels-last GRU maps (C % 8 == 0, 16-byte aligned) and fp16 biases"
-        raise ValueError(msg)
-    z = torch.empty_like(h)
-    vectors = h.numel() // 8
-    load(h.device).launch("gru_zr", *linear(vectors), zc, rc, bz, br, h, z, hx, vectors, c, hx.shape[1])
-    return z
-
-
-def gru_q(
-    qc: torch.Tensor, bq: torch.Tensor, z: torch.Tensor, h: torch.Tensor, hx: torch.Tensor | None
-) -> torch.Tensor:
-    """`(1 - z) h + z tanh(qc + bq)` in fp16 roundings (after `gru_zr`, same layouts), into `hx[:, :C]` if given."""
-    if not (_nhwc(qc) and qc.shape == h.shape and qc.data_ptr() % 16 == 0 and bq.dtype == torch.float16):
-        msg = "Expected the fp16 channels-last candidate conv of the GRU"
-        raise ValueError(msg)
-    out = torch.empty_like(h)
-    vectors = h.numel() // 8
-    ld = hx.shape[1] if hx is not None else 0
-    load(h.device).launch(
-        "gru_q", *linear(vectors), qc, bq, z, h, out, hx if hx is not None else 0, vectors, h.shape[1], ld
-    )
     return out

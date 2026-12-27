@@ -14,6 +14,16 @@ from torch import nn
 from .sam2_utils import LayerNorm2d, MLP
 
 
+class Upscaling(nn.Sequential):  # fastforks: upstream's `MaskDecoder.predict_masks` calls the layers itself
+    def forward(self, src: torch.Tensor, high_res_features: Optional[List[torch.Tensor]] = None) -> torch.Tensor:
+        dc1, ln1, act1, dc2, act2 = self
+        if high_res_features is None:
+            return act2(dc2(act1(ln1(dc1(src)))))
+        feat_s0, feat_s1 = high_res_features
+        upscaled_embedding = act1(ln1(dc1(src) + feat_s1))
+        return act2(dc2(upscaled_embedding) + feat_s0)
+
+
 class MaskDecoder(nn.Module):
     def __init__(
         self,
@@ -64,7 +74,7 @@ class MaskDecoder(nn.Module):
             self.obj_score_token = nn.Embedding(1, transformer_dim)
         self.use_multimask_token_for_obj_ptr = use_multimask_token_for_obj_ptr
 
-        self.output_upscaling = nn.Sequential(
+        self.output_upscaling = Upscaling(
             nn.ConvTranspose2d(
                 transformer_dim, transformer_dim // 4, kernel_size=2, stride=2
             ),
@@ -175,8 +185,6 @@ class MaskDecoder(nn.Module):
         dense_prompt_embeddings: torch.Tensor,
         repeat_image: bool,
         high_res_features: Optional[List[torch.Tensor]] = None,
-        *,
-        broadcast_image_inputs: bool = False,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Predicts masks. See 'forward' for more details."""
         # Concatenate output tokens
@@ -200,12 +208,10 @@ class MaskDecoder(nn.Module):
         )
         tokens = torch.cat((output_tokens, sparse_prompt_embeddings), dim=1)
 
-        # Expand per-image data in batch direction to be per-mask
-        if broadcast_image_inputs:
-            assert image_embeddings.shape[0] == 1 and image_embeddings.is_contiguous()
-            src = image_embeddings
-        elif repeat_image:
-            src = torch.repeat_interleave(image_embeddings, tokens.shape[0], dim=0)
+        # fastforks: one image and its positions broadcast to the prompts (upstream: repeated)
+        if repeat_image:
+            assert image_embeddings.shape[0] == 1
+            src = image_embeddings.contiguous()
         else:
             assert image_embeddings.shape[0] == tokens.shape[0]
             src = image_embeddings
@@ -213,12 +219,7 @@ class MaskDecoder(nn.Module):
         assert (
             image_pe.size(0) == 1
         ), "image_pe should have size 1 in batch dim (from `get_dense_pe()`)"
-        if broadcast_image_inputs:
-            # repeat_interleave converted the channels-last position table to NCHW.
-            # Keep that layout for each prompt, sharing the read-only table across prompts.
-            pos_src = image_pe.contiguous().expand_as(src)
-        else:
-            pos_src = torch.repeat_interleave(image_pe, tokens.shape[0], dim=0)
+        pos_src = image_pe.contiguous().expand_as(src)
         b, c, h, w = src.shape
 
         # Run the transformer
@@ -228,13 +229,7 @@ class MaskDecoder(nn.Module):
 
         # Upscale mask embeddings and predict masks using the mask tokens
         src = src.transpose(1, 2).view(b, c, h, w)
-        if not self.use_high_res_features:
-            upscaled_embedding = self.output_upscaling(src)
-        else:
-            dc1, ln1, act1, dc2, act2 = self.output_upscaling
-            feat_s0, feat_s1 = high_res_features  # ty: ignore[not-iterable] - Optional, set when use_high_res_features
-            upscaled_embedding = act1(ln1(dc1(src) + feat_s1))
-            upscaled_embedding = act2(dc2(upscaled_embedding) + feat_s0)
+        upscaled_embedding = self.output_upscaling(src, high_res_features if self.use_high_res_features else None)
 
         hyper_in_list: List[torch.Tensor] = []
         for i in range(self.num_mask_tokens):

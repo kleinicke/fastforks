@@ -62,9 +62,7 @@ def test_two_stage_decoder_matches_upstream() -> None:
         got = pixel_decode(model, feats)
         reference = copy.deepcopy(model).float()([f.float() for f in feats])
         for conv in model.conv_layers:  # upstream's stages on the same fp16-accumulating convolutions: bit-equal
-            conv.forward = partial(
-                cudnn_hacc.conv_half_acc, w=conv.weight, b=conv.bias, padding=(1, 1), stride=(1, 1), fuse_bias=True
-            )
+            conv.forward = partial(cudnn_hacc.conv_half_acc, w=conv.weight, b=conv.bias, padding=(1, 1), stride=(1, 1))
         expected = model(feats)
     torch.testing.assert_close(got, expected, rtol=0, atol=0)
     # fp16 accumulation: 0.033 here (cuDNN float32-accumulating: 0.0096); the sam3 golden is unchanged

@@ -42,9 +42,7 @@ a Linux .so and has no Windows DLL build yet (manifest.windows.toml); ..."); `mo
 (checked with coex). `fastforks env` lists such libraries as unusable; `fastforks download --kernels` for this machine
 skips them with a note (with `--arch` / `--all-archs` it still fetches everything, for other machines).
 
-`cudnn_hacc` is usable on Windows: its convs run through cuDNN's backend API by ctypes; its optional native plan
-builder (`plan_build`, a `.so`) is unavailable there, which already falls back to the same plans built through ctypes
-(that routing existed before, logged at DEBUG).
+`cudnn_hacc` is usable on Windows: its convs run through cuDNN's backend API by ctypes, without a library of its own.
 
 ## Verified (RTX 5060 Ti sm_120, driver 610.88 / CUDA 13.3, torch 2.14.1+cu130, Windows 11)
 
@@ -76,7 +74,7 @@ passes for all three references.
 
 Speed: see [Speed on Windows](#speed-on-windows).
 
-Also verified: 25 of the 26 `tests/test_cudnn_hacc.py` GPU tests pass (5 more skip: no `plan_build` binary); the
+Also verified: 25 of the 26 `tests/test_cudnn_hacc.py` GPU tests pass; the
 failing one loads coex in `mode="kernels"`, which needs `cutlass_conv`. CPU suites `test_kernels.py`,
 `test_kernels_structure.py`, `test_security.py`, `test_golden.py`, `test_cli.py`: only failures that also fail
 without these changes (cp1252 decoding of TOML files in `test_kernels_validated`; POSIX mode bits in
@@ -98,7 +96,6 @@ interpolation families. The rest are blocked by these `"shared"` libraries:
 | `cutlass_conv` | 35 (23 stereo, flow, matching, matting) | done: Windows DLL |
 | `dpt_fused` | 31 (depth, features, SAM) | done: Windows DLL |
 | `fs_cutlass`, `ffs_cutlass`, `s2m2_cutlass`, `hitnet_conv`, `seg_conv` | 1-2 each | done: Windows DLLs |
-| `cudnn_hacc` (`plan_build`) | none blocked (optional) | |
 
 ### Shared libraries as DLLs
 

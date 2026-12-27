@@ -5,34 +5,40 @@ also holds the family's tolerances and the kernel builds a GPU run validated (`-
 without them. `FASTFORKS_REQUIRE_GOLDENS` turns a missing golden into a failure: `1` for all, or the path of a file
 listing the required refs (CI: the goldens `tools/fetch_goldens.py --required` selected). CPU: portable float32 must
 match the reference closely. GPU: every backend must stay within the fp16 tolerance of the float32 reference (the main
-output; a family's `gpu_extra` tolerances cover all its other stored outputs; `gpu_min_score` (pose, matching): the
+output; `gpu_extra` tolerances cover all other stored outputs; `gpu_min_score` (pose, matching): the
 points whose reference confidence is below it are not position-compared, as the pose argmax decoders pick between
 near-equal peaks of unsure keypoints and a matching warp is undefined outside the overlap), and `kernels` must not hand
 any work to PyTorch (`fastforks._core.kernels.fallbacks()`). Kernels families on `cudnn_hacc` are checked on two calls:
 the first call of a new size (torch convolutions until a geometry's plan is built) and one with every plan built. A
-boolean option named like a stored output (MoGe `normals`) is on.
+boolean option named like a stored output (MoGe `normals`) is on. The GPU test also makes the checks of
+`tests/loaded_checks.py` on the model it has loaded.
 """
 
 from __future__ import annotations
 
 import ast
-import contextlib
+import collections
 import datetime as dt
 import gc
 import hashlib
 import importlib.util
+import json
+import math
 import os
 import re
 import sys
+import tomllib
 import warnings
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
 import torch
 
 import goldens
+import loaded_checks
 from fastforks import (
     calibration,
     classification,
@@ -62,9 +68,12 @@ from fastforks._core.errors import BackendUnavailableError, WeightsDownloadError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.preprocess import resize_crop, scale
 from fastforks._core.tasks import spec
-from fastforks.kernels import cudnn_hacc
+from fastforks.multiview._gaussians import FIELDS as GAUSSIAN_FIELDS
 from fastforks.promptable_segmentation._api import _normalised
 from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 FAMILIES = goldens.load_all(registry.TASKS)
 GOLDEN = {ref: e for fam in FAMILIES.values() for ref, e in fam["refs"].items()}
@@ -116,8 +125,8 @@ CPU_ALSO = {
     "bridgedepth-rvc-pretrain@1": "ConvNeXt-T + DPT feature encoder (smallest: ResNet)",
     "c-foundationstereo-s@1": "arch fs (smallest: ffs)",
     "cas-gwcnet-gc-sceneflow@1": "arch gc (smallest: arch c)",
-    "da3-large-1.1@1": "arch large (smallest: metric)",
-    "da3mono-large@1": "arch mono (smallest: metric)",
+    "da3metric-large@1": "arch metric (smallest: any-view)",
+    "da3mono-large@1": "arch mono (smallest: any-view)",
     "deim-n-coco@1": "DEIM: SiLU decoder MLPs, the authors' checkpoint keys (smallest: ReLU, transformers keys)",
     "depth-anything-v2-metric-hypersim-s@1": "metric head: sigmoid * max_depth (smallest: relative, ReLU)",
     "dinov2-vits14@1": "no register tokens (smallest: registers)",
@@ -150,6 +159,7 @@ CPU_HEAVY = {
     "mvsanywhere@1": "4 views at 480 x 640 (CPU ~75 s)",
     "vit_so400m_patch14_siglip_378.webli_ft_in1k@1": "SigLIP So400m at 378 px (CPU ~55 s)",
     "marigold-depth-v1-1@1": "Stable Diffusion UNet, 4 steps at 768 px (CPU ~40 s)",
+    "marigold-normals-v1-1@1": "Stable Diffusion UNet, 1 step at 768 px (CPU ~20 s)",
     "marigold-normals-lcm-v0-1@1": "Stable Diffusion UNet, 1 step at 768 px (CPU ~20 s)",
     "lotus-normal-d-v1-1@1": "Stable Diffusion UNet, 1 step at 768 px (CPU ~20 s)",
     "stablenormal-turbo@1": "Stable Diffusion UNet + ControlNet encoder, 1 step at 768 px (CPU ~25 s)",
@@ -179,6 +189,7 @@ _SWEEP_OPTIONS: dict[str, dict[str, Any]] = {
     "depth_anything_v2": {"short_side": 252},
     "video_depth_anything": {"short_side": 252},
     "depth_anything_3": {"long_side": 252},
+    "depth_anything_3_multiview": {"long_side": 252},
     "defom_stereo": {"iters": 2, "scale_iters": 1},
     "romav2": {"coarse_size": 256, "fine_size": 384},
     "marigold_v2": {"long_side": 128},
@@ -247,15 +258,22 @@ def run(  # noqa: PLR0913 - the golden run's settings
     opts: dict[str, Any] | None = None,
     want: dict[str, np.ndarray] | None = None,
     built: bool = False,
+    loaded: Callable[[Any], None] | None = None,
+    called: Callable[[Any], None] | None = None,
 ) -> tuple[list[dict[str, torch.Tensor]], Any]:
     """The model's output maps of each call on the golden's input, and its backend.
 
     The input is the synthetic image / pair, or the real image a golden stores as `input` (RGB; `want` supplies it).
-    `built`: a second call with every `cudnn_hacc` plan built at once (the first call of a new size runs torch
-    convolutions; see `fastforks.kernels.cudnn_hacc`).
+    `built`: a second call too, with the plans and tables the first one built. `loaded` and `called` get the model
+    after the load and after the calls.
     """
     m = API[TASK[ref]].load(ref, mode=mode, device=device, dtype=dtype, **(opts or {}))
-    return calls_of(m, ref, want, built=built)
+    if loaded is not None:
+        loaded(m)
+    result = calls_of(m, ref, want, built=built)
+    if called is not None:
+        called(m)
+    return result
 
 
 def calls_of(
@@ -264,8 +282,7 @@ def calls_of(
     """`run` on a loaded model `m`."""
     calls = [forward(m, ref, want)]
     if built:
-        with _plans_at_once():
-            calls.append(forward(m, ref, want))
+        calls.append(forward(m, ref, want))
     return [c for c, _ in calls], calls[-1][1]
 
 
@@ -276,16 +293,7 @@ def _scene(m: Any) -> tuple[Any, dict[str, torch.Tensor]]:
     r = m(list(s["images"]), **given)
     maps = {k: getattr(r, k) for k in spec("multiview").standard if k not in {*given, "gaussians"}} | dict(r.extras)
     g = r.gaussians  # feed-forward splatting: the per-pixel Gaussians (golden option voxel_size = 0)
-    return r, maps | ({f"gaussians.{k}": getattr(g, k) for k in multiview.Gaussians.__dataclass_fields__} if g else {})
-
-
-@contextlib.contextmanager
-def _plans_at_once() -> Any:
-    old, cudnn_hacc.BUILD_AFTER = cudnn_hacc.BUILD_AFTER, 0
-    try:
-        yield
-    finally:
-        cudnn_hacc.BUILD_AFTER = old
+    return r, maps | ({f"gaussians.{k}": getattr(g, k) for k in GAUSSIAN_FIELDS} if g else {})
 
 
 def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[str, torch.Tensor], Any]:  # noqa: C901, PLR0912, PLR0915 - one branch per task
@@ -312,8 +320,18 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "depth":
         with warnings.catch_warnings():  # metric3d / da3metric without intrinsics: the golden is the assumed camera
             warnings.filterwarnings("ignore", message=".*without intrinsics")
-            r = m(img, **prompt_kwargs(m))
+            kw = prompt_kwargs(m)
+            if m.card.name == "OMNI-DC":  # the reference got the map nearest-resized to the image
+                (h, w), d = img.shape[:2], kw["prompt_depth"]
+                kw["prompt_depth"] = d[np.arange(h) * d.shape[0] // h][:, np.arange(w) * d.shape[1] // w]
+            r = m(img, **kw)
         maps = {**{k: getattr(r, k) for k in spec("depth").standard}, **r.extras}
+        for k in ("inverse_depth", "depth"):  # video models: a moving clip of two windows, every 4th pixel
+            if want is not None and f"video_{k}" in want:
+                small = depth.load(
+                    ref, device=m.backend.device, mode=m.backend.mode, dtype=m.backend.dtype, short_side=140
+                )
+                maps[f"video_{k}"] = getattr(small.video(clip(33, w=240)), k)[:, ::4, ::4]
     elif (
         task == "multiview" and m._runner.max_views == 1 and want and "input" in want
     ):  # image-to-3D: the golden's view
@@ -527,17 +545,19 @@ def run_or_skip(ref: str, **kw: Any) -> tuple[list[dict[str, torch.Tensor]], Any
 NEAR = 1.0  # px: a golden keypoint is recalled by an output keypoint this close (sparse matchers)
 
 
-def sparse_parity(want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> tuple[float, float, np.ndarray, float]:
+def sparse_parity(
+    want: dict[str, np.ndarray], got: dict[str, torch.Tensor]
+) -> tuple[float, float, np.ndarray, np.ndarray]:
     """Sparse matchers (`pairs`): the keypoint order (score ties) and the float noise differ between backends, so each
     golden keypoint is paired with its nearest output keypoint and vice versa. The recall (share of the golden
     keypoints of both images within `NEAR` px), the match agreement (the smaller of the shares of golden and output
     matches whose two keypoints pair up with a match of the other side), the distances of the recalled keypoints and
-    the max |score diff| of the agreeing matches."""
+    the |score diff| of the agreeing matches."""
     near, dist = [], []
     for k in ("keypoints1", "keypoints2"):
         d = torch.cdist(torch.from_numpy(want[k]).double(), got[k].double())
         if d.numel() == 0:
-            return 0.0, 0.0, np.zeros(1), 0.0
+            return 0.0, 0.0, np.zeros(1), np.zeros(0)
         to_got, to_want = d.min(1), d.min(0)
         dist.append(to_got.values.numpy())
         near.append(
@@ -558,7 +578,7 @@ def sparse_parity(want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> 
     scores = got["scores"].numpy()
     ds = [abs(float(scores[h]) - float(want["scores"][n])) for n, h in enumerate(hits) if h is not None]
     d = np.concatenate(dist)
-    return float((d <= NEAR).mean()), float(agree), d[d <= NEAR], max(ds, default=0.0)
+    return float((d <= NEAR).mean()), float(agree), d[d <= NEAR], np.array(ds)
 
 
 def cpu_parity(ref: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> list[str]:
@@ -570,10 +590,12 @@ def cpu_parity(ref: str, want: dict[str, np.ndarray], got: dict[str, torch.Tenso
     atol, rtol = dict(rows), tol.get("cpu_rtol", 0)
     outliers = tol.get("cpu_outliers", 0.0)  # optional: the fraction of elements allowed beyond atol (quantized maps)
     if "pairs" in want:  # sparse matchers: keypoint and match sets, not element-wise
-        recall, agree, d, ds = sparse_parity(want, got)
+        recall, agree, d, scores = sparse_parity(want, got)
+        ds = scores.max(initial=0)
         bad = recall < tol["cpu_min_recall"] or agree < tol["cpu_min_match"] or ds > tol["cpu_atol"]
         line = (
-            f"{'FAIL ' * bad}keypoints recall {recall:.4f} (min {tol['cpu_min_recall']}), matches {agree:.4f} (min"
+            f"{'FAIL ' * bool(bad)}keypoints recall {recall:.4f} (min {tol['cpu_min_recall']}),"
+            f" matches {agree:.4f} (min"
             f" {tol['cpu_min_match']}), max |keypoint diff| {d.max(initial=0):.3g}, max |score diff| {ds:.3g} (atol"
             f" {tol['cpu_atol']})"
         )
@@ -661,17 +683,27 @@ def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, 
     """The measures the GPU golden check bounds, of `got` against the golden's outputs `want` (shapes must match).
 
     `err`: the error map of the primary output (sparse matchers: the distances of the recalled keypoints); `rows`:
-    `{output: (mean, p99, bound mean, bound p99)}`, the primary output first, then the family's `gpu_extra` outputs;
-    sparse matchers add `recall` / `match` (with `min_recall` / `min_match`), the score-masked tasks `sure` (the share
-    of the points the score mask keeps). `tools/mlx_core_ab.py` records them as the A/B's quality column.
+    `{output: (mean, p99, bound mean, bound p99)}`, the primary output first, then every other stored output with its
+    `gpu_extra` bounds (NaN if it has none: `_check` fails); sparse matchers add `recall` / `match` (with `min_recall`
+    / `min_match`), the score-masked tasks `sure` (the share of the points the score mask keeps).
+    `tools/mlx_core_ab.py` records them as the A/B's quality column.
     """
     if TASK[ref] == "detection":
         got = paired_detections(want, got)
     key = primary(ref, want)
     tol = tolerance(ref, mode)
+    rows = tol.get("gpu_extra", [])  # [name, mean, p99] of |diff| / median of the nonzero |reference| values
+    assert isinstance(rows, list)
+    extra = {k: (mean, p99) for k, mean, p99 in rows}
+
+    def bounded(k: str, diff: np.ndarray) -> tuple[float, float, float, float]:
+        nz = np.abs(want[k])[want[k] != 0]
+        e = np.abs(diff) / (np.median(nz) if nz.size else 1.0)  # all-zero reference: absolute
+        return (*_mean_p99(e), *extra.get(k, (float("nan"), float("nan"))))
+
     out: dict[str, Any] = {"primary": "keypoints" if "pairs" in want else key, "rows": {}}
     if "pairs" in want:  # sparse matchers: the distances of the recalled keypoints
-        recall, agree, err, _ = sparse_parity(want, got)
+        recall, agree, err, scores = sparse_parity(want, got)
         out |= {
             "recall": recall,
             "match": agree,
@@ -679,6 +711,7 @@ def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, 
             "min_match": tol["gpu_min_match"],
         }
         out["rows"]["keypoints"] = (*_mean_p99(err), tol["gpu_mean"], tol["gpu_p99"])
+        out["rows"]["scores"] = bounded("scores", scores)
         return out | {"err": err}
     unit = np.median(np.abs(want[key])) if tol.get("relative") else 1.0  # scale-free outputs (relative depth)
     err = np.abs(got[key].numpy() - want[key]) / unit
@@ -689,15 +722,7 @@ def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, 
         out["sure"] = float(sure.mean())
         err = err[sure]
     out["rows"][key] = (*_mean_p99(err), tol["gpu_mean"], tol["gpu_p99"])
-    rows = tol.get("gpu_extra", [])
-    assert isinstance(rows, list)
-    extra = {k: (mean, p99) for k, mean, p99 in rows}
-    if extra:  # [name, mean, p99] of |diff| / median of the nonzero |reference| values; family-wide, so a superset
-        assert set(want) - {key} <= set(extra), f"gpu_extra covers {sorted(extra)}, the golden {sorted(want)}"
-    for k, (mean, p99) in ((k, v) for k, v in extra.items() if k in want):
-        nz = np.abs(want[k])[want[k] != 0]
-        e = np.abs(got[k].numpy() - want[k]) / (np.median(nz) if nz.size else 1.0)  # all-zero reference: absolute
-        out["rows"][k] = (*_mean_p99(e), mean, p99)
+    out["rows"] |= {k: bounded(k, got[k].numpy() - want[k]) for k in want if k != key}
     return out | {"err": err}
 
 
@@ -708,8 +733,16 @@ def _mean_p99(err: np.ndarray) -> tuple[float, float]:
     return float(err.mean()), float(np.percentile(err, 99))
 
 
-def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor], what: str) -> np.ndarray:
-    """Assert `got` within the GPU tolerances of the golden; the error map of the primary output."""
+def _check(  # noqa: PLR0913, PLR0917 - internal
+    ref: str,
+    mode: str,
+    want: dict[str, np.ndarray],
+    got: dict[str, torch.Tensor],
+    what: str,
+    proved: Mapping[str, tuple[float, float]] = MappingProxyType({}),
+) -> np.ndarray:
+    """Assert `got` within the GPU tolerances of the golden, or within 1.1 x the errors with which these kernels are
+    `proved` not worse on real inputs (`goldens.proved`); the error map of the primary output."""
     if TASK[ref] == "detection":
         got = paired_detections(want, got)
     for k in want.keys() & got.keys() if "pairs" not in want else ():  # e.g. the same detections (not sparse counts)
@@ -723,8 +756,10 @@ def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torc
     if "sure" in q:
         assert q["sure"] >= MIN_SURE, f"{what}{q['primary']}: the score mask keeps {q['sure']:.0%} of the points"
     for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
-        assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
-        assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
+        assert np.isfinite(bound_mean), f"{what}{k}: no `gpu_extra` row in golden.toml (mean {mean:.2g}, p99 {p99:.2g})"
+        proof = [1.1 * x for x in proved.get(k, (0.0, 0.0))]
+        assert mean < max(bound_mean, proof[0]), f"{what}{k}: mean |diff| {mean:.3g}, p99 {p99:.3g}"
+        assert p99 < max(bound_p99, proof[1]), f"{what}{k}: p99 |diff| {p99:.3g}, mean {mean:.3g}"
     return q["err"]
 
 
@@ -744,8 +779,9 @@ def gpu_parity(
     assert bool(backend.kernels) == (mode == "kernels")
     assert kernels.fallbacks() == {}, "kernel libraries handed work to PyTorch"
     err = np.zeros(0)
+    proved = goldens.proved(ref, backend.kernels)
     for i, got in enumerate(calls):  # kernels on cudnn_hacc: the first call of the size, then every plan built
-        err = _check(ref, mode, want, got, f"call {i + 1}: ")
+        err = _check(ref, mode, want, got, f"call {i + 1}: ", proved)
     return err
 
 
@@ -781,40 +817,106 @@ def test_gpu(ref, mode, request, monkeypatch):
 
         monkeypatch.setattr(kernels.CubinModule, "launch", spy)
         monkeypatch.setattr(_backend, "execute", spy_cudnn)
+    base = loaded_checks.before_load()
+    problems: list[str] = []
+    weights: list[Any] = []
+    operations: collections.Counter[str] = collections.Counter()
+
+    def called(model: Any) -> None:
+        problems.extend(loaded_checks.problems(model))
+        weights.extend(loaded_checks.weights(model))
+        if mode == "kernels":
+            operations.update(_operations(ref, model, want, monkeypatch, record=record))
+
     calls, backend = run_or_skip(
-        ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
+        ref,
+        mode=mode,
+        device="cuda",
+        opts=options(ref, want),
+        want=want,
+        built=gpu_built(ref, mode),
+        loaded=lambda _: problems.extend(loaded_checks.memory_problems(ref, mode, base)),
+        called=called,
     )
+    problems.extend(loaded_checks.leaked(weights))
     err = gpu_parity(ref, mode, want, calls, backend)
+    assert not problems, "; ".join(problems)
     card = API[TASK[ref]].model_card(ref)
     declared = set(card.kernel_libs_on(torch.device("cuda")))
     _declared_launches(ref, declared, used_libraries)
+    if mode == "kernels" and not record:
+        _no_more_operations(ref, operations)
     if record:
-        # A run without a target-specific library provides no evidence for that library's symbols.
-        symbols = {k: v for k, v in _used_symbols(ref).items() if k in declared}
-        for lib in {x.split(":")[0] for x in launched if x.split(":")[1] not in symbols.get(x.split(":")[0], {})}:
-            # launched through a library wrapper or an f-string the scan cannot see: count the whole library; a launched
-            # function without a manifest hash (e.g. a macro-generated export) drops the library's hashes, so its exact
-            # build stays required (test_kernels_validated)
-            m = _manifest(lib)
-            hashed = m is not None and all(x[len(lib) + 1 :] in m.symbols for x in launched if x.startswith(f"{lib}:"))
-            if m is not None and hashed:
-                symbols[lib] = dict(m.symbols)
-            else:
-                symbols.pop(lib, None)
-        store = goldens.load(FAMILY[ref], TASK[ref])
-        rec = {
-            "kernels": sorted(backend.kernels),
-            "symbols": symbols,
-            "gpu": torch.cuda.get_device_name(),
-            "torch": torch.__version__,
-            "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
-            "mean_px": round(float(err.mean()), 5),
-            "p99_px": round(float(np.percentile(err, 99)), 5),
-        }
-        old = store["validated"].get(ref, {})
-        subset = torch.cuda.get_device_capability() if declared != set(card.kernel_libs) else None
-        store["validated"][ref] = goldens.record_validation(old, rec, subset=subset)
-        goldens.dump(FAMILY[ref], store, TASK[ref])
+        _record(ref, card, backend, launched, err, operations)
+
+
+def _record(  # noqa: PLR0913, PLR0917 - one kernels run
+    ref: str, card: Any, backend: Any, launched: set[str], err: np.ndarray, operations: collections.Counter[str]
+) -> None:
+    """Write this run's validation record of `ref`."""
+    declared = set(card.kernel_libs_on(torch.device("cuda")))
+    # A run without a target-specific library provides no evidence for that library's symbols.
+    symbols = {k: v for k, v in _used_symbols(ref).items() if k in declared}
+    for lib in {x.split(":")[0] for x in launched if x.split(":")[1] not in symbols.get(x.split(":")[0], {})}:
+        # launched through a library wrapper or an f-string the scan cannot see: count the whole library; a launched
+        # function without a manifest hash (e.g. a macro-generated export) drops the library's hashes, so its exact
+        # build stays required (test_kernels_validated)
+        m = _manifest(lib)
+        hashed = m is not None and all(x[len(lib) + 1 :] in m.symbols for x in launched if x.startswith(f"{lib}:"))
+        if m is not None and hashed:
+            symbols[lib] = dict(m.symbols)
+        else:
+            symbols.pop(lib, None)
+    store = goldens.load(FAMILY[ref], TASK[ref])
+    rec = {
+        "kernels": sorted(backend.kernels),
+        "symbols": symbols,
+        "gpu": torch.cuda.get_device_name(),
+        "torch": torch.__version__,
+        "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
+        "mean_px": round(float(err.mean()), 5),
+        "p99_px": round(float(np.percentile(err, 99)), 5),
+        "operations": operations.total(),
+    }
+    old = store["validated"].get(ref, {})
+    subset = torch.cuda.get_device_capability() if declared != set(card.kernel_libs) else None
+    store["validated"][ref] = goldens.record_validation(old, rec, subset=subset)
+    goldens.dump(FAMILY[ref], store, TASK[ref])
+
+
+def _recorded_operations(ref: str) -> float:
+    """The fewest GPU operations of a call recorded on this OS and GPU with this PyTorch version (no record: infinity).
+
+    Another version can split one of its operations in two, and some libraries exist on Linux only.
+    """
+    entry, slot = FAMILIES[FAMILY[ref]]["validated"].get(ref, {}), goldens.os_slot()
+    others = {k: v for k, v in entry.items() if k not in goldens.OS_SLOTS}
+    records = goldens.validated_records({slot: entry[slot]} if slot in entry else {} if slot else others)
+    now = torch.cuda.get_device_name(), torch.__version__.split(".")[:2]
+    same = [r for r in records if (r["gpu"], r["torch"].split(".")[:2]) == now]
+    return min((r["operations"] for r in same if "operations" in r), default=math.inf)
+
+
+def _operations(ref: str, model: Any, want: Any, monkeypatch: Any, *, record: bool) -> collections.Counter[str]:
+    """The GPU operations of one golden call, the fewest of two if they are recorded or too many.
+
+    The first calls of a process also fill tables that all models share.
+    """
+
+    def count() -> collections.Counter[str]:
+        return loaded_checks.gpu_operations(lambda: calls_of(model, ref, want), model, monkeypatch)
+
+    first = count()
+    if not record and first.total() <= _recorded_operations(ref):
+        return first
+    return min(first, count(), key=collections.Counter.total)
+
+
+def _no_more_operations(ref: str, operations: collections.Counter[str]) -> None:
+    """A call gives this GPU no more operations than when it was recorded: slower code with the same output."""
+    now, recorded = operations.total(), _recorded_operations(ref)
+    if now > recorded:
+        pytest.fail(f"{ref}: {now} GPU operations per call, {recorded} recorded: {operations.most_common()}")
 
 
 def _declared_launches(ref: str, declared: set[str], observed: set[str]) -> None:
@@ -901,16 +1003,17 @@ def test_mlx_graph_switch(ref, monkeypatch):
 
 
 def _manifest(lib: str) -> kernels.KernelManifest | None:
-    if lib == "cudnn_hacc":  # its binary only builds cuDNN's plans on the host (the ctypes path's plans, see
-        return None  # test_native_build_gives_the_ctypes_plan): validated per cuDNN version, like its tag
     path = kernels.platform_manifest(Path(kernels.__file__).parents[1] / "kernels" / lib / "manifest.toml")
     return kernels.read_manifest(path) if path.is_file() else None  # None: cuDNN libraries (tagged by version)
 
 
 def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
-    """The `symbols` that `lib`'s Python wrappers named in `text` launch: each top-level function or class of the
-    wrapper module named there adds the symbol names it quotes and those of the module functions it calls; one that
-    launches a name it neither quotes nor picks from quoted names (an f-string) counts as all of `symbols`."""
+    """The `symbols` that `lib`'s Python wrappers named in `text` launch.
+
+    Each top-level function or class of the wrapper module named there adds the symbol names it quotes, those its
+    f-string launch names can form (`launch(f"...")`, any word characters for each `{...}`) and those of the module
+    functions it calls. One that launches a name from a variable that it neither quotes nor picks from quoted names
+    counts as all of `symbols`."""
     path = Path(kernels.__file__).parents[1] / "kernels" / lib / "__init__.py"
     if not path.is_file():
         return set(symbols)
@@ -919,16 +1022,16 @@ def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
     own, calls = {}, {}
     for name, d in defs.items():
         nodes = list(ast.walk(d))
-        computed = any(
-            isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and n.func.attr == "launch"
-            and not (n.args and isinstance(n.args[0], ast.Constant))
+        launched = [
+            n.args[0] if n.args else None
             for n in nodes
-        )
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "launch"
+        ]
+        computed = any(not isinstance(a, ast.Constant | ast.JoinedStr) for a in launched)
         quoted = {n.value for n in nodes if isinstance(n, ast.Constant) and n.value in symbols}
+        formed = {s for a in launched if isinstance(a, ast.JoinedStr) for s in symbols if _forms(a, s)}
         formatted = any(isinstance(n, ast.JoinedStr) for n in nodes)
-        own[name] = set(symbols) if computed and (formatted or not quoted) else quoted
+        own[name] = set(symbols) if computed and (formatted or not quoted) else quoted | formed
         calls[name] = {n.id for n in nodes if isinstance(n, ast.Name) and n.id in defs}
     todo, seen, used = [n for n in defs if re.search(rf"\b{n}\b", text)], set(), set()
     while todo:
@@ -938,6 +1041,12 @@ def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
             used |= own[name]
             todo += calls[name]
     return used
+
+
+def _forms(fstring: ast.JoinedStr, symbol: str) -> bool:
+    """Whether the f-string can be `symbol`: its literal parts in order, word characters for each `{...}`."""
+    parts = [re.escape(v.value) if isinstance(v, ast.Constant) else r"\w*" for v in fstring.values]
+    return re.fullmatch("".join(parts), symbol) is not None
 
 
 def _used_symbols(ref: str) -> dict[str, dict[str, str]]:
@@ -987,8 +1096,8 @@ def test_gpu_module(ref):
     tol = tolerance(ref)
     for name, ref_logits in (("golden", want), ("call", m(img).logits.cpu().numpy())):
         err = np.abs(got - ref_logits)
-        assert err.mean() < tol["gpu_mean"], f"module vs {name}: mean |diff| {err.mean():.4f}"
-        assert np.percentile(err, 99) < tol["gpu_p99"], f"module vs {name}: p99 |diff| {np.percentile(err, 99):.4f}"
+        assert err.mean() < tol["gpu_mean"], f"module vs {name}: mean |diff| {err.mean():.3g}"
+        assert np.percentile(err, 99) < tol["gpu_p99"], f"module vs {name}: p99 |diff| {np.percentile(err, 99):.3g}"
 
 
 def _built(tag: str) -> str:
@@ -1017,7 +1126,18 @@ def _validation_manifest(lib: str, targets: tuple[str, ...]) -> kernels.KernelMa
 
 
 @pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
-def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, machine):
+def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, tmp_path, machine):
+    """On a copy of a library with a build for both hosts."""
+    lib = tmp_path / "kernels" / "flow_upsample"
+    lib.mkdir(parents=True)
+    desktop = (Path(kernels.__file__).parents[1] / "kernels" / "flow_upsample" / "manifest.toml").read_text()
+    (lib / "manifest.toml").write_text(desktop)
+    orin_build = {"name": "flow_upsample", "build_id": "abc", "toolkit": "12.6", "kind": "cubin", "os": "linux-aarch64"}
+    files = f'[files]\nsm_87 = {{ name = "a.fatbin", sha256 = "{"0" * 64}", size = 1 }}\n'
+    (lib / "manifest.aarch64.toml").write_text(
+        "".join(f'{k} = "{v}"\n' for k, v in orin_build.items()) + 'url = "https://x/{lib}/{file}"\n' + files
+    )
+    monkeypatch.setattr(kernels, "__file__", str(tmp_path / "_core" / "kernels.py"))
     monkeypatch.setattr(kernels.sys, "platform", "linux")
     monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
     orin = machine == "aarch64"
@@ -1029,6 +1149,7 @@ def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, machine)
     assert _validation_manifest("flow_upsample", ("win32:sm_89",)) is None
 
 
+@pytest.mark.builds
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
 def test_kernels_validated(ref):
     """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
@@ -1055,6 +1176,11 @@ def test_wrapper_symbols():
     symbols = set(_manifest("vol_norm").symbols)
     assert _wrapper_symbols("vol_norm", symbols, "vol_norm.normalize_ct_(out, x)") == {"vol_ct_norm_f", "vol_ct_norm_h"}
     assert _wrapper_symbols("vol_norm", symbols, "no wrapper named") == set()
+    flash = set(_manifest("flash_hacc").symbols)  # f-string launch names: the symbols each can form
+    attention = _wrapper_symbols("flash_hacc", flash, "flash_hacc.attention(q, k, v)")
+    assert {"flash64s", "flash40b", "flash64s_rp"} <= attention
+    assert not any(s.startswith("varlen") for s in attention)
+    assert _wrapper_symbols("flash_hacc", flash, "flash_hacc.varlen(q)") == {s for s in flash if s.startswith("varlen")}
 
 
 def _skip_unrecordable_on_windows(ref: str, card: Any) -> None:
@@ -1073,7 +1199,7 @@ def _skip_unrecordable_on_windows(ref: str, card: Any) -> None:
 
 
 def _unvalidated(ref: str, lib: str, tag: str, current: dict[str, dict[str, str]], rec: dict) -> str | None:
-    """Why `rec` (one OS's `[validated]` record) does not validate build `tag` of `lib`; None if it does."""
+    """Why `rec` (one OS's validation record) does not validate build `tag` of `lib`; None if it does."""
     recorded = {_built(t) for t in rec.get("kernels", ())}
     old = rec.get("symbols", {}).get(lib)
     if tag not in recorded and old is not None:  # another build: valid if every function in use is unchanged
@@ -1093,32 +1219,49 @@ def test_every_variant_has_a_golden():
         assert API[TASK[ref]].model_card(ref).family == fam, f"{ref} is in {fam}/golden.toml"
 
 
-def test_dump_writes_valid_toml(tmp_path, monkeypatch):
-    """`--record` stores `symbols` (nested dicts); the file must stay valid TOML and load back unchanged."""
+def _empty_store(tmp_path, monkeypatch):
+    """Point `goldens` at an empty family `fam` and an empty record file."""
     monkeypatch.setattr(goldens, "SRC", tmp_path)
+    monkeypatch.setattr(goldens, "RECORDS", tmp_path / "validated.json")
     (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
-    entry = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k2": "22", "k1": "11"}}, "mean_px": 0.01}
-    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam-a@1": entry}}
+
+
+REF = {"sha256": "aa"}
+
+
+def test_dump_keeps_the_records_of_other_families(tmp_path, monkeypatch):
+    """`--record` replaces one family's records; a build's function hashes are stored once, whoever used which."""
+    _empty_store(tmp_path, monkeypatch)
+    whole = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k2": "22", "k1": "11"}}, "mean_px": 0.01}
+    part = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k1": "11"}}, "mean_px": 0.02}
+    other = {"other@1": part | {"windows": whole}}
+    goldens.dump_records(other)
+    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {"fam-a@1": REF}, "validated": {"fam-a@1": whole}}
     goldens.dump("fam", store)
     assert goldens.load("fam") == store
+    assert goldens.load_records() == other | {"fam-a@1": whole}
+    text = goldens.RECORDS.read_text(encoding="utf-8")
+    assert text.count('"22"') == 1
+    assert len(text.splitlines()) == 7  # one line per build and ref
+    store["validated"].clear()  # a new golden: validate again
+    goldens.dump("fam", store)
+    assert goldens.load_records() == other
 
 
 def test_dump_keeps_multi_line_arrays(tmp_path, monkeypatch):
     """A hand-written multi-line `[tolerance]` array (nlf's `gpu_extra`) stays as written (`--record` crashed on it)."""
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     extra = '# per output\ngpu_extra = [\n  ["boxes", 1e-6, 1e-5],  # px\n  ["scores", 0.002, 0.005],\n]'
     goldens.path("fam").write_text(f"[tolerance]\ncpu_atol = 0.002\n{extra}\n", encoding="utf-8")
     store = goldens.load("fam")
-    store["validated"] = {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}
+    store |= {"refs": {"fam-a@1": REF}, "validated": {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}}
     goldens.dump("fam", store)
     assert extra in goldens.path("fam").read_text(encoding="utf-8")
     assert goldens.load("fam") == store
 
 
 def test_subset_validation_preserves_full_run_and_other_targets(tmp_path, monkeypatch):
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     full = {"kernels": ["lib@a:sm_120", "special@b:sm_120"]}
     narrower = {"kernels": ["lib@a:sm_89"]}
     other = {"kernels": ["lib@c:sm_87"]}
@@ -1130,44 +1273,60 @@ def test_subset_validation_preserves_full_run_and_other_targets(tmp_path, monkey
     assert goldens.record_validation(entry, full) == entry
     assert entry["aarch64"] == other
     assert goldens.validated_records(entry) == [full, other, narrower]
-    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam@1": entry}}
+    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {"fam@1": REF}, "validated": {"fam@1": entry}}
     goldens.dump("fam", store)
     assert goldens.load("fam") == store
 
 
-def test_dump_writes_the_windows_record_as_a_sub_table(tmp_path, monkeypatch):
-    """A Windows `--record` lands in `[validated."<ref>".windows]`: the Linux keys stay, the file loads back unchanged
+def test_dump_writes_the_windows_record_next_to_the_linux_one(tmp_path, monkeypatch):
+    """A Windows `--record` lands in the record's `windows`: the Linux keys stay, the file loads back unchanged
     and is written with LF line endings on every OS."""
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     linux = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k": "11"}}, "mean_px": 0.01}
     win = {"kernels": ["lib@def:sm_120"], "symbols": {"lib": {"k": "22"}}, "mean_px": 0.01}
     store = {
         "tolerance": dict(goldens.DEFAULT_TOLERANCE),
-        "refs": {},
+        "refs": {"fam-a@1": REF},
         "validated": {"fam-a@1": linux | {"windows": win}},
     }
     goldens.dump("fam", store)
-    raw = goldens.path("fam").read_bytes()
-    assert b"\r" not in raw
-    assert b'[validated."fam-a@1".windows]\n' in raw
+    assert b"\r" not in goldens.path("fam").read_bytes() + goldens.RECORDS.read_bytes()
     assert goldens.load("fam") == store
     assert goldens.validated_records(store["validated"]["fam-a@1"]) == [linux, win]
     assert goldens.validated_records({"windows": win}) == [win]
 
 
+def test_a_proof_holds_for_its_kernel_builds_and_errors_only(tmp_path, monkeypatch):
+    """A model over a golden limit passes with the builds of its proof, up to 1.1 x the errors measured with it."""
+    monkeypatch.setattr(goldens, "PROOFS", tmp_path / "not_worse.json")
+    assert goldens.proved("fam-a@1", ["lib@abc:sm_120"]) == {}
+    proof = {"kernels": ["lib@abc:sm_120", "ln@1:sm_120"], "golden": {"depth": [0.5, 2.0]}}
+    goldens.PROOFS.write_text(json.dumps({"fam-a@1": proof}))
+    assert goldens.proved("fam-a@1", ["lib@abc:sm_120"]) == {"depth": (0.5, 2.0)}
+    for builds in ([], ["lib@new:sm_120"], ["lib@abc:sm_120", "other@1:sm_120"]):  # portable, rebuilt, one more
+        assert goldens.proved("fam-a@1", builds) == {}
+    ref = next(r for r in GOLDEN if TASK[r] == "depth")
+    rows = {"depth": (0.52, 2.1, 0.4, 1.0)}
+    monkeypatch.setattr(sys.modules[__name__], "gpu_errors", lambda *_: {"rows": rows, "err": np.zeros(1)})
+    _check(ref, "kernels", {}, {}, "", {"depth": (0.5, 2.0)})
+    with pytest.raises(AssertionError, match="mean"):
+        _check(ref, "kernels", {}, {}, "")
+    rows["depth"] = (0.52, 2.3, 0.4, 1.0)
+    with pytest.raises(AssertionError, match="p99"):
+        _check(ref, "kernels", {}, {}, "", {"depth": (0.5, 2.0)})
+
+
 def test_per_os_golden(tmp_path, monkeypatch):
     """A `[refs."<ref>".windows]` golden: written as a sub-table by `_common.write` run on Windows, read there only.
 
-    The ref's own golden, its tolerances and the Linux `[validated]` record stay; only the Windows record is dropped.
+    The ref's own golden, its tolerances and the Linux validation record stay; only the Windows record is dropped.
     """
     spec = importlib.util.spec_from_file_location("_common", Path(goldens.__file__).parent / "golden" / "_common.py")
     assert spec is not None
     assert spec.loader is not None
     common = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(common)
-    monkeypatch.setattr(goldens, "SRC", tmp_path / "src")
-    (tmp_path / "src" / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     monkeypatch.setenv("FASTFORKS_GOLDEN_PATH", str(tmp_path / "g"))
     own = {"sha256": "aa", "upstream": "u", "settings": "s", "gpu_mean": 0.5}
     linux, win = {"mean_px": 0.01}, {"mean_px": 0.02}
@@ -1206,15 +1365,27 @@ def test_a_record_validates_its_build_or_unchanged_functions():
     assert "not validated" in _unvalidated("r", "lib", "lib@new", cur, {"kernels": ["lib@abc:sm_120"]})
 
 
+def test_gpu_limits_are_measured():
+    """`--record` starts a family with limits for disparity in pixels; other outputs need ones near their own error."""
+    keys, in_pixels_or_tokens = ("gpu_mean", "gpu_p99"), {"cellpose_sam", "florence2"}
+    default = [goldens.DEFAULT_TOLERANCE[k] for k in keys]
+    left = []
+    for path in goldens.SRC.glob("*/models/*/golden.toml"):
+        limits = tomllib.loads(path.read_text(encoding="utf-8")).get("tolerance", {})
+        if path.parts[-4] != "stereo" and [limits.get(k) for k in keys] == default:
+            left.append(path.parent.name)
+    assert set(left) <= in_pixels_or_tokens
+
+
 def test_dump_keeps_notes(tmp_path, monkeypatch):
     """A `--record` rewrite keeps hand-written comments and the lines of unchanged values (format, trailing note)."""
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     goldens.path("fam").write_text(
         "[tolerance]\n# measured on X\ncpu_atol = 0.0010  # why\ngpu_mean = 0.5\n", encoding="utf-8"
     )
     store = goldens.load("fam")
     store["tolerance"]["gpu_mean"] = 0.25
+    store["refs"]["fam-a@1"] = REF
     store["validated"]["fam-a@1"] = {"mean_px": 0.01}
     goldens.dump("fam", store)
     text = goldens.path("fam").read_text(encoding="utf-8")

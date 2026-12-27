@@ -14,7 +14,6 @@ SIGNATURES = {
     "gwc_volume96": "pipipiiiii",
     "geo_lookup8": "piipiipfpiliii",
     "geo_blend": "pppiipipiiipil",
-    "layer_norm_rows": "pipipplif",
     **{f"vol_stats_c{c}": "pppiilf" for c in (8, 16, 32, 48)},
     **{f"vol_update_c{c}": "pppppiilfff" for c in (8, 16, 32, 48)},
     "vol_regress_c8": "pppiilf",

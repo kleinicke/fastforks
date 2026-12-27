@@ -9,19 +9,18 @@ it (upstream recomputes it per call).
 
 from __future__ import annotations
 
-import sys
-from contextlib import nullcontext
-from functools import partial
+from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.checkpoint import load_strict
+from fastforks._core.patch import override
+from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.promptable_segmentation.models.sam.fast import encode_early, rel_tables
 from fastforks.promptable_segmentation.models.sam.fused import FusedEncoder
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.sam_prompt import postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
@@ -79,26 +78,13 @@ class Sam(torch.nn.Module):
         )
 
 
-def _mapped_checkpoint(ctx: Context) -> bool:
-    """Use strict assignment from the verified Linux CUDA checkpoint."""
-    return (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref == "sam-hq-vit-h@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-
-
 def _sam(ctx: Context) -> Sam:
-    assign = _mapped_checkpoint(ctx)
-    with torch.device("meta") if assign else nullcontext():
+    state, key = ctx.state_dict(), "image_encoder.pos_embed"
+    if key in state:
+        state[key] = state[key].contiguous()  # stored channel-major
+    with ctx.checkpoint_build(checked=True) as apply_state:
         sam = Sam(ctx.params)
-    state = ctx.state_dict()
-    if assign and "image_encoder.pos_embed" in state:
-        # The checkpoint's channel-major table becomes NHWC-contiguous in the original copy.
-        state["image_encoder.pos_embed"] = state["image_encoder.pos_embed"].contiguous()
-    load_strict(sam, state, f"{ctx.variant.ref} checkpoint", assign=assign)
+        apply_state(sam, state)
     return sam.eval()
 
 
@@ -156,7 +142,7 @@ class Portable(_Sam):
         super().__init__(ctx)
         self.sam = _sam(ctx)
         enc = self.sam.image_encoder
-        if ctx.torch_dtype == torch.float16 and _mapped_checkpoint(ctx):
+        if ctx.torch_dtype == torch.float16 and ctx.assigns:
             # Upload the encoder directly in FP16; the prompts and HQ decoder run in FP32.
             enc.to(device=ctx.device, dtype=ctx.torch_dtype)
             self.sam.to(ctx.device)
@@ -197,11 +183,21 @@ class Portable(_Sam):
         return (self.sam,)
 
 
+def fused_copy(prompts: PromptEncoder, decoder: MaskDecoderHQ) -> MaskDecoderHQ:
+    """`sam_decoder.fused_copy` with the convolutions of the HQ feature in float16 too."""
+    with torch.inference_mode(False):
+        out = sam_decoder.fused_copy(prompts, decoder, torch.float32)
+        cudnn_hacc.route_convs(out.embedding_maskfeature.half())
+        override(out.embedding_maskfeature[1], sam_decoder.channel_norm)
+    return out
+
+
 class Kernels(_Sam):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation) and the neck conv; SDPA flash attention.
+    """dpt_fused kernels: fused-epilogue GEMMs and the neck conv; SDPA flash attention.
 
     The prompt encoder and mask decoder are launch-bound, so up to `GRAPH_PROMPTS` prompts of a repeated prompt
-    layout replay a CUDA graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool).
+    layout replay a CUDA graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool). More prompts run
+    on kernels (`_many`).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -219,6 +215,11 @@ class Kernels(_Sam):
         embedding, early = self.encoder.encode_early(x)
         return {"image_embeddings": embedding, "hq_features": hq_features(self.sam.mask_decoder, embedding, early)}
 
+    @cached_property
+    def _many(self) -> MaskDecoderHQ:
+        """The mask decoder for more than `GRAPH_PROMPTS` prompts."""
+        return fused_copy(self.sam.prompt_encoder, self.sam.mask_decoder)
+
     def _decode(
         self,
         embedding: torch.Tensor,
@@ -229,8 +230,12 @@ class Kernels(_Sam):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """As `_Sam._decode`, from a CUDA graph per prompt layout (prompts, points per prompt, box, mask)."""
         given = [t for t in (*(points or ()), boxes, masks) if t is not None]
-        if not given or len(given[0]) > GRAPH_PROMPTS:
+        if not given:
             return super()._decode(embedding, hq, points, boxes, masks)
+        if len(given[0]) > GRAPH_PROMPTS:
+            pts, labels = points or (None, None)
+            pe = self.sam.prompt_encoder
+            return decode(pe, self._many, embedding, hq, points=pts, labels=labels, boxes=boxes, masks=masks)
         key = (len(given[0]), points[0].shape[1] if points else 0, boxes is not None, masks is not None)
         out = self.cache.run(key, embedding, hq, *given)
         return super()._decode(embedding, hq, points, boxes, masks) if out is None else out
@@ -243,10 +248,6 @@ class Kernels(_Sam):
         points, labels, boxes, masks = (by.get(k) for k in ((3, True), (2, False), (2, True), (4, True)))
         pe, dec = self.sam.prompt_encoder, self.sam.mask_decoder
         return decode(pe, dec, embedding, hq, points=points, labels=labels, boxes=boxes, masks=masks)
-
-    def release_graphs(self) -> None:
-        """Free the prompt-decode CUDA graphs and their memory pool (they are captured again when needed)."""
-        self.cache.release()
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """The float32 prompt side and HQ head (the fused encoder holds plain tensors)."""

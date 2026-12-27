@@ -32,22 +32,10 @@ def _blend(  # noqa: PLR0913, PLR0917 - the last two scales and the interpolatio
     return (values.float() * weights).sum(dim=1).mT
 
 
-def _bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-    return F.interpolate(x, size=size, mode="bilinear", align_corners=False)
-
-
 def sample(
-    network: Descriptor,
-    image: torch.Tensor,
-    keypoints: torch.Tensor,
-    *,
-    blend: Callable = _blend,
-    resize: Callable = _bilinear,
+    network: Descriptor, image: torch.Tensor, keypoints: torch.Tensor, *, blend: Callable = _blend
 ) -> torch.Tensor:
-    """Evaluate the dense convolutions up to the final pointwise projection and sample its four neighbours.
-
-    `resize(x, size)`: the bilinear (align_corners=False) upsample between scales.
-    """
+    """Evaluate the dense convolutions up to the final pointwise projection and sample its four neighbours."""
     features, sizes = network.encoder(image)
     features = list(features)
     scales = list(network.decoder.layers)
@@ -57,9 +45,9 @@ def sample(
         prior = delta if prior is None else delta.add_(prior)
         del delta
         size = sizes[-(i + 2)]
-        context = resize(context, size)
+        context = F.interpolate(context, size=size, mode="bilinear", align_corners=False)
         if i < len(scales) - 2:
-            prior = resize(prior, size)
+            prior = F.interpolate(prior, size=size, mode="bilinear", align_corners=False)
     layer = network.decoder.layers[scales[-1]]
     if prior is None or context is None or not isinstance(layer, ConvRefiner):
         msg = "sparse DeDoDe descriptors require a multi-scale decoder"
@@ -75,14 +63,10 @@ def sample(
     weights = torch.stack(((1 - wx) * (1 - wy), wx * (1 - wy), (1 - wx) * wy, wx * wy))
     weights = weights.masked_fill((ix < 0) | (ix >= w) | (iy < 0) | (iy >= h), 0)
     ix, iy = ix.clamp(0, w - 1), iy.clamp(0, h - 1)
-    pack = torch.cat((features.pop(0), context), dim=1).half().contiguous(memory_format=torch.channels_last)
+    first = layer.first(features.pop(0).half(), context.half())
     del context
-    x0 = layer.block1(pack)
-    del pack
-    hidden = layer.hidden_blocks(x0)
-    # Reuse the private conv output, with the original separate half rounding for add and divide.
-    hidden.add_(x0).div_(1.4)
-    del x0
+    hidden = layer.hidden(first)
+    del first
     points = hidden[0, :, iy, ix].unsqueeze(0).contiguous(memory_format=torch.channels_last)
     del hidden
     delta = layer.out_conv(points)[0]

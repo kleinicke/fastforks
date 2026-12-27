@@ -1,12 +1,13 @@
 """Generate the Florence-2 default caption with unmodified Transformers 5.19.
 
-Run with FASTFORKS_GOLDEN_PATH set. Only the pinned checkpoint files and
+Run with FASTFORKS_GOLDEN_PATH set, for all variants or those named. Only the pinned checkpoint files and
 the synthetic input are shared with FastForks.
 """
 
 from __future__ import annotations
 
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -20,10 +21,9 @@ from fastforks._core import registry
 
 
 @torch.inference_mode()
-def main() -> None:
-    """Save the upstream caption token sequence, including special tokens."""
-    card, variant = registry.resolve_any("florence-2-base")
-    torch.set_num_threads(1)
+def golden(ref: str) -> None:
+    """Save the upstream caption token sequence of one variant, including special tokens."""
+    card, variant = registry.resolve_any(ref)
     with tempfile.TemporaryDirectory() as tmp:
         for spec, path in zip(variant.weights, registry.weights(card, variant), strict=True):
             target = Path(tmp) / spec.name.removeprefix(variant.id + ".")
@@ -53,4 +53,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    torch.set_num_threads(1)
+    for name in sys.argv[1:] or ["florence-2-base", "florence-2-base-ft", "florence-2-large", "florence-2-large-ft"]:
+        golden(name)

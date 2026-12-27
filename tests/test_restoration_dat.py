@@ -102,6 +102,80 @@ def test_interaction_strided_tokens() -> None:
     assert torch.equal(result, channel * channel_logits.sigmoid() + spatial * spatial_logits.sigmoid())
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("c", [8, 60, 180])
+def test_interaction_dense_channels(c: int) -> None:
+    """Rows of dense channels, 8 per thread (padded rows, a slice of wider ones): the same bits as the torch ops."""
+    from fastforks.kernels.dat_interaction import interaction  # noqa: PLC0415
+
+    def rand(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=torch.float16, device="cuda")
+
+    channel, spatial = rand(2, 7, c + 4)[..., :c], rand(2, 7, 2 * c)[..., c:]
+    channel_logits, spatial_logits = rand(2, 1, c), rand(2, 7, 1)
+    result = interaction(channel, spatial, channel_logits, spatial_logits)
+    assert torch.equal(result, channel * channel_logits.sigmoid() + spatial * spatial_logits.sigmoid())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("scale", [2, 3])
+def test_pixel_shuffle(scale: int) -> None:
+    """One pass equals `nn.PixelShuffle`, exactly."""
+    from fastforks.kernels.dat_interaction import pixel_shuffle  # noqa: PLC0415
+
+    g = torch.Generator(device="cuda").manual_seed(5)
+    k = 24 * scale**2
+    x = torch.randn(2, k, 7, 11, device="cuda", dtype=torch.float16, generator=g).to(memory_format=torch.channels_last)
+    expected = torch.pixel_shuffle(x, scale)
+    got = pixel_shuffle(x, scale)
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    assert torch.equal(got, expected)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_fused_upsampler_matches_modules() -> None:
+    """`fuse_pixelshuffle` is bit-equal; a three-channel tail keeps its `nn.PixelShuffle`."""
+    from fastforks._core.patch import override  # noqa: PLC0415
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+    from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle  # noqa: PLC0415
+
+    torch.manual_seed(3)
+    conv, shuffle = torch.nn.Conv2d, torch.nn.PixelShuffle
+    net = torch.nn.Sequential(conv(16, 64, 3, 1, 1), shuffle(2), conv(16, 12, 3, 1, 1), shuffle(2)).cuda().half()
+    x = torch.randn(2, 16, 9, 13, device="cuda", dtype=torch.float16)
+    cudnn_hacc.load(x.device)
+    net.to(memory_format=torch.channels_last)  # ty: ignore[no-matching-overload]
+    for m in (net[0], net[2]):
+        override(m, cudnn_hacc.module_conv)
+    expected = net(x)
+    fuse_pixelshuffle(net)
+    assert [type(m) is shuffle for m in (net[1], net[3])] == [False, True]
+    assert torch.equal(net(x), expected)
+
+
+@pytest.mark.gpu
+def test_ffn_stripes_keep_the_depthwise_halo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stripes of 7 and 8 rows, two images: the same as the feed-forward on the whole map."""
+    from fastforks.restoration.models.dat import model  # noqa: PLC0415
+    from fastforks.restoration.models.dat.net.dat_arch import SGFN  # noqa: PLC0415
+
+    torch.manual_seed(4)
+    block, (h, w) = torch.nn.Module(), (22, 13)
+    block.norm2, block.ffn = torch.nn.LayerNorm(48), SGFN(48, 96)
+    block.half().cuda().eval()
+    fc1 = block.ffn.fc1
+    vars(block.ffn)["_fc1"] = list(zip(fc1.weight.chunk(2), fc1.bias.chunk(2), strict=True))
+    x = torch.randn(2, h * w, 48, dtype=torch.float16, device="cuda")
+    with torch.inference_mode():
+        want = x + model._ffn(block.ffn, block.norm2(x), h, w)
+        whole = model._cuda_ffn_(block, x, h, w)
+        monkeypatch.setattr(model, "_FFN_STRIPE_BYTES", 0)
+        stripes = model._cuda_ffn_(block, x, h, w)  # over `x`
+    torch.testing.assert_close(whole, want, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(stripes, want, atol=2e-3, rtol=2e-3)
+
+
 def _window_reference(qkv: torch.Tensor, bias: torch.Tensor, window: tuple[int, int], shift: tuple[int, int],
                       scale: float) -> torch.Tensor:  # fmt: skip
     """Upstream's path in float32: roll, windows, scores + bias + calculate_mask's -100 zones, softmax, unroll."""
@@ -131,8 +205,8 @@ def _window_reference(qkv: torch.Tensor, bias: torch.Tensor, window: tuple[int, 
 def test_window_attention(d: int, window: tuple[int, int], shift: tuple[int, int]) -> None:
     """The fused window kernel on strided channel slices against upstream's roll / window / mask path."""
     from fastforks.kernels.dat_interaction import window_attention  # noqa: PLC0415
-    from fastforks.restoration.models.dat.model import _position_table  # noqa: PLC0415
     from fastforks.restoration.models.dat.net.dat_arch import Spatial_Attention  # noqa: PLC0415
+    from fastforks.shared.swin_sr.token_attention import position_table  # noqa: PLC0415
 
     torch.manual_seed(0)
     heads, (hs, ws) = 3, window
@@ -145,7 +219,7 @@ def test_window_attention(d: int, window: tuple[int, int], shift: tuple[int, int
     i, j = torch.arange(n) // ws, torch.arange(n) % ws
     rel = (i[:, None] - i[None] + hs - 1) * (2 * ws - 1) + j[:, None] - j[None] + ws - 1
     attn.register_buffer("bias", torch.randn(heads, (2 * hs - 1) * (2 * ws - 1))[:, rel].half())
-    table = _position_table(attn).cuda()
+    table = position_table(attn.get_buffer("bias"), window).cuda()
     tokens = torch.randn(b, h, w, 3, 2 * c + 2, dtype=torch.float16, device="cuda")  # the other branch's channels
     qkv = tokens[..., 2 : c + 2].permute(3, 0, 1, 2, 4)  # [3, b, h, w, c] with the real call's strides
     out = torch.full((b, h, w, 2 * c), float("nan"), dtype=torch.float16, device="cuda")

@@ -10,20 +10,25 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`alltracker`](#alltracker) | yes | 191, 2.5x | 936, 0.4x |
-| [`alltracker-tiny`](#alltracker) | yes | 186, 2.3x | 996, 0.45x |
-| [`bootstapir`](#tapir) | yes | 118, 2.1x | 676, 0.87x |
-| [`cotracker3-offline`](#cotracker) | no | 132, 1.9x | 1124, 0.45x |
-| [`cotracker3-online`](#cotracker) | no | 150, 2.2x | 968, 0.51x |
-| [`locotrack-b`](#locotrack) | yes | 67.0, 3.0x | 628, 0.8x |
-| [`locotrack-s`](#locotrack) | yes | 49.8, 3.9x | 604, 0.74x |
-| [`tapir`](#tapir) | yes | 87.7, 2.1x | 578, 1.0x |
-| [`tapnext`](#tapnext) | yes | 324, 2.8x | 858, 0.45x |
-| [`tapnext-pp`](#tapnext) | yes | 382, 3.9x | 1074, 0.63x |
-| [`track-on-r`](#track_on) | yes | 618, 3.3x | 1170, 0.61x |
-| [`track-on2`](#track_on) | yes | 633, 3.1x | 1174, 0.75x |
+Best at their speed, fastest first:
+
+- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](#locotrack) (48.0 ms, 67.2), [`track-on-r`](#track_on) (202.8 ms, 71.2).
+  - Better at their speed, not for commercial use: [`cotracker3-online`](#cotracker) (82.8 ms, 70.2).
+
+| model | commercial | TAP-Vid DAVIS average Jaccard (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`alltracker`](#alltracker) | yes | 67.5 | 115, 4.2x | 796, 0.34x |
+| [`alltracker-tiny`](#alltracker) | yes | 65.4 | 96.9, 4.4x | 756, 0.34x |
+| [`bootstapir`](#tapir) | yes | 65.5 | 69.6, 3.5x | 498, 0.64x |
+| [`cotracker3-offline`](#cotracker) | no | 67.8 | 72.9, 3.3x | 644, 0.26x |
+| [`cotracker3-online`](#cotracker) | no | 70.2 | 82.8, 4.0x | 646, 0.34x |
+| [`locotrack-b`](#locotrack) | yes | 67.2 | 48.0, 4.2x | 476, 0.61x |
+| [`locotrack-s`](#locotrack) | yes | 64.7 | 35.9, 5.4x | 502, 0.62x |
+| [`tapir`](#tapir) | yes | 62.6 | 48.7, 3.8x | 458, 0.8x |
+| [`tapnext`](#tapnext) | yes | 71.0 | 242, 3.8x | 794, 0.42x |
+| [`tapnext-pp`](#tapnext) | yes | 71.5 | 242, 6.2x | 794, 0.46x |
+| [`track-on-r`](#track_on) | yes | 71.2 | 203, 10.0x | 562, 0.29x |
+| [`track-on2`](#track_on) | yes | 69.6 | 200, 9.8x | 562, 0.36x |
 
 <a id="alltracker"></a>
 
@@ -35,8 +40,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `alltracker` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 485<br>385<br>191<br>284<br>228 (standalone 16-frame refinement windows only) | 2100 / 2318<br>885 / 998<br>842 / 936<br>1273 / 1358<br>1658 / 1922 |
-| `alltracker-tiny` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 424<br>330<br>186<br>229<br>168 (standalone 16-frame refinement windows only) | 1995 / 2200<br>919 / 1178<br>841 / 996<br>1198 / 1338<br>1743 / 1834 |
+| `alltracker` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 485<br>399<br>115<br>284<br>228 (standalone 16-frame refinement windows only) | 2100 / 2318<br>853 / 956<br>770 / 796<br>1273 / 1358<br>1658 / 1922 |
+| `alltracker-tiny` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 424<br>338<br>96.9<br>229<br>168 (standalone 16-frame refinement windows only) | 1995 / 2200<br>816 / 976<br>733 / 756<br>1198 / 1338<br>1743 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -45,8 +50,8 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: <https://huggingface.co/aharley/alltracker>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), FlyingChairs (Freiburg), Spring (scene flow / optical flow / stereo, University of Stuttgart), HCI HD1K optical flow benchmark, KITTI stereo / optical flow 2012 / 2015, TartanAir, not stated by the authors (Upstream README: stage 1 on Kubric MOVi-F, stage 2 on a mix of point tracking data (Kubric, PointOdyssey, Dynamic Replica and point tracks made from FlyingThings3D, Monkaa, Driving, SPRING) and optical flow data (FlyingChairs, FlyingThings3D, Monkaa, Driving, AutoFlow, SPRING, VIPER, HD1K, KITTI, TartanAir). Kubric, PointOdyssey, Dynamic Replica, AutoFlow and VIPER have no dataset entry here yet ("unstated").)
-- Options: `iters` = 4 (>= 1)
-- Kernel libraries: `fvm_conv`
+- Options: `height` = 384 (>= 64), `width` = 512 (>= 64), `iters` = 4 (>= 1)
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `locotrack_sample`, `dw_conv`, `torch_resize`, `fastbb`
 - Variants: `alltracker`, `alltracker-tiny`
 - Public ONNX / TensorRT export is unavailable for `alltracker`, `alltracker-tiny` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
 - Outputs: tracks, visibility
@@ -55,10 +60,9 @@ Commercial use: yes.
 - `alltracker` 480x854, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp16 53 s (ONNX + engine).
 - `alltracker-tiny` 480x854, first call: portable + torch.compile 103 s (cold Inductor cache), TensorRT fp16 51 s (ONNX + engine).
 - `alltracker` original 480x854: the authors' mixed-precision option (float16); aharley/alltracker@e7553135e7b3 Net.forward, 384 x 512, 4 iters
-- `alltracker` portable 480x854: 24 frames with 256 queries. Samples the convex flow and visibility upsampling at the query pixels. Synthetic and three labeled TAP-Vid DAVIS outputs matched bitwise.
 - `alltracker-tiny` original 480x854: the authors' mixed-precision option (float16); aharley/alltracker@e7553135e7b3 Net.forward, 384 x 512, 4 iters
-- `alltracker` load / first call: original 1.68 s / 1.309 s, portable 0.89 s / 2.078 s, kernels 0.26 s / 0.493 s
-- `alltracker-tiny` load / first call: original 1.22 s / 1.398 s, portable 0.06 s / 0.731 s, kernels 0.96 s / 0.54 s
+- `alltracker` load / first call: original 1.68 s / 1.309 s, portable 0.17 s / 0.933 s, kernels 0.28 s / 0.345 s
+- `alltracker-tiny` load / first call: original 1.22 s / 1.398 s, portable 0.15 s / 0.783 s, kernels 0.25 s / 0.322 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -67,15 +71,15 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `alltracker` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.45 / 78.66 / 90.82 | 67.41 / 78.65 / 90.69 | 67.42 / 78.71 / 90.70 | 67.42 / 78.66 / 90.79 | 67.38 / 78.63 / 90.65 |  |  |
+| `alltracker` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.45 / 78.66 / 90.82 | 67.41 / 78.65 / 90.69 | 67.42 / 78.71 / 90.70 | 67.42 / 78.66 / 90.79 | 67.46 / 78.63 / 90.85 |  |  |
 | `alltracker` | TAP-Vid DAVIS (query first), AJ / delta_avg / OA % | 64.17 / 77.00 / 89.49 |  | 64.14 / 77.04 / 89.44 | 64.15 / 77.02 / 89.46 | 64.15 / 77.04 / 89.44 |  |  |
 | `alltracker` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  |  | 80.68 / 88.98 / 95.85 |  | 80.70 / 89.00 / 95.85 |  |
 | `alltracker` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 78.26 / 87.41 / 93.98 |  |  | 78.26 / 87.40 / 93.96 |  |
-| `alltracker-tiny` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.33 / 76.69 / 88.14 |  | 65.36 / 76.66 / 88.14 | 65.38 / 76.69 / 88.17 | 65.34 / 76.66 / 88.10 |  |  |
+| `alltracker-tiny` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.33 / 76.69 / 88.14 |  | 65.36 / 76.66 / 88.14 | 65.38 / 76.69 / 88.17 | 65.39 / 76.67 / 88.21 |  |  |
 | `alltracker-tiny` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  |  | 79.18 / 87.46 / 95.98 |  | 79.19 / 87.46 / 95.95 |  |
 | `alltracker-tiny` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.31 / 86.35 / 93.36 |  |  | 77.31 / 86.35 / 93.36 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 8d5bccf, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3f5e2a34 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf, 2026-11-13; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 3f5e2a34, 2026-11-18 to 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 8d5bccf, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3f5e2a34 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf / b4232dfd3, 2026-11-13 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 3f5e2a34, 2026-11-18 to 2026-12-18.
 
 ### Parity
 
@@ -83,15 +87,15 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `alltracker` | 0.00125 / 0.00626 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `alltracker-tiny` | 0.00119 / 0.00662 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `alltracker` | 0.00095 / 0.00615 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `alltracker-tiny` | 0.00064 / 0.00349 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
 - With 256 points introduced on frames 1, 15, 31 and 58 of a 63-frame clip at 480 × 854, reversing one feature window at a time reduced peak allocation from 1,239 to 1,150 MiB portable and from 1,321 to 1,233 MiB kernels. The checked tracks and visibility match bit for bit.
 - Tracking 256 points in a 63-frame, 480 × 854 clip on the RTX 5060 Ti used 1,150 MiB portable (was 1,224) and 1,233 MiB kernels (was 1,307). Tracks and visibility matched bit for bit on the synthetic clips and three labeled TAP-Vid DAVIS clips.
 - Offline: the features of every frame are kept in memory (about 2.5 MB per frame in float16 at 384 x 512); each query frame costs a forward pass (and a backward pass from frame 0 if it is not the first).
-- Frames are resized to 384 x 512 (upstream's default evaluation size), whatever their size and aspect ratio. Upstream reports higher accuracy at larger sizes (TAP-Vid DAVIS AJ 65.9 at 448 x 768, 67.2 at 768 x 1024); the size is a card parameter.
+- Frames are resized to `height` x `width` (384 x 512, upstream's default evaluation size), whatever their size and aspect ratio. Larger is more accurate and slower: AJ 67.4 / 70.0 / 72.1, 15 / 28 / 70 ms per frame, 0.8 / 1.9 / 7.7 GB at 384 x 512 / 448 x 768 / 768 x 1024 (10 DAVIS videos, kernels).
 - Tracks are sampled bilinearly at the query position; upstream's evaluation rounds the query to the nearest pixel.
 - One video per call; all queries of a call share the video.
 - CUDA kernels release the original layers after packing. On an RTX 5060 Ti with 19 frames at 155 x 234 and four query frames, peak allocation fell from 913 to 849 MiB for AllTracker and from 823 to 802 MiB for Tiny. Tracks and visibility matched bit for bit.
@@ -109,8 +113,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `bootstapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 243<br>226<br>118<br>183<br>99.4 (24 frames with 256 queries) | 639 / 774<br>507 / 768<br>508 / 676<br>758 / 832<br>905 / 908 |
-| `tapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 187<br>174<br>87.7<br>131<br>75.1 (24 frames with 256 queries) | 498 / 574<br>456 / 668<br>457 / 578<br>630 / 752<br>655 / 658 |
+| `bootstapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 243<br>226<br>69.6<br>183<br>99.4 (24 frames with 256 queries) | 639 / 774<br>499 / 578<br>435 / 498<br>758 / 832<br>905 / 908 |
+| `tapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 187<br>175<br>48.7<br>131<br>75.1 (24 frames with 256 queries) | 498 / 574<br>454 / 518<br>390 / 458<br>630 / 752<br>655 / 658 |
 
 <details><summary>Details</summary>
 
@@ -119,7 +123,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: <https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/README.md#license-and-disclaimer>
 - Training data: Upstream: TAPIR is trained on synthetic Kubric MOVi-E sequences (the panning variant); BootsTAPIR is further trained with BootsTAP self-training on about 15 million unlabelled real video clips (not released). None has a dataset entry here yet.
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `locotrack_sample`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `bootstapir`, `tapir`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -128,9 +132,9 @@ Commercial use: yes.
 - `tapir` 480x854, first call: portable + torch.compile 169 s (cold Inductor cache), TensorRT fp16 209 s (ONNX + engine).
 - `bootstapir` original 480x854: the authors' mixed-precision option (float16); upstream BootsTAPIR, offline (whole video); frames resized to 256 x 256
 - `tapir` original 480x854: the authors' mixed-precision option (float16); upstream TAPIR, offline (whole video); frames resized to 256 x 256
-- `bootstapir` load / first call: original 0.6 s / 0.901 s, portable 0.32 s / 0.8 s, kernels 1.14 s / 0.659 s
-- `tapir` load / first call: original 0.35 s / 0.827 s, portable 0.19 s / 0.836 s, kernels 1.13 s / 0.688 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `bootstapir` load / first call: original 0.6 s / 0.901 s, portable 0.3 s / 0.725 s, kernels 0.28 s / 0.298 s
+- `tapir` load / first call: original 0.35 s / 0.827 s, portable 0.17 s / 0.746 s, kernels 0.28 s / 0.288 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -138,13 +142,13 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `bootstapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.49 / 76.75 / 92.56 | 65.53 / 76.72 / 92.55 | 65.56 / 76.78 / 92.44 | 65.49 / 76.76 / 92.58 | 65.51 / 76.72 / 92.51 |  |  |
+| `bootstapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.49 / 76.75 / 92.56 | 65.53 / 76.72 / 92.55 | 65.56 / 76.78 / 92.44 | 65.49 / 76.76 / 92.58 | 65.54 / 76.74 / 92.58 |  |  |
 | `bootstapir` | TAP-Vid DAVIS (query first), AJ / delta_avg / OA % | 62.27 / 74.62 / 89.67 |  | 62.29 / 74.61 / 89.66 | 62.26 / 74.59 / 89.68 | 62.27 / 74.61 / 89.64 |  |  |
 | `bootstapir` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 76.48 / 85.66 / 94.21 |  |  | 76.47 / 85.65 / 94.16 |  |
-| `tapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 62.63 / 74.54 / 90.14 | 62.62 / 74.60 / 90.18 | 62.74 / 74.59 / 90.11 | 62.62 / 74.51 / 90.14 | 62.73 / 74.55 / 90.21 |  |  |
+| `tapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 62.63 / 74.54 / 90.14 | 62.62 / 74.60 / 90.18 | 62.74 / 74.59 / 90.11 | 62.62 / 74.51 / 90.14 | 62.60 / 74.54 / 90.12 |  |  |
 | `tapir` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 73.08 / 82.50 / 93.33 |  |  | 73.08 / 82.47 / 93.34 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 8d5bccf, 2026-11-12 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf, 2026-11-12 to 2026-11-13; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 8d5bccf, 2026-11-12 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf / b4232dfd3, 2026-11-13 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17.
 
 ### Parity
 
@@ -152,8 +156,8 @@ CPU, float32: max |diff| <= 3.5e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `bootstapir` | 0.00586 / 0.0221 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `tapir` | 0.00437 / 0.01497 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `bootstapir` | 0.0027 / 0.01478 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `tapir` | 0.00483 / 0.02534 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -173,8 +177,8 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>132<br>135<br>163 (24 frames with 256 queries) | 2221 / 2480<br>756 / 1014<br>666 / 1124<br>755 / 902<br>871 / 874 |
-| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>180<br>150<br>159<br>181 (24 frames with 256 queries) | 1659 / 1886<br>756 / 1018<br>666 / 968<br>701 / 846<br>877 / 880 |
+| `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>72.9<br>135<br>163 (24 frames with 256 queries) | 2221 / 2480<br>755 / 862<br>578 / 644<br>755 / 902<br>871 / 874 |
+| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>179<br>82.8<br>159<br>181 (24 frames with 256 queries) | 1659 / 1886<br>755 / 886<br>577 / 646<br>701 / 846<br>877 / 880 |
 | `cotracker3-online` | 8x256x256 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>97.2 (Synthetic video)<br>–<br>50.3 (synthetic) (fixed eight-frame graph with 16 queries) | –<br>936 / 1298<br>–<br>456 / 472 |
 
 <details><summary>Details</summary>
@@ -184,7 +188,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - Weights licence: CC-BY-NC-4.0
 - Licence evidence: https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md (CC BY-NC 4.0); https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/README.md#license; https://huggingface.co/facebook/cotracker3/blob/bf55ea50d4390e1820a267f131cd6587240fb2c5/README.md (license: cc-by-nc-4.0)
 - Training data: Upstream paper: trained on synthetic Kubric MOVi-F sequences, then fine-tuned by pseudo-labelling about 15k real internet videos with other trackers (not released). No dataset entry here yet.
-- Kernel libraries: `fvm_conv`, `cotracker_corr`, `locotrack_sample`, `cotracker_window`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `cotracker_corr`, `fastbb`, `torch_resize`, `cotracker_window`, `torch_ln`, `flash_hacc`
 - Variants: `cotracker3-offline`, `cotracker3-online`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -195,9 +199,10 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - `cotracker3-offline` original 480x854: the authors' mixed-precision option (float16); facebookresearch/co-tracker@82e02e802975 as its predictor, offline (whole video, 6 x 6 support grid), frames resized to 384 x 512
 - `cotracker3-online` original 480x854: the authors' mixed-precision option (float16); facebookresearch/co-tracker@82e02e802975 as its predictor, online (16-frame windows, step 8), frames resized to 384 x 512
 - `cotracker3-online` portable 8x256x256: The archived portable arm of the same eight-frame, 16-query TensorRT comparison.
-- `cotracker3-offline` load / first call: original 0.65 s / 0.866 s, portable 0.28 s / 0.416 s, kernels 0.19 s / 0.52 s
-- `cotracker3-online` load / first call: original 0.54 s / 0.536 s, portable 0.27 s / 0.472 s, kernels 0.18 s / 0.515 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `cotracker3-offline` load / first call: original 0.65 s / 0.866 s, portable 0.32 s / 0.414 s, kernels 0.28 s / 0.292 s
+- `cotracker3-online` load / first call: original 0.54 s / 0.536 s, portable 0.27 s / 0.414 s, kernels 0.27 s / 0.293 s
+- Protocol, `cotracker3-offline`: first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
+- Protocol, `cotracker3-online`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -205,14 +210,14 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `cotracker3-offline` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.02 / 78.75 / 88.24 | 65.08 / 78.78 / 88.27 | 65.07 / 78.75 / 88.26 | 65.04 / 78.75 / 88.26 | 65.06 / 78.72 / 88.27 |  |  |
+| `cotracker3-offline` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.81 / 78.75 / 93.49 | 67.86 / 78.78 / 93.51 | 67.79 / 78.74 / 93.48 | 67.82 / 78.75 / 93.49 | 67.81 / 78.72 / 93.48 |  |  |
 | `cotracker3-offline` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.70 / 87.77 / 93.23 |  |  | 77.71 / 87.77 / 93.22 |  |
-| `cotracker3-online` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 70.34 / 80.63 / 94.28 | 70.28 / 80.62 / 94.26 | 70.32 / 80.62 / 94.26 | 70.34 / 80.64 / 94.30 | 70.25 / 80.63 / 94.22 |  |  |
+| `cotracker3-online` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 70.34 / 80.63 / 94.28 | 70.28 / 80.62 / 94.26 | 70.32 / 80.62 / 94.26 | 70.34 / 80.64 / 94.30 | 70.25 / 80.62 / 94.25 |  |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.21 / 86.65 / 93.10 |  |  | 77.21 / 86.63 / 93.11 |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 8 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA % |  |  |  | 90.61 / 95.75 / 97.67 |  | 90.61 / 95.75 / 97.67 |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 24 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA % |  |  |  | 79.68 / 90.27 / 92.76 |  | 79.68 / 90.27 / 92.76 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / f104019b, 2026-11-14 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64 / d0b6aec5, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks f104019b, 2026-11-14; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / d0b6aec5, 2026-11-18 to 2026-12-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 733548896+dirty / f104019b, 2026-11-14 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 733548896+dirty / bb4e8b64 / d0b6aec5, 2026-11-17 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3, 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / d0b6aec5, 2026-11-18 to 2026-12-17.
 
 ### Parity
 
@@ -220,14 +225,14 @@ CPU, float32: max |diff| <= 6e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cotracker3-offline` | 0.0015 / 0.00673 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `cotracker_window@19c4673f25d4:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
-| `cotracker3-online` | 0.00154 / 0.01228 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `cotracker_window@19c4673f25d4:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
+| `cotracker3-offline` | 0.00075 / 0.0049 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `cotracker3-online` | 0.00078 / 0.00457 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
 - Frames are resized to 384 x 512 (the training size and that of upstream's predictor), whatever their size and aspect ratio.
 - cotracker3-offline holds the features of every frame (about 4 MB per frame in float16); cotracker3-online processes 16-frame windows and only keeps the tracks.
-- Visibility is upstream's score, rescaled so that 0.5 is upstream's threshold: the offline predictor's visibility > 0.9, the online predictor's visibility x confidence > 0.6.
+- Visibility is rescaled so that 0.5 is the threshold of upstream's evaluation, visibility x confidence > 0.6. Upstream's offline demo predictor uses visibility > 0.9 instead and hides more points.
 - One video per call; all queries of a call share the video.
 
 </details>
@@ -242,9 +247,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `locotrack-b` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>167<br>67.0<br>78.1<br>65.8 (24 frames with 256 queries) | 719 / 784<br>538 / 698<br>412 / 628<br>830 / 916<br>849 / 882 |
+| `locotrack-b` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>165<br>48.0<br>78.1<br>65.8 (24 frames with 256 queries) | 719 / 784<br>513 / 584<br>398 / 476<br>830 / 916<br>849 / 882 |
 | `locotrack-b` | Synthetic video (8x480x854) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.6<br>40.4<br>27.2<br>17.4<br>9.16 (fixed 8-frame, 16-query tensor module)<br>6.12 (fixed 8-frame, 16-query tensor module) | 355 / 420<br>279 / 334<br>241 / 278<br>232 / 290<br>262 / 336<br>233 / 242 |
-| `locotrack-s` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 193<br>142<br>49.8<br>68.8<br>49.8 (24 frames with 256 queries) | 706 / 812<br>526 / 682<br>393 / 604<br>698 / 760<br>714 / 762 |
+| `locotrack-s` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 193<br>140<br>35.9<br>68.8<br>49.8 (24 frames with 256 queries) | 706 / 812<br>507 / 584<br>386 / 502<br>698 / 760<br>714 / 762 |
 | `locotrack-s` | Synthetic video (8x480x854) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.6<br>36.2<br>25.3<br>15.5<br>8.84 (fixed 8-frame, 16-query tensor module)<br>5.66 (fixed 8-frame, 16-query tensor module) | 341 / 400<br>265 / 316<br>229 / 280<br>220 / 286<br>247 / 316<br>251 / 256 |
 
 <details><summary>Details</summary>
@@ -254,7 +259,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/datasets/hamacojr/LocoTrack-pytorch-weights/blob/a8754d0edfd9e53713dcb31ee21734aac8b727cf/README.md (license: apache-2.0); https://github.com/KU-CVLAB/LocoTrack/blob/3385a233a270160b253a69050c6a3934527f7775/LICENSE (Apache-2.0)
 - Training data: Upstream README: trained on the panning Kubric MOVi-E sequences (synthetic, released as hamacojr/LocoTrack-panning-MOVi-E). No dataset entry here yet.
-- Kernel libraries: `fvm_conv`, `locotrack_sample`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `locotrack_sample`, `flash_hacc`, `torch_resize`
 - Variants: `locotrack-b`, `locotrack-s`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -273,8 +278,8 @@ Commercial use: yes.
 - `locotrack-s` original 8x480x854: Original offline forward, query chunk 64, with 256×256 frame resize and pixel coordinate conversion. CUDA autocast FP16.
 - `locotrack-s` portable 8x480x854: The eager portable module on the same eight-frame, 16-query example input used for TensorRT.
 - `locotrack-s` kernels 8x480x854: Public Fastforks call on device tensors, including query validation and result wrapping.
-- `locotrack-b` load / first call: original 0.1364007770025637 s / 0.772 s (8x480x854), portable 0.35 s / 0.718 s, kernels 0.18 s / 0.872 s
-- `locotrack-s` load / first call: original 0.1058439280022867 s / 0.776 s (8x480x854), portable 0.06 s / 0.653 s, kernels 1.13 s / 0.655 s
+- `locotrack-b` load / first call: original 0.1364007770025637 s / 0.772 s (8x480x854), portable 0.15 s / 0.655 s, kernels 0.35 s / 0.273 s
+- `locotrack-s` load / first call: original 0.1058439280022867 s / 0.776 s (8x480x854), portable 0.16 s / 0.617 s, kernels 0.32 s / 0.255 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -283,12 +288,12 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `locotrack-b` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.19 / 78.05 / 89.58 | 67.31 / 78.11 / 89.85 | 67.31 / 78.07 / 89.89 | 67.23 / 78.11 / 89.76 | 67.29 / 78.10 / 89.83 |  |  |
+| `locotrack-b` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.19 / 78.05 / 89.58 | 67.31 / 78.11 / 89.85 | 67.31 / 78.07 / 89.89 | 67.23 / 78.11 / 89.76 | 67.22 / 78.08 / 89.75 |  |  |
 | `locotrack-b` | TAP-Vid DAVIS, 8 frames and 16 queries per clip, AJ / delta_avg / OA % |  |  | 89.53 / 94.82 / 97.35 |  |  | 89.53 / 94.81 / 97.35 |  |
-| `locotrack-s` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 64.81 / 76.91 / 86.51 |  |  | 64.75 / 76.86 / 86.42 |  |  |  |
+| `locotrack-s` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 64.81 / 76.91 / 86.51 |  |  | 64.75 / 76.86 / 86.42 | 64.74 / 76.80 / 86.41 |  |  |
 | `locotrack-s` | TAP-Vid DAVIS, 8 frames and 16 queries per clip, AJ / delta_avg / OA % |  |  | 89.00 / 94.41 / 97.48 |  | 89.00 / 94.41 / 97.48 | 89.07 / 94.41 / 97.48 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3 / db9e79d5, 2026-11-13 to 2026-11-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / db9e79d5, 2026-11-13 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3, 2026-11-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3 / db9e79d5, 2026-11-13 to 2026-11-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / b4232dfd3, 2026-11-20 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3, 2026-11-17.
 
 ### Parity
 
@@ -296,8 +301,8 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `locotrack-b` | 0.00195 / 0.00927 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
-| `locotrack-s` | 0.00151 / 0.00617 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
+| `locotrack-b` | 0.00131 / 0.00808 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `locotrack-s` | 0.00282 / 0.01645 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -317,8 +322,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tapnext` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 909<br>528<br>324<br>398<br>251 (24 frames with 256 queries) | 1721 / 1902<br>1220 / 1294<br>804 / 858<br>1164 / 1272<br>1025 / 1028 |
-| `tapnext-pp` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1493<br>529<br>382<br>395<br>251 (24 frames with 256 queries) | 1527 / 1718<br>1028 / 1094<br>1013 / 1074<br>1164 / 1272<br>1025 / 1028 |
+| `tapnext` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 909<br>519<br>242<br>398<br>251 (24 frames with 256 queries) | 1721 / 1902<br>1028 / 1072<br>772 / 794<br>1164 / 1272<br>1025 / 1028 |
+| `tapnext-pp` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1493<br>519<br>242<br>395<br>251 (24 frames with 256 queries) | 1527 / 1718<br>1028 / 1072<br>772 / 794<br>1164 / 1272<br>1025 / 1028 |
 
 <details><summary>Details</summary>
 
@@ -328,7 +333,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/README.md#license-and-disclaimer>
 - Training data: Upstream: TAPNext is trained on synthetic Kubric MOVi-F sequences and fine-tuned with BootsTAP self-training on unlabelled real videos (not released); TAPNext++ is further fine-tuned on PointOdyssey and Kubric-1024 (1024-frame synthetic sequences). None has a dataset entry here yet.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`, `tapnext_state`
+- Kernel libraries: `fvm_conv`, `tapnext_state`, `locotrack_sample`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `tapnext`, `tapnext-pp`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -337,10 +342,9 @@ Commercial use: yes.
 - `tapnext-pp` 480x854, first call: portable + torch.compile 34 s (cold Inductor cache), TensorRT fp16 2960 s (ONNX + engine).
 - `tapnext` original 480x854: the authors' mixed-precision option (float16); upstream TAPNext, online one frame per call; frames resized to 256 x 256 (antialiased bilinear)
 - `tapnext-pp` original 480x854: upstream TAPNext, online one frame per call; frames resized to 256 x 256 (antialiased bilinear)
-- `tapnext-pp` portable 480x854, kernels 480x854: 24 frames and 256 queries. The compact CUDA position lookup saves 191 MiB of peak allocation in the paired runs and reproduces all tracks and visibility on synthetic input and three labeled TAP-Vid DAVIS clips.
-- `tapnext` load / first call: original 16.92 s / 2.165 s, portable 2.37 s / 0.666 s, kernels 3.01 s / 0.542 s
-- `tapnext-pp` load / first call: original 4.83 s / 1.802 s, portable 1.34 s / 0.772 s, kernels 1.28 s / 0.665 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `tapnext` load / first call: original 16.92 s / 2.165 s, portable 0.87 s / 0.708 s, kernels 0.96 s / 0.339 s
+- `tapnext-pp` load / first call: original 4.83 s / 1.802 s, portable 0.44 s / 0.703 s, kernels 0.69 s / 0.308 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -348,13 +352,13 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `tapnext` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.01 / 82.01 / 95.18 | 71.02 / 82.02 / 95.19 | 71.02 / 82.02 / 95.19 | 71.01 / 82.01 / 95.18 | 71.02 / 82.03 / 95.23 |  |  |
+| `tapnext` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.01 / 82.01 / 95.18 | 71.02 / 82.02 / 95.19 | 71.02 / 82.02 / 95.19 | 71.01 / 82.01 / 95.18 | 71.05 / 82.03 / 95.19 |  |  |
 | `tapnext` | TAP-Vid DAVIS (query first), AJ / delta_avg / OA % | 66.55 / 79.48 / 92.16 | 66.55 / 79.49 / 92.17 | 66.55 / 79.49 / 92.17 | 66.55 / 79.48 / 92.16 | 66.56 / 79.50 / 92.18 |  |  |
 | `tapnext` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 79.62 / 88.63 / 94.69 |  |  | 79.63 / 88.64 / 94.71 |  |
-| `tapnext-pp` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.48 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.48 / 82.43 / 94.96 | 71.47 / 82.41 / 94.98 |  |  |
+| `tapnext-pp` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.48 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.48 / 82.43 / 94.96 | 71.51 / 82.43 / 94.97 |  |  |
 | `tapnext-pp` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 80.01 / 88.86 / 95.10 |  |  | 80.03 / 88.85 / 95.11 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 2ab50677c, 2026-11-12 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, 2026-11-12; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17 to 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 2ab50677c, 2026-11-12 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / b4232dfd3, 2026-11-12 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17 to 2026-12-18.
 
 ### Parity
 
@@ -362,8 +366,8 @@ CPU, float32: max |diff| <= 4.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `tapnext` | 0.00369 / 0.02116 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `tapnext_state@be3777b468c9:sm_120` |
-| `tapnext-pp` | 0.00415 / 0.02383 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `tapnext_state@be3777b468c9:sm_120` |
+| `tapnext` | 0.00154 / 0.01245 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `tapnext_state@a54d28b7937e:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `tapnext-pp` | 0.00157 / 0.00791 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `locotrack_sample@f20d9baba700:sm_120`, `tapnext_state@a54d28b7937e:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -384,9 +388,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1159<br>633<br>1075<br>1088 (standalone position and visibility head only) | 1403 / 1558<br>1030 / 1190<br>872 / 1174<br>1340 / 1454<br>1122 / 1302 |
+| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1102<br>200<br>1075<br>1088 (standalone position and visibility head only) | 1403 / 1558<br>1022 / 1150<br>499 / 562<br>1340 / 1454<br>1122 / 1302 |
 | `track-on2` | synthetic (16x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1092<br>–<br>961 (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | –<br>1607 / 1930<br>–<br>1979 / 2288 |
-| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1150<br>618<br>1066<br>1091 (standalone position and visibility head only) | 1801 / 1928<br>1030 / 1190<br>872 / 1170<br>1340 / 1454<br>1122 / 1302 |
+| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1094<br>203<br>1066<br>1091 (standalone position and visibility head only) | 1801 / 1928<br>1022 / 1150<br>499 / 562<br>1340 / 1454<br>1122 / 1302 |
 
 <details><summary>Details</summary>
 
@@ -397,7 +401,7 @@ Commercial use: yes.
 - Training data: Upstream README / paper: Track-On2 trained on Kubric MOVi-F (synthetic, 64-frame clips); Track-On-R fine-tuned on real-world videos with pseudo-labels from an ensemble of trackers (verifier). Neither has a dataset entry here yet. The frozen DINOv3 ViT-S+/16 was pretrained on LVD-1689M (not released).
 - Licence note: The DINOv3 ViT-S+/16 weights and net/dinov3.py are under the DINOv3 License (Meta: attribution and conditions apply); read it before commercial use. The Track-On code and checkpoints are MIT.
 - Options: `memory` = 72 (>= 1), `support_grid` = 20 (>= 0)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `msda`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`, `frame_attn`, `sam3_fpn`
 - Variants: `track-on2`, `track-on-r`
 - Public ONNX / TensorRT export is unavailable for `track-on2`, `track-on-r` (torch.export stops at a data-dependent branch (the query start frames, model.py:117)).
 - Outputs: tracks, visibility
@@ -409,8 +413,8 @@ Commercial use: yes.
 - `track-on2` original 480x854: the authors' mixed-precision option (float16); gorkaydemir/track_on@04efe8a137bd Predictor loop, 384 x 512, memory 72
 - `track-on2` portable 16x256x256: Archived portable timing at the same 256 x 256 clip size with eight-frame chunks. The TensorRT memory replay used the same engine and configuration.
 - `track-on-r` original 480x854: the authors' mixed-precision option (float16); gorkaydemir/track_on@04efe8a137bd Predictor loop, 384 x 512, memory 72
-- `track-on2` load / first call: original 3.77 s / 3.626 s, portable 1.16 s / 1.956 s, kernels 0.63 s / 1.762 s
-- `track-on-r` load / first call: original 0.88 s / 2.907 s, portable 0.24 s / 1.989 s, kernels 1.11 s / 1.72 s
+- `track-on2` load / first call: original 3.77 s / 3.626 s, portable 0.26 s / 1.708 s, kernels 0.62 s / 0.565 s
+- `track-on-r` load / first call: original 0.88 s / 2.907 s, portable 0.27 s / 1.693 s, kernels 0.61 s / 0.545 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -419,14 +423,14 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
-| `track-on2` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 69.60 / 81.26 / 92.96 | 69.64 / 81.30 / 92.94 | 69.69 / 81.33 / 92.94 | 69.59 / 81.26 / 92.95 | 69.65 / 81.32 / 92.93 |  |  |  |
+| `track-on2` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 69.60 / 81.26 / 92.96 | 69.64 / 81.30 / 92.94 | 69.69 / 81.33 / 92.94 | 69.59 / 81.26 / 92.95 | 69.56 / 81.25 / 92.84 |  |  |  |
 | `track-on2` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  | 80.74 / 90.52 / 95.19 | 80.74 / 90.54 / 95.19 |  | 80.79 / 90.55 / 95.19 | 80.75 / 90.55 / 95.19 |  |
 | `track-on2` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.42 / 87.79 / 93.71 |  |  |  | 77.43 / 87.80 / 93.71 |  |
-| `track-on-r` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.09 / 82.19 / 94.20 |  |  | 71.09 / 82.19 / 94.20 |  |  |  |  |
+| `track-on-r` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.09 / 82.19 / 94.20 |  |  | 71.09 / 82.19 / 94.20 | 71.17 / 82.24 / 94.20 |  |  |  |
 | `track-on-r` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  | 82.08 / 91.10 / 95.90 | 82.05 / 91.08 / 95.90 | 82.02 / 91.08 / 95.87 | 82.06 / 91.08 / 95.90 | 82.05 / 91.08 / 95.90 |  |
 | `track-on-r` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 79.95 / 89.16 / 94.92 |  |  |  | 79.95 / 89.16 / 94.93 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d / c264950b0 / db9e79d5, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64 / c12bf7a9 / c8dd032d, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / db9e79d5, 2026-11-13 to 2026-11-20; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c12bf7a9 / c264950b0 / c8dd032d, 2026-11-18 to 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d / c264950b0 / db9e79d5, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64 / c12bf7a9 / c8dd032d, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / b4232dfd3, 2026-11-20 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c12bf7a9 / c264950b0 / c8dd032d, 2026-11-18 to 2026-12-18.
 
 ### Parity
 
@@ -434,17 +438,15 @@ CPU, float32: max |diff| <= 1.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `track-on2` | 0.00222 / 0.00895 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `track-on-r` | 0.00201 / 0.00874 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `track-on2` | 0.0255 / 0.49784 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@ccc52ebd7b5f:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `msda@2d49c6b07895:sm_120`, `sam3_fpn@02a7ffaeabbb:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120`, `vit_gemm@8d05e6abf983:sm_120` |
+| `track-on-r` | 0.01379 / 0.3986 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@ccc52ebd7b5f:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `msda@2d49c6b07895:sm_120`, `sam3_fpn@02a7ffaeabbb:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120`, `vit_gemm@8d05e6abf983:sm_120` |
 
 ### Limitations
 
-- At 480 x 854 portable / kernels peak 1423 / 1368 MB, above the float32 original (1236 MB) but 2.4x / 2.6x faster (1194 / 1109 vs 2861 ms); the original under fp16 autocast needs 1403 MB, like portable.
 - Frames are resized to 384 x 512 (the size the learned position embedding was trained at), whatever their size and aspect ratio.
 - Upstream adds a 20 x 20 grid of support points on frame 0 to every call (option support_grid); they are tracked with the user's queries, so a call costs at least 400 tracked points.
 - Online: a query only sees the frames from its own frame on; frames before it return the query position with visibility 0.
 - One video per call; all queries of a call share the video.
-- Track-On2 peaks 1423 MB, 20 MB (1.4 %) above the fp16 original (1403 MB), and runs 15 % faster. The 1236 MB original variant is the fp32 one, which is 2.4x slower.
 - `torch.compile` compiles the frame features. The online loop reads data-dependent scalars and stays eager. ONNX and TensorRT exports are gated.
 - On ten shortened TAP-Vid DAVIS clips, compiling changed predicted positions by up to 0.583 px at per-clip p99. The largest individual deviation was 44.13 px.
 

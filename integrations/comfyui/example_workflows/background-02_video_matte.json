@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nVideo matting (MatAnyone, non-commercial weights): a mask of the first frame (here the object under a click, from Segment; move the click to pick another object) is followed through the clip, giving an alpha per frame. Only the first mask of a batch is used. Frames are read one at a time, so long clips fit."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nVideo matting (MatAnyone, non-commercial weights): a mask of the first frame (here the object under a click on the bear, from Segment; move the click to pick another object) is followed through the clip, giving an alpha per frame. Only the first mask of a batch is used. Frames are read one at a time, so long clips fit."
    ]
   },
   {
@@ -326,7 +326,7 @@
     "sam2.1-hiera-small",
     "auto",
     "auto",
-    "384,384",
+    "280,290",
     "",
     "",
     ""

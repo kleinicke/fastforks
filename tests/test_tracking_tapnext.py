@@ -17,6 +17,7 @@ from fastforks._core.errors import InputError, WeightsError
 from fastforks.kernels import tapnext_state
 from fastforks.tracking._api import TrackingModel, _queries, grid_queries, synthetic_video
 from fastforks.tracking.models.tapnext import model
+from fastforks.tracking.models.tapnext.net.tapnext import RGLRU
 
 
 @pytest.mark.mps
@@ -61,7 +62,7 @@ def _model() -> TrackingModel:
 
 def test_video_checks() -> None:
     m = _model()
-    for bad, match in (("clip.mp4", "sequence"), ([], "no frames"), (3, "sequence")):
+    for bad, match in (("clip.mp4", "folder of frames"), ([], "no frames"), (3, "sequence")):
         with pytest.raises(InputError, match=match):
             m(bad, [[0, 1, 1]])
     m._runner = lambda frame, *_: frame(1)
@@ -131,13 +132,35 @@ def test_tapnext_half_history_preserves_float_convolution() -> None:
         torch.testing.assert_close(chronological, frames[1:], rtol=0, atol=0)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("rows", [0, 1, 13, 130])
+@pytest.mark.parametrize("start", ["none", "first", "later"])
+def test_tapnext_state_step_matches_the_module(rows: int, start: str) -> None:
+    """The kernel's step, both gates included, against `RGLRU` in float32."""
+    torch.manual_seed(rows)
+    cell = RGLRU(192, 3).cuda()
+    for p in cell.parameters():
+        torch.nn.init.normal_(p, std=0.3)
+    y, x = torch.randn(2, 1, rows, 192, device="cuda").half()
+    h = None if start == "none" else torch.randn(rows, 192, device="cuda") * (start == "later")
+    first = None if start == "none" else torch.tensor([start == "first"], device="cuda")
+    pair = cell.input_gate, cell.a_gate
+    gates = torch.cat([g.w for g in pair], 2).mT.half().contiguous(), torch.cat([g.b for g in pair], 1)
+    with torch.inference_mode():
+        ys, want = cell(x.float(), h, first)
+        for inplace in (False, True):
+            args = y, x.float(), gates, torch.nn.functional.softplus(cell.a_param), first, h
+            out, state = tapnext_state.recurrent_update(*args, inplace=inplace)
+            assert (state is h) == (inplace and h is not None)
+            torch.testing.assert_close(state, want, rtol=0, atol=2e-3)
+            torch.testing.assert_close(out.float(), ys * y.float(), rtol=0, atol=4e-3)
+
+
 def test_bootstapnext_hash_named_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "cached"
     ctx = SimpleNamespace(
-        variant=SimpleNamespace(ref="tapnext@1", weights=[SimpleNamespace(name="bootstapnext_ckpt.npz")]),
-        device=torch.device("cuda"),
-        user_weights=None,
-        user_state=None,
+        variant=SimpleNamespace(weights=[SimpleNamespace(name="bootstapnext_ckpt.npz")]),
+        assigns=True,
         weights=lambda: [path],
         state_dict=lambda **kw: load_state_dict(path, **kw),
     )

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.layout import conv_layout
 from fastforks._optimize import conv_ops
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.shared import mlx_wrap
@@ -45,8 +46,8 @@ class Portable(TunableImageStage[torch.Tensor], Runner):
         self.dtype = getattr(torch, ctx.dtype)
         net = ControlNetHED_Apache2()
         net.load_state_dict(ctx.state_dict())
-        self.cl = ctx.device.type == "cuda"
-        fmt = torch.channels_last if self.cl else torch.contiguous_format
+        fmt = conv_layout(ctx.device)
+        self.cl = fmt is torch.channels_last
         self.net = net.eval().to(ctx.device, self.dtype).to(memory_format=fmt)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -102,7 +103,7 @@ class _Net:
             if i:
                 h = conv_ops.maxpool(h, (2, 2), (2, 2), (0, 0))
             for w, b in convs:
-                h = conv_ops.conv_fused(h, w, b, None, (1, 1), (1, 1), 1)
+                h = conv_ops.conv_fused(h, w, b, None, (1, 1), (1, 1), conv_ops.RELU)
             sides.append(projection(h))
         return sides
 

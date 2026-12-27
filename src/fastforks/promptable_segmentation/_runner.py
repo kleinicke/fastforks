@@ -88,6 +88,9 @@ class Runner(core.Runner):
             `"text"` (concept models: `segment_concept`; with `"boxes"`: exemplar boxes too), or `"reference"`
             (in-context models: `segment_reference`).
         mask_size: `(h, w)` of the low-resolution masks (`predict` output and `masks` prompt).
+        prompt_batch: Most prompts per `predict` call (the core splits larger sets: the decoder's memory grows with it).
+        min_iou: The predicted IoU above which `generate_masks` keeps a mask (upstream `pred_iou_thresh`).
+        min_stability: The stability from which it does (upstream `stability_score_thresh`).
         low_res_clamp: If set, the returned `pred_masks` are clamped to `[-c, c]` after `upsample` has seen the
             unclamped logits (SAM 2: 32).
         video: The runner implements `track` (the model's `video`: video object tracking from frame-0 prompts).
@@ -99,13 +102,22 @@ class Runner(core.Runner):
     mask_resize_pixels: ClassVar[int] = _MASK_RESIZE_PIXELS
     prompts: ClassVar[frozenset[str]] = frozenset({"points", "boxes", "masks"})
     mask_size: ClassVar[tuple[int, int]] = (256, 256)
+    prompt_batch: ClassVar[int] = 32
+    min_iou: ClassVar[float] = 0.88
+    min_stability: ClassVar[float] = 0.95
     low_res_clamp: ClassVar[float | None] = None
     compiled_methods: ClassVar[tuple[str, ...]] = ("embed", "predict")
     text_video: bool = False
     video_embeddings: bool = False
     video: bool = False
+    streams_video: ClassVar[bool] = False  # `track_frames` computes one frame at a time
     compact_video_masks: ClassVar[bool] = False  # host array runner accepts boolean frame-zero masks
     video_prompts: ClassVar[frozenset[str] | None] = None
+
+    @property
+    def owned_video_frames(self) -> bool:
+        """Whether nothing writes to `track_frames`' tensors later: they are copied beside the next frame's work."""
+        return False
 
     @classmethod
     def input_use(cls, params: Any) -> dict[str, Any]:  # noqa: ANN401, ARG003 - the family's `Params`
@@ -269,14 +281,6 @@ class Runner(core.Runner):
         msg = f"{type(self).__name__} takes no reference prompts"
         raise NotImplementedError(msg)
 
-    def track_tensor_masks(
-        self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], masks: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Transfer frame-zero mask prompts from their input device and start the tensor tracker."""
-        return self.track(
-            frames, n_frames, size, points=None, labels=None, boxes=None, masks=masks.to(self.ctx.device).ne(0)
-        )
-
     def track(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Callable[[int], torch.Tensor],
@@ -308,8 +312,33 @@ class Runner(core.Runner):
         Raises:
             NotImplementedError: The model does not track video.
         """
-        msg = f"{type(self).__name__} does not track video"
-        raise NotImplementedError(msg)
+        if not self.streams_video:
+            msg = f"{type(self).__name__} does not track video"
+            raise NotImplementedError(msg)
+        from fastforks.shared.host_copies import collect  # noqa: PLC0415 - it imports torch
+
+        rows = self.track_frames(frames, n_frames, size, points=points, labels=labels, boxes=boxes, masks=masks)
+        return collect(rows, n_frames, owned=self.owned_video_frames)
+
+    def track_frames(  # noqa: PLR0913 - one argument per prompt kind
+        self,
+        frames: Callable[[int], torch.Tensor],
+        n_frames: int,
+        size: tuple[int, int],
+        *,
+        points: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        boxes: torch.Tensor | None,
+        masks: torch.Tensor | None,
+    ) -> Iterator[dict[str, torch.Tensor]]:
+        """`track`, one frame at a time (`{"masks": [P, H, W], ...}`, on the device).
+
+        Runners with `streams_video` implement this and get `track` from it; they also take an `Arriving` video, whose
+        `n_frames` is only a bound. The others compute the whole video first.
+        """
+        out = self.track(frames, n_frames, size, points=points, labels=labels, boxes=boxes, masks=masks)
+        for t in range(n_frames):
+            yield {k: v[t] for k, v in out.items()}
 
     @abc.abstractmethod
     def upsample(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -317,4 +346,6 @@ class Runner(core.Runner):
 
     def binary_masks(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Upsample in the family's coordinate system and apply its zero foreground threshold."""
-        return bounded_binary_masks(pred_masks, size, self.upsample, self.mask_resize_pixels)
+        # SAM resizes through a 1024 x 1024 map, whatever `size`: also no more prompts at once than the decoder takes
+        batch = self.prompt_batch * pred_masks.shape[1] * size[0] * size[1]
+        return bounded_binary_masks(pred_masks, size, self.upsample, min(self.mask_resize_pixels, batch))

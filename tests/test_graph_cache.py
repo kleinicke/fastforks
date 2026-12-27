@@ -8,14 +8,22 @@ import subprocess
 import sys
 import textwrap
 import weakref
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import torch
 
-from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.shared import pil_resize
-from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, TunablePairGraph, count_replays, graph_request
+from fastforks._core.runner import Runner
+from fastforks._core.upload import retain_for_cuda_graph, to_device
+from fastforks.shared import cuda_graphs, pil_resize
+from fastforks.shared.cuda_graphs import (
+    GraphCache,
+    TunableImageGraph,
+    TunablePairGraph,
+    count_replays,
+    graph_request,
+)
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
@@ -324,6 +332,21 @@ def test_capture_failure_falls_back_to_eager():
     assert torch.equal(forward(x), x * 2)  # the device is usable after the failed capture
 
 
+def test_an_operation_refused_in_a_capture_leaves_no_error():
+    # reading a value back is refused by the driver; on Windows the next launch after the capture then raised as well
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        y = x * 2
+        return y + 1 if y.sum() > 0 else y
+
+    cache = GraphCache(forward)
+    x = torch.ones(4, 3, 8, 8, device="cuda")
+    for _ in range(3):
+        assert cache.run("k", x) is None
+        torch.testing.assert_close(x.to(torch.float16, memory_format=torch.channels_last).float(), x)
+        torch.testing.assert_close(forward(x), x * 3)
+    assert not cache.graphs
+
+
 _PAGE = 20 * 2**20  # the native allocator's large-pool page (expandable segments) / small-buffer segment size
 
 
@@ -380,8 +403,35 @@ def test_a_much_larger_shape_frees_the_small_graphs():
     assert cache.run("s", small) is not None
 
 
+def test_a_batch_and_single_inputs_in_turn_both_get_a_graph():
+    """The larger shape frees the smaller one's graph, but keeps its own count of calls, so both settle."""
+    cache = GraphCache(lambda x: x * 2, capture_after=3, measure=False)
+    for _ in range(12):
+        for n in (8, 1):
+            x = torch.ones(n, 64, device="cuda")
+            out = cache.run(n, x)
+            assert out is None or torch.equal(out, x * 2)
+    assert set(cache.graphs) == {8, 1}
+
+
+def test_small_pools_hold_a_graph_per_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server's batches of 1 to N items: each size gets its graph while the shared pool is small."""
+    cache = GraphCache(lambda x: x * 2, graphs=1)
+    batches = [torch.ones(n, 4, device="cuda") for n in (6, 5, 4, 3)]
+    for x in batches:
+        cache.run(len(x), x)
+        assert torch.equal(cache.run(len(x), x), x * 2)
+    assert set(cache.graphs) == {6, 5, 4, 3}
+    monkeypatch.setattr(cuda_graphs, "_MORE_BYTES", 0)
+    x = torch.ones(2, 4, device="cuda")
+    cache.run(2, x)
+    assert cache.run(2, x) is None  # no graph of the four is stale
+    cache.release()
+    assert cache._pool_bytes == 0
+
+
 def test_shared_input_requires_matching_layout_and_survives_eviction():
-    cache = GraphCache(lambda x, image: x + image, graphs=2, stale=1, share_inputs=(1,))
+    cache = GraphCache(lambda x, image: x + image, graphs=2, stale=1, share_inputs=(1,), measure=False)
 
     def capture(key, x, image):
         assert cache.run(key, x, image) is None
@@ -401,7 +451,7 @@ def test_shared_input_requires_matching_layout_and_survives_eviction():
 
 @pytest.mark.parametrize("data", [[1.0, -1.0], np.array([1.0, -1.0])], ids=["list", "numpy"])
 def test_uploads_in_a_capture_outlive_the_staging_allocator(data):
-    from fastforks._core.upload import device_tensor, to_device  # noqa: PLC0415
+    from fastforks._core.upload import device_tensor  # noqa: PLC0415
 
     def forward(x):
         scale = to_device(torch.tensor([2.0, 3.0]), x.device)
@@ -439,11 +489,11 @@ def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
         pytest.skip("local graph calibration requires Linux CUDA")
 
-    class Crop(TunableImageGraph):
+    class Crop(TunableImageGraph, Runner):
         def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
             return image.square()
 
-    runner = Crop()
+    runner = Crop(cast("Any", None))
     x = torch.randn(1, 3, 32, 32, device="cuda")
     compiled = torch.compile(runner._net, backend="eager", fullgraph=True)
     for _ in range(3):
@@ -457,7 +507,7 @@ def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
     runner.release_graphs()
     with graph_request(allow_replay=False):
         assert torch.equal(runner._net(x), x.square())
-    assert runner._graphs is None
+    assert not runner._graphs.cache.graphs
     with count_replays() as replays:
         for _ in range(3):
             assert torch.equal(runner._net(x), x.square())
@@ -469,11 +519,11 @@ def test_tunable_pair_requires_admission_and_preserves_returned_tensors() -> Non
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
         pytest.skip("local graph calibration requires Linux CUDA")
 
-    class Pair(TunablePairGraph):
+    class Pair(TunablePairGraph, Runner):
         def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
             return {"flow": image1 - image2}
 
-    runner = Pair()
+    runner = Pair(cast("Any", None))
     x, y = torch.randn(2, 1, 3, 32, 32, device="cuda")
     with graph_request(allow_replay=False):
         for _ in range(3):
@@ -495,3 +545,13 @@ def test_tunable_pair_requires_admission_and_preserves_returned_tensors() -> Non
     runner.release_graphs()
     assert torch.equal(first, x - y)
     assert torch.equal(second, y - x)
+
+
+@pytest.mark.gpu
+def test_uploads_take_every_layout():
+    x = torch.arange(48.0).view(2, 3, 2, 4)
+    views = x, x[0, 0, 0].expand(5, 4), x[0, :1].expand(3, 2, 4), torch.arange(9).unfold(0, 4, 1), x[..., ::2], x[:0]
+    for t in (*views, x.contiguous(memory_format=torch.channels_last), x.pin_memory()):
+        up = to_device(t, "cuda")
+        assert up.is_cuda
+        assert torch.equal(up.cpu(), t)

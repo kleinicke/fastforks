@@ -39,9 +39,7 @@ OPTIONAL = {
 }
 GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that may import an optional library
     ("shared/libnet/_torch.py", "timm"),
-    ("shared/libnet/_torch.py", "torchvision"),
     ("shared/seginfer/__init__.py", "transformers"),
-    ("detection/_ops.py", "ops"),
     ("_core/export.py", "_tensorrt"),
     ("_core/export.py", "_fix_folded_weight_casts"),
     ("_core/export.py", "_bf16_deconvolutions_as_convs"),
@@ -53,9 +51,8 @@ GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that m
 }
 
 
-VENDORED = ("shared/rfdetr/net/",)  # vendored upstream code with top-level imports; its families declare `requires`
 # Modules with top-level optional imports that are imported only from a function, after `load` checked `requires`.
-LAZY = ("vision_language/models/florence2/decoder.py",)
+LAZY = ("vision_language/models/florence2/cache.py",)
 # Libraries a family needs that its code never imports: transformers picks Florence-2's torchvision CLIP image
 # processor (the measured one) when torchvision is installed, else a PIL one.
 INDIRECT = {("vision_language", "florence2"): {"torchvision"}}
@@ -98,7 +95,7 @@ def _scan(tree: ast.AST, path: str, found: list[str], func: str = "", *, typing_
                 _scan(ast.Module([child], []), path, found, func, typing_only=typing_only)
             continue
         names = [*_imported(node), *_string_import(node)]
-        guarded = (path, func) in GUARDED or path.startswith(VENDORED) or path in LAZY
+        guarded = (path, func) in GUARDED or path in LAZY
         if not typing_only and (bad := OPTIONAL.intersection(names)) and not guarded:
             found.append(f"{path}:{node.lineno} imports {', '.join(sorted(bad))} outside a guarded helper")
         _scan(node, path, found, func, typing_only=typing_only)
@@ -244,13 +241,7 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
             needs.add("transformers")
         if mod == "fastforks.shared" and "seginfer" in names:
             needs.add("transformers")
-        if ((mod + ".").startswith("fastforks.shared.rfdetr.") and mod != "fastforks.shared.rfdetr.mlx_net") or (
-            mod == "fastforks.shared" and "rfdetr" in names
-        ):
-            needs.update(
-                ("torchvision", "transformers")
-            )  # the vendored RF-DETR net imports both (its MLX port: neither)
-        if (mod == "fastforks.detection._ops" and names & {"ops", "cuda_nms"}) or (
+        if (mod == "fastforks.detection._ops" and names & {"ops", "cuda_nms", "classwise_nms", "batched_nms"}) or (
             mod == "fastforks.detection" and "_ops" in names
         ):
             needs.add("torchvision")
@@ -309,7 +300,6 @@ def test_requires_matches_family_code(task, family):
         ("import importlib\nimportlib.import_module('fastforks.shared.seginfer')", {"transformers"}, False),
         ("from fastforks.detection._ops import ops", {"torchvision"}, False),
         ("from fastforks.shared.seginfer import resize", set(), False),
-        ("from fastforks.shared.rfdetr.net import models", {"torchvision", "transformers"}, False),
         ("import numpy", set(), False),
     ],
 )

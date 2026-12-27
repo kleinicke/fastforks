@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.labels import label_set
 from fastforks._core.mlx_cast import float32_call, to_float32
 from fastforks._core.runner import host
@@ -35,12 +34,10 @@ from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
 from fastforks.shared.text_cache import TextCache
 
-from .params import CONTEXT, MEAN, QUICK_GELU, SILU, STD, TEXT_CACHE, Params
+from .params import CONTEXT, MEAN, QUICK_GELU, STD, TEXT_CACHE, Params
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
-
-_DIRECT_CHECKPOINTS = frozenset(("owlv2-b16@1", "owlv2-l14@1"))
 
 
 def gaussian_resize(x: torch.Tensor, size: int) -> torch.Tensor:
@@ -92,13 +89,7 @@ class Portable(Runner):
         self.dt = ctx.torch_dtype
         vc = net.config.vision_config
         self.size, self.patch = vc.image_size, vc.patch_size
-        direct = (
-            ctx.device.type == "cuda"
-            and self.dt == torch.float16
-            and ctx.variant.ref in _DIRECT_CHECKPOINTS
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        )
+        direct = self.dt == torch.float16 and ctx.assigns
         _place(net, ctx.device, self.dt, direct=direct)
         vis = net.owlv2.vision_model
         self.net = net
@@ -251,7 +242,7 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
 class Kernels(Portable):
     """Fused fp16 GEMMs, flash attention and the image tower + heads replayed from a CUDA graph.
 
-    GEMM epilogues: bias / SiLU (QuickGELU with folded scales) / residual; fp16-accumulate cuBLAS elsewhere.
+    GEMM epilogues: bias / SiLU (QuickGELU with folded scales) / residual.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -277,7 +268,7 @@ class Kernels(Portable):
 
     def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - an Owlv2EncoderLayer
         """`Owlv2EncoderLayer.forward` with fused GEMM epilogues."""
-        from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+        from fastforks._optimize.conv_ops import SILU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
         a, m = lay.self_attn, lay.mlp
         b, n, c = x.shape
@@ -301,8 +292,7 @@ class Kernels(Portable):
 
     def _joined(self, x: torch.Tensor) -> torch.Tensor:
         """`image` as one float32 tensor `[B, P, D + 6]` (one graph output)."""
-        with fp16_accumulate():
-            return torch.cat(self.image(x), -1)
+        return torch.cat(self.image(x), -1)
 
     def _image(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         out = None
@@ -312,11 +302,6 @@ class Kernels(Portable):
             out = self._joined(x)
         d = out.shape[-1] - 6
         return out.split([d, 1, 1, 4], -1)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
 
 
 RUNNERS = {

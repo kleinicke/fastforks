@@ -14,6 +14,8 @@ from fastforks._core.model import _apple_mlx
 # not a goal: run the MLX survey for an entry (`tools/speed_survey.py`), regenerate the table and drop it here, or
 # drop the dtype from the card if its golden fails.
 UNVALIDATED: dict[str, tuple[str, ...]] = {
+    # Its float16 error (mean 0.00105, a quarter of a grey level) is above the limit measured on an RTX 5060 Ti.
+    "realesr-general-wdn-x4v3@1": ("kernels float16",),
     # Hand-written ports whose reference outputs (goldens) are not on the Mac: checked against the torch network on
     # the real weights (parity), surveyed for time and memory; the golden check runs on the CUDA box.
     "docling-figure-classifier-v2.5@1": (

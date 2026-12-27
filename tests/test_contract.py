@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import inspect
 import json
 import types
+from typing import Any, cast
 
 import pytest
 import torch
 
 from fastforks import InputError, ModelNotFoundError, OptionsError, base_type, classification, depth
+from fastforks._core import deferred_init, mps, registry
 from fastforks._core import model as core
-from fastforks._core import mps, registry
 from fastforks._core.model import check_options, model_card
+from fastforks._core.runner import Runner
 from fastforks.classification._runner import Runner as ClassificationRunner
 from fastforks.detection._api import DetectionModel
+from fastforks.shared import libnet
+from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
+from fastforks.shared.libnet._torch import own_classes
 
 
 def test_every_contract_resolves_without_weights():
@@ -33,6 +40,33 @@ def test_every_contract_resolves_without_weights():
                 assert mode in d["modes"]
             n += 1
     assert n > 100
+
+
+def test_replays_says_whether_the_kernels_runner_has_graphs():
+    """`Runner.replays` picks the kernels of short calls: a runner without CUDA graphs must say `False`, no other."""
+    words = ("GraphCache", "SmallShapeGraphs", "plan_graphs", "CapturedModule", "Tunable", "def release_graphs")
+    wrong = []
+    for card in {(c.task, c.family): c for t in registry.TASKS for c, _ in registry.cards(t).values()}.values():
+        cls = registry.import_model(card).RUNNERS.get("kernels")
+        if cls is None or card.family == "sam3dbody":  # its graphs cover the decoder, a small part of a call
+            continue
+        ours = [c for c in cls.__mro__ if c.__module__.startswith("fastforks.") and c is not Runner]
+        if cls.replays != any(word in inspect.getsource(c) for c in ours for word in words):
+            wrong.append(f"{card.task}/{card.family}: replays = {cls.replays}")
+    assert not wrong
+
+
+def test_a_runner_releases_every_cache_it_holds():
+    """`Runner.release_graphs`: direct attributes of either class and subclasses; `None` (graphs off) is no error."""
+    runner = Runner(cast("Any", None))
+    released = []
+    caches = GraphCache(lambda x: x), SmallShapeGraphs(lambda x: x, pixels=1), type("G", (GraphCache,), {})(lambda x: x)
+    for i, cache in enumerate(caches):
+        cache.release = functools.partial(released.append, i)
+        setattr(runner, f"cache{i}", cache)
+    runner.graphs = None
+    runner.release_graphs()
+    assert released == [0, 1, 2]
 
 
 def test_family_card_has_no_contract():
@@ -168,6 +202,46 @@ def test_class_names_rename_the_classes(monkeypatch):
     r = m(torch.rand(3, 64, 64))
     assert r.class_names[7] == "c7"
     assert r.top(1)[0][0] == "c7"
+
+
+_TORCHVISION = sorted(
+    {
+        p["arch"]
+        for card, v in registry.cards("classification").values()
+        if (p := {**card.params, **v.params}).get("library") == "torchvision"
+    }
+)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("arch", _TORCHVISION)
+def test_the_class_count_of_own_torchvision_weights(arch):
+    """The classifier is found in the file for every torchvision network, the auxiliary heads are not taken for it."""
+    kw = {"init_weights": False} if arch.startswith("inception") else {}
+    with deferred_init.skipped_init():
+        state = libnet.torchvision().models.get_model(arch, num_classes=10, **kw).state_dict()
+    params = types.SimpleNamespace(library="torchvision", arch=arch)
+    assert own_classes(types.SimpleNamespace(user_weights=True, params=params, state_dict=lambda **_: state)) == 10
+
+
+@pytest.mark.slow  # ~2 s: builds and folds a network twice
+@pytest.mark.parametrize("ref", ["resnet18.tv_in1k", "repvit_m0_9.dist_450e_in1k"])  # torchvision, timm
+def test_own_weights_with_another_number_of_classes(ref, tmp_path):
+    card, v = registry.resolve("classification", ref)
+    p = {**card.params, **v.params}
+    new = libnet.timm().create_model if p["library"] == "timm" else libnet.torchvision().models.get_model
+    net = new(p["arch"], num_classes=10).eval()
+    torch.save(net.state_dict(), file := tmp_path / "ft.pth")
+    m = classification.load(ref, mode="portable", device="cpu", weights=file)
+    assert m.class_names == tuple("0123456789")
+    assert m(torch.rand(3, 256, 256)).logits.shape == (10,)
+    x = torch.randn(2, 3, 224, 224)
+    with torch.no_grad():
+        torch.testing.assert_close(m._runner(x)["logits"], net(x), rtol=1e-3, atol=1e-4)
+    names = [f"c{i}" for i in range(10)]
+    assert classification.load(ref, mode="portable", device="cpu", weights=file, class_names=names).id2label[9] == "c9"
+    with pytest.raises(OptionsError, match="class_names has 9 names, the classifier head has 10 classes"):
+        classification.load(ref, mode="portable", device="cpu", weights=file, class_names=names[:9])
 
 
 class _Two(torch.nn.Module):

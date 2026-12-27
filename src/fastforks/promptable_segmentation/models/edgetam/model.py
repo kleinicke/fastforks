@@ -3,9 +3,8 @@
 EdgeTAM (Zhou et al. 2025) is SAM 2 with the Hiera image encoder replaced by a timm RepViT-M1 (four stages at strides
 4 / 8 / 16 / 32, 48 / 96 / 192 / 384 channels) feeding SAM 2's FPN neck (top-down levels 2 and 3, nearest 2x), prompt
 encoder and mask decoder; image mode follows `SAM2ImagePredictor` exactly as the SAM 2 family does (`sam2.model`):
-square 1024 input, prompt side in float32, `dynamic_multimask_via_stability`, logits clamped to +-32. The perceiver
-resampler and the memory modules of the checkpoint belong to its video predictor, which is not ported (`video` is
-unavailable); they are skipped on loading, every other tensor must fit.
+square 1024 input, prompt side in float32, `dynamic_multimask_via_stability`, logits clamped to +-32. `video` runs
+SAM 2's tracker with EdgeTAM's memory (`video.py`); its modules are loaded on the first call.
 
 The RepViT trunk runs through `fastforks._optimize` (re-parameterisation, BatchNorm folding, fp16 channels-last in
 `portable`; the fused convolution kernels in `kernels`).
@@ -13,41 +12,35 @@ The RepViT trunk runs through `fastforks._optimize` (re-parameterisation, BatchN
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._optimize import optimize
+from fastforks.kernels import sam3_tracker
 from fastforks.promptable_segmentation._runner import Forward
 from fastforks.promptable_segmentation.models.sam2.fast import Neck, neck, prepare
+from fastforks.promptable_segmentation.models.sam2.fused import rotation
 from fastforks.promptable_segmentation.models.sam2.model import GRAPHS, GraphedDecode, _Sam2
 from fastforks.promptable_segmentation.models.sam2.params import PROMPT_DIM, STABILITY, STRIDE
-from fastforks.shared import libnet, mlx_wrap
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared import libnet, mlx_wrap, sam_decoder
+from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 from fastforks.shared.sam2.net.image_encoder import FpnNeck, ImageEncoder
 from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
 from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
 from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam2.net.transformer import TwoWayTransformer
+from fastforks.shared.spatial_rope import fold_values
 
 from .params import Params
+from .video import VIDEO_KEYS, EdgeTracker, GridAttention, VideoModules
 
 if TYPE_CHECKING:
     from fastforks._optimize import FastModel
     from fastforks.promptable_segmentation._runner import Context
 
-# Checkpoint tensors of the video predictor (the perceiver, memory attention / encoder, object pointers).
-VIDEO = (
-    "memory_attention.",
-    "memory_encoder.",
-    "spatial_perceiver.",
-    "obj_ptr_proj.",
-    "mask_downsample.",
-    "maskmem_tpos_enc",
-    "no_mem_pos_enc",
-    "no_obj_ptr",
-)
+VIDEO = (*VIDEO_KEYS, "no_mem_pos_enc")  # `video` loads VIDEO_KEYS on first use; no_mem_pos_enc is never used
 LEVELS = (0, 1, 2, 3)  # RepViT stages read by the neck (strides 4 / 8 / 16 / 32)
 
 
@@ -111,9 +104,9 @@ def _net(ctx: Context) -> EdgeTam:
 
 
 class _EdgeTam(_Sam2):
-    """SAM 2's prompt side on the RepViT image encoder (no video)."""
+    """SAM 2's prompt side and tracker on the RepViT image encoder."""
 
-    video = False
+    video_embeddings = True
     Params = Params
     dtypes = ("float32", "float16")
 
@@ -137,7 +130,9 @@ class _EdgeTam(_Sam2):
             torch.cuda.empty_cache()
 
     def _encode(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        x = prepare(image, self.ctx.io, self.ctx.params.image_size)
+        return self._enc(prepare(image, self.ctx.io, self.ctx.params.image_size))
+
+    def _enc(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         feats = [
             f.permute(0, 2, 3, 1).to(self.ctx.torch_dtype) for f in self.trunk(x)
         ]  # the trunk returns float32 NCHW
@@ -146,6 +141,39 @@ class _EdgeTam(_Sam2):
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Image embedding `[1, 256, 64, 64]` and the projected high-resolution maps, float32."""
         return self._encode(image)
+
+    def _motion_weight(self) -> None:
+        """No SAMURAI for EdgeTAM."""
+
+    def _tracker(self) -> EdgeTracker:
+        """EdgeTAM's video modules, loaded on the first `video` call."""
+        if self._video is None:
+            ctx = self.ctx
+            mods = VideoModules.load(
+                ctx.state_dict(key="model"), ctx.params.image_size // STRIDE, f"{ctx.variant.ref} checkpoint"
+            ).to(ctx.device)
+            for part in (mods.memory_attention, mods.memory_encoder, mods.spatial_perceiver):
+                part.to(ctx.torch_dtype)
+            if ctx.torch_dtype == torch.float16:  # the float16 weights file holds it in float16: the same from both
+                mods.obj_ptr_proj.half().float()
+            for layer in mods.memory_attention.modules():
+                if isinstance(layer, GridAttention):
+                    self._rotations(layer)
+            self._video = EdgeTracker(
+                mods,
+                self.net.sam_prompt_encoder,
+                self.net.sam_mask_decoder,
+                self.no_mem,
+                ctx.torch_dtype,
+                ctx.params.image_size,
+            )
+        assert isinstance(self._video, EdgeTracker)  # noqa: S101
+        return self._video
+
+    def _rotations(self, layer: GridAttention) -> None:
+        """Put the rotation tables of a memory attention layer on the device."""
+        q, k = layer.tables
+        layer.tables = q.to(self.ctx.device), k.to(self.ctx.device)
 
     def module(self) -> torch.nn.Module:
         """The image encoder (no prompt side): `[1, 3, H, W]` in `[0, 1]` -> `image_embeddings` `[1, 256, 64, 64]`."""
@@ -163,18 +191,44 @@ class Portable(_EdgeTam):
 
 
 class Kernels(GraphedDecode, _EdgeTam):
-    """The fused convolution kernels of `_optimize` for the RepViT trunk; the prompt decoder from CUDA graphs."""
+    """The fused convolution kernels of `_optimize` for the RepViT trunk; encoder and prompt decoder from CUDA graphs.
+
+    The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`).
+    """
 
     def __init__(self, ctx: Context) -> None:
-        """The trunk, then the prompt-decode graph cache (as SAM 2's kernels)."""
+        """The trunk and the decoder's transformer, then the graph caches (as MobileSAM's and SAM 2's kernels)."""
         super().__init__(ctx)
+        sam_decoder.fuse(self.net.sam_prompt_encoder, self.net.sam_mask_decoder)
         if ctx.params.cuda_graphs:
             self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2))
+        side = ctx.params.image_size
+        self.encoder = SmallShapeGraphs(super()._enc, pixels=side * side, enabled=ctx.params.cuda_graphs)
+
+    def _tracker(self) -> Any:  # noqa: ANN401 - `EdgeTracker` (`GraphedDecode`)
+        first = self._video is None
+        tracker = super()._tracker()
+        if first and self.ctx.params.cuda_graphs:
+            tracker.encode_graphs = GraphCache(tracker.latents, graphs=GRAPHS)
+        return tracker
+
+    def _rotations(self, layer: GridAttention) -> None:
+        super()._rotations(layer)
+        if self.ctx.torch_dtype == torch.float16:
+            q, k = layer.tables
+            layer.tables = rotation(q), rotation(k)
+            layer.rotate, layer.attend = sam3_tracker.rotate_, sam3_tracker.attend
+            fold_values(layer, "out_proj")
+
+    def _enc(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`_EdgeTam._enc` from a CUDA graph (the encoder input has one fixed size: one graph serves every image)."""
+        return self.encoder(x)
 
     def release_graphs(self) -> None:
-        """Free the prompt-decode CUDA graphs and their memory pool (they are captured again)."""
-        if self.decode_graphs is not None:
-            self.decode_graphs.release()
+        """Also the tracker's."""
+        super().release_graphs()
+        if self._video is not None and (graphs := cast("EdgeTracker", self._video).encode_graphs) is not None:
+            graphs.release()
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`

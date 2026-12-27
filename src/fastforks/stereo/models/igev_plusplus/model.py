@@ -5,7 +5,6 @@ from __future__ import annotations
 import types
 from typing import TYPE_CHECKING
 
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, IgevMetal, Runner
@@ -84,7 +83,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: fused geometry lookup, fp16-accumulate convolutions with fused epilogues, fused ConvGRU.
+    """Our kernels: fused geometry lookup, convolutions with fused epilogues, fused ConvGRU.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there.
@@ -105,12 +104,7 @@ class Kernels(Runner):
             pixels=_GRAPH_PIXELS,
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
-            capture_after=cudnn_hacc.BUILD_AFTER,
         )
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
 
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]

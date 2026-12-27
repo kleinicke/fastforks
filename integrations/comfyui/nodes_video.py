@@ -18,17 +18,17 @@ from fastforks.promptable_segmentation import segment_instances
 from . import convert
 from .nodes import (
     _DTYPE_TIP,
+    _WIDTH_TIP,
     DTYPES,
+    POSE_STYLE,
     _Frames,
     _mm,
     _Node,
     _out_device,
-    labels,
+    check_model,
     load,
-    model_id,
     model_input,
     node_errors,
-    unlisted,
 )
 from .nodes_sfm import BACKENDS, _backend_error, _helper
 
@@ -38,6 +38,10 @@ _FRAMES_TIP = "The frames of one video in time order (one size)."
 _THRESHOLD_TIP = (
     "Detection score from which a new track starts (from +0.1) and an existing one goes on; weaker detections"
     " down to 0.1 only extend tracks (ByteTrack)."
+)
+_DETECTOR_TIP = (
+    "Finds the objects in every frame. The default knows the 80 COCO classes (person, car, dog, ...); for any other"
+    " text pick an open-vocabulary model (Grounding DINO, OWLv2)."
 )
 
 
@@ -63,7 +67,7 @@ class TrackDetector(_Node):
     """The `detector` dropdown of the tracking nodes: every detection model (open vocabulary or COCO classes)."""
 
     TASK = "detection"
-    DEFAULT = "grounding-dino-tiny"  # the library's default of segment_instances (Apache-2.0)
+    DEFAULT = "dfine-l-coco"  # Apache-2.0; needs no transformers, unlike the open-vocabulary models
 
 
 class TrackSegmenter(_Node):
@@ -138,16 +142,16 @@ class _Tracking(_Node):
         return out
 
     @classmethod
-    def _check(cls, backend: str | None, models: dict[str, str | None]) -> bool | str:
-        """Each dropdown as the one-model nodes check theirs (any licence tag), the backend without `mlx`."""
+    def _check(cls, backend: str | None, models: dict[str, str | None], *, unused: str = "") -> bool | str:
+        """Each dropdown as the one-model nodes check theirs, the backend without `mlx`. `unused`: not loaded."""
         if backend is not None and (msg := _backend_error(backend, cls.NAME)):
             return msg
         for name, helper in cls.dropdowns().items():
             value = models.get(name)
-            if value is None or value == NO_PEOPLE:
+            if value == NO_PEOPLE:
                 continue
-            if model_id(value) not in {model_id(e) for e in labels(helper.ids())}:
-                return unlisted(value, helper)
+            if (msg := check_model(value, helper, used=name != unused)) is not True:
+                return msg
         return True
 
     @classmethod
@@ -194,7 +198,7 @@ class TrackSegment(_Tracking):
         """ComfyUI inputs."""
         models = cls._models(
             {
-                "detector": "Finds the objects in every frame (Grounding DINO, OWLv2: any text; else its classes).",
+                "detector": _DETECTOR_TIP,
                 "segmenter": "Segments each tracked box (SAM 2, SAM, ...).",
             }
         )
@@ -294,9 +298,7 @@ class TrackObjects(_Tracking):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        models = cls._models(
-            {"detector": "Finds the objects in every frame (Grounding DINO, OWLv2: any text; else its classes)."}
-        )
+        models = cls._models({"detector": _DETECTOR_TIP})
         return {
             "required": {
                 "frames": ("IMAGE", {"tooltip": _FRAMES_TIP}),
@@ -359,13 +361,13 @@ class TrackPoses(_Tracking):
     DESCRIPTION = (
         "Finds the people in every frame, links them into tracks (ByteTrack, one id per person), estimates the"
         " keypoints of each track (top-down) and smooths them over time per track (One-Euro filter). Outputs: the"
-        " skeletons on black (pose ControlNet input), the keypoints with ids as JSON and OpenPose JSON per frame"
-        " (BODY_18, person_id = the track id)."
+        " poses on black (style openpose: the pose ControlNet input), the keypoints with ids as JSON and OpenPose JSON"
+        " per frame (BODY_18, person_id = the track id)."
     )
     RETURN_TYPES = ("IMAGE", "STRING", "STRING")
     RETURN_NAMES = ("preview", "keypoints", "openpose")
     OUTPUT_TOOLTIPS = (
-        "The skeletons on black.",
+        "The poses on black, drawn in `style`.",
         "JSON: one list per frame of {id, box, keypoints: {name: [x, y, score]}} (smoothed).",
         "JSON: one OpenPose dict per frame (people with pose_keypoints_2d and person_id).",
     )
@@ -428,8 +430,9 @@ class TrackPoses(_Tracking):
                         "tooltip": "Keypoint score from which a keypoint is drawn and written to OpenPose (else 0).",
                     },
                 ),
-                "line_width": ("INT", {"default": 4, "min": 1, "max": 64, "tooltip": "Limb width in pixels."}),
-            }
+                "line_width": ("INT", {"default": 4, "min": 1, "max": 64, "tooltip": _WIDTH_TIP}),
+            },
+            "optional": POSE_STYLE,
         }
 
     def run(  # noqa: PLR0913 - the node's inputs
@@ -446,6 +449,7 @@ class TrackPoses(_Tracking):
         fps: float,
         keypoint_threshold: float,
         line_width: int,
+        style: str = "openpose",
     ) -> tuple[torch.Tensor, str, str]:
         """Track the people of the clip and estimate their poses."""
         _frames_check(frames)
@@ -464,7 +468,16 @@ class TrackPoses(_Tracking):
             )
             openpose = [r.openpose(t, threshold=keypoint_threshold) for t in range(len(r.ids))]
         drawn = [
-            convert.draw_pose(kp, sc, r.skeleton, r.size, threshold=keypoint_threshold, width=line_width)
+            convert.draw_pose(
+                kp,
+                sc,
+                r.skeleton,
+                r.size,
+                threshold=keypoint_threshold,
+                width=line_width,
+                style=style,
+                names=r.keypoint_names,
+            )
             for kp, sc in zip(r.keypoints, r.keypoint_scores, strict=True)
         ]
         return _images(drawn), convert.to_json(r.to_list()), convert.to_json(openpose)

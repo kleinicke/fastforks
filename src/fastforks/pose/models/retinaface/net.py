@@ -134,17 +134,16 @@ class SSH(nn.Module):
     def __init__(self, c: int, leaky: float) -> None:
         """Three branches of 3 x 3 convs."""
         super().__init__()
-        self.conv3X3 = conv_bn(c, c // 2)
+        self.conv3X3 = conv_bn(c, c // 2, act=0.0)
         self.conv5X5_1 = conv_bn(c, c // 4, act=leaky)
-        self.conv5X5_2 = conv_bn(c // 4, c // 4)
+        self.conv5X5_2 = conv_bn(c // 4, c // 4, act=0.0)
         self.conv7X7_2 = conv_bn(c // 4, c // 4, act=leaky)
-        self.conv7x7_3 = conv_bn(c // 4, c // 4)
-        self.relu = nn.ReLU(inplace=True)
+        self.conv7x7_3 = conv_bn(c // 4, c // 4, act=0.0)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Concatenated branches, ReLU."""
+        """Concatenated branches, each behind its ReLU (upstream: behind the concatenation)."""
         t = self.conv5X5_1(x)
-        return self.relu(torch.cat([self.conv3X3(x), self.conv5X5_2(t), self.conv7x7_3(self.conv7X7_2(t))], 1))
+        return torch.cat([self.conv3X3(x), self.conv5X5_2(t), self.conv7x7_3(self.conv7X7_2(t))], 1)
 
 
 class RetinaFace(nn.Module):

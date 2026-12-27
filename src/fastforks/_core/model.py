@@ -20,21 +20,23 @@ import json
 import logging
 import math
 import os
+import platform
 import re
 import sys
 import threading
+import warnings
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_args
 
-from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry, warmup
-from fastforks._core.arguments import bind_error, warn_renamed
+from fastforks._core import arrays, forked, mps, registry, warmup
+from fastforks._core.arguments import bind_error
 from fastforks._core.cards import Dtype, planned_reason, require_available
-from fastforks._core.checkpoint import mismatch_details, torch_mismatch
+from fastforks._core.checkpoint import mismatch_details, read_cold, torch_mismatch
 from fastforks._core.compat import add_note
-from fastforks._core.deferred_init import deferred_init, float32_default
+from fastforks._core.deferred_init import deferred_init, torch_defaults
 from fastforks._core.errors import (
     ArgumentError,
     BackendUnavailableError,
@@ -46,28 +48,33 @@ from fastforks._core.errors import (
     OptionsError,
     UnknownOptionError,
     WeightsError,
+    install_hint,
 )
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
-from fastforks._core.kernels import begin_call, checked, cuda_device
+from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu, torch_remedy
 from fastforks._core.lazy import after_import, lazy
+from fastforks._core.nan_check import NanCheck
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
+from fastforks._core.torch_ops import Ops, ops_of, swapped
 from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
-from fastforks.shared.arena import compact_runner
-from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
+from fastforks.shared.cuda_graphs import (
+    count_replays,
+    frozen_settings,
+    graph_replay_allowed,
+    graph_request,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
 
     import numpy as np
     import torch
-    from PIL import Image
 
-    from fastforks._core._measured_graphs import MeasuredKey
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
     from fastforks._core.compat import Self
     from fastforks._core.export import SizeBounds
@@ -160,8 +167,8 @@ after_import("torch", lambda: sys.modules["torch"].serialization.add_safe_global
 
 MLX = "mlx"  # `load(..., device="mlx")`: the Apple MLX backend (`fastforks._core.mlx`), not a `torch.device`
 
-# Calls on CUDA (and MPS) devices run one at a time per process: kernels runners (and some portable ones) set
-# process-global torch state around their GEMMs and attention (`torch.backends.cuda.matmul.allow_fp16_accumulation`, the
+# Calls on CUDA (and MPS) devices run one at a time per process: some runners set process-global torch state around
+# their GEMMs and attention (portable: `torch.backends.cuda.matmul.allow_fp16_accumulation`; the
 # SDPA backend switches of `torch.nn.attention.sdpa_kernel`); two calls in parallel threads would see each other's
 # settings and return different outputs (FoundationStereo kernels: up to ~1 px). Apple MPS calls take the same lock:
 # PyTorch's MPS backend does not encode commands from several threads safely, and `mps._quiet_nd_padding` uses the
@@ -170,19 +177,26 @@ _GPU_CALLS = threading.RLock()
 
 
 @contextlib.contextmanager
-def _deterministic_cudnn() -> Generator[None]:
-    """`torch.backends.cudnn.deterministic = True` for one CUDA call (restored after; under `_GPU_CALLS`).
+def _cudnn_as_tested(*, deterministic: bool) -> Generator[None]:
+    """Set cuDNN's process-wide switches for one CUDA call (restored after; under `_GPU_CALLS`).
 
-    For runners with `deterministic_cudnn`: cuDNN's default transposed-conv algorithms accumulate with atomics, and
-    the GRU / cost-volume families amplify the last-bit differences (portable IGEV++ fp32 at Middlebury-H: up to 16 px
-    max, 0.0017 px mean between two calls on the same input).
+    `benchmark`, on in many scripts, is off: its trials cannot run inside a CUDA graph's capture.
+    `deterministic`: cuDNN's default transposed-conv algorithms accumulate with atomics, and the GRU / cost-volume
+    families amplify the last-bit differences (portable IGEV++ fp32 at Middlebury-H: up to 16 px max, 0.0017 px mean
+    between two calls on the same input).
     """
-    old = torch.backends.cudnn.deterministic
-    torch.backends.cudnn.deterministic = True
+    cudnn = torch.backends.cudnn
+    old = cudnn.benchmark, cudnn.deterministic
+    cudnn.benchmark, cudnn.deterministic = False, deterministic or old[1]
     try:
         yield
     finally:
-        torch.backends.cudnn.deterministic = old
+        cudnn.benchmark, cudnn.deterministic = old
+
+
+@functools.cache
+def _warn_no_graphs(setting: str) -> None:
+    logging.getLogger("fastforks").warning("%s is set: models run without CUDA graphs, small ones slower", setting)
 
 
 def _drop_trace_frames(error: BaseException) -> None:
@@ -235,7 +249,7 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
             forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
         try:
-            with late_ranges():
+            with late_ranges(), contextlib.nullcontext() if self.__dict__.get("_arrays") else torch_defaults():
                 out = fn(self, *args, **kwargs)
         except TypeError as e:
             if isinstance(e, ArgumentError):
@@ -254,7 +268,21 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
-_METAL_OOM = re.compile(r"metal::malloc|insufficient memory|out ?of ?memory", re.IGNORECASE)
+_GPU_FULL = re.compile(r"metal::malloc|insufficient memory|out ?of ?memory", re.IGNORECASE)
+
+
+_GPU_FULL_ADVICE = (
+    "fastforks: not enough free GPU memory for this input. Pass a smaller input or fewer images per call, call "
+    "model.release_graphs(), or set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True before the start"
+)
+
+
+_WINDOWS_KEEPS = 1 << 30  # bytes of a GPU that Windows, the desktop and the driver take for themselves
+
+
+def _gpu_full(e: Exception) -> bool:
+    """Whether `e` is an out-of-memory error of CUDA, MPS or Metal."""
+    return isinstance(e, RuntimeError) and _GPU_FULL.search(f"{type(e).__name__}: {e}") is not None
 
 
 def _mlx_call_failed(error: BaseException) -> bool:
@@ -266,7 +294,7 @@ def _mlx_call_failed(error: BaseException) -> bool:
         seen.add(id(e))
         if graph is not None and isinstance(e, graph.UnsupportedOp):
             return True
-        if isinstance(e, MemoryError) or (isinstance(e, RuntimeError) and _METAL_OOM.search(str(e))):
+        if isinstance(e, MemoryError) or (isinstance(e, RuntimeError) and _GPU_FULL.search(str(e))):
             return True
         e = e.__cause__
     return False
@@ -319,69 +347,15 @@ def _results_to(out: object, device: torch.device) -> object:
     return out.to(device) if isinstance(out, StereoResult) else out
 
 
-def _import_dynamo() -> None:
-    """Import `torch._dynamo` on a short-lived thread the first time.
-
-    Its first import leaves a frame cycle (`torch.fx.wrap` keeps `inspect.currentframe()`); on the calling thread
-    that cycle pins the caller's frames, and so the model, until `gc.collect()`.
-    """
-    if "torch._dynamo" not in sys.modules:
-        t = threading.Thread(target=importlib.import_module, args=("torch._dynamo",))
-        t.start()
-        t.join()  # an import error is raised again by the caller's own import
-    _arm()
-
-
-def _arm() -> None:
-    while _AFTER_DYNAMO:
-        with contextlib.suppress(IndexError):  # another thread took the last one
-            _AFTER_DYNAMO.pop()()
-
-
-class _DynamoImported(importlib.abc.MetaPathFinder):
-    """Runs the waiting `_AFTER_DYNAMO` steps right after `torch._dynamo` is imported, by whoever imports it.
-
-    `torch.compile` imports it before it traces anything, so a caller's own `torch.compile` finds the eager wrappers
-    made; a process that never compiles never pays dynamo's ~1 s import.
-    """
-
-    def find_spec(self, name: str, path: Any, target: Any = None) -> Any:  # noqa: ANN401 - the finder protocol
-        if name != "torch._dynamo":
-            return None
-        with contextlib.suppress(ValueError):  # once
-            sys.meta_path.remove(self)
-        spec = importlib.machinery.PathFinder.find_spec(name, path, target)
-        if spec is not None and isinstance(spec.loader, importlib.machinery.SourceFileLoader):
-            run = spec.loader.exec_module
-
-            def exec_module(module: Any) -> None:  # noqa: ANN401 - the loader protocol
-                run(module)
-                _arm()
-
-            spec.loader.exec_module = exec_module  # ty: ignore[invalid-assignment] - this spec's own loader instance
-        return spec
-
-
-_AFTER_DYNAMO: list[Callable[[], None]] = []  # `torch.compiler.disable` wrappers still to make, once dynamo is imported
-if "torch._dynamo" not in sys.modules:
-    sys.meta_path.insert(0, _DynamoImported())
 _Fn = TypeVar("_Fn", bound="Callable[..., Any]")
 _Result = TypeVar("_Result")
-
-
-def _after_dynamo(arm: Callable[[], None]) -> None:
-    """Run `arm` now if `torch._dynamo` is imported, else right after its import (~1 s: eager processes skip it)."""
-    if "torch._dynamo" in sys.modules:
-        arm()
-    else:
-        _AFTER_DYNAMO.append(arm)
 
 
 def eager_in_compile(fn: _Fn) -> _Fn:
     """`fn`, run eagerly (untraced) when it is called inside a `torch.compile` trace.
 
     `torch.compiler.disable` imports `torch._dynamo`, so the disabled function is made only once dynamo is imported
-    (`_DynamoImported`), not at the import of the caller's module.
+    (~1 s, `after_import`), not at the import of the caller's module.
     """
     disabled: Callable[..., Any] | None = None
 
@@ -389,7 +363,7 @@ def eager_in_compile(fn: _Fn) -> _Fn:
         nonlocal disabled
         disabled = torch.compiler.disable(fn)
 
-    _after_dynamo(arm)
+    after_import("torch._dynamo", arm)
 
     @functools.wraps(fn)
     def call(*a: Any, **k: Any) -> Any:  # noqa: ANN401 - the wrapped function's own signature
@@ -404,14 +378,14 @@ def constant_in_compile(fn: _Fn) -> _Fn:
     The mark is an attribute set on `fn` itself, so it is set once `torch._dynamo` is imported (by any tracing caller),
     not at the import of the caller's module.
     """
-    _after_dynamo(lambda: torch.compiler.assume_constant_result(fn))
+    after_import("torch._dynamo", lambda: torch.compiler.assume_constant_result(fn))
     return fn
 
 
 def _kernels_entry_points(runner: Runner) -> None:
     """Wrap the kernels runner's entry points: deferred output checks, and a clean graph break in `torch.compile`.
 
-    Each call runs under `checked` (the overflow fallback of `fastbb.Flash64`: one sync per call while a
+    Each call runs under `checked` (the overflow fallback of `flash_hacc.Flash64`: one sync per call while a
     launcher probes, else none). Dynamo would otherwise trace into the kernel launchers (RecursionError, then a silent
     eager run); outside a trace the check costs one `is_compiling()` call.
     """
@@ -430,7 +404,7 @@ def _kernels_entry_points(runner: Runner) -> None:
             nonlocal disabled
             disabled = torch.compiler.disable(run)
 
-        _after_dynamo(arm)  # not imported at load: dynamo's first import costs ~1 s
+        after_import("torch._dynamo", arm)  # not imported at load: dynamo's first import costs ~1 s
 
         @functools.wraps(eager)
         def call(self: Any, *a: Any, **k: Any) -> Any:  # noqa: ANN401 - the runner's bound method
@@ -449,6 +423,7 @@ def _listwise(fn: Callable[..., Any], images: int, per_input: tuple[str, ...]) -
     A `per_input` argument given as a `list` is one item per image (the same length; item `i` goes with image `i`);
     given as anything else (a tuple, an array, a tensor) it is one value shared by every call, as are all other
     arguments. So `boxes=[b0, b1]` is per image, `boxes=(b0, b1)` is shared.
+    A model with a `_list_call(images, **options)` may answer the whole list in fewer calls (`None`: it does not).
     """
     sig = inspect.signature(fn)
     names = list(sig.parameters)[1 : 1 + images]
@@ -477,9 +452,10 @@ def _listwise(fn: Callable[..., Any], images: int, per_input: tuple[str, ...]) -
                 split[k] = v
         rest = {k: v for k, v in bound.items() if k != "self" and k not in names and k not in split}
         seqs = cast("list[Sequence[Any]]", lists)
-        scope = self._without_graph_admission() if isinstance(self, Model) else contextlib.nullcontext()
-        with scope:
-            return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
+        together = getattr(self, "_list_call", None) if images == 1 and n > 1 and not split else None
+        if together is not None and (results := together(seqs[0], **rest)) is not None:
+            return results
+        return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
 
     return call
 
@@ -530,11 +506,14 @@ class Model:
         self.weights = runner.ctx.user_weights
         self._runner = runner
         self._streamed_blocks: list[HostBlocks] = []
-        self._tuned_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
-        self._rejected_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
+        self._torch_ops: Ops = {}  # `kernels` on CUDA: the torch functions its libraries replace during a call
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
+        self._calls, self._spill_warned = 0, False  # see `_warn_if_spilled`
+        self._graph_settings: tuple[bool | str, ...] = ()
+        self._nan_check = NanCheck(self.variant.ref, self.card.task)
+        self._fits: int | None = None  # pixels of one step after an out-of-memory error; see `_steps`
         self._min_size = 0  # the documented minimum (`size_range().reject_below`), read on the first call
         self._result_device: torch.device | None = None  # set when an MLX port stands in for Apple MPS
         if backend.mode == "kernels" and backend.device != MLX:  # MLX runners hold no PyTorch graph to break
@@ -651,7 +630,6 @@ class Model:
         if self.backend.mode != "portable":
             msg = f"{self.variant.ref} ({self.backend.mode}): only the portable backend compiles (kernels are opaque)"
             raise BackendUnavailableError(msg)
-        _import_dynamo()
         from torch._dynamo.exc import TorchDynamoException  # noqa: PLC0415 - dynamo is slow to import
 
         with self._lock:  # no call runs during the swap; two compile() calls do not both wrap
@@ -690,35 +668,35 @@ class Model:
         return self
 
     def warmup(self, sizes: Sequence[tuple[int, int]], *, views: int = 8) -> Self:
-        """Run one call per input size on synthetic inputs, so that the first real call of each size is warm.
+        """Call the model with synthetic inputs of each size, so that the first real call of a size is warm.
 
         The first call of an input size pays one-time costs: on `device="mlx"` the graph is exported, translated and
         tuned (0.1 s to minutes, see `docs/plans/mlx-sweep.md`; `FASTFORKS_MLX_PLAN_CACHE=<dir>` keeps that work on
-        disk for the next process); the kernels backend builds its plans and graphs; `compile()` compiles. Calling
-        this at start-up moves that cost out of the first request. The inputs are those of `fastforks bench` (a
+        disk for the next process); on CUDA a graph is captured and timed over about 15 calls; `compile()` compiles.
+        Calling this at start-up moves that cost out of the first request. The inputs are those of `fastforks bench` (a
         textured image or stereo pair, a centre point prompt, `views` views for multi-view models); the outputs are
-        discarded. A model whose network input does not depend on the image size (a classifier's fixed resize) needs
-        one size.
+        discarded. A model whose network input does not depend on the image size (a classifier's fixed resize) needs one
+        size.
 
         Args:
-            sizes: `(height, width)` image sizes in pixels, each called once in this order.
+            sizes: `(height, width)` image sizes in pixels, in this order. On CUDA each runs for 15 calls or 5 seconds.
             views: Views per scene for multi-view models.
 
         Returns:
             `self`.
         """
-        from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415 - not needed for inference
+        from fastforks._core.bench import WARMUP, BenchSize, bench_inputs, warm_up  # noqa: PLC0415 - not for inference
 
         for height, width in sizes:
             args, kwargs = bench_inputs(self, BenchSize(int(height), int(width), views))
-            with torch.inference_mode(), self._without_graph_admission():
-                self(*args, **kwargs)
+            cuda = self._device.type == "cuda"
+            with torch.inference_mode():
+                warm_up(
+                    functools.partial(self, *args, **kwargs),
+                    functools.partial(torch.cuda.synchronize, self._device) if cuda else lambda: None,
+                    WARMUP if cuda else 1,
+                )
         return self
-
-    def export_size(self) -> tuple[int, int] | None:
-        """The old name of `size_range().export_size` (warns; removed after 2026-12-15)."""
-        warn_renamed("model.export_size()", "model.size_range().export_size")
-        return self.size_range().export_size
 
     def size_range(self) -> SizeRange:
         """Input sizes this model accepts: min size, pad multiple, fixed size, and the largest size measured."""
@@ -748,62 +726,48 @@ class Model:
             return cache_weights(self._streamed_blocks, cache_mb << 20)
 
     def tune_cuda_graphs(self, height: int, width: int) -> bool:
-        """Test CUDA graph replay for a repeated image size on this Linux GPU. Return whether it qualified.
-
-        Call at startup on an idle GPU. This runs multiple groups of 15 synthetic requests, frees existing graphs
-        and can allocate additional GPU memory. It uses the same inputs as `fastforks bench`, with three different
-        images. Only the matching input layout, model instance and runtime can use the result. Unchanged default
-        profiles still apply independently.
-
-        An unsupported model or platform returns False. An invalid image size can raise the usual inference error.
+        """Deprecated: models choose CUDA graphs by themselves while they run (see `tune_cuda_graphs_for`).
 
         Args:
             height: Input image height in pixels.
             width: Input image width in pixels.
         """
-        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
-            return False
-        from fastforks._core._graph_tuning import tune  # noqa: PLC0415 - opt-in calibration only
+        from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415 - not needed for inference
 
-        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
-            return tune(self, height, width)
+        images, kwargs = bench_inputs(self, BenchSize(height, width, 1))
+        return self.tune_cuda_graphs_for(*images, **kwargs)
 
-    def tune_cuda_graphs_for(
-        self, *images: torch.Tensor | np.ndarray | Image.Image, **kwargs: torch.Tensor | int
-    ) -> bool:
-        """Test CUDA graph replay for the layout of an example inference call on this Linux GPU.
-
-        Call on an idle GPU at startup. The trial frees existing graphs and can allocate extra GPU memory.
-        It runs horizontal and vertical flips and requires at least two distinct predictions to check that
-        replay handles changing inputs. Invalid inputs can raise the usual inference error.
+    def tune_cuda_graphs_for(self, *images: Any, **kwargs: Any) -> bool:  # noqa: ANN401 - the model's own arguments
+        """Deprecated: models choose CUDA graphs by themselves while they run. Runs the call until that is settled.
 
         Args:
-            *images: A representative CUDA image or image pair with visible features, as in an ordinary call.
-                Classification, detection and feature extraction also accept one RGB Pillow image or a
-                C-contiguous NumPy uint8 RGB image in HWC order.
-                Pi3, VGGT and VGGT-Omega accept a contiguous CUDA batch of RGB views in
-                `[views, 3, height, width]` order, with uint8 or float32 pixels.
-            **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap` or `mask`,
-                an inpainting `mask` or `prompt_depth`. For tiled restoration pass the full image and
-                the integer `tile` used for inference. The trial includes all tiles and blending.
+            *images: The images of an ordinary call.
+            **kwargs: Its other arguments.
 
         Returns:
-            True if replay qualifies for this layout, model instance and runtime. Unsupported workloads return False.
+            Whether the call now replays a graph.
         """
-        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
-            return False
-        from fastforks._core._graph_tuning import tune_request  # noqa: PLC0415 - opt-in calibration only
+        from fastforks._core.bench import WARMUP  # noqa: PLC0415 - not needed for inference
 
-        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
-            return tune_request(self, (images, kwargs))
+        msg = "CUDA graphs are chosen automatically: the tune_cuda_graphs methods are removed after 2027-01-20"
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+        replayed = 0
+        for _ in range(WARMUP):
+            with count_replays() as count:
+                self(*images, **kwargs)
+            if self._device.type == "cuda":
+                torch.cuda.synchronize(self._device)
+            replayed = count[0]
+        return replayed > 0
 
     def release_graphs(self) -> None:
         """Free any CUDA graphs and private memory pools held by this runner."""
-        release = getattr(self._runner, "release_graphs", None)
-        if release is not None:
-            # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.
-            with _GPU_CALLS if self._device.type == "cuda" else contextlib.nullcontext(), self._lock:
-                release()
+        # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.
+        with _GPU_CALLS if self._device.type == "cuda" else contextlib.nullcontext(), self._lock:
+            self._release()
+
+    def _release(self) -> None:
+        self._runner.release_graphs()
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1
@@ -843,7 +807,7 @@ class Model:
         height: int | None = None,
         width: int | None = None,
         *,
-        batch: int = 1,
+        batch: int | tuple[int, int] = 1,
         size_range: SizeBounds | None = None,
     ) -> Path:
         """Write the portable model (`module()`) at a fixed size to ONNX; needs `pip install "fastforks-core[onnx]"`.
@@ -861,7 +825,7 @@ class Model:
             height: Input height of the exported graph (fixed); default: `size_range().export_size`; required if the
                 task has none.
             width: Input width (fixed); default: `size_range().export_size`; required if the task has none.
-            batch: Batch size (fixed).
+            batch: Batch size; `(min, max)` makes the batch a dynamic axis (classification, features, detection).
             size_range: `((min_h, min_w), (max_h, max_w))`: make height and width dynamic axes within these bounds
                 (traced at `(height, width)`); default: the fixed size.
 
@@ -882,7 +846,7 @@ class Model:
         height: int | None = None,
         width: int | None = None,
         *,
-        batch: int = 1,
+        batch: int | tuple[int, int] = 1,
         size_range: SizeBounds | None = None,
     ) -> Path:
         """`export_onnx` plus a TensorRT engine build for this GPU; run it with `TensorRTEngine(path)`.
@@ -895,7 +859,7 @@ class Model:
             height: Input height of the engine (fixed); default: `size_range().export_size`; required if the task
                 has none.
             width: Input width (fixed); default: `size_range().export_size`; required if the task has none.
-            batch: Batch size (fixed).
+            batch: Batch size; `(min, max)` makes the batch a dynamic axis (classification, features, detection).
             size_range: `((min_h, min_w), (max_h, max_w))`: a dynamic-shape engine with an optimization profile (min,
                 opt = `(height, width)`, max); not faster than a fixed engine, see export.md.
 
@@ -912,18 +876,25 @@ class Model:
 
         return export_tensorrt(self, path, height, width, batch=batch, size_range=size_range)
 
-    def _without_graph_admission(self) -> contextlib.AbstractContextManager[None]:
-        """Keep unmeasured compound routes eager on Linux CUDA models."""
-        if sys.platform == "linux" and (device := getattr(self, "_device", None)) is not None and device.type == "cuda":
-            return graph_request(allow_replay=False)
-        return contextlib.nullcontext()
+    def _graph_admission(self) -> bool | None:
+        """False: no CUDA graphs in this call; None: the graph caches decide per input shape."""
+        # `_ff_eager`: the runner's `torch.compile` bridge
+        if os.getenv("FASTFORKS_CUDA_GRAPHS", "1") == "0" or hasattr(self._runner, "_ff_eager"):
+            return False
+        if sys.platform != "linux":
+            return None
+        settings = frozen_settings(self._runner)
+        if isinstance(settings, str):
+            _warn_no_graphs(settings)
+            return False
+        if settings != self._graph_settings:  # the graphs so far froze the old ones
+            self._release()
+            self._graph_settings = settings
+        return None
 
     @contextlib.contextmanager
-    def _session(self, *, graph_input: object = None) -> Generator[None]:
-        """Locks, CUDA device guard, SDPA policy, inference mode, no inherited autocast, deterministic cuDNN if asked.
-
-        `Runner.deterministic_cudnn` asks for deterministic cuDNN.
-        """
+    def _session(self) -> Generator[None]:
+        """Locks, the CUDA device, inference mode and PyTorch's process-wide settings as the models were tested."""
         if _FORKED:
             self._warn_if_forked()
         if self.__dict__.get("_arrays"):  # NumPy in and out: no torch state to set
@@ -934,22 +905,50 @@ class Model:
         on_device = torch.cuda.device(self._device) if cuda else contextlib.nullcontext()
         if cuda:
             warmup.wait(self._device)
-        det = _deterministic_cudnn() if cuda and self._runner.deterministic_cudnn else contextlib.nullcontext()
+        cudnn = _cudnn_as_tested(deterministic=self._runner.deterministic_cudnn) if cuda else contextlib.nullcontext()
         gpu = cuda or self._device.type == "mps" or self.backend.device == MLX  # MLX: one Metal stream per process
         with (
             _GPU_CALLS if gpu else contextlib.nullcontext(),
             self._lock,
             on_device,
-            det,
+            torch_defaults(),
+            cudnn,
             sdpa.policy(self._device, self._runner.sdpa_auto),  # SDPA backends without flash (`fastforks.shared.sdpa`)
+            swapped(self._torch_ops) if self._torch_ops else contextlib.nullcontext(),
             torch.inference_mode(),
             _no_autocast(self._device),
-            graph_request(allow_replay=linux_graph_defaults.allows(self, graph_input))
-            if cuda
-            else contextlib.nullcontext(),
+            graph_request(allow_replay=self._graph_admission()) if cuda else contextlib.nullcontext(),
         ):
             begin_call()
-            yield
+            try:
+                yield
+            except Exception as e:
+                if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
+                    e.add_note(_GPU_FULL_ADVICE)
+                raise
+            if cuda and sys.platform == "win32":
+                self._warn_if_spilled()
+
+    def _warn_if_spilled(self) -> None:
+        """Once per model on Windows, where the driver moves GPU memory to the RAM instead of failing: the card is full.
+
+        Looked up after calls 1, 2, 4, 8, ... only: PyTorch's memory statistics cost up to 0.1 ms.
+        """
+        self._calls += 1
+        if self._spill_warned or self._calls & (self._calls - 1):
+            return
+        used, total = torch.cuda.memory_reserved(), torch.cuda.get_device_properties(self._device).total_memory
+        if used <= total - _WINDOWS_KEEPS:
+            return
+        self._spill_warned = True
+        logging.getLogger(f"fastforks.{self.card.task}").warning(
+            "%s: PyTorch holds %.1f of the GPU's %.1f GB. Windows then moves GPU memory to the much slower system RAM "
+            "without an error, and calls take several times longer. Pass a smaller input or fewer images per call. "
+            "(NVIDIA Control Panel, 'CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback' gives an error instead)",
+            self.variant.ref,
+            used / 2**30,
+            total / 2**30,
+        )
 
     def _warn_if_forked(self) -> None:
         """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3). An MLX model raises."""
@@ -1002,7 +1001,7 @@ class Model:
         return x
 
     def _batched(
-        self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None, graph_input: object = None
+        self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None
     ) -> dict[str, torch.Tensor]:
         """`fn` on chunks of `runner.batch` (or `batch_pixels`; `graph_batch` while graphs replay) inputs, concatenated.
 
@@ -1010,12 +1009,51 @@ class Model:
         """
         first = next(x for x in inputs if x is not None)
         r = self._runner
-        n, pixels = first.shape[0], r.batch_pixels
-        with self._session(graph_input=graph_input):
-            step = r.graph_batch if r.graph_batch is not None and graph_replay_allowed() else r.batch
-            step = step or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
-            outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
+        with self._session():
+            graphed = r.graph_batch is not None and sys.platform != "linux" and graph_replay_allowed()
+            outs = self._steps(
+                lambda part: fn(*(None if x is None else x[part] for x in inputs)),
+                first.shape,
+                r.graph_batch if graphed else r.batch,
+            )
         return {k: arrays.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}
+
+    def _steps(self, fn: Callable[[slice], _Result], shape: Sequence[int], step: int | None) -> list[_Result]:
+        """`fn` on slices of a batch of `shape` (`[N, ..., H, W]`): `step` inputs each, else as `batch_pixels` allow.
+
+        A slice that does not fit into the GPU memory is halved, and so are the later ones of this model.
+        """
+        n, area, limit = shape[0], shape[-2] * shape[-1], self._runner.batch_pixels
+        step = step or (max(1, limit // area) if limit else n)
+        if self._fits is not None:
+            step = min(step, max(1, self._fits // area))
+        outs: list[_Result] = []
+        start = 0
+        while start < n:
+            part = slice(start, min(n, start + step))
+            try:
+                outs.append(fn(part))
+            except Exception as e:
+                step = part.stop - start
+                if step == 1 or not _gpu_full(e):
+                    raise
+            else:
+                start = part.stop
+                continue
+            # after the `except` block: its traceback holds the tensors of the failed call
+            step //= 2
+            self._fits = step * area
+            self._release()
+            if self._device.type == "cuda":
+                torch.cuda.empty_cache()
+            logging.getLogger(f"fastforks.{self.card.task}").warning(
+                "%s: %d inputs of %d x %d px do not fit into the free GPU memory at once; running %d at a time",
+                self.variant.ref,
+                part.stop - start,
+                *shape[-2:],
+                step,
+            )
+        return outs
 
     def _check_outputs(
         self,
@@ -1060,6 +1098,7 @@ class Model:
                 want_dtype = "torch.bool" if k in task.bool_outputs else "numbers (torch.bool only for masks)"
                 msg = f"{self.variant.ref}: runner returned a {v.dtype} {k}; {k} maps must be {want_dtype}"
                 raise CardError(msg)
+        self._nan_check(out.values())
         if not cast:
             return dict(out)
         return {k: v if k in task.bool_outputs else arrays.float32(v) for k, v in out.items()}
@@ -1148,7 +1187,28 @@ def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
     return (best[0], best[1]) if best and best[1] == "float16" else None
 
 
+@functools.cache
+def _warn_no_mlx() -> None:
+    """Say once per process that a faster path is not installed."""
+    logging.getLogger("fastforks").warning(
+        "Models run through PyTorch on this Mac; most are faster through MLX, which is not installed: %s",
+        install_hint("mlx"),
+    )
+
+
 def _mlx_for_mps(
+    card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None, *, cpu_default: bool = False
+) -> tuple[Mode, Dtype] | None:
+    """`_mlx_route` if the `mlx` package is installed; a warning if it is not and could be."""
+    route = _mlx_route(card, variant, mode, dtype, cpu_default=cpu_default)
+    if route is None or importlib.util.find_spec("mlx") is not None:
+        return route
+    if platform.machine() == "arm64":  # no MLX for Intel Macs
+        _warn_no_mlx()
+    return None
+
+
+def _mlx_route(
     card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None, *, cpu_default: bool = False
 ) -> tuple[Mode, Dtype] | None:
     """The MLX port's `(mode, dtype)` that `mode="auto"` takes for a load on Apple MPS, or None to stay on PyTorch MPS.
@@ -1156,12 +1216,7 @@ def _mlx_for_mps(
     Only `auto` crosses engines, by the measured routes of apple_mlx.json: an explicit `portable` or `kernels` on
     `device="mps"` is PyTorch MPS (`device="mlx"` is the explicit MLX choice). FASTFORKS_MLX=0 disables the routing.
     """
-    if (
-        mode != "auto"
-        or not card.portable_mlx_dtypes
-        or os.environ.get("FASTFORKS_MLX", "1") == "0"
-        or importlib.util.find_spec("mlx") is None
-    ):
+    if mode != "auto" or not card.portable_mlx_dtypes or os.environ.get("FASTFORKS_MLX", "1") == "0":
         return None
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
@@ -1407,7 +1462,8 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     `backend` stays what the port runs: device `"mlx"`, its own mode (`portable`, or `kernels` with their names).
     """
     if (route := _mlx_for_mps(card, variant, mode, dtype, cpu_default=cpu_default)) is None:
-        if mode == "auto" and card.portable_mlx_dtypes and os.environ.get("FASTFORKS_MLX", "1") != "0":
+        has_mlx = card.portable_mlx_dtypes and importlib.util.find_spec("mlx") is not None
+        if mode == "auto" and has_mlx and os.environ.get("FASTFORKS_MLX", "1") != "0":
             log.info('%s: an MLX port exists; load(..., device="mlx") runs it (slower first call)', variant.ref)
         return None
     try:
@@ -1632,6 +1688,7 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
     if device is None:
         if torch.cuda.is_available():
             return cuda_device(torch.device("cuda"))
+        _explain_cpu()
         on_mps = card is not None and bool(card.portable_mps_dtypes) and torch.backends.mps.is_available()
         return torch.device("mps" if on_mps else "cpu")
     try:
@@ -1658,6 +1715,19 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
 
 
 @functools.cache
+def _explain_cpu() -> None:
+    """One warning if there is an NVIDIA GPU that this PyTorch cannot use (Windows: `pip install torch` has no CUDA)."""
+    if "CUDA_VISIBLE_DEVICES" not in os.environ and (cuda := driver_with_gpu()) is not None:
+        logging.getLogger("fastforks").warning(
+            "models run on the CPU: torch %s cannot use this machine's NVIDIA GPU (its driver supports up to CUDA "
+            "%d.%d); %s, or pass device='cpu'",
+            torch.__version__,
+            *cuda,
+            torch_remedy(cuda),
+        )
+
+
+@functools.cache
 def _apple_silicon() -> bool:
     """MacOS on Apple silicon: no CUDA, MPS with every supported torch build."""
     import platform  # noqa: PLC0415 - only here
@@ -1673,11 +1743,14 @@ def _torch_device(dev: torch.device) -> torch.device:
     return dev
 
 
-def claim_kernels_device(device: torch.device) -> None:
-    """Kernel handles and buffers of `kernels` are process-wide: allow one CUDA device per process."""
+def claim_kernels_device(device: torch.device, *, check: bool = False) -> None:
+    """Kernel handles and buffers of `kernels` are process-wide: allow one CUDA device per process.
+
+    `check`: only raise if another device has them (before a build, which may still fail).
+    """
     with _KERNELS_DEVICE_LOCK:
         if not _KERNELS_DEVICE:
-            _KERNELS_DEVICE.append(device)
+            _KERNELS_DEVICE.extend([] if check else [device])
         elif _KERNELS_DEVICE[0] != device:
             msg = (
                 f"kernels already runs on {_KERNELS_DEVICE[0]} in this process; use one process per GPU (got {device})"
@@ -1686,10 +1759,7 @@ def claim_kernels_device(device: torch.device) -> None:
 
 
 def _canonical_names(card: ModelCard, options: Mapping[str, Any], model: str | None) -> dict[str, Any]:
-    """`options` under their card names: aliases mapped, an old (renamed) name with a `FutureWarning`."""
-    for k in options:
-        if k in card.option_renamed:
-            warn_renamed(f"option {k}= of {model or card.family}", f"{card.option_aliases[k]}=", stacklevel=5)
+    """`options` under their card names (aliases mapped)."""
     renamed = {card.option_aliases.get(k, k): v for k, v in options.items()}
     if len(renamed) < len(options):
         both = sorted(k for k in options if k in card.option_aliases and card.option_aliases[k] in options)
@@ -1703,6 +1773,10 @@ def check_options(card: ModelCard, options: Mapping[str, Any], model: str | None
     if not isinstance(options, Mapping):
         msg = f"options must be a dict such as {{'iters': 8}}, got {type(options).__name__}"
         raise OptionsError(msg)
+    if "fp32_accumulate" in options:  # an option until 0.5.0
+        msg = "fp32_accumulate has no effect (an error after 2027-01-20); more exact: mode='portable', dtype='float32'"
+        warnings.warn(msg, FutureWarning, stacklevel=6)  # the caller of `<task>.load`
+        options = {k: v for k, v in options.items() if k != "fp32_accumulate"}
     unknown = set(options) - set(card.options) - set(card.option_aliases)
     if unknown:
         hints = []
@@ -1879,6 +1953,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     weights: tuple[Path, ...] | None = None,
     state: Mapping[str, torch.Tensor] | None = None,
 ) -> M:
+    if mode == "kernels" and device.type == "cuda":
+        claim_kernels_device(device, check=True)
     if device.type == "cuda":
         warmup.start(device)  # CUDA library start-up overlaps with the build below
     # Kernel libraries are checked before any weights are fetched, so `kernels` fails fast.
@@ -1889,6 +1965,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     ctx = Context(card, variant, mode, device, dtype, params, tags, weights, state)
     groups = []
     if device.type == "cuda":
+        with contextlib.suppress(WeightsError):  # not on this machine yet: the build downloads them
+            read_cold(ctx.weights(allow_download=False))
         from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
 
         with collect_blocks() as groups:
@@ -1897,12 +1975,12 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
         runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
-        if "torch_ln" in card.kernel_libs_on(device) and runner.auto_patch_layer_norm:
-            importlib.import_module("fastforks.kernels.torch_ln").patch(runner)
+        if "fvm_conv" in card.kernel_libs_on(device):
+            importlib.import_module("fastforks._optimize.conv_ops").fuse_linears(runner, every=runner.replays)
+            if runner.replays:
+                importlib.import_module("fastforks.kernels.cudnn_hacc").route_patches(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
-        if os.environ.get("FASTFORKS_ARENA") == "1":  # experimental, off by default (not verified on every family)
-            compact_runner(runner)  # the build's freed copies / casts leave holes in the reserved memory: one arena
         warmup.wait(device)  # the loaded model starts on a clean device: no warm-up step (cuBLAS workspace) still live
         torch.cuda.empty_cache()  # nor the build's freed buffers (device checkpoint copies, casts) as reserved memory
     backend = Backend(
@@ -1916,6 +1994,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     )
     model = cls(runner, backend, options)
     model._streamed_blocks = groups
+    if mode == "kernels" and device.type == "cuda":
+        model._torch_ops = ops_of(card.kernel_libs_on(device), every=runner.replays)
     _settle(device)
     return model
 
@@ -1927,7 +2007,7 @@ def _construct(rcls: type[Runner], ctx: Context) -> Runner:
             return rcls(ctx)
         # the checkpoint overwrites the initial values: skip the random fill; the build runs at the requested dtype
         # whatever the caller's `torch.set_default_dtype`
-        with deferred_init(), float32_default():
+        with deferred_init(), torch_defaults():
             return rcls(ctx)
     except (RuntimeError, KeyError) as e:  # CheckpointMismatchError is a WeightsError, a RuntimeError
         error = None if ctx.user_weights is None else _mismatch(e, ctx.user_weights, ctx.variant.ref)

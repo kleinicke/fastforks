@@ -7,11 +7,11 @@
    "type": "MarkdownNote",
    "pos": [
     0,
-    -394.0
+    -416.0
    ],
    "size": [
     640,
-    224
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nObject detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a text list. Load a photo with people and objects to see more than example.png's one figure. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nObject detection: DETR-family, YOLOX and RTMDet. Output is a mask of the boxes and a text list. Load a photo with people and objects to see more than example.png's one figure. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. For open-vocabulary detection swap in grounding-dino-tiny (it needs transformers >= 5.19) and type what to find in `classes`."
    ]
   },
   {
@@ -105,7 +105,7 @@
    "properties": {},
    "title": "detect 1 (fastforks)",
    "widgets_values": [
-    "rf-detr-s-coco",
+    "dfine-l-coco",
     "auto",
     "auto",
     0.3,
@@ -549,7 +549,7 @@
    "properties": {},
    "title": "detect 4 (fastforks)",
    "widgets_values": [
-    "dfine-s-coco",
+    "rtmdet-m-coco",
     "auto",
     "auto",
     0.3,

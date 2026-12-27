@@ -13,7 +13,7 @@ estimates the quantiles from a random sample of 100k pixels on larger maps, so i
   percentile of the non-sky depth
 - Metric: metres = depth * focal / 300 with the focal length (mean of fx, fy) at the network input size, from the given
   intrinsics; without them a 300 px focal length is assumed there (the raw output, returned as `intrinsics`)
-- camera head (Large / Giant): intrinsics from the predicted field of view, principal point at the image centre
+- camera head (Small to Giant): intrinsics from the predicted field of view, principal point at the image centre
 - Nested: the any-view (Giant) depth is scaled to the Metric-Large depth (metric with the Giant's predicted
   intrinsics) by least squares over the non-sky pixels with confidence >= its median, metric > 0.01 and depth > 0.001;
   sky pixels get min(99th percentile, 200 m) and confidence 1 (with 10 or fewer non-sky pixels, where upstream raises,
@@ -23,7 +23,6 @@ estimates the quantiles from a random sample of 100k pixels on larger maps, so i
 from __future__ import annotations
 
 import math
-import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -53,12 +52,10 @@ from .net.utils.head_utils import create_uv_grid, make_sincos_pos_embed
 from .params import (
     _CONFIGS,
     _EMBED,
-    _FEATURES,
     _FOCAL,
     _MIN_DEPTH,
     _MIN_METRIC,
     _MIN_PIXELS,
-    _OUT_CHANNELS,
     _POS_RATIO,
     _SKY,
     _SKY_MAX,
@@ -74,7 +71,7 @@ from .params import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
 
@@ -92,13 +89,13 @@ class _Branch(nn.Module):
         self.cam_dec: CameraDec | None = None
         self.head: DPT | DualDPT
         if cfg.dual:
-            self.head = DualDPT(2 * dim, output_dim=2, features=_FEATURES, out_channels=_OUT_CHANNELS)
+            self.head = DualDPT(2 * dim, output_dim=2, features=cfg.features, out_channels=cfg.channels)
             scratch = self.head.scratch
             for name in [n for n, _ in scratch.named_children() if n.endswith("_aux")]:
                 delattr(scratch, name)  # ray branch: upstream only uses it with use_ray_pose
             self.cam_dec = CameraDec(2 * dim)
         else:
-            self.head = DPT(dim, output_dim=1, features=_FEATURES, out_channels=_OUT_CHANNELS)
+            self.head = DPT(dim, output_dim=1, features=cfg.features, out_channels=cfg.channels)
 
 
 class _Net(nn.Module):
@@ -112,16 +109,8 @@ class _Net(nn.Module):
 
 
 def _split_weights(ctx: Context) -> bool:
-    """Use independent file mappings for the verified resident CUDA kernels."""
-    return (
-        sys.platform == "linux"
-        and getattr(ctx, "mode", None) == "kernels"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref in {"da3-giant-1.1@1", "da3nested-giant-large-1.1@1"}
-        and not ctx.params.stream
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
+    """Use independent file mappings for the resident CUDA kernels (the multi-view family has no `stream`)."""
+    return ctx.mode == "kernels" and ctx.assigns and not getattr(ctx.params, "stream", False)
 
 
 def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
@@ -142,7 +131,7 @@ def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
     return net.eval().to(ctx.device if device is None else device)
 
 
-def _prepare(ctx: Context, image: torch.Tensor) -> torch.Tensor:
+def _prepare(ctx: Context, image: torch.Tensor, cv2_resize: Callable[..., torch.Tensor] = cv2_resize) -> torch.Tensor:
     """Resize and normalize byte or unit-range RGB with the upstream OpenCV steps."""
     h, w = image.shape[-2:]
     (h1, w1), (h2, w2) = network_size(h, w, ctx.params.long_side)
@@ -224,7 +213,7 @@ def _finish(
         d, conf = _nested(main, outs[1], hw)
         sky = _upsample(outs[1]["sky"], size)
         res = {"depth": _upsample(d, size), "confidence": _upsample(conf, size), "mask": sky < _SKY, "sky": sky}
-    elif arch in {"large", "giant"}:
+    elif arch not in {"mono", "metric"}:
         res = {"depth": _upsample(main["depth"], size), "confidence": _upsample(main["conf"], size)}
     else:
         d = _fill_sky(main["depth"], main["sky"])
@@ -427,7 +416,7 @@ class _FastBackbone:
     """The DA3 DINOv2 forward for one view in fp16, with the same block maths as upstream.
 
     `dpt_fused` GEMMs with fused epilogues (qkv + bias; proj / fc2 + bias, * LayerScale (fp32), + residual; fc1 + bias +
-    GELU), fastbb flash attention, cached RoPE and position tables. Measured targets also use fused RoPE and
+    GELU), flash attention, cached RoPE and position tables. Measured targets also use fused RoPE and
     SwiGLU epilogues.
     """
 
@@ -436,7 +425,7 @@ class _FastBackbone:
         if vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast DA3 ViT needs head_dim {HEAD_DIM}"
             raise ValueError(msg)
-        self.k, self.flash = k, Flash64("hh")
+        self.k, self.flash = k, Flash64(fp16_scores=fits_fp16_scores(vit.embed_dim))
         self.pos32 = vit.pos_embed.detach().float().to(device)  # upstream interpolates the table in fp32
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
         for blk in vit.blocks:
@@ -526,11 +515,11 @@ class _FastBackbone:
                 q, kk = self._rotate(q, *rope), self._rotate(kk, *rope)
             else:
                 q, kk = self.rotate(q, kk, *rope)
-        o = flash_attention(q, kk, v, HEAD_DIM**-0.5, self.flash).view(b, n, c)
+        o = flash_attention(q, kk, v, HEAD_DIM**-0.5, self.flash)
         x = k.gemm(o, a.proj.weight, a.proj.bias, scale=g1, res=x)
         y = blk.norm2(x)
         if isinstance(m, Mlp):
-            y = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu)
+            y = k.gemm(y, m.fc1.weight, m.fc1.bias, act="gelu")
             return k.gemm(y, m.fc2.weight, m.fc2.bias, scale=g2, res=x, out=x)
         if self.swiglu is not None:
             hid = self.swiglu.gemm(y, m.w12.weight, m.w12.bias, swiglu=True)
@@ -544,7 +533,7 @@ class _FastBackbone:
         h0, w0 = x.shape[-2] // PATCH, x.shape[-1] // PATCH
         rl_cos, rl_sin, rg_cos, rg_sin = self.rope(h0, w0) if self.alt >= 0 else (None,) * 4
         outs, cam = [], None
-        with torch.autocast("cuda", enabled=False), fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             t = vit.patch_embed(x.half())
             t = positioned_tokens(t, vit.cls_token, self.pos_embed(h0, w0))
             local = t
@@ -643,7 +632,7 @@ class _FusedHead(Fusion):
                     p[..., : channels // 2].add_(horizontal[None, None])
                     p[..., channels // 2 :].add_(vertical[None, lo:hi, None])
                 for dest, (c3, w, bias) in zip(maps, self.out, strict=True):
-                    o = self._conv(p, c3, act=ACT_RELU)[0, start - lo : stop - lo].flatten(0, 1).float()
+                    o = self._conv(p, c3, act="relu")[0, start - lo : stop - lo].flatten(0, 1).float()
                     torch.addmm(bias, o, w, out=dest[batch, start:stop].flatten(0, 1))
                     del o
                 del p
@@ -695,7 +684,7 @@ class _FusedHead(Fusion):
             p[..., channels // 2 :].add_(vertical.half()[None, :, None])
         maps = []
         for c3, w, bias in self.out:
-            o = self._conv(p, c3, act=ACT_RELU)
+            o = self._conv(p, c3, act="relu")
             maps.append(
                 torch.addmm(bias, o.view(-1, o.shape[-1]).float(), w).view(*o.shape[:3], -1).permute(0, 3, 1, 2)
             )
@@ -703,7 +692,7 @@ class _FusedHead(Fusion):
 
 
 class Kernels(_Dense):
-    """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 head.
 
     The 1x1 output convs, activations and camera decoder run in fp32.
     """
@@ -742,7 +731,7 @@ class Kernels(_Dense):
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Depth (and mask / confidence / intrinsics) of a batch."""
-        x = _prepare(self.ctx, image)
+        x = _prepare(self.ctx, image, cv_resample.resize)
         outs = self._branches_for(x)
         return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
 
@@ -760,11 +749,11 @@ class Kernels(_Dense):
 
 
 # after the portable part: kernels-only dependencies
-from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
+from fastforks.kernels import cv_resample, dpt_resize, rope_affine, vit_gemm  # noqa: E402
+from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
-from fastforks.kernels.fastbb import Flash64  # noqa: E402
-from fastforks.shared.depth_anything_v2 import flash_attention, fp16_accumulate  # noqa: E402
+from fastforks.kernels.flash_hacc import Flash64  # noqa: E402
+from fastforks.shared.depth_anything_v2.fast_vit import fits_fp16_scores, flash_attention  # noqa: E402
 
 RUNNERS = {
     "portable": Portable,

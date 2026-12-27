@@ -78,7 +78,9 @@ def _base() -> dict[tuple[str, str], object]:
     """The globals every torch checkpoint may reference (built at first use: importing this module skips torch)."""
     return {
         ("collections", "OrderedDict"): OrderedDict,
-        ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,  # noqa: SLF001 - torch's own tensor pickle
+        # torch's own tensor pickles
+        ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,  # noqa: SLF001
+        ("torch._utils", "_rebuild_tensor"): torch._utils._rebuild_tensor,  # noqa: SLF001
         **{("torch", f"{s}Storage"): getattr(torch, f"{s}Storage") for s in _STORAGES},
         **{
             (m, n): getattr(builtins, n)
@@ -199,10 +201,10 @@ def _module(table: Mapping[tuple[str, str], object], path: Path) -> types.Simple
 def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None = None) -> Any:  # noqa: ANN401 - whatever the file holds
     """Read a checkpoint on the CPU; only tensors, plain containers and the `extra` globals may be unpickled.
 
-    Without `extra` this is `torch.load(weights_only=True)`. With it, a pickle module that resolves exactly the base
-    table plus `extra` reads the file. Zip files are memory-mapped; the legacy (pre-1.6) format is detected and read
-    normally. A file that is neither (a plain pickle, e.g. MegEngine's `.mge`) is read by the same restricted
-    unpickler; it needs `extra` (`NUMPY_ARRAYS` for numpy arrays).
+    Without `extra` a zip file goes through `torch.load(weights_only=True)`. With it, and for the legacy (pre-1.6)
+    format, which PyTorch 2.16 refuses there, a pickle module that resolves exactly the base table plus `extra` reads
+    the file. Zip files are memory-mapped. A file that is neither (a plain pickle, e.g. MegEngine's `.mge`) is read by
+    the same restricted unpickler; it needs `extra` (`NUMPY_ARRAYS` for numpy arrays).
 
     Args:
         path: Checkpoint file.
@@ -227,11 +229,11 @@ def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None =
                 raise WeightsError(msg)
             with path.open("rb") as f:
                 return _module({**_base(), **extra}, path).load(f)
-        if not extra:  # torch's own `weights_only` unpickler is the stricter one; ours is only for the extra globals
+        if not extra and not legacy:  # torch's own `weights_only` unpickler is the stricter one
             with warnings.catch_warnings():  # torch announces its scan of sparse tensors: nothing to act on
                 warnings.filterwarnings("ignore", "Validating sparse tensor invariants", UserWarning)
-                return torch.load(path, map_location="cpu", mmap=not legacy, weights_only=True)
-        table = {**_base(), **extra}
+                return torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+        table = {**_base(), **(extra or {})}
         return torch.load(
             path, map_location="cpu", mmap=not legacy, weights_only=False, pickle_module=_module(table, path)
         )
@@ -265,6 +267,7 @@ _SAFETENSORS_DTYPES = {
 }
 _READ_CHUNK = 1 << 30  # fixed: below Windows' 2 GiB limit of one read() call
 _PREFETCH_CHUNK = 16 << 20  # fixed: bytes of one read-ahead read
+_COLD_READERS, _COLD_CHUNK = 4, 8 << 20  # `read_cold`: 37 MB/s where page faults read 6-16 MB/s (a slow SSD)
 _SAFETENSORS_MMAP_MIN_BYTES = 1 << 20  # fixed: small tensors keep the shared mapping
 
 
@@ -467,6 +470,35 @@ def read_ahead_files(paths: Sequence[Path]) -> threading.Thread:
             _read_ahead_threads[p] = thread
         thread.start()
     return thread
+
+
+def read_cold(paths: Sequence[Path]) -> None:
+    """Start reading the files that are not in the page cache (Linux only), with several requests at a time.
+
+    A load maps its file and reads it page by page as the tensors are copied, which gives the disk one small request
+    after another. Skipped if the files would not fit in half of the free memory.
+    """
+
+    def run(path: Path, first: int, size: int) -> None:
+        with contextlib.suppress(OSError), path.open("rb", buffering=0) as f:
+            buf = bytearray(_COLD_CHUNK)
+            for start in range(first * _COLD_CHUNK, size, _COLD_READERS * _COLD_CHUNK):
+                f.seek(start)
+                f.readinto(buf)
+
+    if sys.platform != "linux":
+        return
+    with contextlib.suppress(OSError, ValueError, StopIteration):
+        lines = Path("/proc/meminfo").read_text(encoding="ascii").splitlines()
+        free = int(next(x for x in lines if x.startswith("MemAvailable")).split()[1]) << 10
+        for path in paths:
+            with path.open("rb", buffering=0) as f:
+                size = path.stat().st_size
+                free -= 2 * size
+                if free < 0 or _checkpoint_is_cached(f):
+                    continue
+            for k in range(_COLD_READERS):
+                threading.Thread(target=run, args=(path, k, size), name="fastforks-read-cold", daemon=True).start()
 
 
 class SafetensorsReader:

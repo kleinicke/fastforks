@@ -116,7 +116,7 @@ def shift_mask(  # noqa: PLR0913 - window geometry
     return fn(h, w, window, shift, device, dtype=dtype)
 
 
-@functools.lru_cache(maxsize=16)
+@functools.lru_cache(maxsize=4)  # 34 MB each at 512 x 512 (window 8), 265 MB at 1440 x 1440
 def _shift_mask(  # noqa: PLR0913 - the map size, window, shift and where / how the mask is cached
     h: int, w: int, window: int, shift: int, device: torch.device, *, dtype: torch.dtype = torch.float32
 ) -> torch.Tensor:
@@ -328,7 +328,9 @@ def patch_embed(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
     the first operand's strides, so the whole residual stream ran transposed and every residual add was a strided
     kernel (HAT 512 x 512: 0.7 of 2.3 s).
     """
-    x = x.flatten(2).transpose(1, 2).contiguous()
+    x = x.flatten(2).transpose(1, 2)
+    if x.stride(-1) != 1 or m.norm is not None:  # else dense channels: a padded convolution's rows, read by the sum
+        x = x.contiguous()
     return x if m.norm is None else m.norm(x)  # ty: ignore[call-non-callable]
 
 

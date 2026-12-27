@@ -6,8 +6,8 @@ optimal transport of the patch features onto 64 clusters, plus a global token), 
 normalisation.
 
 `portable`: plain PyTorch, float32 or float16 weights / activations (SDPA attention); the Sinkhorn assignment and the
-cluster sums always run in float32. `kernels`: the backbone as `FastViT` (fastbb flash attention, `dpt_fused` block
-GEMMs, fp16 accumulation), the aggregator GEMMs in fp16; small batches replay one CUDA graph per batch size.
+cluster sums always run in float32. `kernels`: the backbone as `FastViT` (flash attention, `dpt_fused` block
+GEMMs), the aggregator GEMMs in fp16; small batches replay one CUDA graph per batch size.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ _GRAPHS = 4  # fixed: graph cache policy
 
 
 class Kernels(_MegaLoc):
-    """fastbb + dpt_fused ViT-B (fp16, flash attention, fused block GEMMs); fp16 aggregator GEMMs, fp32 Sinkhorn.
+    """flash_hacc + dpt_fused ViT-B (fp16, flash attention, fused block GEMMs); fp16 aggregator GEMMs, fp32 Sinkhorn.
 
     Batches of up to `_GRAPH_BATCH` images replay a CUDA graph per batch size (captured on its second call);
     `release_graphs()` frees them.
@@ -184,8 +184,7 @@ class Kernels(_MegaLoc):
 
         super().__init__(ctx)
         vit, agg = _networks(ctx)
-        # ViT-B: fp32 q k^T; exact GELU (the tanh form of full-rate cards moves the descriptor past the golden)
-        self.fast = FastViT(vit, "fh", None, fused=dpt_fused.load(ctx.device), gelu=dpt_fused.ACT_GELU)
+        self.fast = FastViT(vit, fused=dpt_fused.load(ctx.device))
         self.staged = self.fast.stage_blocks(ctx.device) if ctx.params.stream else None
         self.fast.vit, self.fast.pos_fp32 = vit.to(ctx.device), self.fast.pos_fp32.to(ctx.device)
         self.agg = agg.half().to(ctx.device)
@@ -196,20 +195,14 @@ class Kernels(_MegaLoc):
 
     def _run(self, x: torch.Tensor) -> torch.Tensor:
         fast = self.fast
-        from fastforks.shared.depth_anything_v2 import fp16_accumulate  # noqa: PLC0415
 
         with torch.autocast("cuda", enabled=False):
-            with fp16_accumulate():
-                t = fast.run_blocks(fast.tokens(x), self.staged)
-                t = fast.vit.norm(t)
+            t = fast.run_blocks(fast.tokens(x), self.staged)
+            t = fast.vit.norm(t)
             return _aggregate(self.agg, t[:, 1:], t[:, 0])  # fp32 accumulation: the last GEMM sums 16640 terms
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
 
 
 class _Graph(Portable):

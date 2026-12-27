@@ -8,18 +8,16 @@ to the input size (bilinear).
 
 from __future__ import annotations
 
-import contextlib
 import sys
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import load_strict
-from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import pure_half
 from fastforks._core.mlx_cast import keep_float32
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.kernels import cv_resample
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -31,7 +29,7 @@ from .net import PromptDepthAnything
 from .params import EPS, PATCH, Params, network_size
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
 
@@ -41,35 +39,20 @@ _CONFIGS = {  # upstream model_configs
 }
 
 
-def _assign_checkpoint(ctx: Context) -> bool:
-    """Leave official Linux CUDA weights mapped until the kernels converter reads them."""
-    return (
-        sys.platform == "linux"
-        and ctx.mode == "kernels"
-        and ctx.device.type == "cuda"
-        and ctx.dtype == "float16"
-        and ctx.variant.ref == "prompt-depth-anything-l@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-
-
 def _net(ctx: Context) -> PromptDepthAnything:
     cfg = _CONFIGS[ctx.params.arch]
-    assign = _assign_checkpoint(ctx)
-    with skipped_init() if assign else contextlib.nullcontext():
-        net = PromptDepthAnything(ctx.params.arch, int(cfg["features"]), list(cfg["out_channels"]))  # ty: ignore[invalid-argument-type]
     sd = ctx.state_dict(key="state_dict", strip="pipeline.")
     sd.pop("_mean", None)  # the runners normalise
     sd.pop("_std", None)
-    if assign:
-        load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True)
-    else:
-        net.load_state_dict(sd)
+    with ctx.checkpoint_build() as apply_state:
+        net = PromptDepthAnything(ctx.params.arch, int(cfg["features"]), list(cfg["out_channels"]))  # ty: ignore[invalid-argument-type]
+        apply_state(net, sd)
     return net.eval()
 
 
-def _resize(image: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+def _resize(
+    image: torch.Tensor, size: tuple[int, int], cv2_resize: Callable[..., torch.Tensor] = cv2_resize
+) -> torch.Tensor:
     """Upstream's `cv2.INTER_AREA` when shrinking, bicubic for the odd up-rounding.
 
     OpenCV's exact box-overlap weights: torch's `area` mode is an adaptive pool, which blurs near-unit scales such as
@@ -136,7 +119,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
+    """dpt_fused kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 head.
 
     The ViT is the Depth Anything V2 one; the head adds the fused prompt branches (`fused.py`). Weights are converted
     on the CPU, so the GPU holds only the fp16 network.
@@ -153,7 +136,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         net = _net(ctx)
         k = load_dpt_fused(ctx.device)
-        self.vit = FusedViT(net.pretrained, ctx.device, k, "hh")
+        self.vit = FusedViT(net.pretrained, ctx.device, k)
         self.head = PromptFusedHead(net.depth_head, ctx.device, k)
         self.layers = net.layers
         self._graphs = SmallShapeGraphs(
@@ -184,12 +167,8 @@ class Kernels(Runner):
         size = network_size(*image.shape[-2:], self.ctx.params.max_size)
         lo, span = _range(prompt_depth)
         with torch.autocast("cuda", enabled=False):
-            d = self._graphs(_resize(image, size), (prompt_depth - lo) / span)
+            d = self._graphs(_resize(image, size, cv_resample.resize), (prompt_depth - lo) / span)
         return {"depth": _restore(d * span[:, 0] + lo[:, 0], image.shape[-2:])}
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
 
 
 RUNNERS = {

@@ -15,12 +15,12 @@ less time per image; kernels 1.4-1.7x); the results match per-image calls within
 result fields are the keys of the Hugging Face transformers `post_process_object_detection` dicts (`scores`, `labels`,
 `boxes`, + `masks`). Detectors need torchvision's NMS / ROIAlign operators: `pip install 'fastforks-core[torchvision]'`.
 
-For aerial imagery, use overlapping tiles so the detector sees individual crowns at the survey scale.
-Box detectors return one result in full-image coordinates after class-wise duplicate removal.
+Small objects in a large image (drone and survey photos, street scenes): box detectors look at overlapping tiles and
+return one result in full-image coordinates.
 
 ```python
 trees = detection.load("deepforest-tree", mode="portable")
-crowns = trees.detect_tiled("survey.png", tile_size=400, overlap=0.05, iou_threshold=0.15)
+crowns = trees.detect_tiled("survey.png")  # DeepForest: 400 px tiles; others: tiles of the network size
 ```
 
 Multi-object tracking by detection (ByteTrack, on any detector; CPU):
@@ -35,8 +35,6 @@ tracks = tracker.update(detector(frame))  # a DetectionResult, or [N, 5] (x0, y0
 ```
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.detection._api import (
     DetectionModel,
     DetectionResult,
@@ -56,5 +54,3 @@ __all__ = [
     "model_card",
     "track_objects",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

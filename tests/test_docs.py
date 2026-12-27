@@ -1,4 +1,5 @@
 import ast
+import fnmatch
 import importlib
 import inspect
 import json
@@ -65,7 +66,7 @@ def test_overview_prefers_default_portable_to_portable32():
         {"mode": "portable", "tier": "portable32", "dataset": "kitti2015-train", "epe": 2.0},
     ]
     overview = gen_docs._overview_rows("flow", {}, {}, {"gmflow-scale1-things": rows})
-    assert next(r["error"] for r in overview if r["id"] == "gmflow-scale1-things") == 1.0
+    assert next(r["scores"] for r in overview if r["id"] == "gmflow-scale1-things") == [(1.0, "")]
 
 
 def test_mixed_scene_timings_keep_each_input_and_engine_scope(monkeypatch):
@@ -124,6 +125,7 @@ def test_public_functions_document_their_args():
 
 
 _DOC_FILES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
+_DOC_FILES += sorted((ROOT / "docs" / "api").glob("*.md"))
 _ID = r"([a-z0-9][\w.\-]*(?:@\d+)?)"
 _QUOTED = re.compile(rf"""\b(\w+)\.(?:load|model_card)\(["']{_ID}["']""")
 _CLI = re.compile(rf"fastforks (?:bench|info|download|export) {_ID}")
@@ -273,7 +275,8 @@ def test_eval_overlap_marked_in_measured_columns():
     assert "trained on" in rows["hitnet-eth3d", "ETH3D"]
     assert "trained on" in rows["selective-igev-middlebury-finetune", "Middlebury"]
     assert "trained on" in rows["igev-stereo-eth3d", "ETH3D"]  # the card lists ETH3D (submission model)
-    assert rows["bridgedepth-rvc-pretrain", "ETH3D"] == "possibly in the training data"
+    assert rows["monster-plusplus-mix-all", "ETH3D"] == "possibly in the training data"
+    assert rows["bridgedepth-rvc-pretrain", "ETH3D"] == ""  # its config names every set
     assert rows["aanet-sceneflow", "Middlebury"] == ""
 
 
@@ -313,19 +316,42 @@ def test_overview_numbers_come_from_the_data(monkeypatch):
     assert gen_docs._DASH in empty
 
 
-def test_overview_picks_follow_the_rules():
-    """Fastest = lowest ms of the table; the accuracy picks never name a row marked as trained on / unstated data."""
-    fixed, speed = gen_docs._fixed_sizes(), gen_docs._speed_rows()
-    for task in ("stereo", "depth"):
-        rows = gen_docs._overview_rows(task, fixed, speed, gen_docs._eval_rows(task))
-        timed = [r for r in rows if r["ms"] is not None]
-        picks = gen_docs._picks(rows)
-        assert f"`{min(timed, key=lambda r: r['ms'])['id']}`" in picks[0]
-        marked = {r["id"] for r in rows if r["mark"]}
-        accuracy = [p for p in picks if p.startswith(("- Most accurate", "- Best trade-off"))]
-        assert accuracy
-        assert not any(f"`{m}`" in p for p in accuracy for m in marked)
+@pytest.mark.parametrize("task", gen_docs._SCORES)
+def test_overview_picks_follow_the_rules(task):
+    """No pick is beaten in both time and accuracy, none was trained on the images, and the open licences come first."""
+    rows = gen_docs._overview_rows(task, gen_docs._fixed_sizes(), gen_docs._speed_rows(), gen_docs._eval_rows(task))
+    by_name = {f"`{r['name']}`": r for r in rows}
+    groups = "\n".join(gen_docs._picks(task, rows)).split("\n- ")
+    assert len(groups) == len(gen_docs._SCORES[task])
+    for i, (score, text) in enumerate(zip(gen_docs._SCORES[task], groups, strict=True)):
+        sign = -1 if score.higher else 1
+        clean = [r for r in rows if r["ms"] is not None and r["scores"][i] and not r["scores"][i][1]]
+        for line in text.split("\n"):
+            picks = [by_name[name] for name in re.findall(r"\[(`[^`]+`)\]", line)]
+            assert picks
+            assert [r["ms"] for r in picks] == sorted(r["ms"] for r in picks)
+            unsure = "training data not stated" in line
+            assert all(r["scores"][i][1] == ("?" if unsure else "") for r in picks), line
+            free = not unsure and "commercial" not in line
+            assert not free or all(r["commercial"] == "yes" for r in picks), line
+            for r in picks:
+                rivals = [o for o in clean if o["commercial"] == "yes" or not free]
+                assert not any(
+                    o["ms"] < r["ms"] and sign * o["scores"][i][0] <= sign * r["scores"][i][0] - score.gain
+                    for o in rivals
+                ), (score.title, r["id"])
+
+
+def test_overview_slug():
     assert gen_docs._slug("Segment Anything 2.1 (SAM 2.1), image") == "segment-anything-21-sam-21-image"
+
+
+def test_overview_notes_name_real_models():
+    """Every model id or pattern that a note names exists."""
+    ids = {i for t in registry.TASKS for c, v in registry.cards(t).values() for i in (v.id, gen_docs._name(v))}
+    names = re.findall(r"`([a-z][^`=(]+)`", " ".join(gen_docs._PICK_NOTES.values()))
+    assert len(names) > 40
+    assert [n for n in names if not fnmatch.filter(ids, n)] == []
 
 
 def test_fixed_size_table_parser():
@@ -351,7 +377,8 @@ def test_summary_table_matches_the_speed_tables():
     speed = gen_docs._speed_rows()
     row = next(r for r in speed["crestereo-eth3d"] if r["mode"] == "kernels" and r["input"] == "994x1482")
     page = (ROOT / "docs" / "models" / "stereo.md").read_text(encoding="utf-8")
-    assert f"| [`crestereo-eth3d`](#crestereo) | yes | 1.39 \u2020 | {gen_docs._ms_str(row['ms'])}, " in page
+    ms = gen_docs._ms_str(row["ms"])
+    assert f"| [`crestereo-eth3d`](#crestereo) | yes | 1.39 \u2020 | 4.86 \u2020 | {ms}, " in page
 
 
 def test_summary_times_are_rounded_on_every_page():
@@ -430,14 +457,14 @@ def test_plain_licence_words_match_the_cards():
 
 def test_mps_section_names_every_metal_kernel_family():
     """R2-4: the Apple silicon section lists every family whose card has `mps_kernels`."""
-    text = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "apple.md").read_text(encoding="utf-8")
     section = text.split("## Apple silicon (MPS)", 1)[1].split("\n## ", 1)[0]
     families = {
         card.name for task in registry.TASKS for card, _ in registry.cards(task).values() if card.mps_kernel_libs
     }
     assert len(families) >= 19
     missing = sorted(f for f in families if f not in section)
-    assert not missing, f"docs/usage.md Apple silicon section does not name {missing}"
+    assert not missing, f"docs/apple.md MPS section does not name {missing}"
 
 
 def test_measured_date_span():

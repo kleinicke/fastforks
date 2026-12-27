@@ -1,2 +1,0 @@
-{"side": "before", "ref": "codeformer", "input": "512x512", "ms": 19.492, "rounds": [19.439, 19.492, 19.503], "first_call_s": 0.097, "load_s": 0.95, "resident_mib": 186, "peak_over_resident_mib": 47.0}
-{"side": "after", "ref": "codeformer", "input": "512x512", "ms": 17.969, "rounds": [17.932, 17.969, 17.975], "first_call_s": 0.105, "load_s": 0.76, "resident_mib": 195, "peak_over_resident_mib": 47.0}

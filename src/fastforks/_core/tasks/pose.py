@@ -30,6 +30,11 @@ SPEC = TaskSpec(
         "local_rotations",
         "hand_boxes",
         "hands_used",
+        # MediaPipe hands
+        "right_hand",
+        # MediaPipe faces
+        "keypoint_depths",
+        "blendshapes",
         # NLF
         "keypoint_uncertainties",
     ),

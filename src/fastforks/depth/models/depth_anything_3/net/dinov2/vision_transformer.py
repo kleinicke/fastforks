@@ -25,8 +25,13 @@ from .layers import (
     RotaryPositionEmbedding2D,
     SwiGLUFFNFused,
 )
-# fastforks: multi-view reference-view selection (reference_view_selector, THRESH_FOR_REF_SELECTION) removed; it only
-# runs for >= 3 views and fastforks runs single images (S = 1)
+from ..reference_view_selector import (  # fastforks: relative import
+    reorder_by_reference,
+    restore_original_order,
+    select_reference_view,
+)
+
+THRESH_FOR_REF_SELECTION = 3  # fastforks: from upstream's utils/constants.py
 
 # logger = logging.getLogger("fastforks.dinov2")
 
@@ -302,7 +307,13 @@ class DinoVisionTransformer(nn.Module):
                 g_pos = pos_nodiff
                 l_pos = pos
 
-            # fastforks: reference-view selection for >= 3 views removed (see the imports)
+            if self.alt_start != -1 and (i == self.alt_start - 1) and x.shape[1] >= THRESH_FOR_REF_SELECTION and kwargs.get("cam_token", None) is None:
+                # Select reference view using configured strategy
+                strategy = kwargs.get("ref_view_strategy", "saddle_balanced")
+                b_idx = select_reference_view(x[:, :, :1].float(), strategy=strategy)  # fastforks: only the class tokens, float32
+                # Reorder views to place reference view first
+                x = reorder_by_reference(x, b_idx)
+                local_x = reorder_by_reference(local_x, b_idx)  # noqa: F821 - upstream: set by an earlier block
 
             if self.alt_start != -1 and i == self.alt_start:
                 if kwargs.get("cam_token", None) is not None:
@@ -323,6 +334,9 @@ class DinoVisionTransformer(nn.Module):
 
             if i in blocks_to_take:
                 out_x = torch.cat([local_x, x], dim=-1) if self.cat_token else x
+                # Restore original view order if reordering was applied
+                if x.shape[1] >= THRESH_FOR_REF_SELECTION and self.alt_start != -1 and 'b_idx' in locals():
+                    out_x = restore_original_order(out_x, b_idx)
                 output.append((out_x[:, :, 0], out_x))
             if i in export_feat_layers:
                 aux_output.append(x)

@@ -77,6 +77,33 @@ def test_fused_upsample_argmax(dtype: torch.dtype, layout: str) -> None:
         torch.testing.assert_close(up, ref, rtol=0, atol=1e-5, equal_nan=True)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("classes", [2, 19, 150, 151])
+@pytest.mark.parametrize("contrast", [1.0, 12.0])  # most cells: all classes, few classes
+def test_pruned_argmax(classes: int, contrast: float) -> None:
+    """The labels from the classes that can win in a cell are exactly the argmax of the fused logits."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    g = torch.Generator("cuda").manual_seed(0)
+    s = F.interpolate(torch.randn(2, classes, 4, 5, device="cuda", generator=g), (19, 21), mode="bicubic") * contrast
+    s += torch.randn(s.shape, device="cuda", generator=g) * 0.2
+    s[:, 1, :9] = s[:, 0, :9]  # ties: the first class wins
+    s[0, classes - 1, 3, 4] = float("nan")
+    s[1, 0, 16, 9], s[1, 1, 12, 20] = float("inf"), -float("inf")
+    s = F.pad(s, (0, 0, 0, 0, 0, classes % 2)).half().contiguous(memory_format=torch.channels_last)[:, :classes]
+    for sizes, part in (
+        ([(76, 84)], None),
+        ([(76, 84), (60, 90)], None),
+        ([(76, 84), (110, 97)], (70, 77)),
+        ([(76, 84), (70, 77)], (70, 77)),
+    ):
+        up = seginfer.upsample(s, sizes, part=part, fused=True)
+        assert torch.equal(seginfer.upsample_argmax(s, sizes, part=part, fused=True), up.argmax(1)), (sizes, part)
+        ref = seginfer.upsample(s.float(), sizes, part=part)
+        assert torch.equal(up.isfinite(), ref.isfinite())  # 0 * inf: NaN from two resizes, inf from the fused one
+        torch.testing.assert_close(up.nan_to_num(0, 0, 0), ref.nan_to_num(0, 0, 0), rtol=0, atol=2e-5 * contrast)
+
+
 # one ref per family with a `labels` override; the smallest variants
 REFS = ["deeplabv3-r101-d8-ade20k@1", "segformer-b0-ade20k@1", "dinov2-s-linear-ade20k@1", "sapiens-seg-0.3b-goliath@1"]
 
@@ -107,8 +134,7 @@ def test_mmseg_kernels_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
     """mmseg kernels replay a graph for a repeated small input (<= 512 x 512): == eager; larger inputs stay eager."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)  # plans on the first call, the graph on the second
-    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)
+    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)  # the graph on the second call
     try:
         m = segmentation.load(REFS[0], mode="kernels", device="cuda")
     except WeightsError as e:
@@ -134,3 +160,28 @@ def test_mmseg_kernels_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not g.cache.graphs  # a GPU-bound input frees the small shapes' graphs (and runs eagerly)
     m.release_graphs()
     assert not g.cache.graphs
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("c", "zhw", "scale", "yhw"),
+    [(48, (16, 32), 2, (32, 64)), (96, (13, 17), 2, (25, 33)), (48, (7, 9), 8, (50, 70)), (18, (13, 17), 2, (25, 33))],
+)
+@pytest.mark.parametrize("relu", [False, True])
+def test_hrnet_up_add(c: int, zhw: tuple[int, int], scale: int, yhw: tuple[int, int], *, relu: bool) -> None:
+    """`seg_up.up_add` (8 or 2 channels per thread) = fp16 PyTorch `relu?(y + resize(resize(z, z * scale), y size))`."""
+    from fastforks.segmentation.models.mmseg import model as mmm  # noqa: PLC0415 - needs the GPU library
+    from fastforks.segmentation.models.mmseg import net  # noqa: PLC0415
+
+    dev = torch.device("cuda")
+    kernels.reset_fallbacks()
+    g = torch.Generator(device=dev).manual_seed(0)
+    y = torch.randn(1, c, *yhw, device=dev, generator=g).half().contiguous(memory_format=torch.channels_last)
+    z = torch.randn(1, c, *zhw, device=dev, generator=g).half().contiguous(memory_format=torch.channels_last)
+    mid = [t * scale for t in zhw]
+    ref = y + net.resize(net.resize(z, mid), yhw)
+    ref = ref.relu() if relu else ref
+    out = mmm._up_add(y, z, mid, relu=relu, inplace=False)
+    assert not kernels.fallbacks()
+    err = (out.float() - ref.float()).abs()
+    assert bool((err <= 2e-3 * (1 + ref.float().abs())).all()), err.max().item()

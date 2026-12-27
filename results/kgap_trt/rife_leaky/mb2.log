@@ -1,7 +1,0 @@
-NVIDIA GeForce RTX 5060 Ti
-lite b4 res C24    C24 K24 288x480 s1: old    53.3 us (err 0.0068)  new    55.8 us (err 0.0096)  x0
-lite b0 res        C192 K192 9x15 s1: old     7.8 us (err 0.0116)  new     8.9 us (err 0.0135)  x0
-720p b4 res        C32 K32 192x320 s1: old    30.8 us (err 0.00836)  new    26.8 us (err 0.00723)  x0
-720p b3 res        C64 K64 96x160 s1: old    28.9 us (err 0.0101)  new    20.8 us (err 0.0102)  x0
-b1-4 conv0a 28->   C32 K64 576x960 s2: old   137.0 us (err 0.00792)  new   124.3 us (err 0.00792)  x0
-per frame (counted shapes, one encode pair): old 0.000 ms new 0.000 ms

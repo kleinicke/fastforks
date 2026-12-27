@@ -11,10 +11,9 @@ Code/weights from https://github.com/Meituan-AutoML/Twins, original copyright/li
 # Written by Xinjie Li, Xiangxiang Chu
 # --------------------------------------------------------
 import math
-from copy import deepcopy
 from fastforks._core.export_attention import export_attention  # fastforks
 from fastforks._core.tracing import fixed_onnx_shape  # fastforks
-from typing import Optional, Tuple
+from typing import Tuple
 
 import torch
 import torch.nn as nn
@@ -26,8 +25,8 @@ from ...compat import Mlp, DropPath, to_2tuple, trunc_normal_
 # modified: unused timm model-registry import removed
 from ...compat import Attention
 # modified: unused model-factory helpers removed for current timm compatibility
-from .attention import MultiHeadAttention, LinearPositionEmbeddingSine
-from ...utils import coords_grid, bilinear_sampler, upflow8
+from .attention import LinearPositionEmbeddingSine
+from ...utils import coords_grid
 
 
 def _cfg(url='', **kwargs):
@@ -229,6 +228,11 @@ class GroupAttnRPE(nn.Module):
         x = self.proj_drop(x)
         return x
 
+def _half_attention(q, k, v, scale):
+    """fastforks: the fused attention in float16, its result in the inputs' dtype."""
+    return F.scaled_dot_product_attention(q.half(), k.half(), v.half(), scale=scale).to(q.dtype)
+
+
 class LocallyGroupedAttnRPEContext(nn.Module):
     """ LSA: self attention within a group
     """
@@ -294,10 +298,14 @@ class LocallyGroupedAttnRPEContext(nn.Module):
             B, _h * _w, self.ws * self.ws, 1, self.num_heads, C // self.num_heads).permute(3, 0, 1, 4, 2, 5)[0]
         k = self.k(x_qk).reshape(
             B, _h * _w, self.ws * self.ws, 1, self.num_heads, C // self.num_heads).permute(3, 0, 1, 4, 2, 5)[0]
-        attn = (q @ k.transpose(-2, -1)) * self.scale
-        attn = attn.softmax(dim=-1)
-        attn = self.attn_drop(attn)
-        attn = (attn @ v).transpose(2, 3).reshape(B, _h, _w, self.ws, self.ws, C)
+        if getattr(self, "_sdpa", False):  # fastforks: kernels mode, in float16
+            attn = _half_attention(q, k, v, self.scale)
+        else:
+            attn = (q @ k.transpose(-2, -1)) * self.scale
+            attn = attn.softmax(dim=-1)
+            attn = self.attn_drop(attn)
+            attn = attn @ v
+        attn = attn.transpose(2, 3).reshape(B, _h, _w, self.ws, self.ws, C)
         x = attn.transpose(2, 3).reshape(B, _h * self.ws, _w * self.ws, C)
         if pad_r > 0 or pad_b > 0:
             x = x[:, :H, :W, :].contiguous()
@@ -518,7 +526,9 @@ class GlobalSubSampleAttnRPE(nn.Module):
         # fastforks: TensorRT can lower SDPA to an 8 GiB score tensor at 1080p.
         if fixed_onnx_shape(*q.shape, *k.shape):
             attended = export_attention(q, k, v, scale=self.scale)
-        elif getattr(self, "_sdpa", False) or (
+        elif getattr(self, "_sdpa", False):  # fastforks: kernels mode, in float16
+            attended = _half_attention(q, k, v, self.scale)
+        elif (
             q.is_cuda and torch.compiler.is_compiling() and not self.training
         ):  # fastforks: fused attention, no score matrices (torch.compile at 1080 x 1920: an 8 GiB score matrix)
             attended = F.scaled_dot_product_attention(q, k, v, scale=self.scale)
@@ -706,53 +716,6 @@ class GlobalSubSampleAttn(nn.Module):
 
         return x
 
-class CrossGlobalSubSampleAttn(nn.Module):
-    """ GSA: using a  key to summarize the information for a group to be efficient.
-    """
-    def __init__(self, dim, num_heads=8, attn_drop=0., proj_drop=0., sr_ratio=1):
-        super().__init__()
-        assert dim % num_heads == 0, f"dim {dim} should be divided by num_heads {num_heads}."
-
-        self.dim = dim
-        self.num_heads = num_heads
-        head_dim = dim // num_heads
-        self.scale = head_dim ** -0.5
-
-        self.q = nn.Linear(dim, dim, bias=True)
-        self.kv = nn.Linear(dim, dim * 2, bias=True)
-        self.attn_drop = nn.Dropout(attn_drop)
-        self.proj = nn.Linear(dim, dim)
-        self.proj_drop = nn.Dropout(proj_drop)
-
-        self.sr_ratio = sr_ratio
-        if sr_ratio > 1:
-            self.sr = nn.Conv2d(dim, dim, kernel_size=sr_ratio, stride=sr_ratio)
-            self.norm = nn.LayerNorm(dim)
-        else:
-            self.sr = None
-            self.norm = None
-
-    def forward(self, x, tgt, size: Size_):
-        B, N, C = x.shape
-        q = self.q(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0, 2, 1, 3)
-
-        if self.sr is not None:
-            tgt = tgt.permute(0, 2, 1).reshape(B, C, *size)
-            tgt = self.sr(tgt).reshape(B, C, -1).permute(0, 2, 1)
-            tgt = self.norm(tgt)
-        kv = self.kv(tgt).reshape(B, -1, 2, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)
-        k, v = kv[0], kv[1]
-
-        attn = (q @ k.transpose(-2, -1)) * self.scale
-        attn = attn.softmax(dim=-1)
-        attn = self.attn_drop(attn)
-
-        x = (attn @ v).transpose(1, 2).reshape(B, N, C)
-        x = self.proj(x)
-        x = self.proj_drop(x)
-
-        return x
-
 class CrossBlock(nn.Module):
 
     def __init__(self, dim, num_heads, mlp_ratio=4., drop=0., attn_drop=0., drop_path=0.,
@@ -833,10 +796,6 @@ class PosConv(nn.Module):
         x = x.flatten(2).transpose(1, 2)
         return x
 
-    def no_weight_decay(self):
-        return ['proj.%d.weight' % i for i in range(4)]
-
-
 class PatchEmbed(nn.Module):
     """ Image to Patch Embedding
     """
@@ -912,10 +871,6 @@ class Twins(nn.Module):
         # init weights
         if init_weight:
             self.apply(self._init_weights)
-
-    @torch.jit.ignore
-    def no_weight_decay(self):
-        return set(['pos_block.' + n for n, p in self.pos_block.named_parameters()])
 
     def get_classifier(self):
         return self.head

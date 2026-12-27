@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -11,7 +13,10 @@ from fastforks._core import registry
 from fastforks._core.errors import WeightsError
 from fastforks.calibration.models.anycalib.model import Params, _AnyCalib, fit, preprocess, target_size
 from fastforks.calibration.models.anycalib.net.utils import solve_small_export
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, pinhole_fit
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 P = Params(resolution=102400, edge=14, ar_min=0.5, ar_max=2.0, gn_iters=10, cuda_graphs=False)
 
@@ -42,17 +47,45 @@ def test_target_size_and_crop() -> None:
     assert shift.tolist() == [0.0, 0.0]
 
 
-def test_fit_recovers_pinhole_batched() -> None:
+def _rays(k: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """Unit rays `[B, h * w, 3]` of the pinholes `k` `[B, 4]`."""
+    xs, ys = torch.meshgrid(torch.arange(w) + 0.5, torch.arange(h) + 0.5, indexing="xy")
+    uv = torch.stack([xs, ys], -1).view(-1, 2)
+    xyz = torch.cat([(uv - k[:, None, 2:]) / k[:, None, :2], torch.ones(len(k), h * w, 1)], -1)
+    return F.normalize(xyz, dim=-1)
+
+
+@pytest.mark.parametrize("fitter", [fit, pytest.param(pinhole_fit.fit, marks=pytest.mark.gpu)])
+def test_fit_recovers_pinhole_batched(fitter: Callable[..., torch.Tensor]) -> None:
     """Rays of known pinholes give their intrinsics back; a degenerate ray field gives NaN, not its neighbour's."""
     h, w = 20, 30
     k = torch.tensor([[40.0, 42.0, 15.5, 9.0], [25.0, 25.0, 14.0, 11.0], [1.0, 1.0, 0.0, 0.0]])
-    xs, ys = torch.meshgrid(torch.arange(w) + 0.5, torch.arange(h) + 0.5, indexing="xy")
-    uv = torch.stack([xs, ys], -1).view(-1, 2)
-    rays = F.normalize(torch.cat([(uv - k[:, None, 2:]) / k[:, None, :2], torch.ones(3, h * w, 1)], -1), dim=-1)
+    rays = _rays(k, h, w)
     rays[2] = torch.tensor([0.0, 0.0, 1.0])  # every pixel the same ray: singular linear fit
-    got = fit(rays, h, w, 10)
+    got = fitter(rays if fitter is fit else rays.cuda(), h, w, 10).cpu()
     torch.testing.assert_close(got[:2], k[:2], atol=1e-3, rtol=1e-4)
     assert got[2].isnan().all()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("h", "w"), [(2, 5), (31, 33), (32, 32), (364, 280)])
+@pytest.mark.parametrize("iters", [0, 1, 10])
+@pytest.mark.parametrize("noise", [0.002, 0.1])  # rays closer to the camera's than 0.8 degrees, and farther
+def test_kernel_fit_matches_float64(h: int, w: int, iters: int, noise: float) -> None:
+    torch.manual_seed(h + iters)
+    k = torch.tensor([[0.7, 0.8, 0.5, 0.45], [2.0, 1.5, 0.3, 0.6]]) * torch.tensor([w, w, w, h])
+    rays = _rays(k, h, w)
+    rays = F.normalize(rays + noise * torch.randn_like(rays), dim=-1).cuda()
+    want = fit(rays.double(), h, w, iters)
+    got = pinhole_fit.fit(rays, h, w, iters)
+    torch.testing.assert_close(got.double(), want, rtol=2e-5, atol=2e-5 * w)
+
+
+@pytest.mark.gpu
+def test_kernel_fit_checks_its_input() -> None:
+    for rays in (torch.zeros(1, 6, 3), torch.zeros(1, 5, 3, dtype=torch.float64), torch.zeros(0, 5, 3)):
+        with pytest.raises(ValueError, match="float32 rays"):
+            pinhole_fit.fit(rays.cuda(), 1, 5, 1)
 
 
 def test_export_solver_matches_and_detects_singular() -> None:
@@ -82,11 +115,7 @@ def test_export_fit_preserves_degenerate_rays() -> None:
         def forward(self, rays: torch.Tensor) -> torch.Tensor:
             return fit(rays, 20, 30, 2)
 
-    h, w = 20, 30
-    k = torch.tensor([[40.0, 42.0, 15.5, 9.0], [25.0, 25.0, 14.0, 11.0], [1.0, 1.0, 0.0, 0.0]])
-    xs, ys = torch.meshgrid(torch.arange(w) + 0.5, torch.arange(h) + 0.5, indexing="xy")
-    uv = torch.stack([xs, ys], -1).view(-1, 2)
-    rays = F.normalize(torch.cat([(uv - k[:, None, 2:]) / k[:, None, :2], torch.ones(3, h * w, 1)], -1), dim=-1)
+    rays = _rays(torch.tensor([[40.0, 42.0, 15.5, 9.0], [25.0, 25.0, 14.0, 11.0], [1.0, 1.0, 0.0, 0.0]]), 20, 30)
     rays[2] = torch.tensor([0.0, 0.0, 1.0])
     eager = Fitter()(rays)
     exported = torch.export.export(Fitter(), (rays,), strict=False).module()(rays)
@@ -101,8 +130,7 @@ def test_kernels_graph_replays_network_and_fit(monkeypatch: pytest.MonkeyPatch) 
     """The kernels graph holds the network and the camera fit: replay equals eager bit for bit, with fresh outputs."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)  # plans on the first call, the graph on the second
-    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)
+    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)  # the graph on the second call
     try:
         model = calibration.load("anycalib-pinhole", mode="kernels", device="cuda")
     except WeightsError as e:

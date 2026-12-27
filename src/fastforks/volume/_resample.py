@@ -104,7 +104,9 @@ def _along(x: torch.Tensor, dim: int, size: int, order: int) -> torch.Tensor:
     if n == size:
         return x
     m = _matrix(n, size, order).to(x.device, torch.float32)
-    return torch.movedim(torch.movedim(x, dim, -1) @ m.T, -1, dim)
+    if dim == x.dim() - 1:
+        return x @ m.T
+    return (m @ x.flatten(dim + 1)).unflatten(-1, x.shape[dim + 1 :])  # from the left: no transposed copy of the volume
 
 
 def _zoom(x: torch.Tensor, dims: Sequence[int], shape: Sequence[int], order: int) -> torch.Tensor:

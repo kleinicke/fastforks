@@ -1,47 +1,44 @@
-"""Fast-FoundationStereo kernels (`ffs_cutlass.cu`): fused CUTLASS convolutions and the network's own kernels.
+"""Fast-FoundationStereo kernels (`ffs_cutlass.cu`): fused convolutions and the network's own kernels.
 
-- `conv2d` / `conv3d`: implicit GEMM with fp16 accumulation; bias, activation (`ACT_*`) and an optional residual in
-  the epilogue; the output may be a channel slice of a wider channels-last buffer (no concatenation copies).
-  `conv3d_subpixel` runs one parity class of a stride-2 transposed 3-D conv (written straight into its output voxels).
-- feature kernels: input packing to 8 channels, a direct small-K conv for 8-channel inputs, depthwise conv, row
-  LayerNorm / L2 normalization.
+- `conv2d` / `conv3d`: our fused convolution (`fused_conv.h`); bias, activation (`ACT_*`) and an optional residual
+  in the epilogue; the output may be a channel slice of a wider channels-last buffer (no concatenation copies).
+- feature kernels: input packing to 8 channels, a direct small-K conv for 8-channel inputs, row LayerNorm / L2
+  normalization.
 - cost volume (group-wise correlation + concatenation in one pass), classifier soft-argmax, trilinear upsample-add,
   geometry lookup (2 levels, level 1 pooled on the fly) into the motion encoder's input, GRU gates, context upsample.
 
-The problem size is a runtime argument: nothing is compiled or tuned per input size. Tile configs follow fixed rules
-in the source (no timing); the SM count is read once per process.
+The problem size is a runtime argument: nothing is compiled or tuned per input size.
 """
 
 from __future__ import annotations
 
 import ctypes
 import functools
+import math
 from pathlib import Path
 
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
+from fastforks.kernels._gemm import need_act, products, tile
 
-ACT_NONE, ACT_RELU, ACT_GELU, ACT_SIGMOID, ACT_TANH, ACT_LEAKY = 0, 1, 5, 7, 8, 9  # LeakyReLU(0.01); GELU (erf)
+ACT_NONE, ACT_RELU, ACT_GELU, ACT_LEAKY, ACT_SIGMOID, ACT_TANH = 0, 1, 5, 8, 9, 10  # LeakyReLU(0.01); GELU (erf)
 _V = 8  # channels per 16-byte fp16 vector
 _LN_MAX = 512  # widest ln_rows row
 _TAPS = 9  # 3x3 context-upsampling taps
-_MAX_BYTES = 1 << 31  # CUTLASS 2-D implicit GEMM: every tensor < 2 GiB (32-bit offsets)
-_MAX_ELEMS3 = 1 << 31  # 3-D convs: int64 offsets in the kernel, every tensor < 2^31 elements (4 GiB fp16)
+_RANK3 = 5  # of a 3-D convolution's tensors
 CL, CL3 = torch.channels_last, torch.channels_last_3d
 _I, _P, _L, _F = ctypes.c_int, ctypes.c_void_p, ctypes.c_longlong, ctypes.c_float
 _ARGS = {
-    "ffs_conv2d": [_I, _P, _P, *[_I] * 11, _P, _P, _P, _I, _I, _P],
-    "ffs_conv3d": [_I, _P, _P, *[_I] * 15, _P, _P, _P, _P, *[_I] * 9, _P],
+    "ffs_conv": [_I, *[_P] * 7, _I, _I, _P],
     "ffs_input_nhwc8": [_P, _I, _P, _I, _I, _I, _I, _P],
     "ffs_stem_c8": [_P, _P, _P, _P, *[_I] * 11, _P],
-    "ffs_dwconv": [_P, _P, _P, _P, *[_I] * 11, _P],
     "ffs_ln_rows": [_P, _P, _P, _P, _L, _I, _F, _I, _P],
     "ffs_build_volume": [_P, _P, _P, _P, _P, *[_I] * 8, _P],
     "ffs_up3_add": [_P, _P, _P, *[_I] * 8, _P],
     "ffs_cls_regress": [_P, _P, _I, _I, _L, _F, _P],
     "ffs_ctx_up": [_P, _L, _L, _L, _L, _P, _P, _I, _I, _I, _I, _I, _F, _P],
-    "ffs_geo_lookup": [*[_P] * 8, *[_I] * 13, _P],
+    "ffs_geo_lookup": [*[_P] * 6, *[_I] * 11, _P],
     "ffs_gru_rh": [*[_P] * 6, _L, _I, _I, _I, _P],
     "ffs_gru_out": [*[_P] * 7, _L, _I, _I, _I, _P],
 }
@@ -61,14 +58,6 @@ def _need(ok: bool, name: str, what: str) -> None:  # noqa: FBT001 - a condition
     if not ok:
         msg = f"ffs_cutlass.{name}: {what}"
         raise RuntimeError(msg)
-
-
-def _big(*ts: torch.Tensor | None) -> bool:
-    return any(t is not None and t.numel() * 2 >= _MAX_BYTES for t in ts)
-
-
-def _big3(*ts: torch.Tensor | None) -> bool:
-    return any(t is not None and t.numel() >= _MAX_ELEMS3 for t in ts)
 
 
 def _ld(y: torch.Tensor, rank: int) -> int:
@@ -113,13 +102,11 @@ class FfsCutlass:
         act: int = ACT_NONE,
         res: torch.Tensor | None = None,
         out: torch.Tensor | None = None,
-        cfg: int = -1,
     ) -> torch.Tensor:
         """`act(conv(x, w) + b (+ res))` into a new channels-last tensor or into `out`.
 
         `x` `[N, C, H, W]` channels-last fp16, `w` `[K, C, R, S]` channels-last fp16, `b` `[K]` fp16, `res` like the
-        output (channels-last), `out` a `[N, K, P, Q]` channel slice of a channels-last buffer; 8 | C, K. `cfg` < 0:
-        tile config by the fixed rule. A batch with a tensor >= 2 GiB runs one image per call.
+        output (channels-last), `out` a `[N, K, P, Q]` channel slice of a channels-last buffer; 8 | C, K.
 
         Raises:
             RuntimeError: Bad layout, unsupported geometry, or a CUDA error.
@@ -144,18 +131,32 @@ class FfsCutlass:
             out = torch.empty((n, k, p, q), device=x.device, dtype=x.dtype, memory_format=CL)
         _need(out.shape == (n, k, p, q), "conv2d", f"out {tuple(out.shape)} != {(n, k, p, q)}")
         ld = _ld(out, 4)
-        if _big(x, res) or out.storage_offset() + n * p * q * ld >= _MAX_BYTES // 2:
-            _need(n > 1, "conv2d", f"{tuple(x.shape)} exceeds the 2 GiB per-tensor limit; use a smaller input")
-            for i in range(n):
-                ri = None if res is None else res[i : i + 1]
-                self.conv2d(x[i : i + 1], w, b, pad=pad, stride=stride, act=act, res=ri, out=out[i : i + 1], cfg=cfg)
-            return out
-        rc = self.lib.ffs_conv2d(
-            cfg, x.data_ptr(), w.data_ptr(), n, h, wd, c, k, r, s, ph, pw, sh, sw,
-            _ptr(b), _ptr(res), out.data_ptr(), ld, act, current_stream(),
-        )  # fmt: skip
-        _check("conv2d", rc, f"{tuple(x.shape)} * {tuple(w.shape)} (cfg {cfg})")
+        self._conv(x, w, b, (0, *pad), (1, *stride), (1, p, q), out, ld, act, res)
         return out
+
+    def _conv(  # noqa: PLR0913, PLR0917 - the kernel's arguments
+        self,
+        x: torch.Tensor,
+        w: torch.Tensor,
+        b: torch.Tensor | None,
+        pad: tuple[int, int, int],
+        stride: tuple[int, int, int],
+        zpq: tuple[int, int, int],
+        y: torch.Tensor,
+        ldy: int,
+        act: int,
+        res: torch.Tensor | None = None,
+        gate: torch.Tensor | None = None,
+    ) -> None:
+        need_act("ffs_cutlass conv", act, ACT_TANH)
+        (n, c, *dhw), (k, _, *trs) = x.shape, w.shape
+        one = [1] * (_RANK3 - x.dim())
+        g = (_I * 15)(n, *one, *dhw, c, k, *one, *trs, *pad, *stride)
+        cfg = tile(n * math.prod(zpq), k, c, x.get_device(), taps=math.prod(trs))
+        ptrs = (_ptr(b), _ptr(res), _ptr(gate), y.data_ptr())
+        sums, weight, _ = products(x, w, b, n * math.prod(zpq), stride[-len(dhw) :], pad[-len(dhw) :])
+        rc = self.lib.ffs_conv(cfg, sums.data_ptr(), _ptr(weight), g, *ptrs, ldy, act, current_stream())
+        _check("conv", rc, f"{tuple(x.shape)} * {tuple(w.shape)}")
 
     def stem_c8(  # noqa: PLR0913, PLR0917 - the kernel's arguments
         self, x: torch.Tensor, wt: torch.Tensor, b: torch.Tensor | None, k: int, rs: tuple[int, int],
@@ -168,6 +169,7 @@ class FfsCutlass:
         Raises:
             RuntimeError: Bad layout or a CUDA error.
         """
+        need_act("stem_c8", act, ACT_TANH)
         n, c, h, wd = x.shape
         r, s = rs
         _need(c == _V and x.is_contiguous(memory_format=CL) and x.dtype == torch.float16, "stem_c8", "8-channel input")
@@ -190,14 +192,11 @@ class FfsCutlass:
         act: int = ACT_NONE,
         res: torch.Tensor | None = None,
         gate: torch.Tensor | None = None,
-        cfg: int = -1,
     ) -> torch.Tensor:
         """`act(conv3d(x, w) + b (+ res)) (* gate)`; channels-last-3d fp16 in and out, 8 | C, K.
 
         `res` is channels-last-3d; `gate` `[N, K, P, Q]` channels-last fp16 multiplies every depth slice of the output
         after the activation (TAO's `FeatureAtt`).
-
-        A batch with a tensor of >= 2^31 elements (4 GiB) runs one volume per call.
 
         Raises:
             RuntimeError: Bad layout, unsupported geometry, or a CUDA error.
@@ -223,55 +222,8 @@ class FfsCutlass:
             f"needs channels-last-3d fp16 with 8 | C, K; got {tuple(x.shape)} * {tuple(w.shape)}",
         )
         y = torch.empty((n, k, z, p, q), device=x.device, dtype=x.dtype, memory_format=CL3)
-        if _big3(x, y, res):
-            _need(n > 1, "conv3d", f"{tuple(x.shape)} exceeds the 2^31-element per-tensor limit; use a smaller input")
-            for i in range(n):
-                ri = None if res is None else res[i : i + 1]
-                gi = None if gate is None else gate[i : i + 1]
-                y[i : i + 1] = self.conv3d(
-                    x[i : i + 1], w, b, pad=pad, stride=stride, act=act, res=ri, gate=gi, cfg=cfg
-                )
-            return y
-        rc = self.lib.ffs_conv3d(
-            cfg, x.data_ptr(), w.data_ptr(), n, d, h, wd, c, k, t, r, s, *pad, *stride,
-            _ptr(b), _ptr(res), _ptr(gate), y.data_ptr(), k, act, 0, 0, 0, 0, 1, 1, 1, current_stream(),
-        )  # fmt: skip
-        _check("conv3d", rc, f"{tuple(x.shape)} * {tuple(w.shape)} (cfg {cfg})")
+        self._conv(x, w, b, pad, stride, (z, p, q), y, k, act, res, gate)
         return y
-
-    def conv3d_subpixel(  # noqa: PLR0913, PLR0917 - the kernel's arguments
-        self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, act: int, out: torch.Tensor,
-        offset: tuple[int, int, int],
-    ) -> None:  # fmt: skip
-        """One parity class of a stride-2 transposed conv: a 2x2x2 conv (padding 1) of `x` into part of `out`.
-
-        Writes the output voxels `(2 z + offset)` of `out` (`[N, K, Do, Ho, Wo]` channels-last-3d; out-of-range
-        voxels skipped).
-
-        Raises:
-            RuntimeError: Bad layout, unsupported geometry, or a CUDA error.
-        """
-        n, c, d, h, wd = x.shape
-        k = w.shape[0]
-        _need(
-            c % 8 == 0
-            and k % 8 == 0
-            and x.is_contiguous(memory_format=CL3)
-            and out.is_contiguous(memory_format=CL3)
-            and out.shape[:2] == (n, k),
-            "conv3d_subpixel",
-            f"needs channels-last-3d fp16 with 8 | C, K; got {tuple(x.shape)} * {tuple(w.shape)}",
-        )
-        if _big3(x, out):
-            _need(n > 1, "conv3d_subpixel", f"{tuple(x.shape)} exceeds the 2^31-element per-tensor limit")
-            for i in range(n):
-                self.conv3d_subpixel(x[i : i + 1], w, b, act, out[i : i + 1], offset)
-            return
-        rc = self.lib.ffs_conv3d(
-            -1, x.data_ptr(), w.data_ptr(), n, d, h, wd, c, k, 2, 2, 2, 1, 1, 1, 1, 1, 1,
-            _ptr(b), 0, 0, out.data_ptr(), k, act, 1, *offset, *out.shape[2:], current_stream(),
-        )  # fmt: skip
-        _check("conv3d_subpixel", rc, f"{tuple(x.shape)} * {tuple(w.shape)}")
 
     # -------------------------------------------------------------------------------------------- features
     def input_nhwc8(self, x: torch.Tensor) -> torch.Tensor:
@@ -288,23 +240,6 @@ class FfsCutlass:
             x.data_ptr(), int(x.dtype == torch.float32), y.data_ptr(), n, c, h, w, current_stream()
         )
         _check("input_nhwc8", rc, str(tuple(x.shape)))
-        return y
-
-    def dwconv(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, pad: tuple[int, int]) -> torch.Tensor:
-        """Stride-1 depthwise conv; `x` channels-last fp16 (8 | C), `w` `[R, S, C]` fp16, `b` `[C]` fp16.
-
-        Raises:
-            RuntimeError: Bad layout or a CUDA error.
-        """
-        n, c, h, wd = x.shape
-        r, s, _ = w.shape
-        _need(c % 8 == 0 and x.is_contiguous(memory_format=CL) and w.shape[2] == c, "dwconv", "channels-last, 8 | C")
-        p, q = h + 2 * pad[0] - r + 1, wd + 2 * pad[1] - s + 1
-        y = torch.empty((n, c, p, q), device=x.device, dtype=x.dtype, memory_format=CL)
-        rc = self.lib.ffs_dwconv(
-            x.data_ptr(), w.data_ptr(), _ptr(b), y.data_ptr(), n, h, wd, c, r, s, *pad, 1, 1, 0, current_stream()
-        )
-        _check("dwconv", rc, str(tuple(x.shape)))
         return y
 
     def ln_rows(self, x: torch.Tensor, w: torch.Tensor | None, b: torch.Tensor | None, eps: float) -> torch.Tensor:
@@ -422,8 +357,8 @@ class FfsCutlass:
             "contiguous inputs, even D and W",
         )  # fmt: skip
         rc = self.lib.ffs_geo_lookup(
-            g0.data_ptr(), 0, c0.data_ptr(), 0, disp.data_ptr(), out.data_ptr(), d8.data_ptr(), mf.data_ptr(),
-            b, h, w, d, d // 2, w0, w0 // 2, cg, cw, k, out.shape[-1], mf.shape[-1], mfoff, current_stream(),
+            g0.data_ptr(), c0.data_ptr(), disp.data_ptr(), out.data_ptr(), d8.data_ptr(), mf.data_ptr(),
+            b, h, w, d, w0, cg, cw, k, out.shape[-1], mf.shape[-1], mfoff, current_stream(),
         )  # fmt: skip
         _check("geo_lookup", rc, str(tuple(g0.shape)))
 

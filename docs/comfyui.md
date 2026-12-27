@@ -5,11 +5,10 @@ own: every dropdown lists fastforks ids of that task.
 
 - **fastforks** (`integrations/comfyui`, the default): every fastforks model, those not cleared for commercial use
   tagged `[non-commercial]`. Some models are for non-commercial use only; using each within its licence is your
-  responsibility (see [Licences](#licences)). It installs the `fastforks` package (`fastforks-core` with every model
-  family).
+  responsibility (see [Licences](#licences)). It installs `fastforks-core[nc,timm,torchvision]`: every model family.
 - **fastforks-commercial** (`integrations/comfyui-commercial`, not in the Comfy registry; from a clone): the same nodes with only the models cleared for
   commercial use (code and weights licence); it never downloads non-commercial weights. It installs
-  `fastforks-core[timm,transformers]`.
+  `fastforks-core[timm,torchvision]`.
 
 Each pack's README (`integrations/comfyui/README.md`, `integrations/comfyui-commercial/README.md`) lists its nodes and
 models, generated from the registry (`tools/gen_comfyui_readme.py`).
@@ -36,15 +35,32 @@ mklink /J ComfyUI\custom_nodes\comfyui-fastforks C:\path\to\fastforks\integratio
 python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\comfyui-fastforks\requirements.txt
 ```
 
-`requirements.txt` installs `fastforks>=0.3.0` from PyPI and keeps ComfyUI's torch (it needs torch >= 2.8); use
-`pip install -e "./fastforks[libs]"` instead to run the cloned source (it has every model family). For the commercial-only pack link
-`integrations/comfyui-commercial` instead (it finds the nodes in `integrations/comfyui` next to it); its
-`requirements.txt` installs `fastforks-core[timm,transformers]>=0.3.0`. Installing the repository URL with
-ComfyUI-Manager's "Install via Git URL" clones the root, which is not a node pack.
+`requirements.txt` installs `fastforks-core` from PyPI and keeps ComfyUI's torch (it needs torch >= 2.8); use
+`pip install -e "./fastforks[timm,torchvision,transformers]"` instead to run the cloned source (it has every model
+family). For the commercial-only pack link `integrations/comfyui-commercial` instead (it finds the nodes in
+`integrations/comfyui` next to it). Installing the repository URL with ComfyUI-Manager's "Install via Git URL" clones
+the root, which is not a node pack.
+
+Some models need transformers >= 5.19: Grounding DINO, OWLv2, LW-DETR, CLIPSeg, EoMT, Mask2Former, OneFormer,
+SegFormer (also Parse clothes / face), Florence-2 and Text query. The packs do not install it, because it upgrades
+transformers for every node pack of that ComfyUI. A node whose model needs it says so before it runs. To install it, run
+this with ComfyUI's Python and restart ComfyUI (ComfyUI portable: `python_embeded\python.exe -m pip ...`):
+
+```bash
+python -m pip install -U "fastforks-core[transformers]"
+```
+
+Versions up to 0.5.0 also installed the CPU `onnxruntime`, which replaces the `onnxruntime-gpu` other node packs use. If
+that happened to you, run this with ComfyUI's Python:
+
+```bash
+pip uninstall fastforks onnxruntime onnxruntime-gpu   # `fastforks` is an empty package; the library is fastforks-core
+pip install onnxruntime-gpu
+```
 
 Apple silicon: both packs' requirements also install Apple's `mlx` there (an environment marker; nothing on other
 platforms). With it `auto` runs a model through its MLX port where that is faster than PyTorch MPS, and the `mlx`
-backend works. A source install has it with `pip install -e "./fastforks[libs,mlx]"`. Without `mlx` every model
+backend works. A source install has it with the `mlx` extra. Without `mlx` every model
 still runs on MPS with `auto` and `portable`, and `mlx` fails with the pip line.
 
 Windows: the `kernels` backend works like on Linux (the DLLs download once, like the weights, and need no C++ toolchain). A
@@ -59,12 +75,12 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Depth | IMAGE | IMAGE: inverse depth scaled to 0-1 per image (near = white); image models only |
 | Video depth | IMAGE batch (frames of one clip) | IMAGE batch: Video Depth Anything run as one clip, one 0-1 scale for all frames (no flicker) |
 | Normals | IMAGE | IMAGE: normal map (red = right, green = up, blue = towards the camera) |
-| Line art / edges | IMAGE | IMAGE: line or edge map, white lines on black (line art, anime line art, AnyLine, HED / PiDiNet soft edges, TEED, M-LSD line segments): the ControlNet hints |
-| Remove background | IMAGE, trimap MASK (ViTMatte only) | IMAGE (RGBA), MASK (alpha) |
+| Line art / edges | IMAGE | IMAGE: line or edge map, white lines on black (line art, anime line art, AnyLine, HED / PiDiNet soft edges, TEED, M-LSD line segments): the ControlNet hints; `resolution` = the size you generate at gives sharp lines at 1024 px and more |
+| Remove background | IMAGE, trimap MASK (ViTMatte only) | IMAGE (RGBA, without the old background's colour in soft edges), MASK (alpha) |
 | Segment (SAM) | IMAGE, points `x,y; x,y`, box `x0,y0,x1,y1`, text (SAM 3, CLIPSeg) | MASK |
 | Segment like a reference (INSID3) | IMAGE, reference IMAGE batch, one reference MASK per reference (nonzero = the concept) | MASK: what the references mark, found in each image (references embedded once) |
 | Detect objects | IMAGE, score threshold, classes (open-vocabulary query or class filter) | MASK, STRING (JSON boxes) |
-| Pose | IMAGE, detections (JSON of a Detect node; top-down models) | IMAGE (skeletons on black), STRING (JSON keypoints) |
+| Pose | IMAGE, detections (JSON of a Detect node; top-down models), `style`: `openpose` (default; the picture a pose ControlNet needs, whole-body models also draw hands and face) `skeleton` (the model's own keypoints and limbs, `line_width` px wide; animal, hand and face models always draw this) or `overlay` (the skeleton over the image) | IMAGE (poses on black or over the image), STRING (JSON keypoints) |
 | Interpolate frames | IMAGE batch, multiplier | IMAGE batch with `multiplier - 1` new frames per pair |
 | Classify | IMAGE, top k | STRING (`classes`) |
 | Tag (WD tagger) | IMAGE, general / character thresholds (0.35 / 0.75) | STRING: Danbooru tags, most likely first |
@@ -74,7 +90,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Stereo disparity | left IMAGE, right IMAGE (rectified; with the optional `calibration` file of the rig also unrectified), `output` disparity or depth (depth needs the calibration) | IMAGE: disparity (or metric depth shown as inverse depth) scaled to 0-1 per image (near = white) |
 | Optical flow | IMAGE batch (frames) | IMAGE (colour wheel, one per pair), FASTFORKS_FLOW (pixels, for Warp) |
 | Warp by flow | IMAGE, FASTFORKS_FLOW | IMAGE: image i sampled along flow i (`frames[1:]` -> `frames[:-1]`) |
-| Video segment (SAM 2 / SAMURAI) | IMAGE batch, points / box on frame 0, samurai | MASK batch |
+| Video segment (SAM 2 / SAM 3 / EdgeTAM) | IMAGE batch, points / box on frame 0, samurai | MASK batch |
 | Video matte (MatAnyone) | not in fastforks-commercial; IMAGE batch (frames), MASK of the object on frame 0 | IMAGE batch (RGBA), MASK batch (alpha) |
 | Track points | IMAGE batch, grid size or points on frame 0 | IMAGE (tracks drawn on the frames), STRING (JSON tracks) |
 | Upscale / restore | IMAGE, tile (input px, 32 px overlap; 0 = one pass; keep it on for HAT / DAT) | IMAGE |
@@ -83,7 +99,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Depth completion | Prompt Depth Anything, LingBot-Depth, OMNI-DC, Any2Full: IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; `unit` `m` or `mm`, default `m`) | IMAGE: completed depth scaled to 0-1 |
 | Camera calibration | GeoCalib, AnyCalib: IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
 | Vision language | Florence-2 IMAGE, task prompt, beam count and output length | STRING (caption, OCR or raw sequence), STRING (JSON answers) |
-| OCR text | PP-OCRv5, PARSeq: IMAGE | STRING (texts), STRING (JSON lines with quads), IMAGE (polygons drawn) |
+| OCR text | PP-OCRv6 / v5, PARSeq: IMAGE | STRING (texts), STRING (JSON lines with quads), IMAGE (polygons drawn) |
 | Feature map (PCA) | DINOv2 / v3, CLIP, SigLIP2, RADIO, ...: IMAGE, `size` (shorter side, rounded to the model's patch size) | IMAGE: PCA of the patch features as colours |
 | Text query | CLIP / SigLIP 2 text towers: IMAGE batch, `text` (one query or label per line), `mode` search (top `k` images per query) or zero_shot (`template`) | STRING: JSON ranking (index, score) or label probabilities; IMAGE: the images in the order of the first query |
 | Verify faces | not in fastforks-commercial; LVFace: `image_a`, `image_b` (same count, or one image for all of A), `threshold` | STRING: cosine similarity per pair; STRING: same person per pair; IMAGE: the aligned 112 px face crops |
@@ -96,19 +112,20 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Stabilize video | NeuFlow v2, RAFT, SEA-RAFT, ...: IMAGE batch (frames of one video), `smoothing` (frames), `max_crop` (share of the size), `borders` `crop` / `black`, `motion` `similarity` / `affine` / `homography` | IMAGE batch (same count and size), MASK batch (`borders`: 1 = no image), STRING (JSON stats) |
 | Measure objects | MoGe-2, Depth Anything 3 metric, Metric3D, ...: IMAGE, optional MASK of the object, `between` (pixel pairs `x1,y1; x2,y2`), `plane` `auto` / `none`, `erode`, `focal_px` (use the focal length at original image size for DA3 Metric, which assumes 300 px at network input size when set to 0) | IMAGE (`preview`: measured pixels tinted, distances drawn), STRING (JSON, metres) |
 | Depth from two photos | stereo model (RAFT-Stereo SceneFlow, ...) and matcher dropdowns: `first`, `second` IMAGE (one photo each, taken a step apart, no rig), `focal_px` (0 = uncalibrated), `baseline`, `save_ply` | IMAGE (depth of the first photo, near = white), STRING (JSON cameras), STRING (`.ply` path under `output/`, or empty), FILE_3D (`model_3d`, the same point cloud) |
-| Volume click segmentation | nnInteractive (non-commercial weights): path of a `.nii` / `.nii.gz` file or a DICOM series folder, `points` (object voxels `z,y,x; z,y,x`), optional `negative_points` (background), preview slice | STRING (mask NIfTI path, 0 / 1 on the input's grid), IMAGE (one slice with the mask); needs `nibabel` |
+| Volume click segmentation | nnInteractive (non-commercial weights): path of a `.nii` / `.nii.gz` file or a DICOM series folder, `points` (object voxels `z,y,x; z,y,x`), optional `negative_points` (background), optional `start_mask_path` (a mask to correct), preview slice | STRING (mask NIfTI path, 0 / 1 on the input's grid), IMAGE (one slice with the mask); needs `nibabel` |
 | Volume features | nnFoundation encoders (CC-BY-SA weights): path of a `.nii` / `.nii.gz` file or a DICOM series folder, `crop_size` (centre cube, 0 = whole volume; the ViT takes at most 192), `preview_level`, `preview_slices`; no resampling, give it about 1 mm voxels | STRING (`.safetensors` path in `output/`: one map `features.i` per level, finest first), STRING (JSON model, input shape, stride and shape per level), IMAGE (axial slices of one level as PCA colours); needs `nibabel` |
 | Volume post-processing | no model: path of a NIfTI label file (e.g. Volume segmentation's `labels_path`), `min_ml` (islands below it become background), `largest`, `fill_holes`, meshes `none` / `stl` / `ply` / `obj` / `glb` with `smooth`; optional `label_names` (JSON) and `volume_path` (mean intensity, preview background) | STRING (cleaned labels NIfTI path, or the input path if nothing is cleaned), STRING (JSON statistics), STRING (mesh folder under `output/`, one file per label in scanner RAS mm), IMAGE (one labelled slice), FILE_3D (`model_3d`: all labels in one mesh next to the folder, coloured as in the preview); needs `nibabel` |
 | Filter blurry photos | no model: `images_folder`, `keep_fraction` (best share kept), `min_score` (variance of the Laplacian) | STRING (`sharp_folder`: a new output folder with the kept photos), STRING (`scores`) |
 | Prepare Gaussian splatting dataset | no model: `model_path` (from Structure from motion), `images_folder` (the photos it read), `downscale` (`2,4,8`) | STRING (`dataset_folder`), STRING (`stats`) |
 | Gaussian splats from photos | AnySplat (models that predict Gaussians from images alone): IMAGE batch (views of one scene), `reference_view`, `filename_prefix` | STRING (3DGS `.ply` under `output/`), IMAGE (depth, one scale for all views), FILE_3D (`model_3d`, the splat file for 3D viewer nodes) |
+| Head / body mesh | GNM Head, SAM 3D Body, GEM-X: IMAGE, detections (JSON of a Detect node; for GNM Head of a Pose node with a face detector, or nothing: it looks for one face itself), format `glb`, `ply`, `obj` or `stl`, `filename_prefix` | IMAGE (the meshes over the image), STRING (mesh path under `output/`, everyone in the first image), FILE_3D (`model_3d`) |
 | Image to 3D mesh (TripoSR) | TripoSR (image-to-3D models): one IMAGE (a single object), optional MASK of the object (or an RGBA image; the object is cut out and centred on grey), `resolution` (marching cubes grid, default 256), `size` (0 = keep the model's own scale; else the longest side in `unit` `m` / `mm`), format `glb` (turned to y up), `ply`, `obj` or `stl`, `filename_prefix` | STRING (mesh path under `output/`), FILE_3D (`model_3d`, for 3D viewer nodes) |
 | Multi-view mesh | VGGT, MapAnything, LingBot-Map, ... (models that return depth and cameras): IMAGE batch (views of one scene), `reference_view`, fusion `voxel_size` (0: auto), `min_agree`, `tolerance`, `min_weight`, `remove_islands`, `smooth`, format `glb` (turned to y up), `ply`, `obj` or `stl` | IMAGE (depth, one scale for all views), STRING (JSON cameras), STRING (mesh path under `output/`), FILE_3D (the mesh, for ComfyUI's Preview 3D (Advanced) and Save 3D) |
 | Video to 3D scene | the same models: IMAGE batch of video frames or a folder of `.png` / `.jpg` frames, keyframe `step` (0: every frame) and `max_gap`, model `window` and `overlap`, export `colmap_scene`, `nerfstudio_scene` or `none`, mesh `none` / `glb` / `ply` / `obj` / `stl` | IMAGE (depth of up to 16 keyframes), STRING (JSON cameras of the keyframes), STRING (scene folder under `output/`), STRING (mesh path), FILE_3D (the mesh, or empty) |
-| Track objects | detector (Grounding DINO, OWLv2, ...) dropdown: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `line_width` | IMAGE (preview, box and ID per track), STRING (JSON tracks) |
+| Track objects | detector (D-FINE, ...: the 80 COCO classes; Grounding DINO, OWLv2: any text) dropdown: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `line_width` | IMAGE (preview, box and ID per track), STRING (JSON tracks) |
 | Retrieve similar images | MegaLoc, BoQ, DINOv2, ...: IMAGE batch (queries), optional `gallery` IMAGE batch, `mode` `top_k` or `pairs`, `k` | STRING (`index`, JSON) |
-| Track and segment objects | detector (Grounding DINO, OWLv2, ...) and segmenter (SAM 2.1, ...) dropdowns: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `track_id` (0 = all) | IMAGE (preview, one colour per track ID), MASK batch (pixels of `track_id`, or of every track), STRING (JSON tracks) |
-| Track poses | person detector and top-down pose model (RTMPose, ViTPose, DWPose, ...) dropdowns: IMAGE batch, `score_threshold`, One-Euro `min_cutoff` (Hz; 0 = no smoothing) and `beta`, `fps`, `keypoint_threshold`, `line_width` (px) | IMAGE (skeletons drawn), STRING (JSON keypoints with track IDs), STRING (OpenPose JSON, one per frame) |
+| Track and segment objects | detector (D-FINE, ...: the 80 COCO classes; Grounding DINO, OWLv2: any text) and segmenter (SAM 2.1, ...) dropdowns: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `track_id` (0 = all) | IMAGE (preview, one colour per track ID), MASK batch (pixels of `track_id`, or of every track), STRING (JSON tracks) |
+| Track poses | person detector and top-down pose model (RTMPose, ViTPose, DWPose, ...) dropdowns: IMAGE batch, `score_threshold`, One-Euro `min_cutoff` (Hz; 0 = no smoothing) and `beta`, `fps`, `keypoint_threshold`, `line_width` (px), `style` as Pose | IMAGE (poses on black), STRING (JSON keypoints with track IDs), STRING (OpenPose JSON, one per frame) |
 | Anonymize faces | face detector (RetinaFace, YuNet) and optional `people` detector (`none` = faces only; RF-DETR Seg covers the person masks, box models the boxes) dropdowns: IMAGE (or batch), `method` `blur` / `pixelate`, `blocks`, `margin` (share of the face box), `score_threshold`, `video` (track faces through the batch) with `hold` (frames a missed face stays covered) | IMAGE (anonymized), MASK (covered pixels), STRING (JSON face boxes) |
 | Localize photos in an SfM model | retrieval (or `none`: all model photos) and matcher dropdowns: IMAGE batch (new photos of the scene), `model_path` (a COLMAP model folder, e.g. Structure from motion's output), `images_folder` (the model's photos), `references`, `ransac_px`, `focal_px` (0 = the model's camera); no MLX path | STRING (JSON pose per photo) |
 | Change detection | matcher and features (DINOv2, ..., or `none`: colour only) dropdowns: `before`, `after` IMAGE (one photo each), `align` `homography` (same standpoint or a flat scene) / `warp` (a moved camera, dense matcher) / `none`, `threshold` (0 = Otsu), `min_area` (share of the image), `max_size`; no MLX path | MASK (`mask`: changed regions), MASK (`score` 0-1), IMAGE (`preview`: changes tinted and boxed), IMAGE (`aligned`: the second photo warped onto the first), STRING (JSON boxes) |
@@ -118,9 +135,9 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Relight photo | normals or depth model (MoGe-2 normal, Lotus, StableNormal, ...): IMAGE, light direction `light_x` / `light_y` / `light_z` (camera axes: x right, y down, z forward; -1 = from the camera), `strength`, `ambient`, `soft` (0 = Lambert, 1 = wrapped half-Lambert), `color` (`r, g, b`); no cast shadows | IMAGE (relit), MASK (`shading`), IMAGE (normals as colours) |
 | Parallax clip from a photo | metric depth model (MoGe-2, Depth Anything 3 metric, ...) and inpaint (LaMa) dropdowns: one IMAGE, `path` `orbit` / `dolly` / `dolly_zoom`, `frames`, `amount` (camera move, share of the median depth), `fill` `stretch` / `inpaint` | IMAGE batch (frames), MASK batch (`holes`: no pixel rendered there), STRING (JSON cameras) |
 | Remove video objects | flow (SEA-RAFT, NeuFlow v2, ...), inpaint (LaMa), segmenter (SAM 2.1) and detector (Grounding DINO, ...) dropdowns: IMAGE batch (frames of one video), one of `text` (classes), `box` (`x1,y1,x2,y2` on frame 0), `points` (`x,y; ...` on frame 0) or the MASK input (one mask for frame 0, or one per frame: then no segmenter), `dilate` (px), `max_size` (working size, 0 = full) | IMAGE batch (object removed, other pixels unchanged), MASK batch (removed pixels), MASK batch (`inpainted`: filled by LaMa, the rest copied from other frames) |
-| Scan document | OCR model (PP-OCRv5, ...): IMAGE (photos of pages), `find_page` (BiRefNet lite), `dewarp` (UVDoc, curved pages), `fix_rotation` (PP-LCNet, 0/90/180/270), `clean` `none` / `binarize` / `denoise` (NAFNet), `codes` (needs `pip install tapirscan`; Windows ARM has no wheel); one page and one text column per photo (two pages or two columns are read as one), curved pages need `dewarp`, dense tables / dark backgrounds can be missed by BiRefNet lite (then the photo is read whole); no MLX path | IMAGE (`page`: rectified and upright, scaled to the first page's size), STRING (`text`), STRING (`scan`, JSON) |
+| Scan document | OCR model (PP-OCRv6, ...): IMAGE (photos of pages), `find_page` (BiRefNet lite), `dewarp` (UVDoc, curved pages), `fix_rotation` (PP-LCNet, 0/90/180/270), `clean` `none` / `binarize` / `denoise` (NAFNet), `codes` (needs `pip install tapirscan`; Windows ARM has no wheel); one page and one text column per photo (two pages or two columns are read as one), curved pages need `dewarp`, dense tables / dark backgrounds can be missed by BiRefNet lite (then the photo is read whole); no MLX path | IMAGE (`page`: rectified and upright, scaled to the first page's size), STRING (`text`), STRING (`scan`, JSON) |
 | Extract tables | Page images and an OCR model. Table Transformer detects and reads each grid. Disable `detect` for one cropped table per image. `padding` adds context around detected tables. | CSV and HTML strings in page order, plus `tables` JSON that preserves empty pages and merged cells. |
-| Scan codes | no model (tapirscan on the CPU, `pip install tapirscan`): IMAGE, `formats` (`common`, `all`, `1D`, `2D`, `retail`, `common1D`), `effort`, `line_width`; 1D codes need about 2 px per bar and a sharp photo | IMAGE (`preview`: codes outlined), STRING (`codes`, JSON), STRING (`first`: the first value) |
+| Scan codes | no model (tapirscan on the CPU, `pip install tapirscan`): IMAGE, `formats` (`common`, `extended`, `all`, `1D`, `2D`, `retail`, `postal`), `effort`, `line_width`; 1D codes need about 2 px per bar and a sharp photo | IMAGE (`preview`: codes outlined), STRING (`codes`, JSON), STRING (`first`: the first value) |
 | Calibrate camera from a chessboard | no model: IMAGE batch (3+ photos of a flat chessboard, tilted, also near the image corners), `columns` x `rows` inner corners, `square_mm`, `camera_model` `opencv` / `radtan` / `pinhole` / `kb4` (fisheye), `save_as` `none` / `opencv` / `ros` / `kalibr`, optional `images2` (camera 2, same moments: a stereo rig); optional `board` `charuco` (OpenCV's ChArUco layout: `columns` x `rows` squares, `marker_mm`, `dictionary` e.g. `5x5_100`; partly visible boards count); views with a misdetected board are left out | IMAGE (`preview`: board outlined, ChArUco: a box per corner), STRING (`calibration`, JSON) |
 | Merge photos: HDR / focus / burst / clean plate | ALIKED + LightGlue, ... (the aligner): IMAGE batch of one scene, `merge` `exposure fusion` / `exposure hdr` / `focus stack` / `burst` / `clean plate` (3+ photos), `align` `auto` / `none` (tripod), `max_size`; burst aligns with homographies (the library's optical-flow burst is not in the node) | IMAGE (`image`), MASK (ghosts / focus confidence / frames merged / clean plate gaps), STRING (`info`, JSON) |
 | Mosaic flat scenes | ALIKED + LightGlue, LoMa, RoMa, ...: IMAGE batch (overlapping photos of a wall, document, map, ground from above), `blend` `multiband` / `feather`, `pairs` `all` / `consecutive`, `max_size`; a scene with depth from one standpoint is Stitch panorama | IMAGE (`mosaic`), MASK (covered pixels), STRING (`info`, JSON) |
@@ -200,14 +217,14 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Retrieve similar images | `index` | `top_k`: `{index, scores}`, per query image the gallery images (0-based) and cosine similarities, best first; `pairs`: `{pairs}`, `[i, j]` with `i < j` |
 | Track points | `tracks` | `{tracks, visible}` for the whole clip: `tracks[t][q]` = `[x, y]` of query `q` in frame `t`, `visible[t][q]` true / false |
 | Multi-view scene | `cameras` | `{kind, views, intrinsics, cam_to_world}`: per view a 3x3 intrinsics and a 4x4 camera-to-world matrix (OpenCV axes: x right, y down, z forward; the reference view is the identity); `null` if the model gives none |
-| Camera calibration | `calibration` | per image `{intrinsics, vfov, roll, pitch, gravity}` (the angles in radians, `gravity` a unit vector in the camera frame; keys the model does not give are left out). No node takes it as an input yet: it is for your own use |
+| Camera calibration | `calibration` | per image `{intrinsics, vfov, roll, pitch, gravity}` (the angles in radians, `gravity` a unit vector in the camera frame that points up; keys the model does not give are left out). No node takes it as an input yet: it is for your own use |
 | Structure from motion | `stats` | `{images, pairs, verified_pairs, models, registered_images, points, seconds, output}` |
 | Volume segmentation | `label_names` | `{label id: name}` of the labels found in the volume |
 | Stitch panorama | `cameras` | `{projection, size, scale, origin, used, focals, rotations, gains}`: per input photo `used` true / false, its focal length in pixels, its 3x3 world-to-camera rotation and exposure gain (`null` for photos left out); `scale` is panorama pixels per radian (planar: the focal length of the projection) and `origin` the projection coordinates times `scale` of the top-left pixel |
 | Stabilize video | `stats` | `{frames, zoom, still_pairs, inliers, warps}`: `zoom` applied to every frame (1 = none), per frame pair the share of agreeing flow (`0` = taken as still), per frame the 3x3 warp from output to input pixels |
 | Measure objects | `measurements` | per image `{length, width, height, area, volume, camera_distance, distances}` in metres, m² and m³: `length` / `width` along the support plane, `height` above it, `volume` down to it (`null` without a mask, or without a plane for `height` / `volume`); `distances` one per `between` pair (`null` where a point has no depth) |
 | Depth from two photos | `cameras` | `{calibrated, size, scale, flipped, matches, inliers}`, `size` and `scale` of the working size the depth map has; with `focal_px` also `rotation` and `translation` of the second camera (`x2 = R x1 + t`, `t` in the unit of `baseline`), without it `fundamental`, `H1`, `H2` (rectifying homographies of the working-size photos) |
-| Volume post-processing | `statistics` | `{class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}` per label present: `bbox` the voxel index ranges `[[d0, d1], [h0, h1], [w0, w1]]` (end exclusive), `centroid` in scanner RAS mm, `intensity` / `intensity_std` the mean / std image value (HU for CT) inside the label, `null` without `volume_path`; named by `label_names`, else by label value |
+| Volume post-processing | `statistics` | `{class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std, cut}}` per label present (`cut`: the scan ends at it, so `volume_ml` is only the visible part): `bbox` the voxel index ranges `[[d0, d1], [h0, h1], [w0, w1]]` (end exclusive), `centroid` in scanner RAS mm, `intensity` / `intensity_std` the mean / std image value (HU for CT) inside the label, `null` without `volume_path`; named by `label_names`, else by label value |
 | Filter blurry photos | `scores` | `{scores: {photo: score}, kept, dropped}`; the score is the variance of the Laplacian at a long side of 1024 px, comparable within one folder |
 | Prepare Gaussian splatting dataset | `stats` | `{images, cameras, points, downscale, output}` |
 | Multi-view mesh, Video to 3D scene | `cameras` | as Multi-view scene; for a video `views` are the keyframes' frame indices and the world is the first keyframe's camera |
@@ -258,8 +275,8 @@ LingBot-Depth, OMNI-DC, Any2Full); a mask or references, Inpaint (LaMa), Video m
 reference (INSID3).
 
 Upscale also lists the files in `models/upscale_models` (`file: <name>`) whose architecture fastforks reads, detected
-from the weights (`fastforks.restoration.load(path)`): ESRGAN / Real-ESRGAN (old or new key names), Compact (SRVGG),
-SPAN, SwinIR, Swin2SR, HAT, DAT, DRCT, RealPLKSR, NAFNet, Restormer. Other files are not listed; `load(path)` names
+from the weights (`fastforks.restoration.load(path)`): ESRGAN / Real-ESRGAN / BSRGAN (1x to 8x), Compact (SRVGG), SPAN,
+SwinIR, Swin2SR, HAT, DAT, DRCT, RealPLKSR, NAFNet, Restormer. Other files are not listed; `load(path)` names
 the reason.
 
 Weights and kernels already in the fastforks cache, the Hugging Face or torch hub cache are used in place; missing
@@ -285,6 +302,8 @@ For a multiplier above 2, Interpolate can reuse features for all intermediate fr
 inputs. The `reuse_features` switch is on by default. Turn it off if memory is tight, especially with FILM
 or EMA-VFI. A multiplier of 2 always uses the ordinary midpoint call. In Python the equivalent of 4x is
 `model.interpolate_many(a, b, timesteps=(0.25, 0.5, 0.75))`. The results follow the requested time order.
+
+At a scene cut, Interpolate repeats the last frame before the cut instead of mixing the two scenes.
 
 ## Mistakes and their messages
 
@@ -365,7 +384,8 @@ w05 detection-01, w35 -02, w06 pose-01, w07 restoration-01, w32 -02, w12 -03, w2
 w09 stereo-flow-01, w10 -02, w38 -03, w25 ocr-documents-01, w37 -02, w36 -03, w34 tagging-01, w44 -02, w15 geometry-3d-01,
 w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11; new: geometry-3d-12, video-04, restoration-05, depth-05. Since the file names lost their `fastforks-` prefix and the longest slugs were shortened (for example geometry-3d-01_sfm, stereo-flow-02_flow_vs_cn_aux, geometry-3d-12_splat_dataset), the numbers stay and the category-number prefix is the stable name.
 
-Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run, and a note node that says what to
+Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run: its input next to the first image of
+each output node, labelled with the model (`tools/comfyui_run_workflows.py run --sheets`), and a note node that says what to
 change. Copy the `*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
@@ -411,7 +431,8 @@ single photo (the video examples use synthetic pan crops).
 ComfyUI runs PyTorch on the `cudaMallocAsync` allocator (unless started with `--disable-cuda-malloc`). The 70 kernels
 models that fit the test machine's local weights, run that way at the [benchmarks](benchmarks.md)' inputs (RTX 5060
 Ti, Windows), gave the same outputs at the same speed as under PyTorch's default allocator, with less memory reserved
-in total (131 against 138 GiB summed over the models); the benchmarks' memory columns use the default allocator.
+in total (131 against 138 GiB summed over the models). The benchmarks' memory columns use a third setting,
+`expandable_segments:True`, which reserves less than the default.
 PyTorch's `torch.cuda.max_memory_allocated` reports about twice the peak under `cudaMallocAsync` for models that
 capture CUDA graphs, but the device memory in use (`cudaMemGetInfo`) is not higher: ema-vfi at 1080 x 1920 peaks at
 2350 MiB against 3376 MiB under the default allocator, aliked-lightglue at 768 x 1024 at 1456 against 1520 MiB.

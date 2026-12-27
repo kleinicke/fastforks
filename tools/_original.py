@@ -1811,7 +1811,7 @@ def _marigold_normals(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, AR
     g = _golden("marigold_normals")
     pipe = g.pipeline(os.environ["FF_MARIGOLD_NORMALS_SNAPSHOT"], torch.float16 if fp16 else torch.float32).to("cuda")
     pipe.set_progress_bar_config(disable=True)
-    a.note = f"diffusers {g.DIFFUSERS} MarigoldNormalsPipeline, {g.STEPS} LCM step, CPU generator seed {g.SEED}"
+    a.note = f"diffusers {g.DIFFUSERS} MarigoldNormalsPipeline, {g.STEPS} step, CPU generator seed {g.SEED}"
     return lambda image: g.predict(pipe, image[None].float() / 255)
 
 
@@ -1850,7 +1850,7 @@ def _birefnet(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - a
         net = net.half()
     repo, rev = g.HF_REVISION[ref]
     a.note = f"HF {repo}@{rev[:12]} birefnet.py, the card's resize / normalisation / sigmoid / resize back"
-    return lambda image: g.predict(net, image[None].float() / 255)
+    return lambda image: g.predict(net, image[None].float() / 255, g.SIZES.get(ref, g.SIZE))
 
 
 def _ben2(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
@@ -2501,7 +2501,7 @@ class _LocalCameras(_LocalFp16):
 
 
 def _depthsplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
-    """Upstream DepthSplat's `EncoderDepthSplat` as `tools/golden/depthsplat.py` (the runner's resizing, long side 256).
+    """Upstream DepthSplat's `EncoderDepthSplat` as `tools/golden/depthsplat.py` (the runner's resizing).
 
     `FF_DEPTHSPLAT_REPO`: a checkout with the pinned commit; `FF_DEPTHSPLAT_HUB`: a local copy of the
     `facebookresearch/dinov2` hub code; `FF_DEPTHSPLAT_SITE`: `einops`, `jaxtyping`, `e3nn` (upstream imports them).
@@ -2518,15 +2518,16 @@ def _depthsplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 -
     g = _golden("depthsplat")
     card, variant = registry.resolve("multiview", full)
     (weights,) = registry.weights(card, variant)
-    enc = g.network(Path(os.environ["FF_DEPTHSPLAT_REPO"]), Path(weights), Path(os.environ["FF_DEPTHSPLAT_HUB"]))
+    p = g.Params(long_side=0, cuda_graphs=False, **variant.params)
+    enc = g.network(Path(os.environ["FF_DEPTHSPLAT_REPO"]), Path(weights), Path(os.environ["FF_DEPTHSPLAT_HUB"]), p)
     enc = enc.cuda()
-    a.note = f"cvg/depthsplat@{g.REF_COMMIT[:12]} EncoderDepthSplat, long side {g.LONG_SIDE}"
+    a.note = f"cvg/depthsplat@{g.REF_COMMIT[:12]} EncoderDepthSplat, long side {p.train_side}"
 
     def call(images: Any, k: Any, c2w: Any, depth_range: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 or 0-1
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         near, far = (float(d) for d in depth_range)
         with torch.autocast("cuda", torch.float16, enabled=fp16):
-            out = g.infer(enc, x, (k.float(), c2w.float(), near, far), g.LONG_SIDE)[0]
+            out = g.infer(enc, x, (k.float(), c2w.float(), near, far), p)[0]
         depth = out["depths"][0][:, None].float()  # back in the input units (`infer`)
         return F.interpolate(depth, x.shape[2:], mode="bilinear", align_corners=False)[:, 0]
 
@@ -2601,11 +2602,12 @@ def _resplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - ad
         if depth_range is not None:
             # DTU provides physical bounds in the same units as its camera translations.
             near, far = depth_range
-            ctx["near"].fill_(near)
-            ctx["far"].fill_(far)
+            s = g.scene_scale(c2w)
+            ctx["near"].fill_(near * s)
+            ctx["far"].fill_(far * s)
         out = enc(ctx, global_step=0)
         enc.forward_update(ctx, None, out["condition_features"], out["gaussians"], renderer)
-        depth = out["depths"][0][:, None].float()
+        depth = out["depths"][0][:, None].float() / g.scene_scale(c2w)
         return F.interpolate(depth, x.shape[2:], mode="bilinear", align_corners=False)[:, 0]
 
     return call
@@ -2664,15 +2666,17 @@ class _LocalPrompt(_Local):
 def _omni_dc(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     """Upstream OMNI-DC `OGNIDC.forward` (the `demo.sh` arguments) as `tools/golden/omni_dc.py`, float32 on CUDA.
 
-    The image is ImageNet-normalised, the prompt nearest-resized to the image (zero = hole) and both zero-padded to
-    a multiple of 16 below / right (as `demo.py`), the output cropped back. Needs `FF_OMNI_DC_REPO`: a checkout with
-    the pinned commit (the golden's CPU patch only makes the devices follow the input: no change on CUDA).
+    The image is ImageNet-normalised, the prompt's samples placed in it as our runner does (upstream takes maps of the
+    image's size only; zero = hole) and both zero-padded to a multiple of 16 below / right (as `demo.py`), the output
+    cropped back. Needs `FF_OMNI_DC_REPO`: a checkout with the pinned commit (the golden's CPU patch only makes the
+    devices follow the input: no change on CUDA).
     """
     import torch  # noqa: PLC0415
     import torch.nn.functional as F  # noqa: PLC0415
     from safetensors.torch import load_file  # noqa: PLC0415
 
     from fastforks._core import registry  # noqa: PLC0415
+    from fastforks.depth.models.omni_dc.model import _placed  # noqa: PLC0415
 
     g = _golden("omni_dc")
     card, variant = registry.resolve("depth", full)
@@ -2696,7 +2700,7 @@ def _omni_dc(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     def call(image: Any, prompt: Any) -> Any:  # noqa: ANN401 - uint8 CUDA CHW image, float prompt
         h, w = image.shape[-2:]
         x = (image[None].float() / 255 - mean) / std
-        d = F.interpolate(prompt[None, None].float(), (h, w), mode="nearest")
+        d = _placed(prompt[None, None].float(), h, w)
         pads = (0, -w % 16, 0, -h % 16)
         sample = {"rgb": F.pad(x, pads), "dep": F.pad(d, pads), "K": torch.eye(3, device="cuda")[None],
                   "pattern": torch.zeros(1, device="cuda")}  # fmt: skip

@@ -20,10 +20,17 @@ from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.checkpoint import load_state_dict
 from fastforks._core.errors import InputError, OptionsError, WeightsError
-from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
+from fastforks._core.image import (
+    ImageLike,
+    VideoLike,
+    read_ahead,
+    to_rgb_batch,
+    to_rgb_batches,
+    unbatch,
+    video_frames,
+)
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide, TiledImage
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks._core.preprocess import scale_host
@@ -31,7 +38,7 @@ from fastforks.restoration._runner import Crop, crop, scale
 from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_tile
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     import torch
 
@@ -155,18 +162,8 @@ class RestorationModel(core.Model):
         m = self._mask(mask, x)
         if m is not None:
             x = _cat_channels([x, m])
-        graph_input: object = image if mask is None else ImageGuide(image, mask, "mask")
-        if tile is not None:
-            graph_input = TiledImage(image, tile) if mask is None else None
         try:
-            maps = unbatch(
-                self._batched(
-                    functools.partial(self._run, tile=tile),
-                    x,
-                    graph_input=graph_input,
-                ),
-                image,
-            )
+            maps = unbatch(self._batched(functools.partial(self._run, tile=tile), x), image)
         except Exception as e:
             if self._device is arrays.HOST or tile is not None or not isinstance(e, torch.OutOfMemoryError):
                 raise
@@ -177,6 +174,94 @@ class RestorationModel(core.Model):
             )
             raise torch.OutOfMemoryError(msg) from e
         return RestorationResult(maps["image"], self.variant.ref, self.backend, self.options)
+
+    def video(
+        self, frames: VideoLike, *, window: int = 21, overlap: int = 5, tile: int | None = None
+    ) -> Iterator[RestorationResult]:
+        """Restore the frames of a video together (SeedVR2): one result per frame, with less flicker than single calls.
+
+        ```python
+        for i, result in enumerate(model.video("clip/frames")):
+            result.save(f"restored/{i:05d}.png")
+        ```
+
+        The network sees `window` consecutive frames at once. Two windows share `overlap` frames, which are blended
+        from one to the other. The colours of every frame are matched to the input. Only one window is on the GPU at a
+        time, so a long video needs no more memory than a short one.
+
+        Args:
+            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images.
+            window: Frames restored together, a multiple of 4 plus 1. More frames cost less time per frame, a little
+                more memory.
+            overlap: Frames two windows share, a multiple of 4 plus 1. More are smoother and slower.
+            tile: As for an image: tiles of this size in input pixels, for less memory. Each tile is restored over the
+                whole window.
+
+        Returns:
+            An iterator of `RestorationResult` (no batch dimension), in the order of the frames.
+
+        Raises:
+            InputError: A model that restores single images only, invalid `window`, `overlap` or `tile`, or (while
+                iterating) frames of different sizes or too small ones.
+        """
+        step = self._runner.clip_step
+        if not step:
+            msg = f"{self.variant.ref} restores single images: call the model with each frame"
+            raise InputError(msg)
+        for name, value, low in (("window", window, step + 1), ("overlap", overlap, 1)):
+            if not isinstance(value, int) or isinstance(value, bool) or value < low or value % step != 1:
+                msg = f"{name} must be a multiple of {step} plus 1, at least {low}, got {value!r}"
+                raise InputError(msg)
+        if overlap >= window:
+            msg = f"overlap ({overlap}) must be smaller than window ({window})"
+            raise InputError(msg)
+        if tile is not None:
+            self._check_tile(tile)
+        return self._video(read_ahead(video_frames(frames)), window, overlap, tile)
+
+    def _video(
+        self, clip: Sequence[ImageLike], window: int, overlap: int, tile: int | None
+    ) -> Iterator[RestorationResult]:
+        n = len(clip)
+        inputs: list[torch.Tensor] = []
+        tail = None  # the last frames of the window before, which this one restores again
+        for start in range(0, max(1, n - overlap), window - overlap):
+            stop = min(n, start + window)
+            for i in range(start + len(inputs), stop):
+                (x,) = to_rgb_batches((clip[i],), self._device)
+                shape = tuple(inputs[0].shape) if inputs else (1, *x.shape[1:])
+                if tuple(x.shape) != shape:
+                    msg = f"frame {i} is {list(x.shape)}, expected {list(shape)}: one image per frame, all of one size"
+                    raise InputError(msg)
+                if not inputs:
+                    self._check_size(x)
+                inputs.append(x)
+            with self._session():  # per window: other calls can run while the caller uses the results
+                out = self._window(torch.cat(inputs), tile, (start, window))
+                if tail is not None:
+                    k = min(len(tail), len(out))
+                    ramp = torch.arange(1, k + 1, device=out.device).view(-1, 1, 1, 1) / (k + 1)
+                    out[:k] = torch.lerp(tail[:k], out[:k], ramp)
+                done = stop - start if stop == n else window - overlap
+                tail = out[done:].clone()
+                results = [frame.clone() for frame in out[:done]]
+                del out
+            inputs = inputs[done:]
+            for i in range(done):
+                image, results[i] = results[i], None
+                yield RestorationResult(image, self.variant.ref, self.backend, self.options)
+
+    def _window(self, x: torch.Tensor, tile: int | None, clip: tuple[int, int]) -> torch.Tensor:
+        try:
+            return self._run(x, tile=tile, clip=clip)["image"]
+        except torch.OutOfMemoryError as e:
+            t, _, h, w = x.shape
+            msg = (
+                f"out of GPU memory for a window of {t} frames of {w}x{h} px: pass smaller frames, a smaller tile= "
+                f"(e.g. tile={max(256, min(384, max(h, w) // 2))}) or a smaller window=; {e}"
+            )
+            raise torch.OutOfMemoryError(msg) from e
 
     def _mask(self, mask: ImageLike | None, x: torch.Tensor) -> torch.Tensor | None:
         """The binary `[B, 1, H, W]` float32 mask (1 = fill) of an inpainting model's call, else `None`."""
@@ -189,6 +274,8 @@ class RestorationModel(core.Model):
         if not need:
             msg = f"{self.variant.ref} does not use a mask; call it without one"
             raise InputError(msg)
+        if arrays.is_tensor(mask) or isinstance(mask, np.ndarray):
+            mask = mask * 1.0 if str(mask.dtype).endswith("bool") else mask  # as `sam(...).masks`
         m = to_rgb_batch(mask, self._device)[:, :1]
         if m.shape[-2:] != x.shape[-2:] or m.shape[0] not in {1, x.shape[0]}:
             msg = (
@@ -220,9 +307,11 @@ class RestorationModel(core.Model):
             msg = f"tile must be an integer of at least {low} px (or None for one pass), got {tile!r}"
             raise InputError(msg)
 
-    def _pass(self, x: torch.Tensor) -> torch.Tensor:
-        """Scale, pad, run, crop, check and clamp one image or tile."""
+    def _pass(self, x: torch.Tensor, clip: tuple[int, int] | None = None) -> torch.Tensor:
+        """Scale, pad, run, crop, check and clamp one image or tile, or the frames of a window (`Runner.clip`)."""
         padded, finish = self._prepare_pass(x)
+        if clip is not None:
+            return finish(self._runner.clip(padded, *clip))
         return self._runner.run_with_post(padded, finish)
 
     def _prepare_pass(self, x: torch.Tensor) -> tuple[torch.Tensor, Callable[[torch.Tensor], torch.Tensor]]:
@@ -256,17 +345,19 @@ class RestorationModel(core.Model):
                 weight[..., top * s : (top + th) * s, left * s : (left + tw) * s] += m
         return np.clip(out / weight, 0, 1)
 
-    def _run(self, x: torch.Tensor, *, tile: int | None) -> dict[str, torch.Tensor]:
+    def _run(
+        self, x: torch.Tensor, *, tile: int | None, clip: tuple[int, int] | None = None
+    ) -> dict[str, torch.Tensor]:
         """One chunk, in one pass or in tiles (ComfyUI `comfy.utils.tiled_scale`, overlap 32)."""
         b, _, h, w = x.shape
         if tile is None or (h <= tile and w <= tile):
-            return {"image": self._pass(x)}
+            return {"image": self._pass(x) if clip is None else self._pass(x, clip)}
         s = self._runner.scale
         if self._device is arrays.HOST:
             return {"image": self._tiled_host(x, tile)}  # ty: ignore[invalid-argument-type, invalid-return-type] - an array runner: NumPy where the base is torch-typed
         out = torch.zeros(b, 3, h * s, w * s, device=x.device)
         weight = torch.zeros(1, 1, h * s, w * s, device=x.device)
-        for top, left, y in self._tiles(x, tile):
+        for top, left, y in self._tiles(x, tile, clip):
             th, tw = y.shape[-2:]
             m = _ramp(th, OVERLAP * s, x.device)[:, None] * _ramp(tw, OVERLAP * s, x.device)[None, :]
             out[..., top * s : top * s + th, left * s : left * s + tw] += y * m
@@ -274,10 +365,16 @@ class RestorationModel(core.Model):
             del y, m
         return {"image": out.div_(weight).clamp_(0, 1)}
 
-    def _tiles(self, x: torch.Tensor, tile: int) -> Iterator[tuple[int, int, torch.Tensor]]:
+    def _tiles(
+        self, x: torch.Tensor, tile: int, clip: tuple[int, int] | None = None
+    ) -> Iterator[tuple[int, int, torch.Tensor]]:
         """Share work across adjacent tiles without changing their shapes or the blending order."""
         b, _, h, w = x.shape
         positions = itertools.product(_starts(h, tile), _starts(w, tile))
+        if clip is not None:
+            for i, j in positions:
+                yield i, j, self._pass(x[..., i : i + tile, j : j + tile], clip)
+            return
         r = self._runner
         # A multi-image batch already shares the upload at each tile position.
         count = r.tile_batch if b == 1 else 1
@@ -395,7 +492,7 @@ def bench_inputs(model: RestorationModel, size: BenchSize) -> BenchInputs:
 
 list_models, model_card, _load = task_api(TASK, RestorationModel)
 
-_WRAPPERS = ("params_ema", "params", "state_dict", "model")  # BasicSR / training-framework checkpoint entries
+_WRAPPERS = ("params_ema", "params-ema", "params", "state_dict", "model", "net")  # entries of training frameworks
 
 
 def _read(path: Path) -> dict[str, torch.Tensor]:
@@ -406,7 +503,7 @@ def _read(path: Path) -> dict[str, torch.Tensor]:
         if isinstance(inner, dict):
             sd = inner
             break
-    return {k.removeprefix("module."): v for k, v in sd.items() if isinstance(v, torch.Tensor)}
+    return {k.removeprefix("module.").removeprefix("netG."): v for k, v in sd.items() if isinstance(v, torch.Tensor)}
 
 
 def _detect(sd: Mapping[str, torch.Tensor], name: str) -> tuple[ModelCard, str, dict[str, Any], dict[str, Any]]:

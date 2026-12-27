@@ -6,9 +6,9 @@ from typing import cast
 import pytest
 import torch
 
-from fastforks.depth.models.omni_dc.model import _fused_resblock, _prepare_pvt
+from fastforks.depth.models.omni_dc.model import _SCALES, _prepare_pvt, prepare
 from fastforks.depth.models.omni_dc.net import Block, OmniDCNet, ResBlock, normal_op
-from fastforks.kernels import omni_cg
+from fastforks.kernels import cudnn_hacc, omni_cg
 
 
 @pytest.mark.gpu
@@ -52,8 +52,6 @@ def test_fused_depth_propagation(batch: int, height: int, width: int, layout: to
 @torch.inference_mode()
 def test_fused_stem(channels: int, stride: int) -> None:
     """The projected skip follows the stride of the first convolution, even on odd grids."""
-    if not torch.backends.cudnn.is_available() or not torch.backends.cudnn.enabled:
-        pytest.skip("cuDNN required")
     from fastforks.shared.bn_fold import fuse_conv_bn  # noqa: PLC0415
 
     block = ResBlock(64, channels, stride).eval()
@@ -63,19 +61,43 @@ def test_fused_stem(channels: int, stride: int) -> None:
     block = block.cuda().half().to(memory_format=torch.channels_last)
     x = torch.randn(2, 64, 35, 29, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
     want = block(x)
-    got = _fused_resblock(block, x)
+    cudnn_hacc.load(x.device)
+    cudnn_hacc.route_convs(block.modules())
+    got = cudnn_hacc.resnet_block(block, x)
     torch.testing.assert_close(got, want, atol=0.004, rtol=0.003)
 
 
 @pytest.mark.gpu
 @torch.inference_mode()
 def test_pvt_precision() -> None:
-    """The residual stream may exceed the FP16 range before either pre-normalized branch."""
-    block = Block(64, 1, 8, 8).eval().cuda().to(memory_format=torch.channels_last)
+    """The residual stream may exceed the fp16 range: the convs run on scaled features, close to the float32 block."""
+    dim = 320
+    torch.manual_seed(0)
+    block = Block(dim, 5, 4, 2).eval().cuda().to(memory_format=torch.channels_last)
+    block.resblock.bn1 = block.resblock.bn2 = torch.nn.Identity()
+    for conv in (block.resblock.conv1, block.resblock.conv2):
+        conv.bias = torch.nn.Parameter(torch.randn(dim, device="cuda"))
+    block.resblock.conv1.weight.data *= _SCALES[dim]  # a folded BatchNorm's
+    x = torch.randn(2, 16 * 24, dim, device="cuda") * 1e6
+    want = block(x, 16, 24)
+    cudnn_hacc.load(x.device)
     _prepare_pvt(block)
-    assert block.attn.q.weight.dtype == block.mlp.fc1.weight.dtype == torch.float16
-    assert block.norm1.weight.dtype == block.norm2.weight.dtype == block.concat_conv.weight.dtype == torch.float32
-    x = torch.randn(2, 16 * 24, 64, device="cuda") * 1e6
+    cudnn_hacc.route_convs(block.modules())
     out = block(x, 16, 24)
     assert out.dtype == torch.float32
-    assert torch.isfinite(out).all()
+    assert (out - want).abs().mean() < 1e-3 * want.abs().mean()
+
+
+def test_a_prompt_of_another_size_keeps_its_samples() -> None:
+    """Enlarged: every sample once, at the pixel under its centre; shrunk: the nearest surface of those that meet."""
+    image = torch.zeros(1, 3, 64, 96)
+    d = torch.arange(1.0, 7.0).view(1, 1, 2, 3)
+    d[0, 0, 1, 1] = float("nan")
+    out = prepare(image, d)[1][0, 0]
+    assert out.count_nonzero() == 5
+    assert [out[16, 16], out[16, 48], out[16, 80], out[48, 16], out[48, 80]] == [1, 2, 3, 4, 6]
+    sparse = torch.zeros(1, 1, 256, 384)
+    sparse[0, 0, 5, 9], sparse[0, 0, 6, 10], sparse[0, 0, 255, 383] = 3.0, 2.0, 7.0
+    out = prepare(image, sparse)[1][0, 0]
+    assert out.count_nonzero() == 2
+    assert (out[1, 2], out[63, 95]) == (2, 7)

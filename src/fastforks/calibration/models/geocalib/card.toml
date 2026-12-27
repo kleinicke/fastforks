@@ -2,8 +2,8 @@ schema = 2
 name = "GeoCalib"
 summary = "GeoCalib (Veicht et al., ECCV 2024): single-image camera calibration. An MSCAN-L network predicts per-pixel perspective fields (up vectors and latitude) with confidences; a differentiable Levenberg-Marquardt optimiser fits the focal length and gravity direction (roll, pitch) to them. Gives intrinsics, gravity, roll, pitch and vertical field of view."
 tier = "experimental"
-outputs = ["intrinsics", "gravity", "roll", "pitch", "vfov"]
-uses = ["cuda_graphs", "mlx_convcore", "mlx_seg", "mlx_wrap", "torch_cpu_np"]  # fastforks.shared modules this family imports
+outputs = ["intrinsics", "gravity", "roll", "pitch", "vfov", "roll_uncertainty", "pitch_uncertainty", "vfov_uncertainty"]
+uses = ["cuda_graphs", "mlx_convcore", "mlx_seg", "mlx_wrap", "mscan", "torch_cpu_np"]  # fastforks.shared modules this family imports
 limitations = [
   "The Levenberg-Marquardt loop branches and logs on its convergence (35 graph breaks: `torch.compile` runs with breaks, no `torch.export`); its damping, singularity check and early stop are batch-wide, as upstream, so a batch is one problem and an image's result can depend on its batch mates.",
   "TensorRT runs the FP32 field predictor only. PyTorch fits the camera. Compared with portable FP32, angle differences stayed below 0.001° on 67 LaMAR landscape photos and 90 DAVIS frames at 1080 x 1920. At 1920 x 1440, the largest difference on 97 LaMAR portraits was 0.000048°.",
@@ -30,7 +30,7 @@ edge = 32  # the resized image is centre-cropped to multiples of this
 camera_model = "pinhole"
 
 [options]
-cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network and each LM step from CUDA graphs (false: eager)
+cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network and the LM fit from a CUDA graph (false: eager)
 
 [modes.portable]
 cuda_dtype = "float16"  # the network; the NMF and the LM fit run in float32
@@ -38,7 +38,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]
+kernels = ["cudnn_hacc", "cv_resample", "fvm_conv", "dw_conv", "pinhole_fit", "torch_resize"]
 
 [[papers]]
 title = "GeoCalib: Learning Single-image Calibration with Geometric Optimization"

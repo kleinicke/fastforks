@@ -11,25 +11,21 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, load_strict, restricted_load
 from fastforks._core.errors import OptionsError, WeightsError
-from fastforks._core.patch import base_type, override
 from fastforks._core.runner import host
 from fastforks.volume._nnunet import (
     Plan,
     Predictor,
     UNet,
-    _BasicBlock,
-    _bias_norm_act,
-    _conv_slabs_,
     _ConvNormAct,
-    conv3d,
     read_plan,
 )
 from fastforks.volume._nnunet_params import _FILES, Params, weight_names
@@ -40,9 +36,11 @@ if TYPE_CHECKING:
 
     from fastforks.volume._runner import Context
 
-__all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fused_norm_act", "network_state", "weight_names"]
+__all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fuse_blocks", "network_state", "weight_names"]
 
-_RESIDUAL_SLOPE = 0.01  # LeakyReLU slope of the validated float16 residual plans
+# fixed: work of a window = voxels x features^2, like a convolution at full resolution. Fastest per call are four small
+# windows (128^3 with 8 features), one large (112 x 112 x 128 with 32) and two between (64^3 or a 512^2 slice with 32)
+_SMALL_WORK, _LARGE_WORK = 1 << 28, 1 << 30
 _HACC_CHANNELS = 8  # fixed: the 1 -> 32 channel input conv at 128^3 runs 1.8 ms in torch, 3.0 ms on cudnn_hacc
 # besides the tensors: training state (numpy scalars and arrays in `logging` / `_best_ema`, the device in `init_args`)
 CHECKPOINT_GLOBALS = {
@@ -91,7 +89,7 @@ def network_state(ctx: Context, index: int) -> dict[str, torch.Tensor]:
 
 
 class Portable(Runner):
-    """Plain PyTorch: float16 networks in `channels_last_3d` on CUDA, two windows per network call.
+    """Plain PyTorch: float16 networks in `channels_last_3d` on CUDA.
 
     cuDNN's 3D convolutions are channels-last (no layout transposes); InstanceNorm + LeakyReLU is one per-channel
     scale / shift (`InstanceNorm3d` is slow on channels-last).
@@ -100,7 +98,6 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     Params = Params
     compiled_methods = ("_forward_patch",)
-    windows: ClassVar[int] = 2
 
     def __init__(self, ctx: Context) -> None:
         """Read the plans and the fold checkpoints of every part."""
@@ -174,13 +171,13 @@ class Portable(Runner):
         return torch.float16 if self.ctx.dtype == "float16" else torch.float32
 
     def _predictor(self, plan: Plan, nets: list[torch.nn.Module], mirror: tuple[int, ...]) -> Predictor:
+        work = plan.features[0] ** 2 * math.prod(plan.patch_size)
         return Predictor(
             plan,
             nets,
             step=self.ctx.params.step,
             mirror_axes=mirror,
-            batch=self.windows,
-            amp=None,
+            batch=4 if work < _SMALL_WORK else 1 if work > _LARGE_WORK else 2,
             channels_last=self.ctx.device.type == "cuda",
             dtype=self._dtype_of(),
         )
@@ -234,27 +231,8 @@ class Portable(Runner):
         return {"labels": self.segment(volume, spacing)}
 
 
-def fused_norm_act(self: Any, y: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `_ConvNormAct`
-    """`norm_act` of a `_ConvNormAct` with `vol_norm` (in place), the portable one where the kernel does not apply."""
-    from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels only
-
-    if vol_norm.supported(y):
-        return vol_norm.norm_act_(y, self.norm.weight, self.norm.bias, self.norm.eps, self.slope)
-    return base_type(self).norm_act(self, y)
-
-
-def _biased_conv_norm(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - nnU-Net conv block
-    # cuDNN otherwise adds the channel bias in a separate pass over the complete feature map.
-    return _bias_norm_act(self, conv3d(self.conv, x, None))
-
-
-def _biased_conv_norm_(self: Any, y: torch.Tensor, depth: int) -> torch.Tensor:  # noqa: ANN401 - nnU-Net conv block
-    """`_biased_conv_norm` written over `y` (`_ConvNormAct.forward_`)."""
-    return _bias_norm_act(self, _conv_slabs_(self.conv, y, None, depth))
-
-
 class Kernels(Portable):
-    """Portable + InstanceNorm + (Leaky)ReLU as one in-place two-pass kernel (`vol_norm`) on the fp16 feature maps."""
+    """Portable + the convolution blocks on the kernels (`_nnunet_kernels`) for the fp16 feature maps."""
 
     def __init__(self, ctx: Context) -> None:
         """Load `vol_norm` (float16: and `cudnn_hacc`) first, then the networks."""
@@ -272,27 +250,23 @@ class Kernels(Portable):
 
     def _net(self, index: int, plan: Plan, channels: int) -> torch.nn.Module:
         net = super()._net(index, plan, channels)
-        if isinstance(net, UNet):
-            net.decoder.tile_skip = self.ctx.dtype == "float16"
         half = self.ctx.dtype == "float16"
         return fuse_blocks(net, half=half, half_acc=half)
 
 
 def fuse_blocks(net: torch.nn.Module, *, half: bool, half_acc: bool = False) -> torch.nn.Module:
-    """Install the `vol_norm` paths (bias + InstanceNorm + activation; float16 residual + LeakyReLU) on a network.
+    """Run the blocks of a float16 network on the kernels (`_nnunet_kernels`).
 
-    `half_acc` (float16 segmentation nets, whose labels keep the fp32-accumulate accuracy; not feature encoders): its
-    3x3x3 convolutions of at least `_HACC_CHANNELS` inputs run on `cudnn_hacc` (`conv3d`).
+    `half_acc` (segmentation nets, whose labels do not suffer; not feature encoders): the 3x3x3 convolutions of at least
+    `_HACC_CHANNELS` inputs take our kernels' default fp16 sums, else the exact ones or PyTorch's convolution.
     """
-    for m in net.modules():
-        if isinstance(m, _BasicBlock):
-            m.fuse_residual = half and m.slope == _RESIDUAL_SLOPE
-        if isinstance(m, _ConvNormAct):
-            c = m.conv
-            hacc = half_acc and c.kernel_size == (3, 3, 3) and c.groups == 1 and c.in_channels >= _HACC_CHANNELS
-            c.__dict__["half_acc"] = hacc  # read by conv3d
-            override(m, fused_norm_act, "norm_act")
-            if m.conv.bias is not None:
-                override(m, _biased_conv_norm)
-                override(m, _biased_conv_norm_, "forward_")
+    if half:
+        from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - kernels only
+
+        for m in net.modules():
+            if isinstance(m, _ConvNormAct):
+                c = m.conv
+                hacc = half_acc and c.kernel_size == (3, 3, 3) and c.groups == 1 and c.in_channels >= _HACC_CHANNELS
+                c.__dict__["half_acc"] = hacc  # read by conv3d
+        _nnunet_kernels.install(net)
     return net

@@ -25,15 +25,14 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.kernels import linear
 from fastforks._core.mps import release
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
+from fastforks._optimize import conv_ops
 from fastforks.kernels import cudnn_hacc, shift_windows
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     attention,
     checkpoint_upsampler,
@@ -41,10 +40,12 @@ from fastforks.shared.swin_sr import (
     patch_embed,
     relative_bias,
     shift_mask,
+    token_attention,
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
-from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, WINDOW_STREAM_BYTES, can_stream, raster_regions
+from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
+from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, can_stream, raster_regions
 
 from .net import DRCT
 from .net.drct_arch import RDG, PatchEmbed, SwinTransformerBlock, WindowAttention
@@ -175,10 +176,12 @@ def _rdg(m: RDG, x: torch.Tensor, xsize: tuple[int, int], *, reuse_outputs: bool
 
 
 def _cuda_rdg(m: RDG, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Tensor:
+    """Stream the group's windows at every size, with no dense concatenations.
+
+    512 x 512: 540 -> 499 ms, 1538 -> 576 MB peak allocated vs the token path.
+    """
     growth = cast("torch.nn.Conv2d", m.get_submodule("adjust1")).out_channels
-    width = x.shape[-1] + 4 * growth
-    largest = x.shape[0] * x.shape[1] * width * x.element_size()
-    if largest >= WINDOW_STREAM_BYTES and growth % 2 == 0 and can_stream(x, xsize, m.swin1.window_size):
+    if growth % 2 == 0 and can_stream(x, xsize, m.swin1.window_size):
         feats = [x]
         for layer in range(1, 5):
             feats.append(_stream_whole_adjust(m, layer, feats, xsize))
@@ -293,7 +296,6 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
     grow = cast("torch.nn.Conv2d", m.get_submodule("adjust1")).out_channels
     width = x.shape[-1] + grow * (len(feats) - 1)
     out_width = conv.out_channels
-    ow = conv.weight.flatten(1)
     win, shift = sw.window_size, sw.shift_size
     regions, masks = raster_regions(size, win, shift, x)
     k = shift_windows.load(x.device)
@@ -339,13 +341,11 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
                     bias=bias,
                     mask=None,
                 )
-                raw.add_(sw.drop_path(result))
+                raw = _mlp_(sw, raw, add=result)
                 del win_input, result
-                _mlp_(sw, raw)
-                adjusted = F.linear(raw, ow, conv.bias)
+                act = conv_ops.LEAKY if layer < 5 else 0  # noqa: PLR2004 - only the four growth layers have LeakyReLU
+                adjusted = conv_ops.linear(raw, conv.weight, conv.bias, act=act)
                 del raw
-                if layer < 5:  # noqa: PLR2004 - only the four growth layers have LeakyReLU
-                    F.leaky_relu(adjusted, 0.2, inplace=True)
                 threads = adjusted.numel() // 2
                 k.launch("scatter_windows2", *linear(threads), adjusted, out[b], h, w, out_width // 2, *region, threads)
                 del adjusted
@@ -354,6 +354,8 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Tensor:
     """Keep wide shifted-window temporaries bounded on large inputs."""
+    if token_attention.attached(m):
+        return _mlp_(m, x, add=token_attention.attention(m, x, xsize))
     windows = shift_windows.rearrange(m.norm1(x), xsize, m.window_size, m.shift_size)
     attended = (
         _boundary_attention(m.attn, windows, xsize, m.window_size, m.shift_size) if m.shift_size else m.attn(windows)
@@ -364,10 +366,12 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, xsize: tuple[int, in
     return _mlp_(m, x)
 
 
-def _mlp_(m: SwinTransformerBlock, x: torch.Tensor) -> torch.Tensor:
-    """`x` plus the MLP half in place: one kernel (`residual_mlp_`), else in row chunks bounding the hidden tensor."""
+def _mlp_(m: SwinTransformerBlock, x: torch.Tensor, *, add: torch.Tensor | None = None) -> torch.Tensor:
+    """`x` (`+ add`) plus the MLP half, in either: one kernel (`residual_mlp_`), else in chunks of the hidden tensor."""
     if attached(m) and x.is_contiguous():
-        return residual_mlp_(m, x)
+        return residual_mlp_(m, x, add=add)
+    if add is not None:
+        x = add.add_(x)
     mm = m.mlp
     rows = max(1, _MLP_BYTES // (mm.fc1.out_features * x.element_size()))
     for part in x.flatten(0, -2).split(rows):
@@ -378,16 +382,15 @@ def _mlp_(m: SwinTransformerBlock, x: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`)."""
+    """float16, fused GEMMs and convolutions (`cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
-        fast_layer_norm(self.net, ctx.device)
         shift_windows.load(ctx.device)
         for m in self.net.modules():
             if isinstance(m, RDG):
@@ -396,13 +399,16 @@ class Kernels(Portable):
                 del m.attn_mask
                 override(m, _window_block)
                 attach(m)
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv)
+                token_attention.attach(m)  # swin1 of each group (head size 30); the wider ones' heads exceed 32
+        cudnn_hacc.route_convs(self.net.modules())
+        for name, weight in self.net.named_parameters():
+            if ".adjust" in name and name.endswith("weight"):  # a matrix for `conv_ops.linear`
+                weight.data = weight.data.flatten(1)
+        fuse_pixelshuffle(self.net)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        with fp16_accumulate():
-            return {"image": self._net(image.to(torch.float16))}
+        return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params) -> DRCT:

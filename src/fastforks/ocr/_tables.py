@@ -232,7 +232,7 @@ def extract_tables(  # noqa: PLR0913 - one argument per model, crop margin and d
     *,
     detector: str | DetectionModel | None = "tatr-detection",
     structure: str | DetectionModel = "tatr-structure-v1.1",
-    reader: str | OCRModel | OCRResult | None = "ppocrv5-mobile",
+    reader: str | OCRModel | OCRResult | None = "ppocrv6-small",
     padding: int = 20,
     device: str | torch.device | None = None,
 ) -> list[Table]:

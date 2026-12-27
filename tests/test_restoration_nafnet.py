@@ -132,18 +132,17 @@ def test_depthwise_gate_writes_only_requested_rows(offset: int) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("channels", [64, 128, 256, 512, 1024])
-def test_channel_norm(channels: int) -> None:
-    from fastforks.kernels.nafnet_gate import channel_norm  # noqa: PLC0415
+@pytest.mark.parametrize(("n", "c", "h", "w"), [(2, 8, 5, 40), (1, 64, 33, 61), (1, 512, 90, 160), (0, 8, 5, 40)])
+def test_box_mean_matches_the_window_means(n: int, c: int, h: int, w: int) -> None:
+    from fastforks.kernels.nafnet_gate import box_mean  # noqa: PLC0415
 
-    # Non-square, more than one batch, including an odd offset into packed storage.
-    shape = (2, 9, 13, channels)
-    storage = torch.randn(2 * 9 * 13 * channels + 1, device="cuda", dtype=torch.float16)
-    x = storage[1:].view(shape).permute(0, 3, 1, 2)
-    for inp in (x, x * 0.002 + 0.03, torch.full_like(x, 0.03)):
-        expected = torch.nn.functional.layer_norm(inp.permute(0, 2, 3, 1), (channels,), eps=1e-12)
-        actual = channel_norm(inp, 1e-12)
-        torch.testing.assert_close(actual.permute(0, 2, 3, 1), expected, atol=0.002, rtol=0.002)
+    torch.manual_seed(3)
+    x = (torch.randn(n, c, h, w, device="cuda") + 1).half().contiguous(memory_format=torch.channels_last)
+    for kh, kw in ((h, w // 3), (3, 24), (h // 2 + 1, w), (1, 1)):
+        want = torch.nn.functional.avg_pool2d(x.double(), (kh, kw), stride=1) if n else x[..., kh - 1 :, kw - 1 :]
+        got = box_mean(x, kh, kw)
+        assert got.is_contiguous(memory_format=torch.channels_last)
+        torch.testing.assert_close(got.double(), want.double(), rtol=1e-3, atol=1e-3)
 
 
 @pytest.mark.gpu

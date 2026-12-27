@@ -46,6 +46,7 @@ from fastforks._core import arrays
 from fastforks._core.compat import add_note
 from fastforks._core.errors import FastforksError, InputError
 from fastforks._core.lazy import lazy
+from fastforks._core.upload import own_copy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -279,6 +280,7 @@ class Copies:
         """
         if isinstance(t, np.ndarray):
             return t
+        t = own_copy(t, self.device)
         if t.device == self.device or not self.overlap or self.direct:
             # off MPS the copy is waited for: the host tensor of an unawaited one is read before its values arrive
             return t.to(self.device, non_blocking=t.device.type != "mps")

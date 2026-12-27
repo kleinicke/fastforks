@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 1e-05
@@ -13,21 +12,3 @@ gpu_p99 = 0.01
 sha256 = "849a615b0ca905f865f835b0f70c66cfb6d7c5e3244e15482e138be8123139c0"
 upstream = "https://github.com/advimman/lama@786f5936b27fb3dacd2b1ad799e4de968ea697e7"
 settings = "CPU float32, upstream FFCResNetGenerator (big-lama config), predict.py padding (symmetric to 8), mask > 0, masked image + mask, paste-back, crop, no uint8 rounding; tests/synth.py image(101, 151) + tools/golden/lama.py mask(); torch 2.14.1+cu130"
-
-[validated."big-lama@1"]
-kernels = ["cudnn_hacc@cudnn92400", "fft_layout@8d0ed286fcc0:sm_120", "hitnet_conv@2f47e916a370:sm_120"]
-symbols = {"fft_layout" = {"bias_relu_cl" = "e876b337f7c94289", "cl_to_planes" = "b83b7c3ea0ac9b88", "planes_to_cl" = "cd99fdf597b17b8a", "reflect_pad_cl" = "83ef70d88cf47a3f", "rows_to_spectrum" = "5090321d746963ec", "spectrum_to_rows" = "34d2df55da2fc79f"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00024
-p99_px = 0.00442
-
-[validated."big-lama@1".windows]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00022
-p99_px = 0.00403

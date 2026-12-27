@@ -3,11 +3,13 @@ transformers network, on a small random network (CPU)."""
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from fastforks import matting
 from fastforks._core import registry
 from fastforks._core.cards import Io
+from fastforks._core.upload import capture_uploads
 from fastforks.matting.models.vitmatte import model
 from fastforks.matting.models.vitmatte.net.vitmatte import Config, VitMatteForImageMatting
 
@@ -20,9 +22,10 @@ def test_card() -> None:
     assert matting.model_card("vitmatte-b").contract().inputs["trimap"] == "required"
 
 
-def test_portable_matches_network() -> None:
-    """Window + global blocks, residual blocks, interpolated position embedding and relative tables; an image whose
-    sides are not multiples of 32 (padding) and a token grid that is not a multiple of the window."""
+@pytest.mark.parametrize("height", [70, 30])
+def test_portable_matches_network(height: int) -> None:
+    """Window + global blocks, residual blocks, interpolated position embedding and relative tables; images whose
+    sides are not multiples of 32 (padding), a token grid that is no multiple of the window and one row of windows."""
     torch.manual_seed(0)
     cfg = Config(
         hidden_size=64,
@@ -47,9 +50,9 @@ def test_portable_matches_network() -> None:
     run = object.__new__(model.Portable)
     run.net, run.dtype = net, torch.float32
     run.geometry = model._Geometry(net, torch.float32, torch.device("cpu"))
-    image, trimap = torch.rand(2, 3, 70, 120), torch.rand(2, 1, 70, 120)
+    image, trimap = torch.rand(2, 3, height, 120), torch.rand(2, 1, height, 120)
     x = model.pixel_values(image, trimap, Io(input="mean_std", mean=(0.5,) * 3, std=(0.5,) * 3))
-    assert x.shape == (2, 4, 96, 128)
+    assert x.shape == (2, 4, -(-height // 32) * 32, 128)
     with torch.no_grad():
         torch.testing.assert_close(run._net(x), net(x), atol=2e-5, rtol=1e-4)
 
@@ -65,6 +68,19 @@ def test_geometry_cached_in_inference_mode_supports_autograd() -> None:
     x = torch.ones_like(rel[0][0], requires_grad=True)
     (x * rel[0][0]).sum().backward()
     assert x.grad is not None
+
+
+def test_geometry_keeps_the_tables_of_the_last_sizes_only() -> None:
+    """Images of ever new sizes must not fill the memory; a graph that is being recorded keeps what it reads."""
+    cfg = Config(hidden_size=16, num_attention_heads=1, num_hidden_layers=1, window_block_indices=(), image_size=32)
+    geometry = model._Geometry(VitMatteForImageMatting(cfg).eval(), torch.float32, torch.device("cpu"))
+    with capture_uploads() as held:
+        pos, rel = geometry(2, 2)
+    assert [id(t) for t in held] == [id(t) for t in (pos, *rel[0])]
+    for w in range(3, 3 + 2 * model._GRIDS):
+        geometry(2, w)
+    assert len(geometry.cache) == model._GRIDS
+    assert (2, 2 + 2 * model._GRIDS) in geometry.cache
 
 
 def test_fused_weights_share_module_storage_and_keep_float32_positions() -> None:

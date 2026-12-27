@@ -1,6 +1,6 @@
 """A DINOv3 backbone stored in Meta's own layout (`qkv`, `mlp.w1`, ...) inside another model's checkpoint.
 
-SAM 3D Body and GEM-X ship their ViT-H+ this way.
+SAM 3D Body and GEM-X ship their ViT-H+ this way, RoMa v2 its ViT-L descriptor and its matcher's blocks.
 """
 
 from __future__ import annotations
@@ -14,9 +14,11 @@ if TYPE_CHECKING:
 
 _RENAMED = {
     "attn.proj": "attention.o_proj",
-    "mlp.w1": "mlp.gate_proj",
+    "mlp.w1": "mlp.gate_proj",  # gated (ViT-H+)
     "mlp.w2": "mlp.up_proj",
     "mlp.w3": "mlp.down_proj",
+    "mlp.fc1": "mlp.up_proj",
+    "mlp.fc2": "mlp.down_proj",
     "norm1": "norm1",
     "norm2": "norm2",
 }
@@ -27,43 +29,47 @@ def backbone_periods(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.enc
     return sd[prefix + "rope_embed.periods"].float()
 
 
-def backbone_state(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> dict[str, torch.Tensor]:
-    """The gated backbone under `prefix`, under the names of `net.DINOv3ViT`.
+def backbone_state(
+    sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.", layers: int = 99
+) -> dict[str, torch.Tensor]:
+    """The backbone under `prefix` (its first `layers` blocks), under the names of `net.DINOv3ViT`.
 
+    Without a `cls_token` only the blocks and the last norm; blocks without LayerScale get scales of 1.
     Not among them: `rope_embed.periods`, that network's table rounded to bfloat16 (`backbone_periods`). Any other
     tensor under `prefix` that is not read keeps its own name, so that a strict load reports it as unexpected.
     """
-    width = sd[prefix + "cls_token"].shape[-1]
-    out = {
-        "embeddings.cls_token": sd[prefix + "cls_token"],
-        "embeddings.register_tokens": sd[prefix + "storage_tokens"],
-        "embeddings.mask_token": torch.zeros(1, 1, width),
-        "embeddings.patch_embeddings.weight": sd[prefix + "patch_embed.proj.weight"],
-        "embeddings.patch_embeddings.bias": sd[prefix + "patch_embed.proj.bias"],
-        "norm.weight": sd[prefix + "norm.weight"],
-        "norm.bias": sd[prefix + "norm.bias"],
-    }
+    left = {k.removeprefix(prefix): v for k, v in sd.items() if k.startswith(prefix)}
+    left.pop("rope_embed.periods", None)
+    out = {"norm.weight": left.pop("norm.weight"), "norm.bias": left.pop("norm.bias")}
+    if "cls_token" in left:
+        out |= {
+            "embeddings.cls_token": left.pop("cls_token"),
+            "embeddings.register_tokens": left.pop("storage_tokens"),
+            "embeddings.mask_token": torch.zeros(1, 1, len(out["norm.bias"])),
+            "embeddings.patch_embeddings.weight": left.pop("patch_embed.proj.weight"),
+            "embeddings.patch_embeddings.bias": left.pop("patch_embed.proj.bias"),
+        }
+        left.pop("mask_token", None)
+    scales = any(k.endswith(".ls1.gamma") for k in left)
     i = 0
-    while f"{prefix}blocks.{i}.norm1.weight" in sd:
-        theirs, ours = f"{prefix}blocks.{i}.", f"layer.{i}."
-        q, k, v = sd[theirs + "attn.qkv.weight"].chunk(3)
-        # `bias_mask` zeroes the key bias (DINOv3's masked qkv bias)
-        bq, _, bv = (sd[theirs + "attn.qkv.bias"] * sd[theirs + "attn.qkv.bias_mask"]).chunk(3)
+    while f"blocks.{i}.norm1.weight" in left:
+        theirs, ours = f"blocks.{i}.", f"layer.{i}."
+        i += 1
+        if i > layers:
+            left = {k: v for k, v in left.items() if not k.startswith(theirs)}
+            continue
+        q, k, v = left.pop(theirs + "attn.qkv.weight").chunk(3)
+        bias, mask = left.pop(theirs + "attn.qkv.bias"), left.pop(theirs + "attn.qkv.bias_mask", None)
+        bq, bk, bv = (bias if mask is None else bias * mask).chunk(3)
         out[ours + "attention.q_proj.weight"], out[ours + "attention.q_proj.bias"] = q, bq
         out[ours + "attention.k_proj.weight"] = k
+        if mask is None:  # else it zeroes the key bias (DINOv3's masked qkv bias)
+            out[ours + "attention.k_proj.bias"] = bk
         out[ours + "attention.v_proj.weight"], out[ours + "attention.v_proj.bias"] = v, bv
         for source, target in _RENAMED.items():
             for part in ("weight", "bias"):
-                out[f"{ours}{target}.{part}"] = sd[f"{theirs}{source}.{part}"]
-        out[ours + "layer_scale1.lambda1"] = sd[theirs + "ls1.gamma"]
-        out[ours + "layer_scale2.lambda1"] = sd[theirs + "ls2.gamma"]
-        i += 1
-    read = ["cls_token", "storage_tokens", "mask_token", "rope_embed.periods", "patch_embed.proj.weight"]
-    read += ["patch_embed.proj.bias", "norm.weight", "norm.bias"]
-    for block in range(i):
-        names = ["attn.qkv.weight", "attn.qkv.bias", "attn.qkv.bias_mask", "ls1.gamma", "ls2.gamma"]
-        names += [f"{source}.{part}" for source in _RENAMED for part in ("weight", "bias")]
-        read += [f"blocks.{block}.{name}" for name in names]
-    known = {prefix + name for name in read}
-    out.update({k: v for k, v in sd.items() if k.startswith(prefix) and k not in known})
-    return out
+                if (t := left.pop(f"{theirs}{source}.{part}", None)) is not None:
+                    out[f"{ours}{target}.{part}"] = t
+        for n in (1, 2):
+            out[f"{ours}layer_scale{n}.lambda1"] = left.pop(f"{theirs}ls{n}.gamma") if scales else torch.ones(len(bq))
+    return out | {prefix + k: v for k, v in left.items()}

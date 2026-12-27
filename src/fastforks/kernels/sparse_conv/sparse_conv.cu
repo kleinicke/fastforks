@@ -11,6 +11,7 @@
 #include <cuda_fp16.h>
 #include <mma.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 using namespace nvcuda;
 
@@ -19,13 +20,6 @@ using namespace nvcuda;
 #define BK 32
 
 __device__ __forceinline__ uint32_t smem_u32(const void* p) { return (uint32_t)__cvta_generic_to_shared(p); }
-__device__ __forceinline__ void cp_async16(uint32_t dst, const void* src, bool valid) {
-    int n = valid ? 16 : 0;  // src-size 0 -> zero fill
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(dst), "l"(src), "r"(n));
-}
-__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-template <int N>
-__device__ __forceinline__ void cp_async_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
 
 template <int BN, int NW, int ST>
 __device__ __forceinline__ void subm_conv(const half* __restrict__ x, const int* __restrict__ nbr,
@@ -83,7 +77,7 @@ __device__ __forceinline__ void subm_conv(const half* __restrict__ x, const int*
             if (s >= 0) mine |= 1u << v;
         }
     }
-    mine = __reduce_or_sync(0xffffffffu, mine);
+    mine = warp_or(mine);
     if ((tid & 31) == 0) atomicOr(&sMask, mine);
     __syncthreads();
     if (tid == 0) {
@@ -100,12 +94,12 @@ __device__ __forceinline__ void subm_conv(const half* __restrict__ x, const int*
 #pragma unroll
         for (int c = tid; c < BM * (BK / 8); c += NTH) {
             int r = c / (BK / 8), ch = c % (BK / 8), s = sNbr[tap][r];
-            cp_async16(smem_u32(&sA[buf][r][ch * 8]), x + (long long)(s < 0 ? 0 : s) * Cin + k0 + ch * 8, s >= 0);
+            cp16(smem_u32(&sA[buf][r][ch * 8]), x + (long long)(s < 0 ? 0 : s) * Cin + k0 + ch * 8, s >= 0);
         }
 #pragma unroll
         for (int c = tid; c < BK * (BN / 8); c += NTH) {
             int k = c / (BN / 8), ch = c % (BN / 8);
-            cp_async16(smem_u32(&sB[buf][k][ch * 8]), w + ((long long)tap * Cin + k0 + k) * Cout + n0 + ch * 8, true);
+            cp16(smem_u32(&sB[buf][k][ch * 8]), w + ((long long)tap * Cin + k0 + k) * Cout + n0 + ch * 8, true);
         }
     };
 
@@ -118,12 +112,12 @@ __device__ __forceinline__ void subm_conv(const half* __restrict__ x, const int*
 #pragma unroll
     for (int st = 0; st < ST - 1; ++st) {  // prefetch ST - 1 stages (empty groups past the end keep the count)
         if (st < T) load(st, st);
-        cp_async_commit();
+        cp_commit();
     }
     for (int it = 0; it < T; ++it) {
         if (it + ST - 1 < T) load(it + ST - 1, (it + ST - 1) % ST);
-        cp_async_commit();
-        cp_async_wait<ST - 1>();
+        cp_commit();
+        cp_wait<ST - 1>();
         __syncthreads();
         const int buf = it % ST;
 #pragma unroll
@@ -182,10 +176,6 @@ __device__ __forceinline__ void ldsm4t(uint32_t* r, uint32_t a) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(a));
 }
-__device__ __forceinline__ void mma16(uint32_t* c, const uint32_t* a, const uint32_t* b) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};\n"
-                 : "+r"(c[0]), "+r"(c[1]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
-}
 
 template <int BN, int WM, int WN, int ST>
 __device__ __forceinline__ void subm_mma(const half* __restrict__ x, const int* __restrict__ nbr,
@@ -242,7 +232,7 @@ __device__ __forceinline__ void subm_mma(const half* __restrict__ x, const int* 
             if (s >= 0) mine |= 1u << v;
         }
     }
-    mine = __reduce_or_sync(0xffffffffu, mine);
+    mine = warp_or(mine);
     if (lane == 0) atomicOr(&sMask, mine);
     __syncthreads();
     if (tid == 0) {
@@ -259,12 +249,12 @@ __device__ __forceinline__ void subm_mma(const half* __restrict__ x, const int* 
 #pragma unroll
         for (int c = tid; c < BM * (BK / 8); c += NTH) {
             int r = c / (BK / 8), ch = c % (BK / 8), s = sNbr[tap][r];
-            cp_async16(smem_u32(&sA[buf][r][ch * 8]), x + (long long)(s < 0 ? 0 : s) * Cin + k0 + ch * 8, s >= 0);
+            cp16(smem_u32(&sA[buf][r][ch * 8]), x + (long long)(s < 0 ? 0 : s) * Cin + k0 + ch * 8, s >= 0);
         }
 #pragma unroll
         for (int c = tid; c < BK * (BN / 8); c += NTH) {
             int k = c / (BN / 8), ch = c % (BN / 8);
-            cp_async16(smem_u32(&sB[buf][k][ch * 8]), w + ((long long)tap * Cin + k0 + k) * Cout + n0 + ch * 8, true);
+            cp16(smem_u32(&sB[buf][k][ch * 8]), w + ((long long)tap * Cin + k0 + k) * Cout + n0 + ch * 8, true);
         }
     };
 
@@ -282,13 +272,13 @@ __device__ __forceinline__ void subm_mma(const half* __restrict__ x, const int* 
 #pragma unroll
     for (int st = 0; st < ST - 1; ++st) {
         if (st < T) load(st, st);
-        cp_async_commit();
+        cp_commit();
     }
     for (int it = 0; it < T; ++it) {
-        cp_async_wait<ST - 2>();
+        cp_wait<ST - 2>();
         __syncthreads();
         if (it + ST - 1 < T) load(it + ST - 1, (it + ST - 1) % ST);
-        cp_async_commit();
+        cp_commit();
         const int buf = it % ST;
 #pragma unroll
         for (int kk = 0; kk < BK; kk += 16) {
@@ -307,7 +297,7 @@ __device__ __forceinline__ void subm_mma(const half* __restrict__ x, const int* 
 #pragma unroll
             for (int i = 0; i < MI; ++i)
 #pragma unroll
-                for (int j = 0; j < NI; ++j) mma16(hacc[i][j], a[i], b[j]);
+                for (int j = 0; j < NI; ++j) mma16816(hacc[i][j], a[i], b[j][0], b[j][1]);
         }
         if ((it + 1) % KC == 0) {  // end of a tap: its fp16 partial sums into float32
 #pragma unroll
@@ -324,7 +314,7 @@ __device__ __forceinline__ void subm_mma(const half* __restrict__ x, const int* 
                 }
         }
     }
-    cp_async_wait<0>();
+    cp_wait<0>();
     __syncthreads();
     {
         const int g = lane >> 2, t2 = (lane & 3) * 2;
@@ -475,4 +465,42 @@ extern "C" __global__ void __launch_bounds__(128) ln_silu(const half* x, const h
             float y = v[k] * rstd * __half2float(g[c]) + __half2float(b[c]);
             orow[c] = __float2half_rn(y / (1.f + __expf(-y)));
         }
+}
+
+// The 2x2x2 edges between two levels, C % 8 == 0; a thread takes 8 channels of a row, `words` = rows * C / 8 in all.
+// pool_mean: out[p] = mean of the rows order[offsets[p]] .. order[offsets[p + 1] - 1] of x, summed in fp32, rounded once.
+extern "C" __global__ void __launch_bounds__(256) pool_mean(const half* __restrict__ x, const long long* __restrict__ order,
+                                                            const long long* __restrict__ offsets, half* __restrict__ out,
+                                                            long long words, int C) {
+    const int per = C / 8;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < words; i += (long long)gridDim.x * blockDim.x) {
+        const long long p = i / per, at = (i - p * per) * 8, first = offsets[p], end = offsets[p + 1];
+        float sum[8] = {};
+        for (long long n = first; n < end; ++n) {
+            const uint4 q = *reinterpret_cast<const uint4*>(x + order[n] * C + at);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) sum[k] += __half2float(reinterpret_cast<const half*>(&q)[k]);
+        }
+        uint4 q;
+#pragma unroll
+        for (int k = 0; k < 8; ++k) reinterpret_cast<half*>(&q)[k] = __float2half_rn(sum[k] / float(end - first));
+        *reinterpret_cast<uint4*>(out + i * 8) = q;
+    }
+}
+
+// unpool_add: y[n] += x[parent[n]].
+extern "C" __global__ void __launch_bounds__(256) unpool_add(const half* __restrict__ x, const long long* __restrict__ parent,
+                                                             half* __restrict__ y, long long words, int C) {
+    const int per = C / 8;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < words; i += (long long)gridDim.x * blockDim.x) {
+        const long long n = i / per;
+        uint4 q = reinterpret_cast<uint4*>(y)[i];
+        const uint4 a = *reinterpret_cast<const uint4*>(x + parent[n] * C + (i - n * per) * 8);
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            half& h = reinterpret_cast<half*>(&q)[k];
+            h = __float2half_rn(__half2float(h) + __half2float(reinterpret_cast<const half*>(&a)[k]));
+        }
+        reinterpret_cast<uint4*>(y)[i] = q;
+    }
 }

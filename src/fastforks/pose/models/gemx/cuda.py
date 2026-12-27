@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from .soma_rig import Rig
 
 _TAB = host._TAB  # noqa: SLF001 - the same fixed-point grid as the NumPy crop
-FAST_FIT = False  # kernels mode: the joint rotations on `soma_fit` (unpublished binary: off until it is published)
 
 
 def shared_matmul(w: torch.Tensor, x: torch.Tensor) -> torch.Tensor:

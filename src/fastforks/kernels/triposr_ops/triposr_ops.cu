@@ -1,11 +1,12 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 // TripoSR's NeRF decoder on the regular marching-cubes grid, one fused kernel (the portable `density_grid` after the
 // per-plane first layer). Point (i, j, k) of the r^3 grid starts from the fp32 per-plane maps of the first layer,
 // h = fp16((xy[i, j] + xz[i, k]) + yz[j, k]) (xy holds the bias), then SiLU and the 64 x 64 fp16 hidden layers with
-// SiLU stay in registers: each warp runs 32 points (two m16 tiles) through mma.sync m16n8k16 (fp16 in, fp32
-// accumulate), the accumulator of one layer is the A operand of the next. The roundings of the portable path are
+// SiLU stay in registers: each warp runs 32 points (two m16 tiles) through mma.sync m16n8k16 (fp16 in, fp32 or
+// fp16 sums), the accumulator of one layer is the A operand of the next. The roundings of the portable path are
 // kept: each layer's output + bias rounded to fp16, SiLU in fp32 rounded to fp16; the density row in fp32 and
 // exp(min(raw, 80) - 1).
 
@@ -23,21 +24,15 @@ __device__ __forceinline__ uint32_t pack(float lo, float hi) {
     return *reinterpret_cast<uint32_t*>(&h);
 }
 
-__device__ __forceinline__ void mma(float* c, const uint32_t* a, uint2 b) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
-        "{%0,%1,%2,%3};\n"
-        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b.x), "r"(b.y));
-}
-
 // SiLU of fp16-rounded values, rounded to fp16, as an A-fragment register.
 __device__ __forceinline__ uint32_t act(float v0, float v1) { return pack(silu(r16(v0)), silu(r16(v1))); }
 
 // xy, xz, yz: [r, r, 64] fp32 first-layer maps; wf: the hidden weights in fragment order ([layers, KT, NT, 32] uint2,
 // see triposr_ops.py); bias: [layers, 64] fp32; wl: [64] fp32 density row; bl: [1] fp32; out: [r, r, r] fp32.
 // Dynamic shared memory: layers * (KT * NT * 32 * 8 + 64 * 4) + 64 * 4 bytes.
-extern "C" __global__ void __launch_bounds__(256) grid_mlp(const float* __restrict__ xy, const float* __restrict__ xz,
+// SUM16: every two k16 tiles are summed in fp16 and then added in fp32 (GeForce: fp16 sums run at twice the rate).
+template <bool SUM16>
+__device__ __forceinline__ void mlp(const float* __restrict__ xy, const float* __restrict__ xz,
         const float* __restrict__ yz, const uint2* __restrict__ wf, const float* __restrict__ bias,
         const float* __restrict__ wl, const float* __restrict__ bl, float* __restrict__ out, int r, int layers,
         long long total) {
@@ -81,6 +76,7 @@ extern "C" __global__ void __launch_bounds__(256) grid_mlp(const float* __restri
             }
         }
         float acc[MT][NT][4];
+        uint32_t part[MT][NT][2] = {};
         for (int l = 0; l < layers; ++l) {
             const uint2* lw = sw + l * KT * NT * 32;
             const float* lb = sb + l * D;
@@ -94,7 +90,22 @@ extern "C" __global__ void __launch_bounds__(256) grid_mlp(const float* __restri
                 for (int n = 0; n < NT; ++n) {
                     const uint2 b = lw[(kt * NT + n) * 32 + lane];
 #pragma unroll
-                    for (int m = 0; m < MT; ++m) mma(acc[m][n], a[m][kt], b);
+                    for (int m = 0; m < MT; ++m) {
+                        if constexpr (!SUM16) {
+                            mma16816(acc[m][n], a[m][kt], b.x, b.y);
+                        } else {
+                            mma16816(part[m][n], a[m][kt], b.x, b.y);
+                            if (kt & 1) {
+#pragma unroll
+                                for (int h = 0; h < 2; ++h) {
+                                    const __half2 s = *reinterpret_cast<const __half2*>(&part[m][n][h]);
+                                    acc[m][n][2 * h] += __low2float(s);
+                                    acc[m][n][2 * h + 1] += __high2float(s);
+                                    part[m][n][h] = 0;
+                                }
+                            }
+                        }
+                    }
                 }
             }
 #pragma unroll
@@ -135,3 +146,12 @@ extern "C" __global__ void __launch_bounds__(256) grid_mlp(const float* __restri
         }
     }
 }
+
+#define GRID_MLP(name, sum16) \
+    extern "C" __global__ void __launch_bounds__(256) name(const float* xy, const float* xz, const float* yz, \
+            const uint2* wf, const float* bias, const float* wl, const float* bl, float* out, int r, int layers, \
+            long long total) { \
+        mlp<sum16>(xy, xz, yz, wf, bias, wl, bl, out, r, layers, total); \
+    }
+GRID_MLP(grid_mlp, false)
+GRID_MLP(grid_mlp16, true)

@@ -1,0 +1,4 @@
+summary = "MSCAN (Guo et al., NeurIPS 2022), SegNeXt's encoder, and its head's matrix factorisation, with their CUDA kernels; used by SegNeXt and GeoCalib."
+licence = "Apache-2.0"
+files = ["LICENSE"]
+derived_from = "https://github.com/open-mmlab/mmsegmentation (c685fe6767c4cadf6b051983ca6208f1b9d1ccb8, v1.2.2), mmseg/models/backbones/mscan.py and mmseg/models/decode_heads/ham_head.py"

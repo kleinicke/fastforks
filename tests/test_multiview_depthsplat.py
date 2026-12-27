@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import types
 
@@ -31,17 +32,26 @@ def _rotations(n: int, seed: int = 0) -> torch.Tensor:
     return q * torch.linalg.det(q).sign()[:, None, None]
 
 
+def _params(ref: str) -> model.Params:
+    card, variant = registry.cards("multiview")[ref]
+    return model.Params(**{**card.options, **variant.params})
+
+
 def test_card() -> None:
     card, variant = registry.cards("multiview")["depthsplat-small-re10k"]
     assert "gaussians" in variant.outputs
     assert card.licence.weights == "MIT"
-    assert card.options["long_side"] == 256
+    assert card.options["long_side"] == 0
 
 
 def test_network_size() -> None:
-    assert model.network_size(120, 160, 256) == (192, 256)
-    assert model.network_size(256, 256, 256) == (256, 256)
-    assert model.network_size(4, 1000, 256) == (16, 256)
+    p = _params("depthsplat-small-re10k")
+    assert model.network_size(120, 160, p) == (192, 256)
+    assert model.network_size(256, 256, p) == (256, 256)
+    assert model.network_size(4, 1000, p) == (16, 256)
+    p = _params("depthsplat-small-dl3dv")
+    assert model.network_size(448, 768, p) == (448, 768)
+    assert model.network_size(270, 480, dataclasses.replace(p, long_side=512)) == (288, 512)
 
 
 def test_sh_rotation_is_a_representation() -> None:
@@ -94,7 +104,7 @@ def test_gaussians_fields() -> None:
     c2w = torch.eye(4).repeat(v, 1, 1)
     c2w[:, :3, :3] = _rotations(v).float()
     depth = torch.full((v, h, w), 2.0)
-    out = model.gaussians(raw, depth, torch.rand(v, 3, h, w), k, c2w)
+    out = model.gaussians(raw, depth, torch.rand(v, 3, h, w), k, c2w, 3.0)
     g = pop_gaussians(out)
     assert g is not None
     assert len(g) == v * h * w
@@ -112,7 +122,7 @@ def test_sh_mask(deg: int) -> None:
     raw = torch.zeros(1, model.RAW_DIM, 1, 1)
     raw[0, 10 + deg**2] = 1.0  # red, first coefficient of degree `deg`
     k = model.normalized_intrinsics(torch.tensor([[[1.0, 0, 0], [0, 1, 0], [0, 0, 1]]]), 1, 1)
-    out = model.gaussians(raw, torch.ones(1, 1, 1), torch.full((1, 3, 1, 1), 0.5), k, torch.eye(4)[None])
+    out = model.gaussians(raw, torch.ones(1, 1, 1), torch.full((1, 3, 1, 1), 0.5), k, torch.eye(4)[None], 3.0)
     assert out["gaussians/harmonics"][0, 0, deg**2].item() == pytest.approx(0.1 * 0.25**deg)
     assert math.isclose(out["gaussians/harmonics"][0, 0, 0].item(), 0.0, abs_tol=1e-7)
 
@@ -132,9 +142,11 @@ class _StubNet(torch.nn.Module):
 
 
 def test_scene_scale_normalised() -> None:
-    """The scene is scaled to near = `NEAR`: scaling cameras and depth range scales depth, centres and scales."""
+    """The scene is scaled to near = `Params.near`: scaling cameras and depth range scales depth, centres and scales."""
     runner = object.__new__(model.Portable)
-    runner.ctx = types.SimpleNamespace(params=types.SimpleNamespace(long_side=16), device=torch.device("cpu"))
+    runner.ctx = types.SimpleNamespace(
+        params=dataclasses.replace(_params("depthsplat-small-re10k"), long_side=16), device=torch.device("cpu")
+    )
     runner.net, runner.half = _StubNet(), False
     imgs = torch.rand(2, 3, 16, 16, generator=torch.Generator().manual_seed(0))
     k = torch.tensor([[20.0, 0, 7.5], [0, 20, 7.5], [0, 0, 1]]).expand(2, 3, 3)
@@ -164,6 +176,9 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
     depth = torch.linspace(1, 8, d, device="cuda").view(1, d, 1, 1).expand(b, -1, -1, -1)
     if per_pixel:
         depth = depth + torch.rand(b, d, h, w, device="cuda") * 0.01
+    # the fused sweep: float16 features, all else in float32
+    rounded = ref.half().float(), targets.half().float()
+    exact = reference_cost_volume(*rounded, k, poses, depth, grid_sample_disable_cudnn=True)
     with torch.autocast("cuda", dtype=torch.float16):
         want = reference_cost_volume(ref, targets, k, poses, depth, grid_sample_disable_cudnn=True)
         got = model._fused_cost_volume(None, ref, targets, k, poses, depth, _grid_sample_disable_cudnn=True)  # ty: ignore[invalid-argument-type]
@@ -178,7 +193,7 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
                 grid_sample_disable_cudnn=True,  # ty: ignore[invalid-argument-type]
             )
     torch.testing.assert_close(portable, want, atol=3e-5, rtol=3e-5)
-    torch.testing.assert_close(got, want, atol=3e-5, rtol=3e-5)
+    torch.testing.assert_close(got, exact, atol=3e-5, rtol=3e-5)
 
 
 @pytest.mark.gpu
@@ -303,7 +318,7 @@ def test_kernels_graphs_match_eager() -> None:
         eager = fastforks.load("depthsplat-small-re10k", mode="kernels", device="cuda", cuda_graphs=False)
     except WeightsError as e:
         pytest.skip(f"depthsplat weights not available: {e}")
-    assert eager._runner.graphs is None
+    assert eager._runner.graphs.cache is None
     sizes = [bench_inputs(graphed, BenchSize(h, w, 8)) for h, w in ((120, 160), (96, 200))]
     with torch.inference_mode():
         for args, kw in [sizes[0]] * 5 + [sizes[1]] * 5 + [sizes[0]]:
@@ -311,7 +326,17 @@ def test_kernels_graphs_match_eager() -> None:
             assert got.keys() == want.keys()
             for k, v in want.items():
                 torch.testing.assert_close(got[k], v, rtol=0, atol=0, msg=k)
-    graphs = graphed._runner.graphs
+    graphs = graphed._runner.graphs.cache
     assert len(graphs.graphs) == 2, f"want one graph per input size (failed: {list(graphs._failed)})"
     graphed.release_graphs()
     assert not graphs.graphs
+
+
+def test_cross_view_attention_matches_upstream() -> None:
+    """The UNet's attention over the pixels of all views as one SDPA call."""
+    from fastforks.multiview._swin import cross_view_attention  # noqa: PLC0415
+    from fastforks.multiview.models.depthsplat.net.ldm_unet.unet import QKVAttentionLegacy  # noqa: PLC0415
+
+    attn = QKVAttentionLegacy(4, n_frames=3, use_cross_view_self_attn=True)
+    qkv = torch.randn(3, 4 * 3 * 8, 20, generator=torch.Generator().manual_seed(1))
+    torch.testing.assert_close(cross_view_attention(attn, qkv), attn(qkv), rtol=1e-5, atol=1e-5)

@@ -171,14 +171,14 @@ class MapOutputs(NumpyOutputs):
     _save_fields: ClassVar[tuple[str, ...]]  # fields `save` writes by default; the first one that is set wins
     _save_suffixes: ClassVar[tuple[str, ...]] = MAP_SUFFIXES  # what `save` writes (named in its errors)
 
-    def _map(self, key: str | None) -> np.ndarray:
+    def _map(self, key: str | None) -> torch.Tensor | np.ndarray:
         tensors = self._tensors()
         key = key or next((k for k in self._save_fields if k in tensors), None)
         t = tensors.get(key)
         if not _is_out(t):
             msg = f"no output {key or self._save_fields[0]!r} to save (available: {sorted(tensors)})"
             raise InputError(msg)
-        a = _array(t)  # only this map goes to the CPU
+        a = t if arrays.is_tensor(t) else _array(t)
         while a.ndim > 2 and a.shape[0] == 1:  # noqa: PLR2004 - [1, ..., H, W] -> [H, W]
             a = a[0]
         if a.ndim != 2:  # noqa: PLR2004 - [H, W]
@@ -230,7 +230,7 @@ def save_images(
     t: torch.Tensor | np.ndarray,
     what: str,
     suffixes: tuple[str, ...],
-    write: Callable[[Path, np.ndarray], None],
+    write: Callable[[Path, Any], None],
 ) -> None:
     """`write` one `[C, H, W]` tensor to `path`, or each of a batch `[B, C, H, W]` to `path` with `{i}` = the index.
 
@@ -238,7 +238,7 @@ def save_images(
         InputError: Unknown suffix, or a batch and a path without `{i}`.
     """
     check_suffix(path, suffixes, what)
-    a = _array(t)
+    a = t if arrays.is_tensor(t) else _array(t)
     if a.ndim == 3:  # noqa: PLR2004 - one image
         atomic_write(path, lambda tmp: write(tmp, a))
         return

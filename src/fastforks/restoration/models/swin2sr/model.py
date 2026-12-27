@@ -25,16 +25,22 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc, qk_cosine
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
-from fastforks.shared.swin_sr import checkpoint_upsampler, pad_heads, patch_unembed, shift_mask, window_attention
+from fastforks.shared.swin_sr import (
+    checkpoint_upsampler,
+    pad_heads,
+    patch_unembed,
+    shift_mask,
+    token_attention,
+    window_attention,
+)
 from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
+from fastforks.shared.swin_sr.fused_upsample import fuse_nearest, fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import Swin2SR
@@ -98,7 +104,9 @@ def _patch_embed(m: PatchEmbed, x: torch.Tensor) -> torch.Tensor:
     """`PatchEmbed.forward` (Swin2SR's has a 1 x 1 `proj` conv; None where folded) with contiguous tokens."""
     if m.proj is not None:
         x = m.proj(x)
-    x = x.flatten(2).transpose(1, 2).contiguous()
+    x = x.flatten(2).transpose(1, 2)
+    if x.stride(-1) != 1 or m.norm is not None:  # as `swin_sr.patch_embed`
+        x = x.contiguous()
     return x if m.norm is None else m.norm(x)
 
 
@@ -210,6 +218,8 @@ def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Te
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
     """Complete attention and the MLP before scattering each group of windows."""
+    if token_attention.attached(m):
+        return residual_mlp_(m, x, post=True, add=token_attention.attention(m, x, x_size, post=True))
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         bias: torch.Tensor = m.attn.bias  # ty: ignore[invalid-assignment]
         return window_tiles(
@@ -240,29 +250,30 @@ def _qk_norm(qkv: torch.Tensor, cosine: torch.Tensor, heads: int, d: int) -> Non
 
 
 class Kernels(Portable):
-    """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`)."""
+    """float16, fused GEMMs and convolutions (`cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
-        fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, WindowAttention):
                 m.qk_norm = _qk_norm  # ty: ignore[invalid-assignment] - extra callback for fused QK normalization
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
                 attach(m, post=True)
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv)
+                token_attention.attach(m)
+        cudnn_hacc.route_convs(self.net.modules())
+        fuse_pixelshuffle(self.net)
+        if self.net.upsampler == "nearest+conv":
+            fuse_nearest(self.net, "_nearest_reconstruct")
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        with fp16_accumulate():
-            return {"image": self._net(image.to(torch.float16))}
+        return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params, *, strip: bool = False) -> Swin2SR:

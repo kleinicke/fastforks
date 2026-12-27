@@ -34,15 +34,11 @@ OPTIONAL = {
     "torchvision": {  # R-CNN ops and lazily constructed optional library networks
         "detection/_ops.py",
         "shared/libnet/_torch.py",
-        "shared/rfdetr/net/utilities/box_ops.py",
-        "shared/rfdetr/net/utilities/tensors.py",
     },
     "transformers": {  # optional libraries imported only when constructing their networks
         "vision_language/models/florence2/model.py",
-        "vision_language/models/florence2/decoder.py",
+        "vision_language/models/florence2/cache.py",
         "shared/seginfer/__init__.py",
-        "shared/rfdetr/net/models/backbone/dinov2.py",
-        "shared/rfdetr/net/models/backbone/dinov2_with_windowed_attn.py",
     },
     # a dependency of transformers: the SigLIP 2 tokenizer.json
     "tokenizers": {"retrieval/models/image_text/common.py"},
@@ -87,23 +83,27 @@ CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/resplat/{file}.py": "fastforks.multiview.models.depthsplat"
     for file in ("model", "net/mv_unimatch")
 }
+# Marigold normals v1-1 runs Marigold depth's DDIM schedule.
+CROSS_FAMILY_IMPORTS["depth/models/marigold_normals/model.py"] = "fastforks.depth.models.marigold"
 # TIPSv2's image encoder is the DINOv2 ViT: it reuses DINOv2's runners with its own checkpoint / position interpolation.
 CROSS_FAMILY_IMPORTS["features/models/tipsv2/model.py"] = "fastforks.features.models.dinov2"
 # YuNet reuses RetinaFace's greedy NMS (same face-detection decode).
 CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.retinaface.model"
-# EdgeTAM is SAM2 with a RepViT trunk: it reuses the SAM2 prompt side, neck and decoder modules.
-CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
-    "fastforks.promptable_segmentation.models.sam2"
-)
+# EdgeTAM is SAM2 with a RepViT trunk and a smaller video memory: it reuses the SAM2 prompt side, neck, decoder, video
+# tracker and their MLX port.
 CROSS_FAMILY_IMPORTS |= {
-    # ... and its MLX port reuses SAM2's
     f"promptable_segmentation/models/edgetam/{file}.py": "fastforks.promptable_segmentation.models.sam2"
-    for file in ("mlx", "mlx_net")
+    for file in ("model", "video", "mlx", "mlx_net")
 }
 # PP-OCRv6 is PP-OCRv5's pipeline with a new recogniser; MediaPipe Hand runs the face family's BlazeBlock landmarker.
 CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppocrv5"
 CROSS_FAMILY_IMPORTS |= {
     f"pose/models/mediapipe_hand/{file}.py": "fastforks.pose.models.mediapipe_face" for file in ("model", "mlx")
+}
+# GNM Head is the landmark networks' encoder, decoder layers and crop with another head (same upstream repo).
+CROSS_FAMILY_IMPORTS |= {
+    f"pose/models/gnm_head/{file}.py": "fastforks.pose.models.gnm_landmarks"
+    for file in ("head", "host", "mlx", "model")
 }
 # Sapiens2 pose is the segmentation family's Sapiens2 ViT and decoder layers with a heatmap head (same upstream repo).
 CROSS_FAMILY_IMPORTS |= {
@@ -119,8 +119,16 @@ CROSS_FAMILY_IMPORTS["detection/models/table_transformer/mlx_net.py"] = "fastfor
 CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/pi3x/{file}.py": "fastforks.multiview.models.pi3" for file in ("mlx", "mlx_net")
 }
-# LoopMap is VGGT-Omega's trunk, aggregator and heads around a loop: its MLX network reuses VGGT-Omega's pieces.
-CROSS_FAMILY_IMPORTS["multiview/models/loopmap/mlx_net.py"] = "fastforks.multiview.models.vggt_omega"
+# Depth Anything 3 on several views is the depth family's network with attention over all views.
+CROSS_FAMILY_IMPORTS |= {
+    f"multiview/models/depth_anything_3_multiview/{file}.py": "fastforks.depth.models.depth_anything_3"
+    for file in ("model", "params", "mlx", "mlx_net")
+}
+# LoopMap is VGGT-Omega's trunk, aggregator and heads around a loop: its kernels runner runs VGGT-Omega's blocks and its
+# MLX network reuses the pieces.
+CROSS_FAMILY_IMPORTS |= {
+    f"multiview/models/loopmap/{file}.py": "fastforks.multiview.models.vggt_omega" for file in ("model", "mlx_net")
+}
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),
@@ -280,7 +288,7 @@ def _task_model_imports(modules: set[str]) -> set[str]:
 def test_task_model_boundary_includes_all_tasks_but_not_shared_vendor_models():
     forbidden = {f"fastforks.{task}.models.family.model" for task in registry.TASKS}
     forbidden |= {"fastforks.pose.models"}
-    allowed = {"fastforks.shared.rfdetr.net.models.lwdetr", "fastforks.pose.models_extra", "torchvision.models"}
+    allowed = {"fastforks.shared.vendor.net.models.network", "fastforks.pose.models_extra", "torchvision.models"}
     assert _task_model_imports(forbidden | allowed) == forbidden
 
 
@@ -428,10 +436,10 @@ def test_card_kernels_match_imports(task):
     Metal runner that AlexNet never calls. GPU parity tests separately check the libraries actually launched for
     each exercised input, including CUDA graph capture and cuDNN half-accumulate calls.
     """
-    # The CUDA loader patches the constructed runner for card-gated kernels (e.g. torch_ln).
-    # These imports are possible even when no individual family imports the library directly.
-    loader = (SRC / "_core" / "model.py").read_text(encoding="utf-8")
-    patches = {name for name in _GATED.findall(loader) if f'import_module("fastforks.kernels.{name}").patch(' in loader}
+    # A `kernels` call swaps PyTorch's functions for those of the card's libraries that have some (`TORCH_OPS`).
+    patches = {
+        p.parent.name for p in (SRC / "kernels").glob("*/__init__.py") if "\nTORCH_OPS = " in p.read_text("utf-8")
+    }
     # A task can also dispatch its input conversion before the family runner is called.
     # Require both a card check and a real import in that task's API.
     api = SRC / task / "_api.py"
@@ -659,9 +667,9 @@ def test_core_licence_covers_core_shared_and_kernels():
 
 def test_cutlass_kernels_are_in_the_third_party_notices():
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    for kernel, expression in _meta_licences("kernels").items():
-        if "BSD-3-Clause" in _terms(expression):
-            assert f"`{kernel}`" in notices, f"kernel {kernel} (BSD-3-Clause) is missing in THIRD_PARTY_NOTICES.md"
+    for path in (SRC / "kernels").glob("*/manifest*.toml"):
+        if "BSD-3-Clause" in _terms(tomllib.loads(path.read_text(encoding="utf-8"))["licence"]):
+            assert f"`{path.parent.name}`" in notices, f"{path} (BSD-3-Clause) is missing in THIRD_PARTY_NOTICES.md"
 
 
 def _model_constants(path: Path):
@@ -965,3 +973,22 @@ def test_untested_paths_import_existing_names():
                 if name and name not in names and not (mod / name).is_dir() and not (mod / f"{name}.py").is_file()
             ]
     assert not stale, stale
+
+
+def test_override_takes_module_level_functions() -> None:
+    """`override` caches a class per function for ever: a closure made at load would keep the weights it holds."""
+    bad = []
+    for path in sorted(SRC.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        if "override(" not in text:
+            continue
+        for outer in ast.walk(ast.parse(text)):
+            if not isinstance(outer, ast.FunctionDef):
+                continue
+            nested = {n.name for n in ast.walk(outer) if isinstance(n, ast.FunctionDef) and n is not outer}
+            for call in ast.walk(outer):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "override":
+                    fn = call.args[1]
+                    if isinstance(fn, (ast.Lambda, ast.Call)) or (isinstance(fn, ast.Name) and fn.id in nested):
+                        bad.append(f"{path.relative_to(SRC)}:{call.lineno}")
+    assert not bad, f"pass a module-level function to override(): {bad}"

@@ -20,15 +20,14 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import functools
 import re
 import sys
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
-from fastforks._core import kernels
 from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import (
     BackendUnavailableError,
@@ -42,7 +41,7 @@ from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.seg_size import eomt_windows, target_size
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
     from types import ModuleType
 
     from fastforks._core.runner import Context
@@ -50,6 +49,8 @@ if TYPE_CHECKING:
 __all__ = [
     "class_probs",
     "eomt_windows",
+    "fused_semantic",
+    "joined",
     "mask_semantic",
     "pad_bottom_right",
     "pretrained",
@@ -253,64 +254,22 @@ def _fused(scores: torch.Tensor, sizes: Sequence[Sequence[int]]) -> bool:
     return True
 
 
-# measured: resize steps for which channels-last scores take the per-pixel argmax kernel (`up_argmax_p*`) instead of the
-# tiled / rows ones (fp16, 150 classes, 1024 x 2048: one step 0.58-0.67 vs 0.89-1.03 ms; two steps from 128 x 256 via
-# 512 x 1024 (SegFormer, mmseg) 1.29 vs 0.94 ms rows)
-_PIX_ARGMAX = {1}
-
-
-@functools.cache
-def _prune(device: torch.device) -> bool:
-    """Exact class pruning before the argmax (`up_prune_*`): integrated GPUs, where the full pass is ALU-bound.
-
-    measured: Orin, SegFormer-b0 150 fp16 classes 128 x 228 -> 512 x 910 -> 720 x 1280: 2.37 vs 11.0 ms.
-    """
-    return torch.cuda.get_device_properties(device).is_integrated
-
-
-# measured: output pixels per source pixel below which the pruning loses (Orin Nano, 150 fp16 classes, same labels).
-# The pruning pass costs per source cell and pays off with peaked scores: SegFormer-b0 logits end to end 480 x 640 (14x)
-# 21.4 vs 27.0 ms without it, 720 x 1280 (32x) and 1080 x 1920 (71x) equal; EoMT-L's summed query probabilities
-# (flat, many near-equal classes) at its own 4x (512 x 1024 -> 1024 x 2048) 91.9 vs 20.2 ms, pooled to 16x 23.7 vs
-# 17.4, to 64x 6.7 vs 15.2 ms
+# measured: output pixels per source pixel from which `seg_up` first looks for the classes that can win in each source
+# cell. Flat scores do not gain (EoMT-L's summed query probabilities at 4x), logits do from here on.
 _PRUNE_MIN_UPSCALE = 8
 
 
-def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: bool) -> torch.Tensor:
+def _launch(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], part: Sequence[int] | None, *, argmax: bool
+) -> torch.Tensor:
     from fastforks.kernels import seg_up  # noqa: PLC0415 - kernels backend only
 
     b, c, h, w = scores.shape
-    if len(sizes) > 1 and tuple(sizes[0]) == tuple(sizes[1]):  # an identity second step: one step, the same values
-        sizes = sizes[1:]
-    (m, n), (oh, ow) = sizes[0], sizes[-1]
+    mid, (oh, ow) = sizes[0], sizes[-1]
     shape = (b, oh, ow) if argmax else (b, c, oh, ow)
     out = torch.empty(shape, device=scores.device, dtype=torch.int64 if argmax else torch.float32)
-    dt = "h" if scores.dtype == torch.float16 else "f"
-    args = (scores, out, b, c, h, w, m, n, oh, ow, len(sizes), *scores.stride())
-    sb, _, sy, sx = scores.stride()
-    pairs = scores.stride(1) == 1 and (sb | sy | sx) % 2 == 0 and scores.data_ptr() % (2 * scores.element_size()) == 0
-    prune = argmax and c > seg_up.PRUNE_K and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and _prune(scores.device)
-    lib = seg_up.load(scores.device)
-    if prune and {"up_prune_" + dt, "up_argmax_c" + dt} <= lib.symbols:  # candidates per source cell, then their argmax
-        cand = torch.empty((b * h * w, seg_up.PRUNE_K + 1), device=scores.device, dtype=torch.int16)
-        lib.launch(
-            "up_prune_" + dt, *kernels.linear(b * h * w * 32), scores, cand, b, c, h, w, len(sizes), *scores.stride()
-        )
-        lib.launch("up_argmax_c" + dt, *kernels.linear(b * oh * ow), scores, out, cand, *args[2:])
-        return out
-    if not argmax:  # one thread per pixel
-        grid = kernels.linear(b * oh * ow)
-        name = "up_" + dt
-    elif pairs and len(sizes) in _PIX_ARGMAX:  # channels-last: one thread per pixel, class pairs from global memory
-        grid = kernels.linear(b * oh * ow)
-        name = "up_argmax_p" + dt
-    elif len(sizes) > 1:  # two real steps: one 128-thread block per 128 x 8 tile
-        grid = kernels.linear(b * -(-oh // 8) * -(-ow // 128) * 128, 128)
-        name = "up_argmax_r" + dt
-    else:  # one 256-thread block per 32 x 8 output tile (seg_up.cu)
-        grid = kernels.linear(b * -(-oh // 8) * -(-ow // 32) * 256)
-        name = "up_argmax_" + dt
-    lib.launch(name, *grid, *args)
+    prune = argmax and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and seg_up.has_pairs(scores)
+    seg_up.resize(scores, out, mid, part or mid, argmax=argmax, prune=prune)
     return out
 
 
@@ -320,12 +279,15 @@ def _on_mlx() -> bool:
     return wrap is not None and wrap.POST_ON_MLX.get()
 
 
-def upsample(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool = False) -> torch.Tensor:
+def upsample(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, part: Sequence[int] | None = None, fused: bool = False
+) -> torch.Tensor:
     """`scores` resized through `sizes` (the first step `F.interpolate`, the later ones `resize`).
 
     Args:
         scores: Low-resolution logits `[B, C, h, w]` (any strides).
         sizes: The resize steps, the last one the output size `(H, W)`.
+        part: Only the first rows and columns of the first of two steps go on (the network input was padded).
         fused: Kernels backends: the `seg_up` kernel, float32 math in one pass; `upsample_argmax(..., fused=True)` is
             its argmax up to near-ties (see `upsample_argmax`).
 
@@ -333,14 +295,22 @@ def upsample(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: boo
         Logits `[B, C, H, W]` (float32 if fused, else in the dtype of `scores`).
     """
     if fused and _fused(scores, sizes):
-        return _launch(scores, sizes, argmax=False)
+        return _launch(scores, sizes, part, argmax=False)
+    return _steps(scores, sizes, part)
+
+
+def _steps(scores: torch.Tensor, sizes: Sequence[Sequence[int]], part: Sequence[int] | None) -> torch.Tensor:
     y = F.interpolate(scores, tuple(sizes[0]), mode="bilinear", align_corners=False)
+    if part is not None:
+        y = y[..., : part[0], : part[1]]
     for size in sizes[1:]:
         y = resize(y, size)
     return y
 
 
-def upsample_argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool = False) -> torch.Tensor:
+def upsample_argmax(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, part: Sequence[int] | None = None, fused: bool = False
+) -> torch.Tensor:
     """Per-pixel argmax of `scores` resized through `sizes`, without the full-resolution scores.
 
     The argmax of the resized `scores` up to near-ties: a pixel whose two best classes differ by about the rounding of
@@ -354,24 +324,29 @@ def upsample_argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fus
         scores: Low-resolution logits `[B, C, h, w]` (the resize runs in their dtype; NCHW-contiguous resizes 1.6x
             faster than channels-last).
         sizes: The `resize` steps, the last one the output size `(H, W)`.
+        part: As for `upsample`.
         fused: Kernels backends: the `seg_up` kernel (one pass, no resized scores at all), the argmax of
             `upsample(scores, sizes, fused=True)` up to near-ties.
 
     Returns:
         Labels `[B, H, W]` int64.
     """
-    return _argmax(scores, sizes, fused=fused)
+    return _argmax(scores, sizes, part, fused=fused)
 
 
 # under `Model.compile()` eager: Inductor fuses each resize into the class max, 3x slower (segformer, 2026-11-06)
 @eager_in_compile
-def _argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool) -> torch.Tensor:
+def _argmax(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], part: Sequence[int] | None, *, fused: bool
+) -> torch.Tensor:
     if _on_mlx():
         from fastforks.shared import mlx_seg  # noqa: PLC0415 - MLX runners only
 
+        if part is not None:
+            scores, sizes = _steps(scores, sizes[:1], part), sizes[1:]
         return mlx_seg.upsample_argmax(scores, sizes)
     if fused and _fused(scores, sizes):
-        return _launch(scores, sizes, argmax=True)
+        return _launch(scores, sizes, part, argmax=True)
     b, c = scores.shape[:2]
     pixels = b * max(int(h) * int(w) for h, w in sizes)
     budget = _ARGMAX_CHUNK
@@ -381,9 +356,7 @@ def _argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool
     step = -(-c // -(-c // step))  # the same chunk count, balanced
     vals, idx = [], []
     for c0 in range(0, c, step):
-        y = F.interpolate(scores[:, c0 : c0 + step], tuple(sizes[0]), mode="bilinear", align_corners=False)
-        for size in sizes[1:]:
-            y = resize(y, size)
+        y = _steps(scores[:, c0 : c0 + step], sizes, part)
         if step >= c:
             return y.argmax(1)
         v, i = y.max(1)
@@ -401,6 +374,30 @@ def pad_bottom_right(x: torch.Tensor, multiple: int) -> torch.Tensor:
     return F.pad(x, (0, pw, 0, ph)) if ph or pw else x
 
 
+def joined(windows: Iterable[torch.Tensor], starts: Sequence[int], axis: int) -> torch.Tensor:
+    """Windows of one size that start at `starts` along `axis` as one map, the mean where they overlap."""
+    windows = iter(windows)
+    first = next(windows)
+    if len(starts) == 1:
+        return first
+    size = list(first.shape)
+    s, size[axis] = size[axis], starts[-1] + size[axis]
+    out = first.new_empty(size)
+    out.narrow(axis, 0, s).copy_(first)
+    del first
+    for i, at in enumerate(starts[1:], 1):
+        _average(out.narrow(axis, at, s), next(windows), [e + s - at for e in starts[:i] if e + s > at], axis)
+    return out
+
+
+def _average(out: torch.Tensor, window: torch.Tensor, ends: list[int], axis: int) -> None:
+    """`window` into `out`, the mean of the earlier windows, which reach to `ends` along `axis`."""
+    edges = [0, *ends, window.shape[axis]]
+    for n, (a, b) in zip(range(len(ends) + 1, 0, -1), pairwise(edges), strict=True):  # the n-th window there
+        part, new = out.narrow(axis, a, b - a), window.narrow(axis, a, b - a)
+        part.copy_(new) if n == 1 else part.lerp_(new, 1 / n)
+
+
 def slide(
     fn: Callable[[torch.Tensor], torch.Tensor],
     x: torch.Tensor,
@@ -411,39 +408,19 @@ def slide(
     """The mmseg `slide_inference`: logits of overlapping `crop` windows (at `stride`) averaged, at `x`'s size.
 
     `fn` maps a crop `[B, 3, h, w]` to logits `[B, C, h, w]` at the crop's size. Windows are batched per row; the
-    sums and the result are in `dtype`. One window covering `x` returns `fn(x)` itself (its average; no sum buffers).
+    means and the result are in `dtype`.
     """
-    (ch, cw), (sh, sw) = crop, stride
-    b, _, h, w = x.shape
-    rows = max(h - ch + sh - 1, 0) // sh + 1
-    cols = max(w - cw + sw - 1, 0) // sw + 1
-    if rows == cols == 1:
-        return fn(x).to(dtype)
-    out: torch.Tensor | None = None
-    count = torch.zeros((1, 1, h, w), device=x.device, dtype=dtype)
-    for i in range(rows):
-        boxes = []
-        for j in range(cols):
-            y1, x1 = i * sh, j * sw
-            y2, x2 = min(y1 + ch, h), min(x1 + cw, w)
-            boxes.append((max(y2 - ch, 0), y2, max(x2 - cw, 0), x2))
-        crops = torch.cat([x[:, :, y1:y2, x1:x2] for y1, y2, x1, x2 in boxes]) if len(boxes) > 1 else None
-        if crops is not None and len({(y2 - y1, x2 - x1) for y1, y2, x1, x2 in boxes}) == 1:
-            logits = fn(crops).to(dtype).split(b)
-        else:
-            logits = [fn(x[:, :, y1:y2, x1:x2]).to(dtype) for y1, y2, x1, x2 in boxes]
-        for (y1, y2, x1, x2), s in zip(boxes, logits, strict=True):
-            if out is None:
-                out = torch.zeros((b, s.shape[1], h, w), device=x.device, dtype=dtype)
-            out[:, :, y1:y2, x1:x2] += s
-            count[:, :, y1:y2, x1:x2] += 1
-            del s
-        # Split views keep the whole row's logits alive until their last reference is gone.
-        del logits, crops
-    assert out is not None  # noqa: S101 - at least one window
-    if out.is_floating_point() and not out.requires_grad:
-        return out.div_(count)  # the privately accumulated logits can hold their own average
-    return out / count
+    ys, xs = (
+        [min(i * s, max(n - c, 0)) for i in range(max(n - c + s - 1, 0) // s + 1)]
+        for n, c, s in zip(x.shape[-2:], crop, stride, strict=True)
+    )
+
+    def row(y: int) -> torch.Tensor:
+        crops = [x[:, :, y : y + crop[0], z : z + crop[1]] for z in xs]
+        logits = fn(torch.cat(crops) if len(crops) > 1 else crops[0]).to(dtype)
+        return joined(logits.split(x.shape[0]), xs, 3)
+
+    return joined(map(row, ys), ys, 2)
 
 
 def class_probs(class_logits: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
@@ -476,3 +453,33 @@ def mask_semantic(
     masks = mask_logits.sigmoid_() if inplace else mask_logits.sigmoid()
     out = torch.einsum("bqc,bqhw->bchw", probs, masks)
     return out if dtype is None else out.to(dtype)
+
+
+def fused_semantic(  # noqa: PLR0913, PLR0917 - the masks, their classes and the three sizes
+    masks: torch.Tensor,
+    probs: torch.Tensor,
+    mid: tuple[int, int],
+    crop: tuple[int, int],
+    size: tuple[int, int],
+    out: torch.Tensor | None = None,
+) -> torch.Tensor | None:
+    """Kernels backends: `sum_q probs[q] * sigmoid(resize(resize(masks, mid)[..., :crop], size))` in one kernel.
+
+    The `mask_up` library forms the scores per output tile: both resizes and the sigmoid bit-identical to PyTorch, the
+    class sums in fp32, no image-size masks. `masks` `[1, Q, h, w]` and `probs` (`class_probs`) `[1, Q, C]` in fp16.
+
+    Returns:
+        `out`: new fp16 scores `[1, C, H, W]` by default, or a given int64 `[H, W]` for their argmax. None where the
+        kernel does not apply (autograd, compiling, a problem beyond its limits): take the PyTorch path.
+    """
+    if not masks.is_cuda or torch.is_grad_enabled() or torch.compiler.is_compiling():
+        return None
+    from fastforks.kernels import mask_up  # noqa: PLC0415 - kernels runners only
+
+    masks = masks.contiguous()
+    if probs.dtype != torch.float16 or not mask_up.classify_supported(masks, probs.shape[2], mid, crop, size):
+        return None
+    if out is None:
+        out = masks.new_empty((1, probs.shape[2], *size))
+    mask_up.classify(masks, probs, mid, crop, size, out)
+    return out

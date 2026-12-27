@@ -30,50 +30,6 @@ def weight_init(m):
             torch.nn.init.zeros_(m.bias)
 
 
-class CoFusion(nn.Module):
-    # from LDC
-
-    def __init__(self, in_ch, out_ch):
-        super(CoFusion, self).__init__()
-        self.conv1 = nn.Conv2d(
-            in_ch, 32, kernel_size=3, stride=1, padding=1
-        )  # before 64
-        self.conv3 = nn.Conv2d(
-            32, out_ch, kernel_size=3, stride=1, padding=1
-        )  # before 64  instead of 32
-        self.relu = nn.ReLU()
-        self.norm_layer1 = nn.GroupNorm(4, 32)  # before 64
-
-    def forward(self, x):
-        # fusecat = torch.cat(x, dim=1)
-        attn = self.relu(self.norm_layer1(self.conv1(x)))
-        attn = F.softmax(self.conv3(attn), dim=1)
-        return ((x * attn).sum(1)).unsqueeze(1)
-
-
-class CoFusion2(nn.Module):
-    # TEDv14-3
-    def __init__(self, in_ch, out_ch):
-        super(CoFusion2, self).__init__()
-        self.conv1 = nn.Conv2d(
-            in_ch, 32, kernel_size=3, stride=1, padding=1
-        )  # before 64
-        # self.conv2 = nn.Conv2d(32, 32, kernel_size=3,
-        #                        stride=1, padding=1)# before 64
-        self.conv3 = nn.Conv2d(
-            32, out_ch, kernel_size=3, stride=1, padding=1
-        )  # before 64  instead of 32
-        self.smish = Smish()  # nn.ReLU(inplace=True)
-
-    def forward(self, x):
-        # fusecat = torch.cat(x, dim=1)
-        attn = self.conv1(self.smish(x))
-        attn = self.conv3(self.smish(attn))  # before , )dim=1)
-
-        # return ((fusecat * attn).sum(1)).unsqueeze(1)
-        return ((x * attn).sum(1)).unsqueeze(1)
-
-
 class DoubleFusion(nn.Module):
     # TED fusion before the final edge map prediction
     def __init__(self, in_ch, out_ch):
@@ -272,13 +228,6 @@ class TED(nn.Module):
         else:
             new_tensor = tensor
         return new_tensor
-
-    def crop_bdcn(data1, h, w, crop_h, crop_w):
-        # Based on BDCN Implementation @ https://github.com/pkuCactus/BDCN
-        _, _, h1, w1 = data1.size()
-        assert h <= h1 and w <= w1
-        data = data1[:, :, crop_h : crop_h + h, crop_w : crop_w + w]
-        return data
 
     def forward(self, x, single_test=False):
         assert x.ndim == 4, x.shape

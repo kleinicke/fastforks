@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = "golden"  # the `input` of a golden row
 GENERATED_DOCS = ("docs/data", "docs/models", "docs/benchmarks.md", "docs/overview.md")  # legacy receipt scope
-GOLDEN_DOCS = ("docs", "README.md", "CONTRIBUTING.md")
+GOLDEN_DOCS = ("docs", "README.md", "CONTRIBUTING.md", "tools/golden/validated.json")  # change no golden result
 OVERHEAD_S = 5.0  # per job: interpreter, torch + CUDA init, golden input (hitnet demo: 4-5 s)
 PROFILE_S = 2.0  # profiler start-up on the profiled input
 
@@ -181,7 +181,9 @@ def golden_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls:
         kernels.reset_fallbacks()
         got, backend = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, spec["mode"]))
         err = tg.gpu_parity(ref, spec["mode"], want, got, backend)
-        row |= {"golden": "pass", "golden_mean": round(float(err.mean()), 5)}
+        problems = tg.loaded_checks.problems(m)
+        row |= {"golden": "fail", "error": "; ".join(problems)[:600]} if problems else {"golden": "pass"}
+        row |= {"golden_mean": round(float(err.mean()), 5)}
         row["golden_p99"] = round(float(np.percentile(err, 99)), 5)
     except pytest.skip.Exception as e:
         row |= {"golden": "skip", "golden_msg": str(e)[:300]}

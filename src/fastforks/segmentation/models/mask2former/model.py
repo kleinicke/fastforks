@@ -8,7 +8,7 @@ semantic logits `sum_q softmax(class_q)[:-1] * sigmoid(mask_q)` are formed there
 
 The network runs through `fastforks.shared.maskformer` (gather-based Swin windows, SDPA): `portable` in plain PyTorch
 (fp16 with channels-last convs on CUDA), `kernels` adds the `fvm_seg` kernels (Swin LayerNorm + window gathers, fused
-multi-scale deformable attention) and fp16-accumulate GEMMs.
+multi-scale deformable attention), fused GEMMs and convs.
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.maskformer import MaskFormer
 from fastforks.shared.seginfer import (
+    class_probs,
+    fused_semantic,
     mask_semantic,
     pad_bottom_right,
     pretrained,
@@ -57,6 +59,11 @@ class Portable(Runner):
         rh, rw = target_size(h, w, self.ctx.params.resize)
         x = pad_bottom_right(scale(resize(image, (rh, rw), pil=True), self.ctx.io), self.ctx.params.pad)
         masks, classes = self.net(x)
+        if self.kernels:
+            size = (rh, rw)  # the second resize of the kernel is the identity
+            out = fused_semantic(masks, class_probs(classes, masks.dtype), (x.shape[2], x.shape[3]), size, size)
+            if out is not None:
+                return out
         masks = F.interpolate(masks, x.shape[-2:], mode="bilinear", align_corners=False)
         # The resized masks are disposable, so CUDA inference can activate them in place.
         inplace = masks.is_cuda and torch.is_inference_mode_enabled() and not torch.compiler.is_compiling()
@@ -83,15 +90,20 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fvm_seg` kernels (Swin LayerNorm + window gathers, deformable attention), fp16-accumulate GEMMs, `seg_up`."""
+    """`fvm_seg` kernels (Swin LayerNorm + window gathers, deformable attention), fused GEMMs, `seg_up`."""
 
     kernels = True
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network; the Swin layers on the card's `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms."""
+        """Build the network; `group_silu` GroupNorms, the convs on `cudnn_hacc`."""
         super().__init__(ctx)
         self.net.use_kernel_libs(ctx.card.kernel_libs_on(ctx.device), ctx.device)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool."""
+        if self.net.graphs is not None:
+            self.net.graphs.release()
 
 
 RUNNERS = {

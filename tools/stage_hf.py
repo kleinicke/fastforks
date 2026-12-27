@@ -61,6 +61,7 @@ else:  # Python 3.10: fastforks-core depends on tomli there
 
 import gen_docs
 import goldens as store
+from build_kernels import check_glibc, check_no_home_path
 from fastforks._core import licences, registry
 from fastforks._core.errors import WeightsError
 from fastforks._core.files import MIRROR_URL, WEIGHTS_REPO_URL, FileSpec, locate, sha256_of
@@ -97,18 +98,6 @@ def _check(src: Path, sha256: str, size: int | None = None) -> None:
         sys.exit(f"{src}: SHA-256 differs from the recorded one")
 
 
-def _check_glibc(path: Path) -> None:
-    """Catch newer glibc imports before staging a Linux desktop build, including on non-Linux hosts."""
-    # The ELF dynamic string table contains the required version names. Check the linked library,
-    # since a newer build host does not necessarily mean any newer symbols were imported.
-    versions = re.findall(rb"GLIBC_(\d+)\.(\d+)(?:\.\d+)?\x00", path.read_bytes())
-    if not versions:
-        sys.exit(f"{path}: missing glibc symbol versions in Linux shared library")
-    major, minor = max((int(a), int(b)) for a, b in versions)
-    if (major, minor) > (2, 34):
-        sys.exit(f"{path}: requires glibc {major}.{minor}, rebuild with a sysroot supporting glibc 2.34")
-
-
 def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
     """Verify all platform builds before creating the staging directory."""
     copies: list[tuple[Path, Path]] = []
@@ -123,8 +112,9 @@ def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
             if src is None:
                 missing.append(str(name))
             else:
+                check_no_home_path(src)
                 if manifest.name in {"manifest.toml", "manifest.compat.toml"} and name.suffix == ".so":
-                    _check_glibc(src)
+                    check_glibc(src)
                 copies.append((src, out / name))
         targets = ", ".join(m["files"])
         rows.append(
@@ -353,8 +343,8 @@ Prebuilt CUDA kernels of the [fastforks](https://github.com/kleinicke/fastforks)
 library, build and GPU architecture. fastforks downloads them on demand and checks each against the SHA-256 in the
 library's `manifest.toml`; nothing here is loaded without that check.
 
-Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers also contain CUTLASS code
-(BSD-3-Clause, see `THIRD_PARTY_NOTICES.md`). The toolkit and host compiler of every build are in its manifest.
+Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers (until v0.5.1) also contain CUTLASS
+code (BSD-3-Clause, see `THIRD_PARTY_NOTICES.md`). The toolkit and host compiler of every build are in its manifest.
 
 | library | build | CUDA | targets | licence | derived from |
 |---|---|---|---|---|---|

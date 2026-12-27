@@ -134,7 +134,10 @@ class MlxPortable(Runner):
         depth = np.array(depth.astype(mx.float32)) / s
         prob = upsample(prob.astype(mx.float32)[:, None], (h0, w0))[:, 0]
         raw, opacity = np.array(raw.astype(mx.float32)), np.array(opacity.astype(mx.float32))
-        full = upsample(mx.array(depth[:, None]), (h0, w0))[:, 0]
+        h, w = depth.shape[-2:]
+        rays = _splat.world_rays(_splat.pixel_grid(h, w), k)  # the network's depth is along them, not z
+        z = depth / _splat.norm3(rays).reshape(-1, h, w)
+        full = upsample(mx.array(z[:, None]), (h0, w0))[:, 0]
         return {"depth": full, "confidence": prob} | _splat.per_view(gaussians, raw, depth, opacity, k, c2w)
 
 

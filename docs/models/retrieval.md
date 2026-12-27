@@ -10,21 +10,30 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
+Best at their speed, fastest first:
+
+- Places, St Lucia recall@1 (%): [`boq-dinov2`](#boq) (2.5 ms, 99.9).
+- Images by text, COCO recall@1 (%): [`siglip2-b16-256-text`](#image_text) (1.5 ms, 70.1).
+
+Faces: `lvface-*`. Animals and plants: `bioclip*`.
+
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`bioclip-2-text`](#image_text) | yes | 5.74 | 968 |
-| [`bioclip-text`](#image_text) | yes | 1.86 | 396 |
-| [`boq-dinov2`](#boq) | yes | 2.95, 2.5x | 266, 1.0x |
-| [`clip-b16-openai-text`](#image_text) | yes | 1.85, 2.7x | 396, 1.0x |
-| [`clip-b32-openai-text`](#image_text) | yes | 1.60, 3.9x | 374, 0.94x |
-| [`clip-l14-openai-text`](#image_text) | yes | 5.26, 1.7x | 992, 1.1x |
-| [`lvface-b`](#lvface) | no | 1.74, 9.8x | 284, 0.46x |
-| [`lvface-l`](#lvface) | no | 2.55, 6.8x | 582, 0.43x |
-| [`lvface-s`](#lvface) | no | 1.13, 7.7x | 198, 0.49x |
-| [`lvface-t`](#lvface) | no | 0.712, 12.1x | 92, 0.66x |
-| [`megaloc`](#megaloc) | yes | 3.39, 2.9x | 534, 0.39x |
-| [`siglip2-b16-256-text`](#image_text) | yes | 1.87, 3.0x | 838, 0.72x |
-| [`siglip2-l16-256-text`](#image_text) | yes | 3.79, 2.4x | 1842, 0.83x |
+| [`bioclip-2-text`](#image_text) | yes | 3.98, 2.6x ‡ | 910, 0.97x |
+| [`bioclip-text`](#image_text) | yes | 1.43, 4.9x ‡ | 374, 0.98x |
+| [`boq-dinov2`](#boq) | yes | 2.47, 3.0x | 294, 1.1x |
+| [`clip-b16-openai-text`](#image_text) | yes | 1.42, 3.6x | 354, 0.93x |
+| [`clip-b32-openai-text`](#image_text) | yes | 1.11, 5.7x | 372, 0.93x |
+| [`clip-l14-openai-text`](#image_text) | yes | 3.97, 2.2x | 890, 0.95x |
+| [`lvface-b`](#lvface) | no | 1.52, 11.2x | 238, 0.38x |
+| [`lvface-l`](#lvface) | no | 2.31, 7.5x | 508, 0.38x |
+| [`lvface-s`](#lvface) | no | 1.03, 8.5x | 172, 0.42x |
+| [`lvface-t`](#lvface) | no | 0.671, 12.9x | 62, 0.44x |
+| [`megaloc`](#megaloc) | yes | 3.11, 3.1x | 550, 0.4x |
+| [`siglip2-b16-256-text`](#image_text) | yes | 1.48, 3.7x | 430, 0.37x |
+| [`siglip2-l16-256-text`](#image_text) | yes | 3.31, 2.7x | 1272, 0.57x |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="image_text"></a>
 
@@ -36,13 +45,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>4.39<br>1.60<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>339 / 352<br>338 / 374<br>361 / 368<br>529 / 548 |
-| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.45<br>1.85<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>335 / 352<br>331 / 396<br>360 / 370<br>526 / 548 |
-| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>9.43<br>5.26<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>868 / 894<br>868 / 992<br>896 / 906<br>1476 / 1484 |
-| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.97<br>1.87<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>773 / 794<br>772 / 838<br>787 / 804<br>958 / 966 |
-| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.53<br>3.79<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1724 / 1740<br>1726 / 1842<br>1754 / 1766<br>2346 / 2368 |
-| `bioclip-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.78<br>6.99<br>4.13<br>1.86<br>3.07<br>1.10 (image tower with preprocessing, no text inputs) | 613 / 672<br>329 / 382<br>335 / 352<br>331 / 396<br>368 / 384<br>206 / 224 |
-| `bioclip-2-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.6<br>10.4<br>7.43<br>5.74<br>6.52<br>3.99 (image tower with preprocessing, no text inputs) | 1681 / 1722<br>858 / 934<br>867 / 874<br>868 / 968<br>905 / 926<br>622 / 640 |
+| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>4.49<br>1.11<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>331 / 350<br>339 / 372<br>361 / 368<br>529 / 548 |
+| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.47<br>1.42<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>328 / 350<br>298 / 354<br>360 / 370<br>526 / 548 |
+| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>7.91<br>3.97<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>859 / 868<br>828 / 890<br>896 / 906<br>1476 / 1484 |
+| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.97<br>1.48<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>383 / 406<br>386 / 430<br>787 / 804<br>958 / 966 |
+| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.36<br>3.31<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1224 / 1248<br>1227 / 1272<br>1754 / 1766<br>2346 / 2368 |
+| `bioclip-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.78<br>6.99<br>4.19<br>1.43<br>3.07<br>1.10 (image tower with preprocessing, no text inputs) | 613 / 672<br>329 / 382<br>328 / 350<br>330 / 374<br>368 / 384<br>206 / 224 |
+| `bioclip-2-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.6<br>10.4<br>7.35<br>3.98<br>6.52<br>3.99 (image tower with preprocessing, no text inputs) | 1681 / 1722<br>858 / 934<br>858 / 868<br>860 / 910<br>905 / 926<br>622 / 640 |
 
 <details><summary>Details</summary>
 
@@ -57,7 +66,7 @@ Commercial use: yes.
   - `siglip2-l16-256-text`: WebLI (Google web image-text data, not released) (WebLI image-text pairs (multilingual), sigmoid contrastive loss plus captioning / self-distillation / masked prediction (SigLIP 2 paper); not released)
   - `bioclip-text`: TreeOfLife-10M (iNat21, BIOSCAN-1M and Encyclopedia of Life images with their taxonomic names)
   - `bioclip-2-text`: TreeOfLife-200M (GBIF, EOL, BIOSCAN-5M and FathomNet images with their taxonomic names)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `fvm_conv`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `clip-b32-openai-text`, `clip-b16-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`, `bioclip-text`, `bioclip-2-text`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -75,22 +84,19 @@ Commercial use: yes.
 - `siglip2-b16-256-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `siglip2-l16-256-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `bioclip-text` original (fp32) 480x640, original 480x640: OpenCLIP 4.3.0 image encoder and PIL preprocessing, normalized descriptor. Text prompts are timed separately.
-- `bioclip-text` portable 480x640, kernels 480x640: Image tower including resize and normalization. Text prompts are timed separately.
 - `bioclip-2-text` original (fp32) 480x640, original 480x640: OpenCLIP 4.3.0 image encoder and PIL preprocessing, normalized descriptor. Text prompts are timed separately.
-- `bioclip-2-text` portable 480x640, kernels 480x640: Image tower including resize and normalization. Text prompts are timed separately.
-- `clip-b32-openai-text` load / first call: original 0.31 s / 0.04 s, portable 3.75 s / 0.179 s, kernels 2.93 s / 0.156 s
-- `clip-b16-openai-text` load / first call: original 0.27 s / 0.04 s, portable 3.99 s / 0.162 s, kernels 2.93 s / 0.161 s
-- `clip-l14-openai-text` load / first call: original 0.45 s / 0.08 s, portable 5.65 s / 0.202 s, kernels 3.61 s / 0.166 s
-- `siglip2-b16-256-text` load / first call: original 1.79 s / 0.46 s, portable 5.79 s / 0.135 s, kernels 4.02 s / 0.139 s
-- `siglip2-l16-256-text` load / first call: original 2.14 s / 0.03 s, portable 7.41 s / 0.132 s, kernels 5.53 s / 0.13 s
-- `bioclip-text` load / first call: original 1.48 s / 0.03 s, portable 2.51 s / 0.155 s, kernels 2.54 s / 0.137 s
-- `bioclip-2-text` load / first call: original 2.95 s / 0.03 s, portable 2.7 s / 0.157 s, kernels 2.67 s / 0.143 s
-- Protocol, `clip-b32-openai-text`, `clip-b16-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`: median of 20 after warm-up, uint8 CUDA input, card defaults
-- Protocol, `bioclip-text`, `bioclip-2-text`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `clip-b32-openai-text` load / first call: original 0.31 s / 0.04 s, portable 2.59 s / 0.174 s, kernels 2.88 s / 0.116 s
+- `clip-b16-openai-text` load / first call: original 0.27 s / 0.04 s, portable 2.83 s / 0.183 s, kernels 3.02 s / 0.095 s
+- `clip-l14-openai-text` load / first call: original 0.45 s / 0.08 s, portable 2.73 s / 0.172 s, kernels 3.0 s / 0.096 s
+- `siglip2-b16-256-text` load / first call: original 1.79 s / 0.46 s, portable 3.29 s / 0.116 s, kernels 3.36 s / 0.112 s
+- `siglip2-l16-256-text` load / first call: original 2.14 s / 0.03 s, portable 3.74 s / 0.116 s, kernels 3.85 s / 0.112 s
+- `bioclip-text` load / first call: original 1.48 s / 0.03 s, portable 2.44 s / 0.152 s, kernels 2.71 s / 0.119 s
+- `bioclip-2-text` load / first call: original 2.95 s / 0.03 s, portable 2.57 s / 0.159 s, kernels 4.29 s / 0.122 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
-Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of the file names), the standard visual place recognition protocol. Original = the original code named under Details, same checkpoint and protocol.
+Cosine similarity of every image to every caption, and back. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | note |
 |---|---|---|---|---|---|---|
@@ -104,22 +110,22 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d5364b118,
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `descriptor`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.0019 and p99 <= 0.0079 (absolute error of the output `descriptor`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `clip-b32-openai-text` | 0.00095 / 0.00405 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `clip-b16-openai-text` | 0.0005 / 0.00173 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `clip-l14-openai-text` | 0.00048 / 0.00154 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `siglip2-b16-256-text` | 0.0002 / 0.00074 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `siglip2-l16-256-text` | 0.00028 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `bioclip-text` | 0.00073 / 0.00246 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `bioclip-2-text` | 0.00065 / 0.0021 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `clip-b32-openai-text` | 0.00094 / 0.00391 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `clip-b16-openai-text` | 0.0005 / 0.00166 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `clip-l14-openai-text` | 0.00048 / 0.00155 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `siglip2-b16-256-text` | 0.00017 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `siglip2-l16-256-text` | 0.00028 / 0.00093 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `bioclip-text` | 0.00078 / 0.00257 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `bioclip-2-text` | 0.00065 / 0.00209 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
 - Requires the optional transformers library (the networks are its `CLIPModel` / `SiglipModel`) and, for SigLIP 2, its `tokenizers` dependency.
-- The kernels backend (CUDA, fp16) speeds up the image tower only (fused fp16-accumulate GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device="mlx"` (fp32, fp16).
+- The kernels backend (CUDA, fp16) speeds up the image tower only (fused GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device="mlx"` (fp32, fp16).
 - Text is truncated to the context (CLIP 77 tokens, SigLIP 2 64 tokens, the end token kept); SigLIP 2 lower-cases its text as the original tokenizer does. CLIP prompts are expected to be clean Unicode (the ftfy repair of the original tokenizer is left out).
 - The SigLIP 2 checkpoints are the fixed-resolution 256 px models (`model_type: siglip`); the NaFlex variants are not included. SigLIP 2 scores are independent per label (sigmoid with the checkpoint's scale and bias), CLIP scores are a softmax over the labels given.
 - For OpenAI CLIP and SigLIP 2, the reference in parity checks and benchmarks is the Hugging Face transformers 5.19.0 port with the authors' weights (openai/clip-vit-*, google/siglip2-*-patch16-256); the authors' openai/CLIP and big_vision code was not run.
@@ -138,7 +144,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `boq-dinov2` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.44<br>5.73<br>2.95<br>3.89<br>2.73 | 231 / 256<br>231 / 254<br>233 / 266<br>269 / 274<br>426 / 434 |
+| `boq-dinov2` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.44<br>4.70<br>2.47<br>3.89<br>2.73 | 231 / 256<br>231 / 254<br>259 / 294<br>269 / 274<br>426 / 434 |
 
 ### Weight streaming
 
@@ -157,15 +163,15 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Licence evidence: https://github.com/amaralibey/Bag-of-Queries/blob/1a4965ea7dfd9bd0dd846adf7a0e430f68101d12/LICENSE ; https://github.com/amaralibey/Bag-of-Queries/releases/tag/v1.0
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), GSV-Cities (Google Street View images of 62k places in 40 cities) (DINOv2 ViT-B/14 (LVD-142M) with its last two blocks and the aggregator trained on GSV-Cities at 320 x 320 (README, Training).)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `dpt_fused`, `fvm_conv`, `cudnn_hacc`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `boq-dinov2`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `boq-dinov2` 3000x4000 (0.6 GiB peak allocated, 0.6 reserved)
 - `boq-dinov2` 480x640, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 46 s (ONNX + engine).
 - `boq-dinov2` original 480x640: .half() on 1 modules, fp16 inputs; amaralibey/Bag-of-Queriesa4965ea7dfd hubconf.py, 322 x 322 bicubic antialiased resize, normalisation
-- `boq-dinov2` load / first call: original 1.22 s / 0.042 s, portable 0.24 s / 0.231 s, kernels 1.09 s / 0.134 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `boq-dinov2` load / first call: original 1.22 s / 0.042 s, portable 0.31 s / 0.156 s, kernels 0.37 s / 0.056 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -184,7 +190,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `boq-dinov2` | 0.01726 / 0.05735 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `boq-dinov2` | 0.00638 / 0.02116 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@ccc52ebd7b5f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -202,10 +208,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.50<br>0.712<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 90<br>73 / 92<br>105 / 120<br>140 / 164 |
-| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>3.55<br>1.13<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 194<br>183 / 198<br>214 / 230<br>344 / 368 |
-| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.44<br>1.74<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>255 / 280<br>256 / 284<br>286 / 296<br>480 / 498 |
-| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.98<br>2.55<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>540 / 560<br>541 / 582<br>558 / 566<br>1043 / 1058 |
+| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.51<br>0.671<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>41 / 62<br>105 / 120<br>140 / 164 |
+| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>3.64<br>1.03<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>151 / 172<br>214 / 230<br>344 / 368 |
+| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.60<br>1.52<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>223 / 238<br>286 / 296<br>480 / 498 |
+| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.96<br>2.31<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>495 / 508<br>558 / 566<br>1043 / 1058 |
 
 <details><summary>Details</summary>
 
@@ -215,7 +221,7 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Licence evidence: https://huggingface.co/bytedance-research/LVFace/blob/b12702ab1f5c721748e054a66dc90e1edd1f0724/README.md (metadata: license mit; License section: 'the models downloaded from our repo follow the above license policy (which is for non-commercial research purposes only)') ; https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md (Glint360K licence)
 - Training data: Glint360K (InsightFace: 17.1 M face images of 360k identities) (Trained on Glint360K (model table of the HF README); the dataset and the models trained on it are non-commercial research only (InsightFace).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `fvm_conv`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `lvface-t`, `lvface-s`, `lvface-b`, `lvface-l`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -232,41 +238,41 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-b` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-l` original (fp32) 480x640: bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-l` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
-- `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.248 s, kernels 0.33 s / 0.152 s
-- `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.34 s / 0.17 s, kernels 0.54 s / 0.129 s
-- `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.77 s / 0.147 s, kernels 0.7 s / 0.128 s
-- `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 1.9 s / 0.146 s, kernels 0.95 s / 0.134 s
-- Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults
+- `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.259 s, kernels 0.38 s / 0.069 s
+- `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.18 s / 0.242 s, kernels 0.41 s / 0.069 s
+- `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.18 s / 0.247 s, kernels 0.43 s / 0.072 s
+- `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 0.23 s / 0.238 s, kernels 0.44 s / 0.071 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
-Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of the file names), the standard visual place recognition protocol. Original = the original code named under Details, same checkpoint and protocol.
+Crops of 112 x 112 aligned by the landmarks of RetinaFace; two crops are the same person above a threshold on their cosine similarity, chosen on nine tenths of the pairs and scored on the rest. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | portable | portable fp32 | note |
-|---|---|---|---|---|---|
-| `lvface-t` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 64.10 / 69.63 | 64.58 / 69.64 | 64.65 / 69.64 |  |
-| `lvface-s` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 69.47 / 75.78 | 69.28 / 75.78 | 69.45 / 75.78 |  |
-| `lvface-b` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 78.17 / 84.92 | 78.20 / 84.92 | 78.15 / 84.92 |  |
-| `lvface-l` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 78.58 / 84.82 | 78.58 / 84.82 | 78.52 / 84.82 |  |
+| variant | dataset | original fp32 | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|---|
+| `lvface-t` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.53 / 96.96 | 95.53 / 96.96 | 95.53 / 96.96 | 95.52 / 96.96 |  |
+| `lvface-s` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.85 / 96.77 | 95.85 / 96.77 | 95.83 / 96.77 | 95.83 / 96.77 |  |
+| `lvface-b` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.97 / 96.71 | 95.92 / 96.71 | 95.97 / 96.71 | 95.97 / 96.71 |  |
+| `lvface-l` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.87 / 96.57 | 95.87 / 96.56 | 95.87 / 96.56 | 95.87 / 96.56 |  |
 
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d1aa9702d, 2026-11-30.
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 64a36d257, 2026-12-25.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `descriptor`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00024 and p99 <= 0.001 (absolute error of the output `descriptor`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lvface-t` | 0.00013 / 0.00042 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `lvface-s` | 0.00018 / 0.00059 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `lvface-b` | 0.00013 / 0.00046 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `lvface-l` | 0.00011 / 0.00035 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `lvface-t` | 0.00012 / 0.00041 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `lvface-s` | 0.0001 / 0.0003 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `lvface-b` | 0.00011 / 0.00035 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `lvface-l` | 9e-05 / 0.00028 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
-- Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.
+- Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. `fastforks.pose.align_faces` makes these crops from the landmarks of RetinaFace or YuNet.
 - Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).
-- The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool).
+- The kernels backend (CUDA, fp16) replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool).
 
 </details>
 
@@ -280,7 +286,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `megaloc` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.68<br>5.29<br>3.39<br>4.27<br>3.21 | 1347 / 1368<br>483 / 508<br>488 / 534<br>518 / 530<br>937 / 964 |
+| `megaloc` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.68<br>5.39<br>3.11<br>4.27<br>3.21 | 1347 / 1368<br>483 / 488<br>514 / 550<br>518 / 530<br>937 / 964 |
 
 ### Weight streaming
 
@@ -299,15 +305,15 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Licence evidence: https://github.com/gmberton/MegaLoc/blob/5fe0dd697c4a70ba3e23607f6716ab3c606b16db/LICENSE ; https://huggingface.co/gberton/MegaLoc/blob/a0f34722c4297ff787e022433799250180860af7/README.md
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), GSV-Cities (Google Street View images of 62k places in 40 cities), Mapillary Street-Level Sequences, MegaScenes (Internet photo collections of scenes from Wikimedia Commons), ScanNet (RGB-D scans of indoor scenes), San Francisco eXtra Large (street-view images of San Francisco) (Fine-tuned from DINOv2 ViT-B/14 (LVD-142M) on GSV-Cities, MSLS, MegaScenes, ScanNet and SF-XL (paper, arXiv 2502.17237, Sec. 2); MSLS and ScanNet carry non-commercial terms. Only the weights licence (MIT) counts for the commercial flag.)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `megaloc`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `megaloc` 3000x4000 (0.9 GiB peak allocated, 0.9 reserved)
 - `megaloc` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 51 s (ONNX + engine).
 - `megaloc` original 480x640: torch.autocast(float16) around the call; gmberton/MegaLoc@5fe0dd697c4a megaloc_model.py, 322 x 322 bilinear antialiased resize, normalisation
-- `megaloc` load / first call: original 2.49 s / 0.562 s, portable 0.5 s / 0.367 s, kernels 1.36 s / 0.222 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `megaloc` load / first call: original 2.49 s / 0.562 s, portable 0.48 s / 0.419 s, kernels 0.56 s / 0.295 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -326,7 +332,7 @@ CPU, float32: max |diff| <= 8.8e-08 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `megaloc` | 0.01356 / 0.04384 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `megaloc` | 0.0055 / 0.01789 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@ccc52ebd7b5f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@27507137b78a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 

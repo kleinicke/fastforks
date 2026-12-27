@@ -265,6 +265,19 @@ class TestMpsRouting:
         # MLX kernels fp16 96 ms vs MPS portable fp16 132 ms
         assert self.route("realesr-general-x4v3", task="restoration") == ("kernels", "float16")
 
+    def test_a_mac_without_the_package_is_told_once(self, monkeypatch, caplog):
+        """PyTorch then, and one warning per process with the pip line; none on an Intel Mac, which has no MLX."""
+        monkeypatch.setattr(core_model.importlib.util, "find_spec", lambda _name: None)
+        monkeypatch.setattr(core_model.platform, "machine", lambda: "x86_64")
+        core_model._warn_no_mlx.cache_clear()
+        assert self.route("crestereo-eth3d") is None
+        assert not caplog.records
+        monkeypatch.setattr(core_model.platform, "machine", lambda: "arm64")
+        assert self.route("crestereo-eth3d") is None
+        assert self.route("depth-pro", task="depth") is None
+        assert [("pip install" in r.getMessage(), r.levelname) for r in caplog.records] == [(True, "WARNING")]
+        core_model._warn_no_mlx.cache_clear()
+
     def test_auto_with_a_dtype_takes_mlx_only_where_it_measured_faster(self):
         assert self.route("dinov2-vits14", dtype="float32", task="features") == ("portable", "float32")
         assert self.route("dinov3-vith16plus", dtype="float32", task="features") == (
@@ -1425,25 +1438,27 @@ def test_mlx_trilinear_argmax_matches_torch():
 
 @pytest.mark.mlx
 def test_mlx_rfdetr_keypoint_matches_torch():
-    """`shared.rfdetr.mlx_net.MlxRFDETR` with the keypoint branch against the PyTorch LWDETR (random weights, fp32)."""
+    """`shared.rfdetr.mlx_net.MlxRFDETR` with the keypoint branch against the PyTorch network (random weights, fp32)."""
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
-    pytest.importorskip("transformers")
     from fastforks.pose.models.rfdetr_keypoint import model as kp  # noqa: PLC0415
     from fastforks.shared.rfdetr import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared.rfdetr.build import network  # noqa: PLC0415
 
     _, v = registry.resolve("pose", "rf-detr-keypoint-preview")
     params = core_model.make_params(kp.Params, core_model.model_card("pose", v.id), v, {})
     torch.manual_seed(0)
-    net = kp.network(params).eval()
+    net = network(params)
+    for name in ("cls_token", "position_embeddings"):
+        torch.nn.init.normal_(getattr(net.backbone[0].encoder.encoder.embeddings, name))
     mnet = mlx_net.MlxRFDETR(net, "float32", kp.MEAN, kp.STD)
     r = params.resolution
     image = torch.rand(1, 3, r, r, generator=torch.Generator().manual_seed(1))
     mean, std = torch.tensor(kp.MEAN).view(1, 3, 1, 1), torch.tensor(kp.STD).view(1, 3, 1, 1)
     with torch.no_grad():
-        want = net((image - mean) / std)
+        want = dict(zip(kp.RAW, net((image - mean) / std), strict=True))
     got = mnet(image)
-    for k in ("pred_logits", "pred_boxes", "pred_keypoints"):
+    for k in kp.RAW:
         assert got[k].shape == want[k].shape, k
         torch.testing.assert_close(got[k], want[k].float(), atol=2e-3, rtol=2e-3, msg=k)
 
@@ -2924,12 +2939,9 @@ def test_mlx_sam2_tracker_matches_torch(prompt, kf_weight, frames, monkeypatch):
     else:
         mask = torch.zeros(p, 1, s, s)
         mask[0, 0, 20:70, 30:90] = 1  # the second object's mask is empty: no object on frame 0
-    want = []
     with torch.no_grad():
-        video.Tracker(mods, pe, dec, no_mem, torch.float32, s).run(
-            iter(feats), frames, coords=coords, labels=labels, mask=mask, emit=lambda *a: want.append(a[1:]),
-            kf_weight=kf_weight,
-        )  # fmt: skip
+        run = video.Tracker(mods, pe, dec, no_mem, torch.float32, s).run
+        want = list(run(iter(feats), frames, coords=coords, labels=labels, mask=mask, kf_weight=kf_weight))
     prompts = mlx_heads.MlxPrompts(pe)
     tracker = mlx_video.MlxTracker(
         mods, _Sam2Frames(feats, no_mem), prompts, mlx_heads.MlxDecoder(dec, prompts.dense_pe), "float32", s
@@ -3064,11 +3076,8 @@ def test_mlx_sam3_tracker_matches_torch(prompt, dtype, frames, tol):
     else:
         n = 1 if prompt == "point" else 3
         coords, labels = torch.rand(2, n, 2) * 1008, torch.tensor([[1, 0, 1][:n], [1, 1, 0][:n]], dtype=torch.int32)
-    want: list[tuple[torch.Tensor, torch.Tensor]] = []
     with torch.no_grad():
-        video.Tracker(m, torch.float32).run(
-            iter(feats), frames, coords=coords, labels=labels, mask=mask, emit=lambda *a: want.append(a[1:])
-        )
+        want = list(video.Tracker(m, torch.float32).run(iter(feats), frames, coords=coords, labels=labels, mask=mask))
 
     raw = {k: mx.array(v.numpy()) for k, v in m.state_dict().items()}
     pos = sam3.grid_position_encoding(sam3.GRID, sam3.GRID).flatten(2).transpose(1, 2)

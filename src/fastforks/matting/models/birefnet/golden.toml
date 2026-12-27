@@ -1,81 +1,47 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 7.8e-05
 gpu_mean = 6e-06
 gpu_p99 = 2.1e-05
 
+[refs."birefnet-hr-matting@1"]
+sha256 = "dbd621973a4d147d6d5719f0d58d447315a677c6afffa0fcd51cef6a2addbaa0"
+upstream = "https://huggingface.co/ZhengPeng7/BiRefNet_HR-matting@235c7cfcaf922db398d9ef61365f7709dea159f0"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet_HR-matting@235c7cfcaf922db398d9ef61365f7709dea159f0, 2048x2048 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, astronaut.png, torch 2.14.1+cu130"
+gpu_mean = 2.2e-05  # fp16 against fp32 on this photo: 1.5e-05 / 2.7e-04
+gpu_p99 = 0.0004
+
 [refs."birefnet-lite@1"]
-sha256 = "ff0a01e62c97bfc41e8b62fc8f4a716fc58b1cdf5bdbca80678b52d0ef010418"
+sha256 = "55c0ab7777c9a4340f23481309c4674694bfe8976a5a1e2005e431a8916c0a08"
 upstream = "https://huggingface.co/ZhengPeng7/BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d"
-settings = "CPU float32, HF birefnet.py + weights BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic back, coffee.png, torch 2.14.1+cu130"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
+
+[refs."birefnet-matting@1"]
+sha256 = "745fd1f744ef49e4aa1296b28359a77d59e80be5ab6ba492f545093be212e8dc"
+upstream = "https://huggingface.co/ZhengPeng7/BiRefNet-matting@8f8a4ff740900da6d8115ebff754bb4daae2e4cd"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet-matting@8f8a4ff740900da6d8115ebff754bb4daae2e4cd, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, astronaut.png, torch 2.14.1+cu130"
+gpu_mean = 1.4e-05  # fp16 against fp32 on this photo: 9.5e-06 / 2.2e-04
+gpu_p99 = 0.00032
+
+[refs."birefnet-portrait@1"]
+sha256 = "9e5ad64d5c41625700c4cabd1f5fe088063c62722c99d2da21229395c6d0053e"
+upstream = "https://huggingface.co/ZhengPeng7/BiRefNet-portrait@e91ff64c3d4c3b10e661db76f05ee45c18e938a8"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet-portrait@e91ff64c3d4c3b10e661db76f05ee45c18e938a8, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, astronaut.png, torch 2.14.1+cu130"
+gpu_mean = 0.00017  # fp16 against fp32 on this photo: 1.1e-04 / 2.5e-03
+gpu_p99 = 0.0037
 
 [refs."birefnet@1"]
-sha256 = "6830dbb19ac678b8a1c0da947ec56a90b80204ac3692c2f8d953cdf949efa2bd"
+sha256 = "2a1604c52304dae4e3f67d5aed8f6e9ce2c76121e97b9e8c8130274b291f633d"
 upstream = "https://huggingface.co/ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4"
-settings = "CPU float32, HF birefnet.py + weights BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic back, coffee.png, torch 2.14.1+cu130"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
 
 [refs."rmbg-2.0@1"]
-sha256 = "f72e1ae635323409ab273257eae60903bbdc0ab286e4e61975e76eb2cfa02203"
+sha256 = "4b8dca8898bdf76e80a2a697479651b930796994365f2e43321a47b5a428877f"
 upstream = "https://huggingface.co/briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6"
-settings = "CPU float32, HF birefnet.py + weights briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic back, coffee.png, torch 2.14.1+cu130"
+settings = "CPU float32, HF birefnet.py + weights briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
 gpu_mean = 0.00013  # RMBG-2.0 in fp16 is further from fp32 than BiRefNet (9e-05 / 3.8e-04; DIS-VD MAE as fp32)
 gpu_p99 = 0.00055
-
-[validated."birefnet-lite@1"]
-kernels = ["bilinear_cl@3306a46992a1:sm_120", "deform_conv@29c8fd39a934:sm_120", "swin_attn@b555019b2ea8:sm_120", "vit_gemm@1ace44bff523:sm_120", "window_norm@acfae19bd347:sm_120"]
-symbols = {"bilinear_cl" = {"bilinear_cl" = "dd1a0ecb18ebde20"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "swin_attn" = {"swin_attn_w12_k6" = "ef2d344937357693"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.0
-p99_px = 2e-05
-
-[validated."birefnet-lite@1".windows]
-kernels = ["deform_conv@a38662ea1bfc:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.0
-p99_px = 1e-05
-
-[validated."birefnet@1"]
-kernels = ["bilinear_cl@3306a46992a1:sm_120", "deform_conv@29c8fd39a934:sm_120", "swin_attn@b555019b2ea8:sm_120", "vit_gemm@1ace44bff523:sm_120", "window_norm@acfae19bd347:sm_120"]
-symbols = {"bilinear_cl" = {"bilinear_cl" = "dd1a0ecb18ebde20"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "swin_attn" = {"swin_attn_w12_k6" = "ef2d344937357693"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.0
-p99_px = 0.0
-
-[validated."birefnet@1".windows]
-kernels = ["deform_conv@a38662ea1bfc:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.0
-p99_px = 0.0
-
-[validated."rmbg-2.0@1"]
-kernels = ["bilinear_cl@3306a46992a1:sm_120", "deform_conv@29c8fd39a934:sm_120", "swin_attn@b555019b2ea8:sm_120", "vit_gemm@1ace44bff523:sm_120", "window_norm@acfae19bd347:sm_120"]
-symbols = {"bilinear_cl" = {"bilinear_cl" = "dd1a0ecb18ebde20"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "swin_attn" = {"swin_attn_w12_k6" = "ef2d344937357693"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 8e-05
-p99_px = 0.00036
-
-[validated."rmbg-2.0@1".windows]
-kernels = ["deform_conv@a38662ea1bfc:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 9e-05
-p99_px = 0.00038

@@ -15,16 +15,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import torch
+import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
-from fastforks.detection._runner import Forward, Runner, split_kept
+from fastforks._optimize.conv_ops import GELU, SILU, linear
+from fastforks.detection._rtdetr import SizeTable
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes, split_kept
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.deform_attn import sampled, use_fast_sampling
 from fastforks.shared.seginfer import pretrained
 
 from .params import MEAN, STD, UNUSED_IDS, Params  # noqa: F401
@@ -61,7 +64,8 @@ def fold_batch_norms(net: torch.nn.Module) -> int:
 
 
 def _refine(ref: torch.Tensor, delta: torch.Tensor) -> torch.Tensor:
-    """The transformers `refine_bboxes`: centre shifted by `delta * size`, size scaled by `exp(delta)`."""
+    """The transformers `refine_bboxes`: centre shifted by `delta * size`, size scaled by `exp(delta)`; float32."""
+    ref, delta = ref.float(), delta.float()  # float16 steps are 0.94 px at 1080p
     return torch.cat((delta[..., :2] * ref[..., 2:] + ref[..., :2], delta[..., 2:].exp() * ref[..., 2:]), -1)
 
 
@@ -69,55 +73,46 @@ class Network(torch.nn.Module):
     """`LwDetrForObjectDetection.forward` (inference, one query group) with every pixel valid.
 
     Normalised `[B, 3, H, W]` -> class logits `[B, Q, 91]` (index = COCO category id) and boxes `[B, Q, 4]` (centre
-    x / y, width, height; 0..1), both float32. The level shapes and start indices are kept per input shape, so a
-    captured forward copies nothing from the host.
+    x / y, width, height; 0..1), both float32.
     """
 
     def __init__(self, net: Any) -> None:  # noqa: ANN401 - transformers model
         """Wrap the loaded model."""
         super().__init__()
         self.net = net
-        self._shapes: dict[tuple[tuple[int, int], ...], tuple[torch.Tensor, torch.Tensor]] = {}
+        self._table = SizeTable()
 
-    def _levels(self, shapes: tuple[tuple[int, int], ...], device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-        hit = self._shapes.get(shapes)
-        if hit is None:
-            t = device_tensor(shapes, dtype=torch.long, device=device)
-            hit = (t, torch.cat((t.new_zeros(1), t.prod(1).cumsum(0)[:-1])))
-            self._shapes[shapes] = hit
-        return hit
+    def _proposals(self, shapes: list[tuple[int, int]], like: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """The encoder's box proposals `[1, S, 4]`, which positions have none, and the valid ratio (1) of one level."""
+        one = like.new_ones(1, sum(h * w for h, w in shapes), 1, dtype=torch.float32)
+        proposals, invalid = self.net.model.gen_encoder_output_proposals(one, one[..., 0] == 0, shapes)[1:]
+        return proposals, invalid, like.new_ones(1, 1, 2)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Logits and boxes of the decoder's last layer."""
         m = self.net.model
         feats = m.backbone.projector(m.backbone.backbone(x).feature_maps)
-        shapes = tuple((int(f.shape[-2]), int(f.shape[-1])) for f in feats)
-        spatial, start = self._levels(shapes, x.device)
+        shapes = [(int(f.shape[-2]), int(f.shape[-1])) for f in feats]
         src = torch.cat([f.flatten(2).transpose(1, 2) for f in feats], 1)
-        b, n = src.shape[:2]
-        query, proposals, invalid = m.gen_encoder_output_proposals(
-            src, torch.zeros(b, n, dtype=torch.bool, device=x.device), list(shapes)
-        )
-        query = m.enc_output_norm[0](m.enc_output[0](query))
+        b = len(src)
+        proposals, invalid, ratio = self._table.get(tuple(shapes), src, lambda: self._proposals(shapes, src))
+        query = m.enc_output_norm[0](m.enc_output[0](src.masked_fill(invalid, 0.0)))
         scores = m.enc_out_class_embed[0](query).masked_fill(invalid, float("-inf")).amax(-1)
         coords = _refine(proposals, m.enc_out_bbox_embed[0](query))
         top = scores.topk(m.num_queries, dim=1)[1]
         coords = coords.gather(1, top[..., None].expand(-1, -1, 4))
         ref = _refine(coords, m.reference_point_embed.weight[: m.num_queries][None].expand(b, -1, -1))
-        target = m.query_feat.weight[: m.num_queries][None].expand(b, -1, -1)
-        dec = m.decoder(
-            inputs_embeds=target,
-            reference_points=ref,
-            spatial_shapes=spatial,
-            spatial_shapes_list=list(shapes),
-            level_start_index=start,
-            valid_ratios=torch.ones(b, len(shapes), 2, dtype=src.dtype, device=x.device),
-            encoder_hidden_states=src,
-            encoder_attention_mask=None,
-        )
-        h = dec.last_hidden_state
-        boxes = _refine(dec.intermediate_reference_points[-1], self.net.bbox_embed(h))
-        return self.net.class_embed(h).float(), boxes.float()
+        h = m.query_feat.weight[: m.num_queries][None].expand(b, -1, -1)
+        ref = ref.to(h.dtype)  # the network corrects the box that it sees: the last deltas are added to this one
+        # `LwDetrDecoder.forward` with one box for all levels, without the norms of the layers nobody reads
+        box, pos = m.decoder.get_reference(ref, ratio)
+        for layer in m.decoder.layers:
+            h = layer(
+                h, position_embeddings=pos, reference_points=box, spatial_shapes_list=shapes, encoder_hidden_states=src
+            )
+        h = m.decoder.layernorm(h)
+        boxes = _refine(ref, self.net.bbox_embed(h))
+        return self.net.class_embed(h).float(), boxes
 
 
 class Portable(Runner):
@@ -125,6 +120,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
+    lists = True
     compiled_methods = ("__call__", "detect_batch")
     uint8_input = True
     Params = Params
@@ -165,12 +161,14 @@ class Portable(Runner):
         """Every detection above the threshold (best first, at most `max_detections`), in input pixels."""
         return self.detect_batch(image, score_threshold)[0]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """`__call__` for every image of `images` `[B, 3, H, W]`, one network call."""
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` for every image of `images` (`[B, 3, H, W]` or a list), one network call."""
         p: Any = self.ctx.params
-        h, w = images.shape[-2:]
-        scores, labels, boxes = self._selected(square(images, p.size))
-        out = boxes * device_tensor([w, h, w, h], device=boxes.device, dtype=boxes.dtype)
+        scores, labels, boxes = self._selected(joined(images, lambda x: square(x, p.size)))
+        scale = [[(w, h, w, h)] for h, w in sizes(images)]
+        out = boxes * device_tensor(scale, device=boxes.device, dtype=boxes.dtype)
         keep = (labels >= 0) & (scores >= score_threshold)
         return split_kept(keep, p.max_detections, boxes=out, scores=scores, labels=labels)
 
@@ -189,25 +187,78 @@ class Portable(Runner):
         )
 
 
-class Kernels(Portable):
-    """float16, fp16-accumulate convs (`cudnn_hacc`) and GEMMs; network + top-k replay from a CUDA graph per shape."""
+def _conv_layer(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `LwDetrConvNormLayer`, its norm folded
+    act = cudnn_hacc.act_code(m.activation) or SILU  # transformers has a SiLU class of its own
+    return cudnn_hacc.module_conv(m.conv, x, act=act)
 
-    module = Runner.module  # fp16-accumulate GEMMs are a cuBLAS mode, not an exportable operator
+
+def _c2f_layer(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `LwDetrC2FLayer`
+    """Its forward without the copy to channels-first maps."""
+    maps = list(m.conv1(x).split(m.hidden_channels, 1))
+    for block in m.bottlenecks:
+        maps.append(block(maps[-1]))
+    return m.conv2(torch.cat(maps, 1))
+
+
+def _vit_layer(m: Any, x: torch.Tensor, **_: object) -> torch.Tensor:  # noqa: ANN401 - a `LwDetrViTLayer`
+    """Its forward with GELU and the shortcuts inside the GEMMs (`_fuse_vit_layer`: the scales are in the weights)."""
+    a, mlp, y = m.attention, m.intermediate, m.layernorm_before(x)
+    if not m.window:
+        y = y.reshape(len(x) // m.num_windows, -1, x.shape[-1])
+    qkv = linear(y, a.qkv_weight, a.qkv_bias, every=True).unflatten(-1, (3, -1, a.head_dim)).transpose(1, 3)
+    y = F.scaled_dot_product_attention(*qkv.unbind(2)).transpose(1, 2).reshape(x.shape)
+    x = linear(y, a.o_proj.weight, a.o_proj.bias, x, every=True)
+    y = linear(m.layernorm_after(x), mlp.fc1.weight, mlp.fc1.bias, act=GELU, every=True)
+    return linear(y, mlp.fc2.weight, mlp.fc2.bias, x, every=True)
+
+
+def _sampling(  # noqa: PLR0913 - transformers' signature
+    m: Any,  # noqa: ANN401 - a `LwDetrMultiscaleDeformableAttention`
+    *,
+    hidden_states: torch.Tensor,
+    encoder_hidden_states: torch.Tensor,
+    position_embeddings: torch.Tensor,
+    reference_points: torch.Tensor,
+    spatial_shapes_list: list[tuple[int, int]],
+    **_: object,
+) -> tuple[torch.Tensor, None]:
+    query = hidden_states + position_embeddings
+    return sampled(m, query, reference_points, encoder_hidden_states, spatial_shapes_list), None
+
+
+def _fuse_vit_layer(m: Any) -> None:  # noqa: ANN401 - a `LwDetrViTLayer`
+    a, parts = m.attention, (m.attention.q_proj, m.attention.k_proj, m.attention.v_proj)
+    bias = [p.weight.new_zeros(len(p.weight)) if p.bias is None else p.bias for p in parts]  # none for the keys
+    a.register_buffer("qkv_weight", torch.cat([p.weight for p in parts]), persistent=False)
+    a.register_buffer("qkv_bias", torch.cat(bias), persistent=False)
+    del a.q_proj, a.k_proj, a.v_proj
+    for fc, gamma in ((a.o_proj, m.gamma_1), (m.intermediate.fc2, m.gamma_2)):
+        fc.weight.data, fc.bias.data = fc.weight * gamma[:, None], fc.bias * gamma
+    override(m, _vit_layer)
+
+
+class Kernels(Portable):
+    """float16, fused convs (`cudnn_hacc`), GEMMs and sampling (`detr_ops`); one CUDA graph with the top-k per shape."""
+
+    module = Runner.module  # the fused GEMMs are not exportable
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route its convolutions (groups 1) through `cudnn_hacc`, set up the graph cache."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
-        for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv)
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+        cudnn_hacc.route_convs(self.net.modules())
+        for m in list(self.net.modules()):
+            if hasattr(m, "gamma_1"):
+                _fuse_vit_layer(m)
+            elif is_base(getattr(m, "conv", None), torch.nn.Conv2d) and hasattr(m, "activation"):
+                override(m, _conv_layer)
+            elif hasattr(m, "bottlenecks"):
+                override(m, _c2f_layer)
+        use_fast_sampling(self.net, _sampling)
+        self.graphs = None
+        if ctx.params.cuda_graphs:
+            after = cudnn_hacc.capture_after()
+            self.graphs = list_graphs(GraphCache)(self._eager, capture_after=after, capture_warmup=False)
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Normalisation, network and top-k selection of `square`'s `x`, the graph's forward.
@@ -216,17 +267,11 @@ class Kernels(Portable):
         measured 0.1 ms at best, for up to 48 MiB more reserved. The normalisation takes the one `size` x `size` shape
         and so costs the graph only its float32 input.
         """
-        with fp16_accumulate():
-            return self.select(*self.net(self.normalise(x)))
+        return self.select(*self.net(self.normalise(x)))
 
     def _selected(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         out = None if self.graphs is None else self.graphs.run((x.device, x.dtype, tuple(x.shape)), x)
         return self._eager(x) if out is None else out
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
 
 
 RUNNERS = {

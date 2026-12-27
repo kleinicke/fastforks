@@ -8,6 +8,65 @@
 // with the roundings of the torch augmented path: q / 8 is exact in fp16, each relative term is an fp32 dot product
 // rounded to fp16 (the einsum), the one-hot columns are exact.
 
+__device__ __forceinline__ double times(double a, double b) { return __dmul_rn(a, b); }  // never fused with an addition
+__device__ __forceinline__ float times(float a, float b) { return __fmul_rn(a, b); }
+
+// One heat-diffusion step of the flow check: `out[c] = sum(t over c and its neighbours of the same mask) / 9`, then + 1
+// at the masks' centres (not in the last step). The nine values go in turn to four sums, which are added in order: as
+// torch sums nine rows, bit for bit.
+// centre: [n] the pixels' places in a map `width` wide; near: [n] bit i: neighbour i is of the same mask, bit 8: a centre
+template <typename T>
+__device__ __forceinline__ void diffuse(const int* __restrict__ centre, const int* __restrict__ near,
+        const T* __restrict__ t, T* __restrict__ out, int n, int width, int last) {
+    const int by[8] = {-width, width, -1, 1, -width - 1, -width + 1, width - 1, width + 1};
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
+        const int c = centre[i], m = near[i];
+        T sum[4] = {t[c]};
+#pragma unroll
+        for (int k = 0; k < 8; ++k)
+            if (m >> k & 1) sum[(k + 1) % 4] += t[c + by[k]];
+        const T heat = times(sum[0] + sum[1] + sum[2] + sum[3], (T)1 / 9);  // torch divides by a number as a product with its reciprocal
+        out[c] = (m >> 8 && !last) ? heat + 1 : heat;
+    }
+}
+
+extern "C" __global__ void diffuse64(const int* centre, const int* near, const double* t, double* out, int n,
+        int width, int last) {
+    diffuse(centre, near, t, out, n, width, last);
+}
+
+extern "C" __global__ void diffuse32(const int* centre, const int* near, const float* t, float* out, int n,
+        int width, int last) {
+    diffuse(centre, near, t, out, n, width, last);
+}
+
+// `steps` steps of n points along a flow field, `pt = clamp(pt + grid_sample(im, pt, align_corners=False), -1, 1)`, with
+// the operations and contractions of PyTorch's CUDA grid_sample: bit for bit.
+// im: [2, h, w] the step in x and y; pt: [n, 2] x, y in -1 .. 1, overwritten
+extern "C" __global__ void follow(const float* __restrict__ im, float2* __restrict__ pt, int n, int h, int w, int steps) {
+    const float* v = im + (long long)h * w;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
+        float2 p = pt[i];
+        for (int s = 0; s < steps; ++s) {
+            const float x = __fmaf_rn(p.x + 1.f, (float)w, -1.f) / 2.f, y = __fmaf_rn(p.y + 1.f, (float)h, -1.f) / 2.f;
+            const float x0 = floorf(x), y0 = floorf(y), x1 = x0 + 1.f, y1 = y0 + 1.f;
+            const float weight[4] = {times(x1 - x, y1 - y), times(x - x0, y1 - y), times(x1 - x, y - y0), times(x - x0, y - y0)};
+            const int c = (int)x0, r = (int)y0;
+            float dx = 0.f, dy = 0.f;
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const int cx = c + (k & 1), cy = r + (k >> 1);
+                if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
+                const long long at = (long long)cy * w + cx;
+                dx = __fmaf_rn(im[at], weight[k], dx);
+                dy = __fmaf_rn(v[at], weight[k], dy);
+            }
+            p = make_float2(fminf(fmaxf(p.x + dx, -1.f), 1.f), fminf(fmaxf(p.y + dy, -1.f), 1.f));
+        }
+        pt[i] = p;
+    }
+}
+
 constexpr int SIDE = 32;  // token grid side
 constexpr int HD = 64;    // head dim
 constexpr int AD = HD + 2 * SIDE;

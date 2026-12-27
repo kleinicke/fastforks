@@ -8,6 +8,7 @@ result = model("photo.png")  # tile=512 for large images
 result.image  # [3, 4H, 4W] float32 RGB in [0, 1]
 
 model = restoration.load("4x-UltraSharp.pth")  # a checkpoint file of a supported architecture (spandrel formats)
+restoration.restore_faces("old_photo.jpg").save("restored.png")  # every face of a photo (GFPGAN)
 restoration.remove_objects("clip/frames", text="person").frames  # video object removal (flow + LaMa)
 ```
 
@@ -17,8 +18,6 @@ all-in-focus + depth from focus), `merge_burst` (noisy burst -> one clean photo)
 people passing -> the empty background and the movers).
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.restoration._api import (
     RestorationModel,
     RestorationResult,
@@ -28,6 +27,7 @@ from fastforks.restoration._api import (
 )
 from fastforks.restoration.burst import MergedBurst, merge_burst
 from fastforks.restoration.exposure import MergedExposures, merge_exposures
+from fastforks.restoration.faces import restore_faces
 from fastforks.restoration.focus import FocusStack, focus_stack
 from fastforks.restoration.plate import CleanPlate, clean_plate
 from fastforks.restoration.remove import RemovedVideo, remove_objects
@@ -48,6 +48,5 @@ __all__ = [
     "merge_exposures",
     "model_card",
     "remove_objects",
+    "restore_faces",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

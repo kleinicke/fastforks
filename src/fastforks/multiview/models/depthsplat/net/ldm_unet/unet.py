@@ -1,9 +1,6 @@
 from abc import abstractmethod
-from functools import partial
 import math
-from typing import Iterable
 
-import numpy as np
 import torch as th
 import torch.nn as nn
 import torch.nn.functional as F
@@ -12,11 +9,9 @@ import torch
 from .util import (
     checkpoint,
     conv_nd,
-    linear,
     avg_pool_nd,
     zero_module,
     normalization,
-    timestep_embedding,
 )
 
 
@@ -35,41 +30,6 @@ class UNetCrossAttentionBlock(nn.Module):  # fastforks: cross_attention.py (xfor
 def convert_module_to_f16(x):
     pass
 
-def convert_module_to_f32(x):
-    pass
-
-
-## go
-class AttentionPool2d(nn.Module):
-    """
-    Adapted from CLIP: https://github.com/openai/CLIP/blob/main/clip/model.py
-    """
-
-    def __init__(
-        self,
-        spacial_dim: int,
-        embed_dim: int,
-        num_heads_channels: int,
-        output_dim: int = None,
-    ):
-        super().__init__()
-        self.positional_embedding = nn.Parameter(th.randn(embed_dim, spacial_dim ** 2 + 1) / embed_dim ** 0.5)
-        self.qkv_proj = conv_nd(1, embed_dim, 3 * embed_dim, 1)
-        self.c_proj = conv_nd(1, embed_dim, output_dim or embed_dim, 1)
-        self.num_heads = embed_dim // num_heads_channels
-        self.attention = QKVAttention(self.num_heads)
-
-    def forward(self, x):
-        b, c, *_spatial = x.shape
-        x = x.reshape(b, c, -1)  # NC(HW)
-        x = th.cat([x.mean(dim=-1, keepdim=True), x], dim=-1)  # NC(HW+1)
-        x = x + self.positional_embedding[None, :, :].to(x.dtype)  # NC(HW+1)
-        x = self.qkv_proj(x)
-        x = self.attention(x)
-        x = self.c_proj(x)
-        return x[:, :, 0]
-
-
 class TimestepBlock(nn.Module):
     """
     Any module where forward() takes timestep embeddings as a second argument.
@@ -80,23 +40,6 @@ class TimestepBlock(nn.Module):
         """
         Apply the module to `x` given `emb` timestep embeddings.
         """
-
-
-class TimestepEmbedSequential(nn.Sequential, TimestepBlock):
-    """
-    A sequential module that passes timestep embeddings to the children that
-    support it as an extra input.
-    """
-
-    def forward(self, x, emb, context=None):
-        for layer in self:
-            if isinstance(layer, TimestepBlock):
-                x = layer(x, emb)
-            elif isinstance(layer, SpatialTransformer):
-                x = layer(x, context)
-            else:
-                x = layer(x)
-        return x
 
 
 class Upsample(nn.Module):
@@ -132,19 +75,6 @@ class Upsample(nn.Module):
         if self.use_conv:
             x = self.conv(x)
         return x
-
-class TransposedUpsample(nn.Module):
-    'Learned 2x upsampling without padding'
-    def __init__(self, channels, out_channels=None, ks=5):
-        super().__init__()
-        self.channels = channels
-        self.out_channels = out_channels or channels
-
-        self.up = nn.ConvTranspose2d(self.channels,self.out_channels,kernel_size=ks,stride=2)
-
-    def forward(self,x):
-        return self.up(x)
-
 
 class Downsample(nn.Module):
     """
@@ -515,26 +445,6 @@ class CrossAttentionBlock(nn.Module):
         return out
 
 
-def count_flops_attn(model, _x, y):
-    """
-    A counter for the `thop` package to count the operations in an
-    attention operation.
-    Meant to be used like:
-        macs, params = thop.profile(
-            model,
-            inputs=(inputs, timestamps),
-            custom_ops={QKVAttention: QKVAttention.count_flops},
-        )
-    """
-    b, c, *spatial = y[0].shape
-    num_spatial = int(np.prod(spatial))
-    # We perform two matmuls with the same number of ops.
-    # The first computes the weight matrix, the second computes
-    # the combination of the value vectors.
-    matmul_ops = 2 * b * (num_spatial ** 2) * c
-    model.total_ops += th.DoubleTensor([matmul_ops])
-
-
 class QKVAttentionLegacy(nn.Module):
     """
     A module which performs QKV attention. Matches legacy QKVAttention + input/ouput heads shaping
@@ -576,11 +486,6 @@ class QKVAttentionLegacy(nn.Module):
 
         return a
 
-    @staticmethod
-    def count_flops(model, _x, y):
-        return count_flops_attn(model, _x, y)
-
-
 class QKVAttention(nn.Module):
     """
     A module which performs QKV attention and splits in a different order.
@@ -609,11 +514,6 @@ class QKVAttention(nn.Module):
         weight = th.softmax(weight.float(), dim=-1).type(weight.dtype)
         a = th.einsum("bts,bcs->bct", weight, v.reshape(bs * self.n_heads, ch, length))
         return a.reshape(bs, -1, length)
-
-    @staticmethod
-    def count_flops(model, _x, y):
-        return count_flops_attn(model, _x, y)
-
 
 class UNetModel(nn.Module):
     """
@@ -1085,14 +985,6 @@ class UNetModel(nn.Module):
         self.middle_block.apply(convert_module_to_f16)
         self.output_blocks.apply(convert_module_to_f16)
 
-    def convert_to_fp32(self):
-        """
-        Convert the torso of the model to float32.
-        """
-        self.input_blocks.apply(convert_module_to_f32)
-        self.middle_block.apply(convert_module_to_f32)
-        self.output_blocks.apply(convert_module_to_f32)
-
     def forward(self, x, num_views=None, timesteps=None, context=None, y=None,**kwargs):
         """
         Apply the model to an input batch.
@@ -1160,89 +1052,3 @@ class UNetModel(nn.Module):
             return self.id_predictor(h)
         else:
             return self.out(h)
-
-
-class StackUNet(nn.Module):
-    def __init__(self,
-                 in_channels,
-                 model_channels,
-                 out_channels,
-                 num_res_blocks=1,
-                 attention_resolutions=[],
-                 channel_mult=[1, 1, 1, 1],
-                 num_head_channels=32,
-                 dims=3,
-                 postnorm=True,
-                 attn_prenorm=False,
-                 middle_block_attn=False,
-                 num_stacks=1,
-                 zero_final_layer=False,
-                 resblock_updown=False,
-                 channels_per_group=None,
-                 cross_attn_condition=False,  
-                 cross_attn_with_norm=False,
-                condition_channels=128,
-                tanh_gating=False,
-                ffn_after_cross_attn=False,
-                condition_num_views=3,
-                no_self_attn=False,
-                middle_block_no_identity=False,
-                conv_kernel_size=3,
-                 ):
-
-        super().__init__()
-
-        self.num_stacks = num_stacks
-
-        self.stacks = nn.ModuleList()
-
-        in_channels = in_channels  # noqa: PLW0127  # fastforks: upstream self-assignment
-
-        for i in range(num_stacks):
-            self.stacks.append(UNetModel(image_size=None,
-                            in_channels=in_channels,
-                            model_channels=model_channels,
-                            out_channels=out_channels,
-                            num_res_blocks=num_res_blocks,
-                            attention_resolutions=attention_resolutions,
-                            channel_mult=channel_mult,
-                            num_head_channels=num_head_channels,
-                            dims=dims,
-                            middle_block_attn=middle_block_attn,
-                            middle_block_no_identity=middle_block_no_identity,
-                            postnorm=postnorm,
-                            attn_prenorm=attn_prenorm,
-                            zero_final_layer=zero_final_layer and i == 0,
-                            resblock_updown=resblock_updown,
-                            channels_per_group=channels_per_group,
-                            cross_attn_condition=cross_attn_condition,  
-                            tanh_gating=tanh_gating,
-                            ffn_after_cross_attn=ffn_after_cross_attn,
-                            cross_attn_with_norm=cross_attn_with_norm,
-                            condition_channels=condition_channels,
-                            condition_num_views=condition_num_views,
-                            no_self_attn=no_self_attn,
-                            conv_kernel_size=conv_kernel_size,
-                            )
-            )
-
-            in_channels = out_channels
-
-        self.convs = nn.ModuleList()
-
-        for i in range(num_stacks - 1):
-            self.convs.append(zero_module(conv_nd(
-                dims, out_channels, in_channels, 3, padding=1
-            )))
-
-
-    def forward(self, x, context=None):
-        x = self.stacks[0](x, context=context)
-        for i in range(self.num_stacks - 1):
-            residual = self.convs[i](self.stacks[i + 1](x, context=context))
-            x = x + residual
-
-        return x
-
-
-

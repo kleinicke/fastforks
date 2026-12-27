@@ -1,6 +1,6 @@
 """RF-DETR on Apple MLX, written in `mlx.core` operations (`MlxRFDETR(net, dtype, mean, std)`): image -> raw outputs.
 
-The maths of the exported network (`LWDETR.forward_export`), channels last, weights copied from the PyTorch twin.
+The maths of the exported network (`net.RFDETR`), channels last, weights copied from the PyTorch twin.
 Written out instead of replayed from an exported graph: the export, its translation and the compile of the whole graph
 were 1.8-2.6 s of each first call.
 
@@ -42,10 +42,14 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port, mlx_vit
 from fastforks.shared.mlx_skeleton import Shape
 
+from .build import CA_HEADS, DEPTH, GLOBAL_BLOCKS, OUT_BLOCKS, POINTS, SA_HEADS, VIT_HEADS
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
     import torch
+
+    from .build import Arch
 
 __all__ = ["MlxRFDETR"]
 
@@ -164,40 +168,28 @@ class MlxRFDETR:
     def __init__(self, net: Any, dtype: str, mean: Sequence[float], std: Sequence[float]) -> None:  # noqa: ANN401 - a torch module or a `Node`
         """Copy the weights of the exported PyTorch `net` (float32, CPU) and make the resolution's fixed tables."""
         self.dtype = getattr(mx, dtype)
-        a: Any = net  # the vendored LWDETR
-        cfg, dec = a.backbone[0].encoder.encoder.config, a.transformer.decoder
-        if len(a.backbone[0].projector.stages) != 1 or not dec.lite_refpoint_refine or not a.bbox_reparam:
-            msg = "MlxRFDETR: one projector level, bbox reparametrization and unrefined reference points only"
-            raise NotImplementedError(msg)
-        self.resolution = int(a.backbone[0].encoder.shape[0])
-        self.patch, self.windows, self.vit_heads = cfg.patch_size, cfg.num_windows, cfg.num_attention_heads
+        a: Any = net  # a `net.RFDETR`
+        arch: Arch = a.arch
+        self.resolution = arch.resolution
+        self.patch, self.windows, self.vit_heads = arch.patch_size, arch.num_windows, VIT_HEADS
         self.side = self.resolution // self.patch
         self.shapes = [(self.side, self.side)]  # the decoder memory's levels
-        self.depth = cfg.num_hidden_layers
-        self.global_blocks = frozenset(i for i in range(self.depth) if i not in cfg.window_block_indexes)
-        self.out_blocks = tuple(i - 1 for i in cfg.out_indices)  # hidden state i is the output of block i - 1
-        self.num_queries = int(a.num_queries)
-        self.points, self.ca_heads = dec.layers[0].cross_attn.n_points, dec.layers[0].cross_attn.n_heads
-        self.sa_heads = dec.layers[0].self_attn.num_heads
+        self.depth, self.global_blocks, self.out_blocks = DEPTH, GLOBAL_BLOCKS, OUT_BLOCKS
+        self.num_queries, self.points, self.ca_heads, self.sa_heads = arch.num_queries, POINTS, CA_HEADS, SA_HEADS
         wt, wq = _Weights(net, self.dtype), _Weights(net, mx.float32)
         self._load_backbone(wt, mean, std)
-        nb = len(a.backbone[0].projector.stages[0][0].m)
-        self.proj = self._load_projector(wq, _PROJ, nb)
-        cross = a.backbone[0].cross_attn_projector is not None
-        self.xproj = self._load_projector(wq, _XPROJ, nb) if cross else None
-        self.kp = bool(a.use_grouppose_keypoints)
-        # `Transformer.forward`: the keypoint-only dual projector feeds the keypoint cross-attention alone
-        self.kp_memory_cross = cross and a.transformer.dual_projector_kp_only
-        self.dec_memory_cross = cross and not self.kp_memory_cross
+        self.kp = arch.num_keypoints > 0
+        self.proj = self._load_projector(wq, _PROJ)
+        self.xproj = self._load_projector(wq, _XPROJ) if self.kp else None  # the keypoint cross-attention's map
         self._load_queries(wq)
-        self.layers = [self._layer(wq, f"{_DEC}layers.{i}.") for i in range(len(dec.layers))]
+        self.layers = [self._layer(wq, f"{_DEC}layers.{i}.") for i in range(arch.dec_layers)]
         if self.kp:
             self._load_keypoints(a, wq)
         self.dec_norm = wq.norm(_DEC + "norm")
         self.bbox, self.cls = wq.mlp("bbox_embed", 3), wq.lin("class_embed")
-        self.seg = a.segmentation_head is not None
+        self.seg = arch.segmentation_head
         if self.seg:
-            self._load_seg(wt, len(a.segmentation_head.blocks), a.segmentation_head.downsample_ratio)
+            self._load_seg(wt, arch.dec_layers)
         mx.eval(list(_arrays(self.__dict__)))
         mx.clear_cache()  # the build's transients
 
@@ -235,26 +227,18 @@ class MlxRFDETR:
         self.vit_blocks = mlx_vit.Stepped(vit, self.depth, self.vit_heads, _EPS_VIT)  # one compiled block function
 
     @staticmethod
-    def _load_projector(wq: _Weights, k: str, nb: int) -> dict[str, Any]:
+    def _load_projector(wq: _Weights, k: str) -> dict[str, Any]:
         """One projector level: the C2f stage's ConvX layers and the closing channel LayerNorm (float32)."""
         return {
             "cv1": wq.convx(k + "0.cv1"),
             "cv2": wq.convx(k + "0.cv2"),
-            "m": [(wq.convx(f"{k}0.m.{j}.cv1"), wq.convx(f"{k}0.m.{j}.cv2")) for j in range(nb)],
+            "m": [(wq.convx(f"{k}0.m.{j}.cv1"), wq.convx(f"{k}0.m.{j}.cv2")) for j in range(3)],
             "norm": wq.norm(k + "1"),
         }
 
-    def _load_keypoints(self, a: Any, wq: _Weights) -> None:  # noqa: ANN401 - the vendored LWDETR
+    def _load_keypoints(self, a: Any, wq: _Weights) -> None:  # noqa: ANN401 - a `net.RFDETR`
         """GroupPose keypoints: the initial keypoint queries (made once), the per-layer keypoint weights, the head."""
-        t, dec, layer = a.transformer, a.transformer.decoder, a.transformer.decoder.layers[0]
-        if a.grouppose_keypoint_dim_downscale != 1 or layer.inter_instance_kp_attn or not layer.keypoint_cross_attn:
-            msg = "MlxRFDETR: keypoints at full width, keypoint cross-attention, no inter-instance attention only"
-            raise NotImplementedError(msg)
-        if t.num_registers or not self.kp_memory_cross:
-            msg = "MlxRFDETR: keypoints without decoder registers, with the keypoint-only dual projector only"
-            raise NotImplementedError(msg)
-        self.schema = [int(n) for n in a.num_keypoints_per_class]
-        self.detection_classes = int(a.class_embed.out_features)
+        t, dec = a.transformer, a.transformer.decoder
         pos = _np(dec.keypoint_pos_embed)
         self.kp_pos = wq.arr(np.concatenate([np.zeros_like(pos[:1]), pos]))  # the instance token: no position
 
@@ -268,8 +252,6 @@ class MlxRFDETR:
         mask = dec.keypoint_class_mask
         # blocks cross-class pairs (zeros when the classes share one: the mask is data, so it is always cached)
         self.kp_mask = wq.lazy(tuple(mask.shape), lambda: np.where(_np(mask) > 0, -np.inf, 0.0))
-        self.kp_heads, self.kp_ca_heads = layer.kp_inst_self_attn.num_heads, layer.kp_cross_attn.n_heads
-        self.kp_points = layer.kp_cross_attn.n_points
         for i, p in enumerate(self.layers):
             k = f"{_DEC}layers.{i}."
             iw, ib = wq.get(k + "kp_inst_self_attn.in_proj_weight"), wq.get(k + "kp_inst_self_attn.in_proj_bias")
@@ -330,10 +312,10 @@ class MlxRFDETR:
             **{n: wt.norm(k + n) for n in ("norm1", "norm2", "norm3")},
         }
 
-    def _load_seg(self, wt: _Weights, blocks: int, ratio: int) -> None:
+    def _load_seg(self, wt: _Weights, blocks: int) -> None:
         """The segmentation head: depthwise blocks, the spatial and query projections."""
         sh = "segmentation_head."
-        self.mask_side = self.resolution // ratio
+        self.mask_side = self.resolution // 4
         self.seg_blocks = [
             (
                 wt.arr(wt.get(f"{sh}blocks.{j}.dwconv.weight")[:, 0].transpose(1, 2, 0)),
@@ -370,7 +352,7 @@ class MlxRFDETR:
         memory = feat.reshape(b, -1, c)
         cross = None if self.xproj is None else self._projector(raw, self.xproj).reshape(b, -1, c)
         ref = self._two_stage(memory)
-        hs, kt = self._decoder(cross if self.dec_memory_cross else memory, ref, cross)
+        hs, kt = self._decoder(memory, ref, cross)
         delta = _mlp(hs, self.bbox)
         boxes = mx.concatenate(
             [delta[..., :2] * ref[..., 2:] + ref[..., :2], mx.exp(delta[..., 2:]) * ref[..., 2:]], -1
@@ -514,7 +496,7 @@ class MlxRFDETR:
     def _keypoint_layer(
         self, p: dict[str, Any], state: tuple[mx.array, mx.array], query: tuple[mx.array, mx.array], memory: mx.array
     ) -> tuple[mx.array, mx.array]:
-        """`TransformerDecoderLayer.forward_post`'s keypoint part: instance-keypoint attention, cross-attention, FFN.
+        """`net.KeypointLayer.keypoints`: instance-keypoint attention, cross-attention, FFN.
 
         `state`: the queries `[B, Q, D]` and keypoint queries `[B, Q, K, D]`; `query`: the position and reference boxes.
         """
@@ -524,7 +506,7 @@ class MlxRFDETR:
         comb = mx.concatenate([x[:, :, None], kt], axis=2).reshape(b * q, 1 + k, d)
         qk = _linear(comb + self.kp_pos, p["kp_qk"])
         v = _linear(comb, p["kp_v"])
-        nh = self.kp_heads
+        nh = self.sa_heads
         att = mx.fast.scaled_dot_product_attention(
             _heads(qk[..., :d], nh), _heads(qk[..., d:], nh), _heads(v, nh), scale=(d // nh) ** -0.5,
             mask=self.kp_mask,
@@ -532,7 +514,7 @@ class MlxRFDETR:
         out = _linear(att, p["kp_out"]).reshape(b, q, 1 + k, d)
         x = _ln(x + out[:, :, 0] * p["kp_scale"], p["kp_inst_norm"], _EPS)
         kt = _ln(kt + out[:, :, 1:], p["kp_norm"], _EPS)
-        nh, pts = self.kp_ca_heads, self.kp_points
+        nh, pts = self.ca_heads, self.points
         ow = _linear((kt + qpos[:, :, None]).reshape(b, q * k, d), p["kp_offw"])
         no = nh * pts * 2
         off = ow[..., :no].reshape(b, q, k, nh, 1, pts, 2)
@@ -545,20 +527,11 @@ class MlxRFDETR:
         return x, kt
 
     def _keypoints(self, kt: mx.array, ref: mx.array) -> tuple[mx.array, mx.array]:
-        """Keypoint queries `[B, Q, K, D]` -> class-padded `pred_keypoints` `[B, Q, classes * max K, 8]`, logit boost.
+        """Keypoint queries `[B, Q, K, D]` -> `pred_keypoints` `[B, Q, 2 * K, 8]`, what they add to the logits.
 
-        `LWDETR.forward`: `_format_keypoint_output` and the class boost `[B, Q, detection classes]` from channel 7.
+        The background class has no joints (zeros); channel 7, summed over the joints, adds to the class logits.
         """
         delta = mx.nan_to_num(_mlp(kt, self.kp_embed), nan=0.0, posinf=0.0, neginf=0.0)
         kp = mx.concatenate([delta[..., :2] * ref[:, :, None, 2:] + ref[:, :, None, :2], delta[..., 2:]], axis=-1)
-        b, q, _, c = kp.shape
-        width, start, slots, boost = max(self.schema), 0, [], []
-        for n in self.schema:
-            part = kp[:, :, start : start + n]
-            start += n
-            boost.append(part[..., 7].sum(-1))
-            slots.append(
-                mx.concatenate([part, mx.zeros((b, q, width - n, c), mx.float32)], axis=2) if n < width else part
-            )
-        boost += [mx.zeros((b, q), mx.float32)] * (self.detection_classes - len(boost))
-        return mx.concatenate(slots, axis=2), mx.stack(boost[: self.detection_classes], axis=-1)
+        zeros = mx.zeros_like(kp)
+        return mx.concatenate([zeros, kp], axis=2), mx.stack([zeros[..., 7].sum(-1), kp[..., 7].sum(-1)], axis=-1)

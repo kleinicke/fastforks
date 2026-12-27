@@ -99,7 +99,7 @@ def resblock_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """
     b: Any = self  # a ResidualBlock (`is_in_resblock`)
     y = b.conv2(instance_norm(b.norm1, b.conv1(x), RELU, inplace=True))
-    r = x if b.downsample is None else instance_norm(b.norm3, b.downsample[0](x), 0, inplace=True)
+    r = x if b.downsample is None else instance_norm(b.downsample[1], b.downsample[0](x), inplace=True)
     r = r.contiguous(memory_format=CL)
     instance_norm(b.norm2, y, RELU_RES, r, out=r)
     return r
@@ -173,14 +173,14 @@ def _stem_norm_relu(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 
 def fuse_unimatch_encoder(net: nn.Module) -> int:
-    """Run every UniMatch `CNNEncoder` in `net` on the `fastbb` norms (fp16, in place); the encoders changed.
+    """Run every UniMatch `CNNEncoder` or RAFT `BasicEncoder` in `net` on the `fastbb` norms (in place); how many.
 
     The stem norm takes its ReLU, the ResidualBlocks run `resblock_forward`; the encoder's own forward (its returned
     scales) stays. A block without a downsample overwrites its input, so each later layer must start with one: the
     layer outputs a forward returns are then never overwritten. DepthSplat 8 x 320 x 512: no NCHW instance-norm copies.
     """
     count = 0
-    for enc in [m for m in net.modules() if base_type(m).__name__ == "CNNEncoder"]:
+    for enc in [m for m in net.modules() if base_type(m).__name__ in {"CNNEncoder", "BasicEncoder"}]:
         blocks = [m for m in enc.modules() if base_type(m).__name__ == "ResidualBlock"]
         starts = [cast("nn.Sequential", layer)[0] for layer in (enc.layer2, enc.layer3)]
         if not (all(is_in_resblock(b) for b in blocks) and all(b.downsample is not None for b in starts)):

@@ -7,7 +7,6 @@ import operator
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import resize_cat_px
 from fastforks.kernels.resize_cat import resize_cat
 
 
@@ -24,7 +23,7 @@ def tracer(leaf: type[torch.nn.Module]) -> torch.fx.Tracer:
 def fold_residual_adds(net: torch.nn.Module, graph: torch.fx.Graph, leaf: type[torch.nn.Module]) -> None:
     """Replace `leaf_a(x) + leaf_b(...)` (the RSU block tail) by `leaf_a(x, leaf_b(...))`: `leaf_a` adds the residual.
 
-    For leaves whose output is a ReLU's (non-negative), run by `cnn_kernels.conv_relu_add` with a second argument.
+    For leaves whose output is a ReLU's (non-negative), run by `cnn_kernels.conv_ep(r=..., after=True)`.
     """
     order = {node: i for i, node in enumerate(graph.nodes)}
 
@@ -61,17 +60,13 @@ def _resized_for(up: object, skip: object) -> bool:
     )
 
 
-def fuse_resize_cat(graph: torch.fx.Graph, *, per_pixel: bool = False) -> None:
-    """Replace `cat([interpolate(x, skip.shape[2:]), skip], 1)` by `resize_cat(x, skip)`.
-
-    `per_pixel`: by `resize_cat_px.resize_cat` (same bits; the card lists `resize_cat_px`).
-    """
-    fused = resize_cat_px.resize_cat if per_pixel else resize_cat
+def fuse_resize_cat(graph: torch.fx.Graph) -> None:
+    """Replace `cat([interpolate(x, skip.shape[2:]), skip], 1)` by `resize_cat(x, skip)`."""
     for node in graph.nodes:
         if node.target == torch.cat:
             operands = node.args[0]
             if isinstance(operands, (tuple, list)) and len(operands) == 2:  # noqa: PLR2004 - resized map, skip
                 up, skip = operands
                 if isinstance(up, torch.fx.Node) and _resized_for(up, skip):
-                    node.target = fused
+                    node.target = resize_cat
                     node.args = (up.args[0], skip)

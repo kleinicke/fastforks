@@ -2,7 +2,6 @@
 # fastforks patches: no scipy import (forward_interpolate, unused); coords_grid's meshgrid passes indexing="ij" (the old default; no deprecation warning).
 import torch
 import torch.nn.functional as F
-import numpy as np
 from fastforks._core.sampling import grid_sample
 # from scipy import interpolate  # fastforks: only forward_interpolate (unused) needs it
 
@@ -31,39 +30,6 @@ class InputPadder:
         ht, wd = x.shape[-2:]
         c = [self._pad[2], ht - self._pad[3], self._pad[0], wd - self._pad[1]]
         return x[..., c[0] : c[1], c[2] : c[3]]
-
-
-def forward_interpolate(flow):
-    flow = flow.detach().cpu().numpy()
-    dx, dy = flow[0], flow[1]
-
-    ht, wd = dx.shape
-    x0, y0 = np.meshgrid(np.arange(wd), np.arange(ht))
-
-    x1 = x0 + dx
-    y1 = y0 + dy
-
-    x1 = x1.reshape(-1)
-    y1 = y1.reshape(-1)
-    dx = dx.reshape(-1)
-    dy = dy.reshape(-1)
-
-    valid = (x1 > 0) & (x1 < wd) & (y1 > 0) & (y1 < ht)
-    x1 = x1[valid]
-    y1 = y1[valid]
-    dx = dx[valid]
-    dy = dy[valid]
-
-    flow_x = interpolate.griddata(  # noqa: F821  # fastforks: scipy import removed (unused function)
-        (x1, y1), dx, (x0, y0), method="nearest", fill_value=0
-    )
-
-    flow_y = interpolate.griddata(  # noqa: F821  # fastforks: scipy import removed (unused function)
-        (x1, y1), dy, (x0, y0), method="nearest", fill_value=0
-    )
-
-    flow = np.stack([flow_x, flow_y], axis=0)
-    return torch.from_numpy(flow).float()
 
 
 def bilinear_sampler(img, coords, mode="bilinear", mask=False):

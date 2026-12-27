@@ -200,6 +200,7 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.net.to(memory_format=torch.channels_last)
         self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
+        cudnn_hacc.route_convs(self.net.backbone.fpn.modules())
 
     def _head(self, x: torch.Tensor, blocks: torch.nn.Sequential, out: torch.nn.Conv2d, k: int) -> torch.Tensor:
         for block in blocks:

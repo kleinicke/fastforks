@@ -36,8 +36,9 @@ MINI = {
     "src/fastforks/shared/vit.py": "",
     "src/fastforks/shared/lazyuser.py": "",
     "src/fastforks/kernels/__init__.py": "",
+    "src/fastforks/kernels/shared.h": "",
     "src/fastforks/kernels/ka/__init__.py": "",
-    "src/fastforks/kernels/ka/ka.cu": "",
+    "src/fastforks/kernels/ka/ka.cu": '#include "shared.h"\n',
     "src/fastforks/kernels/kb/__init__.py": "",
     "src/fastforks/stereo/__init__.py": "from fastforks._core import model\n",
     "src/fastforks/stereo/models/__init__.py": "",
@@ -111,6 +112,7 @@ async def get_model():
         ("src/fastforks/stereo/models/fa/card.toml", {"fa"}),  # not a module: its package
         ("src/fastforks/stereo/models/fa/gone.py", {"fa"}),  # deleted: nearest existing package
         ("src/fastforks/kernels/ka/ka.cu", {"fa"}),  # card kernel lib; _core's lazy import does not count
+        ("src/fastforks/kernels/shared.h", {"fa"}),  # the libraries that include it
         ("src/fastforks/kernels/kb/__init__.py", set()),  # imported by the harness only
         ("src/fastforks/shared/vit.py", {"fa", "fc"}),  # relative import + card `uses`; fb's is TYPE_CHECKING only
         ("src/fastforks/shared/lazyuser.py", {"fb"}),  # imported inside a family function
@@ -525,14 +527,16 @@ def real_graph() -> tuple[st.Graph, dict[str, set[str]]]:
 
 def _real(graph_closures: tuple[st.Graph, dict[str, set[str]]], path: str) -> set[str]:
     graph, closures = graph_closures
-    owner = graph.owner(path)
-    return {name for name, cl in closures.items() if owner in cl}
+    owners = graph.owners(path)
+    return {name for name, cl in closures.items() if owners & cl}
 
 
 @pytest.mark.slow
 def test_real_tree(real_graph: tuple[st.Graph, dict[str, set[str]]]) -> None:
     assert _real(real_graph, "src/fastforks/stereo/models/hitnet/model.py") == {"hitnet"}
     assert _real(real_graph, "src/fastforks/kernels/hitnet/hitnet_kernels.cu") == {"hitnet"}
+    fused = [_real(real_graph, f"src/fastforks/kernels/{n}/{n}.cu") for n in ("dpt_fused", "fvm_conv", "vit_gemm")]
+    assert _real(real_graph, "src/fastforks/kernels/fused_conv.h") >= set().union(*fused)
     dav2 = _real(real_graph, "src/fastforks/shared/depth_anything_v2/fast_vit.py")
     assert {"depth_anything_v2", "foundationstereo"} <= dav2
     assert "hitnet" not in dav2

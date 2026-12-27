@@ -39,9 +39,9 @@ class _Embeddings(nn.Module):
 
 
 class _Attention(nn.Module):
-    def __init__(self, c: int) -> None:
+    def __init__(self, c: int, *, key_bias: bool) -> None:
         super().__init__()
-        self.q_proj, self.k_proj = nn.Linear(c, c), nn.Linear(c, c, bias=False)
+        self.q_proj, self.k_proj = nn.Linear(c, c), nn.Linear(c, c, bias=key_bias)
         self.v_proj, self.o_proj = nn.Linear(c, c), nn.Linear(c, c)
 
 
@@ -72,7 +72,7 @@ class _Layer(nn.Module):
         super().__init__()
         c = cfg.hidden_size
         self.norm1, self.norm2 = nn.LayerNorm(c, eps=cfg.eps), nn.LayerNorm(c, eps=cfg.eps)
-        self.attention = _Attention(c)
+        self.attention = _Attention(c, key_bias=cfg.key_bias)
         self.layer_scale1, self.layer_scale2 = _Scale(c), _Scale(c)
         self.mlp = _Mlp(c, cfg.intermediate_size, gated=cfg.gated)
 
@@ -122,7 +122,8 @@ class DINOv3ViT(nn.Module):
         """Uninitialised network (load a checkpoint with `load`)."""
         super().__init__()
         self.cfg = cfg
-        self.embeddings = _Embeddings(cfg.hidden_size)
+        if cfg.images:
+            self.embeddings = _Embeddings(cfg.hidden_size)
         self.layer = nn.ModuleList(_Layer(cfg) for _ in range(cfg.num_layers))
         self.norm = nn.LayerNorm(cfg.hidden_size, eps=cfg.eps)
         self.stream_scale = 1.0
@@ -173,7 +174,8 @@ class DINOv3ViT(nn.Module):
         for blk in self.blocks():
             a = blk.attention
             w = torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]).detach()
-            b = torch.cat([a.q_proj.bias, torch.zeros_like(a.q_proj.bias), a.v_proj.bias]).detach()
+            k = torch.zeros_like(a.q_proj.bias) if a.k_proj.bias is None else a.k_proj.bias
+            b = torch.cat([a.q_proj.bias, k, a.v_proj.bias]).detach()
             a.register_buffer("qkv_weight", w, persistent=False)
             a.register_buffer("qkv_bias", b, persistent=False)
             del a.q_proj, a.k_proj, a.v_proj

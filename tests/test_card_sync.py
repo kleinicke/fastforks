@@ -85,16 +85,23 @@ def test_find_pinned_takes_the_first_source_with_the_recorded_hash(tmp_path):
 
 def test_kernel_glibc_floor_checks_linked_versions(tmp_path):
     lib = tmp_path / "ops.so"
-    lib.write_bytes(b"GLIBC_2.2.5\0")
-    stage_hf._check_glibc(lib)
-    lib.write_bytes(b"GLIBC_2.9\0GLIBC_2.34\0GLIBCXX_3.4.32\0")
-    stage_hf._check_glibc(lib)
-    lib.write_bytes(b"GLIBC_2.2.5\0GLIBC_2.38\0GLIBC_2.34\0")
-    with pytest.raises(SystemExit, match=r"requires glibc 2\.38"):
-        stage_hf._check_glibc(lib)
-    lib.write_bytes(b"")
-    with pytest.raises(SystemExit, match="missing glibc"):
-        stage_hf._check_glibc(lib)
+    for ok in (b"GLIBC_2.2.5\0", b"GLIBC_2.9\0GLIBC_2.28\0GLIBCXX_3.4.32\0"):
+        lib.write_bytes(ok)
+        stage_hf.check_glibc(lib)
+    for bad, error in ((b"GLIBC_2.2.5\0GLIBC_2.34\0GLIBC_2.28\0", r"requires glibc 2\.34"), (b"", "missing glibc")):
+        lib.write_bytes(bad)
+        with pytest.raises(SystemExit, match=error):
+            stage_hf.check_glibc(lib)
+
+
+def test_binaries_with_a_home_directory_are_refused(tmp_path):
+    lib = tmp_path / "ops.so"
+    lib.write_bytes(b"\0/usr/lib\0ops.cu\0")
+    stage_hf.check_no_home_path(lib)
+    for path in (b"/home/me/gcc/lib", b"/Users/me/ops.metal", b"C:\\Users\\me\\ops.cu"):
+        lib.write_bytes(b"\0" + path + b"\0")
+        with pytest.raises(SystemExit, match="contains the build machine's path"):
+            stage_hf.check_no_home_path(lib)
 
 
 def test_stage_kernels_checks_all_platforms_before_copying(tmp_path, monkeypatch):

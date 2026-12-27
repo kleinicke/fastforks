@@ -1,176 +1,246 @@
-"""One CUDA graph for a single BART decoder step, with Transformers still driving beam search.
+"""Florence-2's text decoder with beam search, a token of all beams per step, replayed from a CUDA graph.
 
-The source of every beam is the same image and prompt. Refresh cross-attention keys and values
-once per request. Reorder only the self-attention history, using device-side lengths so padding
-does not participate in attention. No global Transformers dispatch or model config changes.
+A step does all that Transformers' `generate` does between two tokens (its BART layers, `_beam_search`, the forced first
+and last token, no repeated three tokens), on the device: the host only reads whether the search has ended, a step
+behind. Greedy search is the search with one beam. The beams of a request attend as the queries of one batch: to the
+image and prompt they share, whose keys and values are computed once per request, and to one history of all beams'
+tokens, where a mask names the tokens each beam descends from. The history grows in levels, as attention costs what
+fits, not what is in it.
 """
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import torch
-from torch.nn.attention.varlen import varlen_attn
-from transformers import DynamicCache, EncoderDecoderCache, StaticCache
-from transformers.modeling_outputs import BaseModelOutputWithPastAndCrossAttentions
+import torch.nn.functional as F
 
-from fastforks._core.patch import base_type, override
+from fastforks._optimize.conv_ops import linear
 from fastforks.shared.cuda_graphs import GraphCache
 
+from .fused import dense, feed_forward, packed
 
-class _History(StaticCache):
-    """Fixed storage with a live prefix length for each beam."""
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-    starts: torch.Tensor
-    offsets: torch.Tensor
-    valid: torch.Tensor
-    capacity: int
-
-
-def _attention(module: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - Transformers callback
-    state = kwargs.get("past_key_values")
-    if not isinstance(state, EncoderDecoderCache) or not isinstance(state.self_attention_cache, _History):
-        return base_type(module).forward(module, *args, **kwargs)
-    x = args[0] if args else kwargs["hidden_states"]
-    cache = state.self_attention_cache
-    shape = (len(x), 1, module.num_heads, module.head_dim)
-    q = module.q_proj(x).view(shape)
-    k = module.k_proj(x).view(shape).transpose(1, 2)
-    v = module.v_proj(x).view(shape).transpose(1, 2)
-    k, v = cache.update(k, v, module.layer_idx)
-
-    def flat(t: torch.Tensor) -> torch.Tensor:
-        return t.transpose(1, 2).reshape(-1, module.num_heads, module.head_dim)
-
-    out = varlen_attn(
-        q[:, 0],
-        flat(k),
-        flat(v),
-        cache.starts,
-        cache.offsets,
-        1,
-        cache.capacity,
-        seqused_k=cache.valid,
-        scale=module.scaling,
-    )
-    return module.out_proj(cast("torch.Tensor", out).reshape(x.shape)), None
+_PROMPT_STEP = 32  # fixed: the encoder's length is padded to a multiple of it; 577 are the image, few tasks take > 30
+_LEVELS = 128, 512  # tokens of a history; the next is all that the model allows
+_NEVER = -1e9  # fixed: Transformers' score of a beam that is out
 
 
-class _Request(EncoderDecoderCache):
-    """The generation loop owns this request's cursor and selected parent beams."""
+class _State(NamedTuple):
+    """The buffers of a request that a step reads and writes; `size` tokens a beam."""
 
-    def __init__(self, step: DecoderGraph, first: torch.Tensor, order: torch.Tensor) -> None:
-        super().__init__(DynamicCache(config=step.config), DynamicCache(config=step.config))
-        self.step = step
-        self.first = first
-        self.order = order
-        self.length = 0
+    history: torch.Tensor  # [layer, size * beams, key or value, head, channel], a step's beams next to each other
+    seen: torch.Tensor  # [1, 1, beam, size * beams]: 0 at a beam's own tokens, else -inf
+    prompt: torch.Tensor  # [layer, encoder tokens, key or value, head, channel]
+    prompt_mask: torch.Tensor  # [1, 1, beams, encoder tokens]
+    step: torch.Tensor  # [1]: tokens before the current one
+    limit: torch.Tensor  # [1]: tokens of a finished text
+    parents: torch.Tensor  # [beam]: the beam of the step before that each beam continues
+    ids: torch.Tensor  # [2, beam, size + 1]: the running and the finished texts
+    scores: torch.Tensor  # [2, beam]
+    lengths: torch.Tensor  # [beam]: of the finished texts; 0: none yet
+    hope: torch.Tensor  # [1]: whether a running beam may still beat a finished one
 
-    def get_seq_length(self, layer_idx: int = 0) -> int:  # noqa: ARG002 - Cache API
-        """Return the host cursor without a synchronization."""
-        return self.length
-
-    def reorder_cache(self, beam_idx: torch.Tensor) -> None:
-        """Apply the permutation inside the next replay."""
-        self.order = beam_idx
-
-
-def _decoder(module: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - Transformers callback
-    state = kwargs.get("past_key_values")
-    if not isinstance(state, _Request):
-        return base_type(module).forward(module, *args, **kwargs)
-    out = state.first if not state.length else state.step.run(kwargs["input_ids"], state.order)
-    state.length += 1
-    return BaseModelOutputWithPastAndCrossAttentions(last_hidden_state=out, past_key_values=state)
+    @property
+    def size(self) -> int:
+        return self.ids.shape[2] - 1
 
 
-class DecoderGraph:
-    """Bounded single-shape decoder. A first request and unsupported captures use native generation."""
+def _reader(flag: torch.Tensor) -> Callable[[], bool]:
+    """Reads `flag` as it is now, once the device gets there."""
+    if not flag.is_cuda:
+        return lambda: bool(flag)
+    host, copied = flag.to("cpu", non_blocking=True), torch.cuda.Event()
+    copied.record()
 
-    def __init__(self, net: Any) -> None:  # noqa: ANN401 - Transformers model
-        """Install per-instance dispatch only for the two private cache types."""
-        self.decoder = net.model.language_model.decoder
-        self.config = net.config.text_config
-        self.start = net.generation_config.decoder_start_token_id
-        for layer in self.decoder.layers:
-            override(layer.self_attn, _attention)
-        override(self.decoder, _decoder)
-        self.graph = GraphCache(self._tick, graphs=1)
+    def read() -> bool:
+        copied.synchronize()
+        return bool(host)
+
+    return read
+
+
+class Decoder:
+    """Generates the text of one encoded prompt; a repeated number of beams and prompt length replays graphs."""
+
+    def __init__(self, net: Any, *, graphs: bool) -> None:  # noqa: ANN401 - Transformers' Florence-2
+        """Pack the layers that read the same input."""
+        self.net, self.head = net.model.language_model.decoder, net.lm_head
+        self.config = net.generation_config
+        self.most = net.config.text_config.max_position_embeddings
+        layers = self.net.layers
+        self.own = [packed(m.q_proj, m.k_proj, m.v_proj) for m in (layer.self_attn for layer in layers)]
+        self.cross = [packed(m.k_proj, m.v_proj) for m in (layer.encoder_attn for layer in layers)]
+        # the tokens of a text need the graph to stay
+        self.graph = GraphCache(self._step, graphs=len(_LEVELS) + 1, measure=False) if graphs else None
         self.key: tuple[int, int] | None = None
-        self.cache: EncoderDecoderCache | None = None
-        self.source: torch.Tensor | None = None
-        self.positions: torch.Tensor | None = None
+        self.states: dict[int, _State] = {}
+        self.size = 0  # the state in use
 
     def release(self) -> None:
-        """Free graph-owned buffers and the persistent cross and self attention caches."""
-        self.graph.release()
-        self.cache = self.source = self.positions = self.key = None
+        """Free the graphs and the buffers."""
+        if self.graph is not None:
+            self.graph.release()
+        self.states.clear()
+        self.key = None
 
-    def _tick(self, ids: torch.Tensor, order: torch.Tensor) -> torch.Tensor:
-        if self.cache is None or self.positions is None:
-            msg = "Cannot capture before allocating the decoder cache"
-            raise RuntimeError(msg)
-        history: Any = self.cache.self_attention_cache
-        pos = history.get_seq_length()
-        history.valid = (self.positions[:1] + pos + 1).int().repeat(len(ids))
-        if len(ids) > 1 and history.is_initialized:
-            for layer in history.layers:
-                for t in (layer.keys, layer.values):
-                    t.copy_(t.index_select(0, order))
-        mask = (self.positions <= pos).view(1, 1, 1, -1).expand(len(ids), -1, -1, -1)
-        return self.decoder(
-            input_ids=ids,
-            attention_mask=mask,
-            past_key_values=self.cache,
-            encoder_hidden_states=self.source,
-            use_cache=True,
-        ).last_hidden_state
+    def _state(self, size: int, beams: int, prompt: int, like: torch.Tensor) -> _State:
+        """The buffers for texts of `size` tokens."""
+        if size not in self.states:
+            m = self.net.layers[0].self_attn
+            heads, n = (2, m.num_heads, m.head_dim), len(self.net.layers)
+            shared = next(iter(self.states.values()), None)
+            whole = like.new_zeros(1, dtype=torch.long)
+            self.states[size] = _State(
+                history=like.new_zeros(n, size * beams, *heads),
+                seen=like.new_empty(1, 1, beams, size * beams),
+                prompt=like.new_zeros(n, prompt, *heads) if shared is None else shared.prompt,
+                prompt_mask=like.new_empty(1, 1, beams, prompt) if shared is None else shared.prompt_mask,
+                step=whole,
+                limit=whole.clone(),
+                parents=whole.new_empty(beams),
+                ids=whole.new_empty(2, beams, size + 1),
+                scores=like.new_empty((2, beams), dtype=torch.float32),
+                lengths=whole.new_empty(beams),
+                hope=whole.new_empty(1, dtype=torch.bool),
+            )
+        return self.states[size]
 
-    def _init(self, x: torch.Tensor) -> None:
-        cap = self.config.max_position_embeddings
-        history = _History(config=self.config, max_cache_len=cap)
-        history.starts = torch.arange(len(x) + 1, device=x.device, dtype=torch.int32)
-        history.offsets = history.starts * cap
-        history.capacity = cap
-        self.positions = torch.arange(cap, device=x.device)
-        self.source = x.clone()
-        self.cache = EncoderDecoderCache(history, DynamicCache(config=self.config))
+    def _start(self, s: _State, encoded: torch.Tensor, limit: int) -> None:
+        n, beams = encoded.shape[1], len(s.parents)
+        for layer, out in zip(self.cross, s.prompt, strict=True):
+            out[:n].copy_(linear(encoded, *layer, every=True, exact=True).view(n, *out.shape[1:]))
+        s.prompt_mask.fill_(-torch.inf)[..., :n] = 0.0
+        s.seen.fill_(-torch.inf)
+        s.step.zero_()
+        s.limit.fill_(limit)
+        torch.arange(beams, out=s.parents)
+        s.ids.fill_(self.config.decoder_start_token_id)
+        s.scores.fill_(_NEVER)[0, 0] = 0.0  # the beams start equal: only the first counts
+        s.lengths.zero_()
+        s.hope.fill_(True)  # noqa: FBT003
 
-    def prepare(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:
-        """Run the decoder start token, returning an empty dict for the ordinary generation path."""
-        key = (beams, encoded.shape[1])
-        if self.key is not None and self.key != key:
-            self.release()
-        if self.graph.defer_first_request(key):
-            return {}
-        x = encoded.expand(beams, -1, -1).contiguous()
+    @staticmethod
+    def _grow(old: _State, new: _State) -> None:
+        """Take over a request whose history is full."""
+        new.seen.fill_(-torch.inf)
+        n = old.history.shape[1]
+        new.history[:, :n].copy_(old.history)
+        new.seen[..., :n].copy_(old.seen)
+        new.ids[..., : old.size + 1].copy_(old.ids)
+        for name in ("step", "limit", "parents", "scores", "lengths", "hope"):
+            getattr(new, name).copy_(getattr(old, name))
+
+    def _hidden(self, s: _State, ids: torch.Tensor) -> torch.Tensor:
+        """The decoder's last hidden state `[beam, C]` of the tokens `ids`, which join the history."""
+        beams, at = len(ids), self.net.embed_positions
+        own = s.step * beams + torch.arange(beams, device=ids.device)
+        if beams > 1:
+            s.seen.copy_(s.seen.index_select(2, s.parents))
+        s.seen[0, 0].scatter_(1, own[:, None], 0.0)
+        x = self.net.layernorm_embedding(self.net.embed_tokens(ids) + at.weight.index_select(0, s.step + at.offset))
+        for layer, qkv, past, prompt in zip(self.net.layers, self.own, s.history, s.prompt, strict=True):
+            m = layer.self_attn
+            q, new = linear(x, *qkv, every=True, exact=True).view(beams, 3, *past.shape[2:]).split((1, 2), 1)
+            past.index_copy_(0, own, new)
+            x = layer.self_attn_layer_norm(self._attend(m, q, past, s.seen, x))
+            m = layer.encoder_attn
+            x = layer.encoder_attn_layer_norm(self._attend(m, dense(m.q_proj, x), prompt, s.prompt_mask, x))
+            x = layer.final_layer_norm(feed_forward(layer, x, x))
+        return x
+
+    @staticmethod
+    def _attend(m: Any, q: torch.Tensor, kv: torch.Tensor, mask: torch.Tensor, res: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
+        k, v = (kv[:, i].transpose(0, 1)[None] for i in (0, 1))
+        q = q.view(1, -1, m.num_heads, m.head_dim).transpose(1, 2)
+        y = F.scaled_dot_product_attention(q, k, v, mask, scale=m.scaling)
+        return dense(m.out_proj, y.transpose(1, 2).reshape(res.shape), res=res)
+
+    def _log_probs(self, s: _State, ids: torch.Tensor) -> torch.Tensor:
+        """The scores `[beam, vocabulary]` of the next token after the running texts `ids`."""
+        step, positions = s.step, torch.arange(ids.shape[1], device=ids.device)
+        last = ids.index_select(1, step)
+        p = F.log_softmax(dense(self.head, self._hidden(s, last[:, 0])).float(), -1)
+        words = torch.arange(p.shape[1], device=p.device)
+        cfg = self.config
+        first, end = ((words == t).float().log_() for t in (cfg.forced_bos_token_id, cfg.forced_eos_token_id))
+        p = torch.where(step == 0, first, p)
+        p = torch.where(step + 2 == s.limit, end, p)
+        # after a pair of tokens, no token that followed it before
+        before = ids.index_select(1, (step - 1).clamp_(min=0))
+        seen = (ids[:, :-2] == before) & (ids[:, 1:-1] == last) & (positions[2:] <= step)
+        banned = torch.where(seen, ids[:, 2:], p.shape[1])
+        return F.pad(p, (0, 1)).scatter_(1, banned, -torch.inf)[:, :-1]
+
+    def _step(self, _step: torch.Tensor) -> torch.Tensor:
+        """Continue every beam by a token, as `GenerationMixin._beam_search`; whether the search has ended."""
+        s = self.states[self.size]
+        beams, eos = len(s.parents), self.config.eos_token_id
+        p = self._log_probs(s, s.ids[0])
+        best, at = (p + s.scores[0, :, None]).view(-1).topk(2 * beams)  # enough if every beam ends
+        parents, words = at // p.shape[1], at % p.shape[1]
+        s.step.add_(1)
+        ids = s.ids[0].index_select(0, parents).index_copy_(1, s.step, words[:, None])
+        ends = (words == eos) | (s.step + 1 >= s.limit)
+        running = best + ends * _NEVER
+        go = running.topk(beams).indices
+        # the best texts that ended, of the best `beams`, compete with those that ended before
+        full, late = (s.lengths > 0).all(), torch.arange(2 * beams, device=ids.device) >= beams
+        ended = best / s.step + full * _NEVER + ~s.hope * _NEVER + (~ends | late) * _NEVER
+        scores, keep = torch.cat((s.scores[1], ended)).topk(beams)
+        lengths = torch.cat((s.lengths, torch.where(ends & ~late, s.step + 1, 0))).index_select(0, keep)
+        s.ids.copy_(torch.stack((ids.index_select(0, go), torch.cat((s.ids[1], ids)).index_select(0, keep))))
+        s.scores.copy_(torch.stack((running.index_select(0, go), scores)))
+        s.lengths.copy_(lengths)
+        s.parents.copy_(parents.index_select(0, go))
+        full = lengths > 0
+        worst = torch.where(full, scores.min(), _NEVER)
+        s.hope.logical_and_((s.scores[0, :1] / s.step > worst).any())
+        return ~s.hope | full.all() | ends.all()
+
+    def _advance(self, s: _State, restart: Any = None) -> torch.Tensor | None:  # noqa: ANN401 - a callable
+        """A step from its graph, or None; `restart` refills the buffers before a capture, whose steps change them."""
+        if self.graph is None:
+            return None
+        key = self.key, s.size
+        if restart is not None and key not in self.graph.graphs:
+            restart()
+        return self.graph.run(key, s.step, before_replay=None if restart is None else lambda _: restart())
+
+    def __call__(self, encoded: torch.Tensor, beams: int, limit: int) -> torch.Tensor:
+        """The token ids of the best text of at most `limit` new tokens, its start token included."""
+        n = encoded.shape[1]
+        key = beams, -(-n // _PROMPT_STEP)
         if self.key != key:
-            self._init(x)
+            self.release()
             self.key = key
+        old: _State | None = None
+        for size in (*(x for x in _LEVELS if x < self.most), self.most):
+            s, self.size = self._state(size, beams, key[1] * _PROMPT_STEP, encoded), size
 
-        def reset(_inputs: tuple[torch.Tensor, ...]) -> None:
-            # GraphCache has ordered the previous request, including on other CUDA streams.
-            if self.cache is None:
-                msg = "Decoder cache was released before replay"
-                raise RuntimeError(msg)
-            self.cache.self_attention_cache.reset()
-            for i, layer in enumerate(self.decoder.layers):
-                a = layer.encoder_attn
-                prev: Any = self.cache.cross_attention_cache.layers[i]
-                for proj, t in ((a.k_proj, prev.keys), (a.v_proj, prev.values)):
-                    t.copy_(proj(x).view(beams, x.shape[1], a.num_heads, -1).transpose(1, 2))
+            def restart(s: _State = s, old: _State | None = old) -> None:
+                if old is None:
+                    self._start(s, encoded, limit + 1)
+                else:
+                    self._grow(old, s)
 
-        ids = torch.full((beams, 1), self.start, device=x.device, dtype=torch.long)
-        order = ids.new_zeros(beams)
-        first = self.graph.run(key, ids, order, before_replay=reset)
-        if first is None:
-            return {}
-        return {"past_key_values": _Request(self, first, order)}
-
-    def run(self, ids: torch.Tensor, order: torch.Tensor) -> torch.Tensor:
-        """Advance one token inside the same locked request."""
-        out = self.graph.run(self.key, ids, order) if self.key is not None else None
-        if out is None:
-            msg = "Florence-2 decoder graph lost during generation"
-            raise RuntimeError(msg)
-        return out
+            done = self._advance(s, restart)
+            eager = done is None
+            if eager:
+                restart()
+            last, before = min(size, limit), None
+            for step in range(0 if old is None else old.size, last):
+                if done is None:
+                    done = self._step(s.step) if eager else self._advance(s)
+                if done is None:
+                    msg = "Florence-2's decoder graph was lost during a text"
+                    raise RuntimeError(msg)
+                ended, done = _reader(done), None
+                wait = eager or step + 1 == last
+                if step + 1 == limit or (before is not None and before()) or (wait and ended()):
+                    return s.ids[1, 0, : int(s.lengths[0])].clone()
+                before = None if wait else ended  # a replay follows at once: a step too many does not change the text
+            old = s
+        raise AssertionError  # `limit` is at most the last size

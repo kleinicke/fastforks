@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 
+import numpy as np
 import pytest
 import torch
 
@@ -241,6 +243,9 @@ def test_verify():
     assert (v.inliers == good[0]).float().mean() > 0.9
     with pytest.raises(InputError, match="both intrinsics"):
         sparse.verify(k[0])
+    scores[7] = -0.1  # AffineGlue's scores can be negative: `matches` drops the pair, its score goes with it
+    v = sparse.verify(threshold=1.0, mode="portable")
+    assert len(v.scores) == len(v.points1) == len(v.inliers) == 299
 
     h, w = 40, 60
     y, x = torch.meshgrid(torch.arange(h), torch.arange(w), indexing="ij")
@@ -251,6 +256,10 @@ def test_verify():
     assert torch.equal(v.points1, q1)
     assert torch.equal(v.points2, q2)
     assert torch.equal(v.scores, certainty[q1[:, 1].long(), q1[:, 0].long()])
+    a = dense.to("numpy").verify(n=200, seed=3, mode="portable")  # as under `set_outputs("numpy")`
+    for ours, tensor in ((a.points1, v.points1), (a.scores, v.scores), (a.inliers, v.inliers)):
+        assert isinstance(ours, np.ndarray)
+        np.testing.assert_array_equal(ours, tensor.numpy())
     assert v.inliers.shape == (200,)
     batch = MatchingResult(dense.warp[None].expand(2, 2, h, w), certainty.expand(2, h, w), "test@1", "portable")  # type: ignore[arg-type]
     assert batch.verify(k[0].expand(2, 3, 3), k[0].expand(2, 3, 3), n=50, mode="portable").scores.shape == (2, 50)
@@ -347,6 +356,29 @@ def test_auto_missing_kernels_warns_once(monkeypatch: pytest.MonkeyPatch, caplog
     assert len(calls) == 1
     with pytest.raises(KernelUnavailableError):
         rp._solver("kernels", dev)
+
+
+def test_auto_tries_a_failed_kernel_download_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks._core import kernels as core  # noqa: PLC0415
+    from fastforks._core.errors import WeightsDownloadError  # noqa: PLC0415
+
+    now, calls = [1000.0], []
+
+    def offline(device: torch.device) -> str:
+        calls.append(device)
+        if len(calls) == 1:
+            lib, why = "ransac", "no network"
+            raise KernelUnavailableError(lib, why) from WeightsDownloadError(why)
+        return "loaded"
+
+    monkeypatch.setattr(core, "_AUTO_FAILED", {})
+    monkeypatch.setattr(core.time, "monotonic", lambda: now[0])
+    log, dev = logging.getLogger("fastforks"), torch.device("cuda")
+    assert core.auto_kernels(offline, dev, log) is None
+    assert core.auto_kernels(offline, dev, log) is None
+    assert len(calls) == 1
+    now[0] += 301
+    assert core.auto_kernels(offline, dev, log) == "loaded"
 
 
 def _pair_inputs() -> tuple:

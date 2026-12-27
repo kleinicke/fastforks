@@ -52,6 +52,7 @@ class Runner(core.Runner):
             image: `[B, 3, H, W]` float32 RGB in `[0, 1]` on `ctx.device`.
 
         Returns:
-            `{"intrinsics": [B, 3, 3]}` (pixels of `image`) and any of `gravity` `[B, 3]` (unit vector in the camera
-            frame: x right, y down, z forward), `roll`, `pitch`, `vfov` `[B]` (radians) and the card's extras.
+            `{"intrinsics": [B, 3, 3]}` (pixels of `image`) and any of `gravity` `[B, 3]` (unit vector that points up,
+            in the camera frame: x right, y down, z forward), `roll`, `pitch`, `vfov` `[B]` (radians) and the card's
+            extras.
         """

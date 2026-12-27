@@ -2,21 +2,38 @@
 
 from __future__ import annotations
 
+import numpy as np
+import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks import calibration
 from fastforks._core import registry
-from fastforks.calibration.models.geocalib.model import preprocess
-from fastforks.calibration.models.geocalib.net.lm_optimizer import optimizer_step
+from fastforks._core.patch import override
+from fastforks.calibration.models.geocalib import host
+from fastforks.calibration.models.geocalib.model import _last_system, _resized, _tapped, preprocess
+from fastforks.calibration.models.geocalib.net.camera import Pinhole
+from fastforks.calibration.models.geocalib.net.gravity import Gravity
+from fastforks.calibration.models.geocalib.net.lm_optimizer import LMOptimizer, optimizer_step
 from fastforks.calibration.models.geocalib.net.misc import J_vecnorm, SphericalManifold
+from fastforks.calibration.models.geocalib.net.perspective_fields import get_perspective_field
+from fastforks.kernels import pinhole_fit
 
 
 def test_card() -> None:
     card, variant = registry.cards("calibration")["geocalib-pinhole"]
-    assert variant.outputs == ("intrinsics", "gravity", "roll", "pitch", "vfov")
+    assert variant.outputs[:5] == ("intrinsics", "gravity", "roll", "pitch", "vfov")
     assert card.params["camera_model"] == "pinhole"
     assert card.licence.code == "Apache-2.0"
     assert "geocalib-pinhole" in calibration.list_models()
+
+
+def test_gravity_points_up_and_the_signs_of_roll_and_pitch() -> None:
+    """As documented in `CalibrationResult`: x right, y down, z forward."""
+    zero, angle = torch.zeros(()), torch.tensor(0.1)
+    torch.testing.assert_close(Gravity.from_rp(zero, zero).vec3d, torch.tensor([0.0, -1.0, 0.0]))
+    assert Gravity.from_rp(zero, angle).z > 0  # up leans forward: the camera looks up
+    assert Gravity.from_rp(angle, zero).x < 0  # up leans to the left
 
 
 def test_vecnorm_jacobian_exports_batch_wide_zero_guard() -> None:
@@ -57,6 +74,14 @@ def test_householder_exports_small_sigma_guard() -> None:
             torch.testing.assert_close(a, b, rtol=0, atol=0)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(64, 97), (320, 499), (700, 1093), (1, 5)])
+def test_kernel_resize(size: tuple[int, int]) -> None:
+    """The kernel over the taps alone against the matrix products, for smaller and larger outputs and a batch."""
+    image = torch.rand(2, 3, 480, 749, device="cuda")
+    torch.testing.assert_close(_tapped(image, *size), _resized(image, *size), rtol=0, atol=2e-6)
+
+
 def test_preprocess_shapes() -> None:
     """Shorter side to 320, crop to multiples of 32; scales and crop map back to the input."""
     x, scales, crop = preprocess(torch.rand(1, 3, 1920, 1440), 320, 32)
@@ -66,6 +91,27 @@ def test_preprocess_shapes() -> None:
     x, _, crop = preprocess(torch.rand(2, 3, 300, 400), 320, 32)  # upscaled: no blur
     assert x.shape == (2, 3, 320, 416)
     assert crop.tolist() == [-10.0, 0.0]
+
+
+@pytest.mark.parametrize("size", [(270, 480), (500, 330), (64, 70), (321, 1200)])
+def test_resize_equals_kornias_blur_and_bilinear(size: tuple[int, int]) -> None:
+    """One product per axis = the blur of the whole photo (reflect borders), then the bilinear resize."""
+    x = torch.rand(2, 3, *size, generator=torch.Generator().manual_seed(0))
+    side = 64
+    new = [int(n * side / min(size)) for n in size]
+    y = x
+    if min(size) > side:
+        for dim, n, m in ((3, size[1], new[1]), (2, size[0], new[0])):
+            sigma = max((n / m - 1) / 2, 0.001)
+            k = int(max(4 * sigma, 3)) | 1
+            g = torch.exp(-((torch.arange(k) - k // 2.0) ** 2) / (2 * sigma**2))
+            pad = [k // 2, k // 2, 0, 0] if dim == 3 else [0, 0, k // 2, k // 2]
+            weight = (g / g.sum()).view(1, 1, *((1, k) if dim == 3 else (k, 1))).expand(3, 1, -1, -1)
+            y = F.conv2d(F.pad(y, pad, mode="reflect"), weight, groups=3)
+    want = F.interpolate(y, size=new, mode="bilinear")
+    got, _, _ = preprocess(x, side, 1)
+    torch.testing.assert_close(got, want, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(host.preprocess(x.numpy(), side, 1)[0], want.numpy(), rtol=0, atol=1e-6)
 
 
 def test_optimizer_step_solves_and_fails_to_zero() -> None:
@@ -80,3 +126,67 @@ def test_optimizer_step_solves_and_fails_to_zero() -> None:
     bad = h.clone()
     bad[1] = -torch.eye(3)  # not positive definite: the whole batch takes a zero step (as upstream)
     assert not optimizer_step(g, bad, lamb).any()
+
+
+def _fields(batch: int, h: int, w: int, noise: float) -> dict[str, torch.Tensor]:
+    """Perspective fields of cameras with different lenses and tilts, with random confidences."""
+    torch.manual_seed(h + batch)
+    focal = torch.tensor([0.6, 1.1, 2.5])[:batch] * h
+    camera = Pinhole.from_dict({"width": torch.full((batch,), w), "height": torch.full((batch,), h), "f": focal})
+    gravity = Gravity.from_rp(torch.tensor([0.1, -0.5, 1.2])[:batch], torch.tensor([-0.3, 0.6, 0.05])[:batch])
+    up, latitude = get_perspective_field(camera, gravity)
+    fields = {"up_field": up + noise * torch.randn_like(up)}
+    fields |= {"latitude_field": latitude + noise * torch.randn_like(latitude)}
+    return fields | {"up_confidence": torch.rand(batch, h, w), "latitude_confidence": torch.rand(batch, h, w)}
+
+
+ANGLES = ("roll", "pitch", "vfov")
+
+
+def _upstream_uncertainties(out: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Upstream's, from its system in roll, pitch and focal length; it divides the field of view's by sqrt(2)."""
+    return {f"{k}_uncertainty": out[f"{k}_uncertainty"] * (2**0.5 if k == "vfov" else 1) for k in ANGLES}
+
+
+def test_uncertainties_equal_upstreams() -> None:
+    """The closed form from the fit's own system, in PyTorch and in NumPy, for a batch."""
+    scales = torch.tensor([0.5, 0.5], dtype=torch.float64)  # upstream ignores that the fit keeps fx / fy
+    fields = {k: v.double() for k, v in _fields(3, 32, 64, 0.05).items()}
+    want = _upstream_uncertainties(LMOptimizer({"camera_model": "pinhole"}).eval()(fields | {"scales": scales}))
+    fitter = LMOptimizer({"camera_model": "pinhole"}).eval()
+    override(fitter, _last_system, "estimate_uncertainty")
+    out = fitter(fields | {"scales": scales})
+    got = host.uncertainties(out["hess"], out["tangent"], out["gravity"].vec3d, out["camera"].vfov.sin())
+    fit = host._Fit({k: v.numpy() for k, v in fields.items()}, scales.numpy())
+    fit.run()
+    sine = np.sin(2 * np.arctan(16 / fit.f[:, 1]))
+    host_got = host.uncertainties(fit.hess, host._j_plus(fit.g), fit.g, sine)
+    for name, value in want.items():
+        torch.testing.assert_close(got[name], value, rtol=1e-4, atol=0)
+        np.testing.assert_allclose(host_got[name], value.numpy(), rtol=1e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("h", "w"), [(32, 64), (320, 416)])
+@pytest.mark.parametrize("noise", [0.0, 0.05])
+@pytest.mark.parametrize("batch", [1, 3])
+def test_kernel_fit_matches_optimizer(h: int, w: int, noise: float, batch: int) -> None:
+    """The kernels stop at upstream's camera and gravity, for a batch too (one damping per image, one stop)."""
+    fields = _fields(batch, h, w, noise)
+    up, latitude, *confidences = (t.half().cuda() for t in fields.values())
+    scales = torch.tensor([0.5, 0.5], device="cuda")
+    fitter = LMOptimizer({"camera_model": "pinhole"}).eval()
+    want = fitter({k: v.half().double().cuda() for k, v in fields.items()} | {"scales": scales.double()})
+    f, g, hess, tangent = pinhole_fit.fit_perspective(up, latitude, tuple(confidences), scales, fitter.num_steps)
+    torch.testing.assert_close(f.double(), want["camera"].f, rtol=1e-4, atol=0)
+    torch.testing.assert_close(g.double(), want["gravity"].vec3d, rtol=0, atol=1e-4)
+    got = host.uncertainties(hess, tangent, g, want["camera"].vfov.sin())
+    for name, value in _upstream_uncertainties(want).items():
+        torch.testing.assert_close(got[name], value, rtol=5e-3, atol=0)
+
+
+@pytest.mark.gpu
+def test_kernel_fit_checks_its_input() -> None:
+    fields = [torch.zeros(1, c, 4, 4, device="cuda") for c in (2, 1, 1, 1)]
+    with pytest.raises(ValueError, match="fp16 fields"):
+        pinhole_fit.fit_perspective(fields[0], fields[1], (fields[2], fields[3]), torch.ones(2, device="cuda"), 1)

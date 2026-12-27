@@ -149,10 +149,3 @@ class realplksr(nn.Module):
         if not self.dysample or (self.dysample and self.upscale != 1):
             x = self.to_img(x)
         return x
-
-
-def realplksr_s(**kwargs):
-    return realplksr(n_blocks=12, kernel_size=13, use_ea=False, **kwargs)
-
-def realplksr_l(**kwargs):
-    return realplksr(dim=96, **kwargs)

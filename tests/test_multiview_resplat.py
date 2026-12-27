@@ -9,7 +9,8 @@ import torch
 from fastforks._core import registry
 from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import gsraster, knn_attention
-from fastforks.multiview.models.resplat import model, render
+from fastforks.multiview import _render as render
+from fastforks.multiview.models.resplat import model
 from fastforks.multiview.models.resplat.net.point_transformer import KNNAttention, knn_query
 
 
@@ -73,6 +74,20 @@ def test_box_knn_matches_exhaustive_search(device: str, k: int, monkeypatch: pyt
     assert torch.equal(d.gather(1, indices), d.topk(k, largest=False).values)
 
 
+@pytest.mark.gpu
+def test_kernel_knn_indices_are_rows_with_a_nan_point() -> None:
+    """A NaN point (an overflowed depth) has no neighbours; its indices must still be rows of the points."""
+    points = torch.randn(1000, 3, generator=torch.Generator().manual_seed(0))
+    points[123] = float("nan")
+    points = points.cuda()
+    idx = gsraster.knn(gsraster.load(points.device), 8, points)
+    assert 0 <= int(idx.min()) <= int(idx.max()) < 1000
+    keep = torch.arange(1000, device="cuda") != 123
+    d = (points[keep][:, None] - points[keep][None]).square().sum(-1)
+    got = (points[keep][:, None] - points[idx[keep]]).square().sum(-1)
+    assert torch.equal(got, d.topk(8, largest=False).values)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 @torch.inference_mode()
@@ -118,7 +133,7 @@ def test_quaternion_matrix() -> None:
     """Upstream's `x y z w` convention, and the inverse of `matrix_quaternion` (`w x y z`)."""
     r = _rotations(8)
     q = model.matrix_quaternion(r)[:, [1, 2, 3, 0]]
-    torch.testing.assert_close(model.quaternion_matrix(q), r, atol=1e-7, rtol=0)
+    torch.testing.assert_close(render.quaternion_matrix(q), r, atol=1e-7, rtol=0)
 
 
 def test_render_single_gaussian() -> None:
@@ -128,7 +143,7 @@ def test_render_single_gaussian() -> None:
     k = torch.tensor([[[1.0, 0, 0.5], [0, 1, 0.5], [0, 0, 1]]])
     img = render.render(
         torch.tensor([[0.0, 0, 2]]), torch.eye(3)[None] * 0.25, torch.tensor([1.0]), sh, torch.eye(4)[None], k,
-        32, 32, 0.01, 100.0,
+        32, 32, 0.01, 100.0, *render.ANTIALIASED,
     )  # fmt: skip
     torch.testing.assert_close(img[0, :, 16, 16], torch.tensor([0.7, 0.4, 0.8]) * 0.99, atol=5e-3, rtol=0)
 
@@ -148,10 +163,10 @@ def test_rasterizer_camera_strides() -> None:
     k = torch.tensor([[1.0, 0, 0.5], [0, 1.0, 0.5], [0, 0, 1]], device=dev).expand(2, -1, -1)
     args = means, cov, opacity, sh
     mod = gsraster.load(dev)
-    want = render.render(*args, c2w, k, 32, 48, 0.01, 100.0)
+    want = render.render(*args, c2w, k, 32, 48, 0.01, 100.0, *render.ANTIALIASED)
     assert not torch.equal(want[0], want[1])
     for poses in (c2w, c2w.contiguous()):
-        got = gsraster.render(mod, *args, poses, k, 32, 48, 0.01, 100.0)
+        got = gsraster.render(mod, *args, poses, k, 32, 48, 0.01, 100.0, *render.ANTIALIASED)
         torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
 
 
@@ -173,8 +188,8 @@ def test_cuda_render_matches_reference(*, visible: bool) -> None:
         torch.eye(4)[None],
         torch.tensor([[[1.0, 0, 0.5], [0, 1.0, 0.5], [0, 0, 1]]]),
     )
-    want = render.render(*args, 35, 57, 0.01, 100.0)
-    got = render.render(*(t.cuda() for t in args), 35, 57, 0.01, 100.0)
+    want = render.render(*args, 35, 57, 0.01, 100.0, *render.ANTIALIASED)
+    got = render.render(*(t.cuda() for t in args), 35, 57, 0.01, 100.0, *render.ANTIALIASED)
     torch.testing.assert_close(got.cpu(), want, rtol=1e-4, atol=1e-4)
 
 

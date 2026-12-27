@@ -35,7 +35,12 @@ def _taps(n_in: int, n_out: int, *, rows: bool) -> tuple[torch.Tensor, torch.Ten
 def _cached_device_taps(n_in: int, n_out: int, device: torch.device, *, rows: bool) -> tuple[torch.Tensor, ...]:
     """`_taps` on the device (row weights as a column), cached: no host copies per call."""
     taps = _taps.__wrapped__ if torch.compiler.is_compiling() else _taps  # dynamo cannot trace through lru_cache
-    t = [v.to(device) for v in taps(n_in, n_out, rows=rows)]
+    t = taps(n_in, n_out, rows=rows)
+    if device.type == "cuda" and not torch.compiler.is_compiling():  # one upload for the four tables
+        block = torch.cat([v.view(torch.uint8) for v in t]).to(device)
+        t = [b.view(v.dtype) for b, v in zip(block.split([v.nbytes for v in t]), t, strict=True)]
+    else:
+        t = [v.to(device) for v in t]
     if rows:
         t[2], t[3] = t[2][:, None], t[3][:, None]
     return tuple(t)

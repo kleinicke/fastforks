@@ -53,7 +53,7 @@ by position; one map per pair goes to DIR under the left image's name. With `--r
 `fastforks.stereo.geometry.read_calib`) the pairs are rectified and the output is depth at the original left pixels.
 `env` prints the versions, the GPU, and per kernel library the binary kernels would use on it and whether it is local.
 `doctor` lists the optional libraries (installed version or the extra to install), says which models cannot run
-yet and why, then prints `env`.
+yet and which run on portable because their kernels cannot load here, and why, then prints `env`.
 """
 
 from __future__ import annotations
@@ -62,6 +62,7 @@ import argparse
 import contextlib
 import csv
 import difflib
+import functools
 import gc
 import importlib
 import importlib.metadata
@@ -82,6 +83,7 @@ from fastforks._core.cards import LIBRARY_EXTRA, Commercial, Tier, kernel_label
 from fastforks._core.errors import (
     BackendUnavailableError,
     FastforksError,
+    KernelUnavailableError,
     LicenceError,
     MissingDependencyError,
     OptionsError,
@@ -319,13 +321,14 @@ def _kernel_manifest(lib: str) -> Path:
 
 
 def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tuple[str, FileSpec]]:
-    """`(tag:target, file)` pairs to fetch; libraries without a manifest (e.g. cuDNN-backed) have no binaries.
+    """`(tag:target, file)` pairs to fetch; libraries without a manifest (`cudnn_hacc`) have no binaries.
 
     For this GPU only the build its driver loads; with `--arch` / `--all-archs` (for other machines) the older-driver
     `compat` build too. Shared libraries: the build of this OS (`platform_manifest`).
     """
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         for_driver,
+        gpu_reason,
         platform_reason,
         read_manifest,
         select_target,
@@ -350,6 +353,9 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
         if reason := platform_reason(manifest):  # binaries for this machine: none it cannot load
             print(f"note: skipping {lib}: {reason}", file=sys.stderr)
             return []
+        if reason := gpu_reason(torch.device("cuda")):
+            msg = f"{lib}: {reason}"
+            raise FastforksError(msg)
         caps = [torch.cuda.get_device_capability()]
         builds = [for_driver(manifest)]
     targets: dict[str, tuple[int, int]] = {}
@@ -705,6 +711,8 @@ def _bench_mode(
 
 def _bench(args: argparse.Namespace) -> None:
     """Time one backend (`--mode`), or portable and kernels side by side where both can run (the default)."""
+    if "PYTORCH_ALLOC_CONF" not in os.environ:  # as the published numbers; PyTorch reads it at the first CUDA call
+        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     card, _ = registry.resolve_any(args.model)
     if args.mode is not None:
         ref, backend, ms, mem = _bench_mode(args, card, args.mode)
@@ -934,10 +942,9 @@ def _stereo_run(args: argparse.Namespace) -> int:
 
 def _kernel_status(lib: str, arch: tuple[int, int] | None, driver: tuple[int, int] | None, cudnn: str) -> str:
     """Which binary of `lib` kernels would use on a GPU of compute capability `arch`, and whether it is local."""
+    if lib == "cudnn_hacc":  # no binary of its own: a router to `fvm_conv` and cuDNN
+        return f"our conv kernels (fvm_conv); cuDNN for the few they do not take ({cudnn})"
     path = _kernel_manifest(lib)
-    if lib == "cudnn_hacc":  # cuDNN runs the convs; its binary only builds the plans faster (ctypes without it)
-        builder = _binary_status(lib, path, arch, driver) if path.is_file() else "none"
-        return f"cuDNN plans via the cuDNN backend API ({cudnn}); plan builder: {builder}"
     if not path.is_file():
         return "no kernel build for this host"
     return _binary_status(lib, path, arch, driver)
@@ -946,6 +953,7 @@ def _kernel_status(lib: str, arch: tuple[int, int] | None, driver: tuple[int, in
 def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: tuple[int, int] | None) -> str:
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         KERNEL_PATH_ENV,
+        driver_floor,
         for_driver,
         platform_reason,
         read_manifest,
@@ -961,9 +969,8 @@ def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: t
     target = select_target(manifest.files, arch)
     if target is None:
         return f"no binary for sm_{arch[0]}{arch[1]} (built: {', '.join(manifest.files)})"
-    if driver is not None and driver < manifest.toolkit:
-        need = ".".join(map(str, manifest.toolkit))
-        return f"{target}, but needs a driver for CUDA >= {need} (have {driver[0]}.{driver[1]})"
+    if driver is not None and driver < (need := driver_floor(manifest, target)):
+        return f"{target}, but needs a driver for CUDA >= {need[0]}.{need[1]} (have {driver[0]}.{driver[1]})"
     try:
         locate(manifest.files[target], group=lib, env_var=KERNEL_PATH_ENV, allow_download=False)
     except FastforksError:
@@ -1016,7 +1023,7 @@ def _env(_args: argparse.Namespace) -> None:
     import torch  # noqa: PLC0415 - heavy, only for these commands
 
     from fastforks import __version__  # noqa: PLC0415
-    from fastforks._core.kernels import DRIVER_LIB, driver_version  # noqa: PLC0415
+    from fastforks._core.kernels import DRIVER_LIB, driver_version, gpu_reason  # noqa: PLC0415
 
     try:
         driver: tuple[int, int] | None = driver_version()
@@ -1051,16 +1058,22 @@ def _env(_args: argparse.Namespace) -> None:
             f"supports CUDA {driver[0]}.{driver[1]}" if driver else f"no NVIDIA driver ({DRIVER_LIB}) found"
         )
         rows["gpu"] = f"{torch.cuda.get_device_name()}, sm_{arch[0]}{arch[1]}" if arch else "no usable CUDA GPU"
-        libs = sorted({lib for card in cards for lib in (card.cuda_kernel_libs(arch) if arch else card.kernel_libs)})
+        unusable = gpu_reason(torch.device("cuda")) if arch else None
+        if unusable:
+            rows["kernels"] = f"unusable here: {unusable}"
+        used = [] if unusable else cards
+        libs = sorted({lib for card in used for lib in (card.cuda_kernel_libs(arch) if arch else card.kernel_libs)})
         by_status: dict[str, list[str]] = {}  # identical lines (most libraries) collapse into one
         for lib in libs:
             by_status.setdefault(_kernel_status(lib, arch, driver, cudnn), []).append(lib)
         for text, group in by_status.items():
             rows[f"kernels {group[0]}" if len(group) == 1 else f"kernels ({len(group)} libraries)"] = text
     rows["cache"] = _cache_text()
-    rows["switches"] = ", ".join(
-        f"{name.removeprefix('FASTFORKS_').lower()} {_flag_text(name)}"
-        for name in (OFFLINE_ENV, registry.NONCOMMERCIAL_ENV, registry.COMMERCIAL_ONLY_ENV)
+    flags = (OFFLINE_ENV, registry.NONCOMMERCIAL_ENV, registry.COMMERCIAL_ONLY_ENV)
+    rows["switches"] = ", ".join(f"{name.removeprefix('FASTFORKS_').lower()} {_flag_text(name)}" for name in flags)
+    rows["variables"] = (
+        ", ".join(f"{k}={v}" for k, v in sorted(os.environ.items()) if k.startswith("FASTFORKS_") and k not in flags)
+        or "no other FASTFORKS_* is set"
     )
     for k, val in rows.items():
         print(f"{k:22} {val}")
@@ -1218,8 +1231,93 @@ def _add_calibrate(sub: argparse._SubParsersAction) -> None:
 _SHOWN = 6  # model ids `doctor` names before "... (N more)"
 
 
+def _shown_ids(ids: Sequence[str]) -> str:
+    return ", ".join(ids[:_SHOWN]) + (f", ... ({len(ids) - _SHOWN} more)" if len(ids) > _SHOWN else "")
+
+
+def _without_kernels() -> dict[str, list[str]]:
+    """The models `auto` runs on portable because their CUDA kernels cannot load here, by reason (with its remedy).
+
+    Reads manifests only. Models that run on portable by design (measured no faster) are left out; without an NVIDIA
+    driver there is nothing to report (`env` says so).
+    """
+    import torch  # noqa: PLC0415 - heavy, only for this command
+
+    from fastforks._core.kernels import device_target, driver_version, for_driver, read_manifest  # noqa: PLC0415
+    from fastforks._core.model import _no_auto_kernels  # noqa: PLC0415 - `auto`'s own rule
+
+    try:
+        driver_version()
+    except (OSError, RuntimeError):
+        return {}
+    device = torch.device("cuda")
+
+    @functools.cache
+    def problem(lib: str) -> str | None:
+        path = _kernel_manifest(lib)
+        if not path.is_file():
+            return "no kernel build for this machine"
+        try:
+            device_target(for_driver(read_manifest(path)), device)
+        except KernelUnavailableError as e:
+            return e.reason
+        return None
+
+    out: dict[str, list[str]] = {}
+    for ref, (family, variant) in _all_cards().items():
+        card = registry.variant_card(family, variant)
+        if _no_auto_kernels(card, variant, device, fp32=False, want=None) is None:
+            libs = card.kernel_libs_on(device) if torch.cuda.is_available() else card.kernel_libs
+            reasons = {r for lib in libs if lib != "cudnn_hacc" and (r := problem(lib))}  # cudnn_hacc has no binary
+            if reasons:
+                out.setdefault("; ".join(sorted(reasons)), []).append(ref)
+    return out
+
+
+def _doctor_model(name: str) -> None:
+    """What `load(name)` uses on this machine and why not more. Fetches its kernel binaries, not the weights."""
+    from fastforks._core.model import (  # noqa: PLC0415 - `load`'s own rules
+        _kernel_tags,
+        _mlx_for_mps,
+        _no_auto_kernels,
+        claim_kernels_device,
+        resolve_device,
+    )
+
+    card, variant = registry.resolve_any(name)
+    device = resolve_device(None, card)
+    rows = {"model": variant.ref, "device": str(device)}
+    if missing := registry.problems(card):
+        rows["cannot run"] = f"{', '.join(f'{k}: {why}' for k, why in missing.items())} ({install_hint(*card.extras)})"
+    rows["weights"] = "local" if _weights_local(card, variant) else "not here yet (`load` downloads them)"
+    if device.type == "mps" and (route := _mlx_for_mps(card, variant, "auto", None)):
+        rows["mode"] = f"{route[0]}, {route[1]}, through MLX"
+    else:
+        reason, tags = _no_auto_kernels(card, variant, device, fp32=False, want=None), ()
+        if reason is None:
+            try:
+                if device.type == "cuda":
+                    claim_kernels_device(device, check=True)
+                tags = _kernel_tags(card, variant, device)
+            except BackendUnavailableError as e:
+                reason = str(e)
+        if reason is None:
+            rows["mode"] = f"kernels, {card.kernels_dtype_on(device)}"
+            rows["kernel libraries"] = ", ".join(tags)
+        else:
+            rows["mode"] = "portable" + (f", {card.portable_cuda_dtype}" if device.type == "cuda" else "")
+            rows["why not kernels"] = reason
+    for k, val in rows.items():
+        print(f"{k:22} {val}")
+
+
 def _doctor(args: argparse.Namespace) -> None:
-    """Which optional libraries are installed (versions), which models they unlock, then `env`."""
+    """`doctor`: this machine, or with a model id what that model gets here."""
+    _doctor_model(args.model) if args.model else _doctor_machine(args)
+
+
+def _doctor_machine(args: argparse.Namespace) -> None:
+    """Optional libraries, the models that cannot run or run without their kernels (with the remedy), then `env`."""
     import importlib.metadata as md  # noqa: PLC0415
 
     libs = {
@@ -1255,8 +1353,10 @@ def _doctor(args: argparse.Namespace) -> None:
     )
     for ids, remedy in ((no_libs, "install the libraries marked missing above"), (nc_weights, nc_remedy)):
         if ids:
-            shown = ", ".join(ids[:_SHOWN]) + (f", ... ({len(ids) - _SHOWN} more)" if len(ids) > _SHOWN else "")
-            print(f"{'cannot run yet':22} {shown}: {remedy}")
+            print(f"{'cannot run yet':22} {_shown_ids(ids)}: {remedy}")
+    for reason, ids in _without_kernels().items():
+        print(f"{'slower than possible':22} {len(ids)} models run on portable without their kernels: {reason}")
+        print(f"{'':22} {_shown_ids(ids)}")
     _env(args)
     if no_libs:
         step = f"install the missing libraries, e.g. {install_hint(*cards[no_libs[0]][0].extras)}"
@@ -1265,6 +1365,15 @@ def _doctor(args: argparse.Namespace) -> None:
     else:
         step = "fastforks download MODEL [--kernels] to fetch weights (and kernel binaries) ahead of first use"
     print(f"{'next step':22} {step}")
+
+
+def _add_doctor(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "doctor", help="optional libraries, models that cannot run or run without their kernels (and why), then `env`"
+    )
+    p.add_argument("model", nargs="?", help="only this model: the device and backend `load` picks here, and why")
+    p.set_defaults(run=_doctor)
+    sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
 
 
 def _weights_local(card: ModelCard, v: Variant) -> bool:
@@ -1373,11 +1482,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--fp16", action="store_true", help="the validated reduced precision (default float32)")
     p.add_argument("--output", "-o", help="file to write (default MODEL_HxW_DTYPE.onnx|engine)")
     p.set_defaults(run=_export)
-    sub.add_parser(
-        "doctor", help="optional libraries (versions, what is missing), runnable models, then `env`"
-    ).set_defaults(run=_doctor)
-    sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
-    for add in (_add_stereo, _add_sfm, _add_calibrate):
+    for add in (_add_doctor, _add_stereo, _add_sfm, _add_calibrate):
         add(sub)
     return _run(ap.parse_args(argv))
 

@@ -408,7 +408,82 @@
     ]
    }
   },
+  "birefnet-hr-matting@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "birefnet-lite@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "birefnet-matting@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "birefnet-portrait@1": {
    "auto": [
     "portable",
     "float16"
@@ -2002,6 +2077,80 @@
     ]
    }
   },
+  "da3-base-multiview@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "da3-base@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "da3-giant-1.1-multiview@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "da3-giant-1.1@1": {
    "auto": [
     "portable",
@@ -2026,7 +2175,73 @@
     ]
    }
   },
+  "da3-large-1.1-multiview@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "da3-large-1.1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "da3-small-multiview@1": {
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "da3-small@1": {
    "auto": [
     "portable",
     "float16"
@@ -2928,6 +3143,25 @@
     ]
    }
   },
+  "depthsplat-small-dl3dv@1": {
+   "dtypes": {
+    "float16": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "depthsplat-small-re10k@1": {
    "auto": [
     "portable",
@@ -3027,7 +3261,57 @@
     ]
    }
   },
+  "dfine-l-obj2coco@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "dfine-m-coco@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "dfine-m-obj2coco@1": {
    "auto": [
     "portable",
     "float16"
@@ -3102,7 +3386,57 @@
     ]
    }
   },
+  "dfine-s-obj2coco@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "dfine-x-coco@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "dfine-x-obj2coco@1": {
    "auto": [
     "portable",
     "float16"
@@ -4532,6 +4866,31 @@
     ]
    }
   },
+  "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k@1": {
    "auto": [
     "portable",
@@ -4969,7 +5328,82 @@
     ]
    }
   },
+  "florence-2-base-ft@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "florence-2-base@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "florence-2-large-ft@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "florence-2-large@1": {
    "auto": [
     "portable",
     "float16"
@@ -5367,6 +5801,31 @@
     ]
    }
   },
+  "freepik-nsfw-eva02-base@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "gem-x-body@1": {
    "auto": [
     "portable",
@@ -5709,6 +6168,69 @@
     "float32": "portable"
    },
    "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "gnm-head@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "gnm-landmarks-l@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "gnm-landmarks-s@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
    "passed": {
     "portable": [
      "float16",
@@ -7529,6 +8051,30 @@
    }
   },
   "marigold-normals-lcm-v0-1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "marigold-normals-v1-1@1": {
    "auto": [
     "portable",
     "float16"
@@ -9557,6 +10103,54 @@
    },
    "mps_dtype": "float16",
    "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "realesr-animevideov3@1": {
+   "auto": [
+    "kernels",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "kernels"
+   },
+   "mlx_default": [
+    "kernels",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "kernels",
+    "float32": "kernels"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "kernels": [
+     "float16",
+     "float32"
+    ],
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "realesr-general-wdn-x4v3@1": {
+   "mlx_default": [
+    "kernels",
+    "float32"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "kernels"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "kernels": [
+     "float32"
+    ],
     "portable": [
      "float16",
      "float32"

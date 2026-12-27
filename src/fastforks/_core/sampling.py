@@ -60,13 +60,12 @@ def correlation_grid(
     size: tuple[int, int],
     *,
     multiply: bool = False,
-    dtype: torch.dtype | None = None,
 ) -> torch.Tensor:
     """Normalized square windows for align_corners=True, with x offsets on the first window axis.
 
     Each row in centres is an (x, y) pair. For a side of nine, normalize 18 coordinates per centre
-    and expand only at the final stack. AllTracker multiplies by a reciprocal and rounds the grid
-    to the correlation dtype. RAFT divides after doubling. Preserve each order at pixel boundaries.
+    and expand only at the final stack. `multiply` by a reciprocal, or divide after doubling: preserve each
+    model's order at pixel boundaries.
     """
     h, w = size
     x, y = (centres.reshape(-1, 2, 1) + offsets).unbind(1)
@@ -76,8 +75,6 @@ def correlation_grid(
     else:
         x = 2 * x / (w - 1) - 1
         y = 2 * y / (h - 1) - 1
-    if dtype is not None:
-        x, y = x.to(dtype), y.to(dtype)
     return torch.stack(torch.broadcast_tensors(x[:, :, None], y[:, None, :]), dim=-1)
 
 

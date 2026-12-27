@@ -48,26 +48,6 @@ def _exact_int(value: int, name: str) -> int:
         raise ValueError(f"{name} must be an integer.") from error
 
 
-def split_views(num_views: int, size: int) -> tuple[int, ...]:
-    """Contiguous per-rank view counts of ``num_views`` over ``size`` ranks.
-
-    Earlier ranks take the remainder so every rank owns at least one view.
-    """
-    num_views = _exact_int(num_views, "num_views")
-    size = _exact_int(size, "size")
-    if size < 2:
-        raise ValueError(
-            f"sequence parallelism needs at least 2 ranks, got {size}."
-        )
-    if num_views < size:
-        raise ValueError(
-            f"sequence parallelism over {size} ranks needs at least "
-            f"{size} views, got {num_views}."
-        )
-    base, remainder = divmod(num_views, size)
-    return tuple(base + (rank < remainder) for rank in range(size))
-
-
 @dataclass(frozen=True)
 class SequenceParallelInference:
     """This rank's slice of one sequence's view split across a process group."""
@@ -91,26 +71,6 @@ class SequenceParallelInference:
             )
         object.__setattr__(self, "rank", rank)
         object.__setattr__(self, "view_counts", counts)
-
-    @classmethod
-    def from_process_group(
-        cls,
-        num_views: int,
-        group: dist.ProcessGroup | None = None,
-    ) -> SequenceParallelInference:
-        """Build this rank's split from an initialized distributed group."""
-        if not dist.is_available() or not dist.is_initialized():
-            raise RuntimeError(
-                "torch.distributed must be initialized for sequence-parallel "
-                "inference."
-            )
-        world_size = dist.get_world_size(group=group)
-        rank = dist.get_rank(group=group)
-        return cls(
-            rank=rank,
-            view_counts=split_views(num_views, world_size),
-            group=group,
-        )
 
     @property
     def size(self) -> int:

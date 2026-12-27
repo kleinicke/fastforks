@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import dataclasses
 import tomllib
-import warnings
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -19,7 +18,9 @@ S2M2_CARD = MODELS / "s2m2/card.toml"
 
 @pytest.fixture
 def data():
-    return tomllib.loads(S2M2_CARD.read_text(encoding="utf-8"))
+    d = tomllib.loads(S2M2_CARD.read_text(encoding="utf-8"))
+    d["modes"]["kernels"]["kernels"] = ["s2m2", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_ln"]
+    return d
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def parse(d):
 def test_parses(data):
     card = parse(data)
     assert card.modes == ("portable", "kernels")
-    assert card.kernel_libs == ("s2m2", "s2m2_cutlass", "cudnn_hacc")
+    assert card.kernel_libs == ("s2m2", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_ln")
     assert card.licence.code_class == "noncommercial"
     assert card.io.pad_fill == "family"
     assert card.params["refine_iter"] == 3
@@ -247,6 +248,7 @@ def test_cards_are_deeply_read_only():
                 "option_max",
                 "option_choices",
                 "option_effect",
+                "option_zero",
                 "output_info",
             ):
                 _assert_frozen(getattr(card, name), f"{card.family}.{name}")
@@ -259,19 +261,28 @@ def test_cards_are_deeply_read_only():
 
 
 def test_option_bounds_parse(data):
-    """`{ default, min, max, choices, effect }` land in the card's mappings and `option_bounds` words."""
+    """`{ default, min, max, choices, effect, zero }` land in the card's mappings and `option_bounds` words."""
     d = copy.deepcopy(data)
     d["options"] = {
         "level": {"default": 9, "min": 0, "max": 9},
         "steps": {"default": 4, "min": 1},
+        "side": {"default": 0, "min": 0, "zero": "the input size"},
         "cap": {"default": 0.5, "max": 1.0},
         "kind": {"default": "a", "choices": ["a", "b"]},
         "graphs": {"default": True, "effect": "speed"},
         "plain": 3,
     }
     card = parse(d)
-    assert dict(card.options) == {"level": 9, "steps": 4, "cap": 0.5, "kind": "a", "graphs": True, "plain": 3}
-    assert dict(card.option_min) == {"level": 0, "steps": 1}
+    assert dict(card.options) == {
+        "level": 9,
+        "steps": 4,
+        "side": 0,
+        "cap": 0.5,
+        "kind": "a",
+        "graphs": True,
+        "plain": 3,
+    }
+    assert dict(card.option_min) == {"level": 0, "steps": 1, "side": 0}
     assert dict(card.option_max) == {"level": 9, "cap": 1.0}
     assert dict(card.option_choices) == {"kind": ("a", "b")}
     assert dict(card.option_effect) == {"graphs": "speed"}  # "output" (the default) is not stored
@@ -279,6 +290,7 @@ def test_option_bounds_parse(data):
     assert words == {
         "level": "0 to 9",
         "steps": ">= 1",
+        "side": ">= 0; 0 = the input size",
         "cap": "<= 1.0",
         "kind": "one of 'a', 'b'",
         "graphs": "",
@@ -295,24 +307,6 @@ def test_option_aliases_parse_and_must_be_unique(data):
         d["options"]["b"] = {"default": 2, "aliases": [clash]}
         with pytest.raises(CardError, match="alias"):
             parse(d)
-
-
-def test_renamed_options_work_with_a_future_warning(data):
-    from fastforks._core.model import check_options  # noqa: PLC0415 - next to its test
-
-    d = copy.deepcopy(data)
-    d["options"] = {"iters": {"default": 2, "min": 0, "renamed": ["refine"], "aliases": ["num_refine"]}}
-    card = parse(d)
-    assert dict(card.option_aliases) == {"num_refine": "iters", "refine": "iters"}
-    assert card.option_renamed == {"refine"}
-    with pytest.warns(FutureWarning, match=r"option refine= of .* is renamed to iters="):
-        assert check_options(card, {"refine": 3}) == {"iters": 3}
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert check_options(card, {"num_refine": 3}) == {"iters": 3}  # a plain alias stays silent
-    d["options"]["other"] = {"default": 1, "renamed": ["refine"]}
-    with pytest.raises(CardError, match="alias"):
-        parse(d)
 
 
 def test_papers_and_official(data):
@@ -339,15 +333,15 @@ def test_papers_and_official(data):
 def test_kernel_targets_cover_desktop_gpus_of_the_platform(data, monkeypatch):
     import torch  # noqa: PLC0415
 
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
+    data["modes"]["kernels"]["kernel_targets"] = {"gru_conv": ["linux:sm_120"]}
     card = parse(data)
-    other = ("s2m2", "cudnn_hacc")
-    for arch in ((12, 0), (12, 1), (10, 0), (9, 0), (8, 9), (8, 6), (8, 0)):  # one x86 build for all of them
+    other = ("s2m2", "cudnn_hacc", "fvm_conv", "torch_ln")
+    for arch in ((12, 0), (12, 1), (10, 0), (9, 0), (8, 9), (8, 6), (8, 0), (7, 5)):  # one x86 build for all of them
         assert card.cuda_kernel_libs(arch, platform="linux") == card.kernel_libs
-    assert card.cuda_kernel_libs((7, 5), platform="linux") == other
+    assert card.cuda_kernel_libs((7, 0), platform="linux") == other
     assert card.cuda_kernel_libs((8, 7), platform="linux") == other  # Jetson Orin: its own build
     assert card.cuda_kernel_libs((12, 0), platform="win32") == other
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_87"]}
+    data["modes"]["kernels"]["kernel_targets"] = {"gru_conv": ["linux:sm_87"]}
     card = parse(data)
     assert card.cuda_kernel_libs((8, 7), platform="linux") == card.kernel_libs
     assert card.cuda_kernel_libs((8, 6), platform="linux") == other
@@ -372,11 +366,10 @@ def test_embedded_encoder_kernels_are_in_the_offline_download(ref):
 
 
 def test_kernel_targets_exposed_in_contract():
-    card, variant = registry.resolve_any("clip-b16-openai")
+    card, variant = registry.resolve_any("film")
     resolved = registry.variant_card(card, variant)
     assert resolved.contract().to_dict()["modes"]["kernels"]["kernel_targets"] == {
-        "flash_hacc": ["linux:sm_120"],
-        "torch_resize": ["linux:sm_120"],
+        "raft_flow": ["linux:sm_120"],
     }
 
 
@@ -389,7 +382,13 @@ def test_kernel_targets_exposed_in_contract():
         {"s2m2": ["linux:sm_120", "linux:sm_120"]},
         {"s2m2": ["sm_120"]},
         {"s2m2": ["linux:sm_90a"]},
-        {"s2m2": ["linux:sm_120"], "s2m2_cutlass": ["linux:sm_120"], "cudnn_hacc": ["linux:sm_120"]},
+        {
+            "s2m2": ["linux:sm_120"],
+            "gru_conv": ["linux:sm_120"],
+            "cudnn_hacc": ["linux:sm_120"],
+            "fvm_conv": ["linux:sm_120"],
+            "torch_ln": ["linux:sm_120"],
+        },
     ],
 )
 def test_malformed_kernel_targets(data, invalid):
@@ -399,16 +398,19 @@ def test_malformed_kernel_targets(data, invalid):
 
 
 def test_variant_omits_unused_kernels_before_target_selection(data):
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
-    data["variants"][0]["omit_kernels"] = ["s2m2_cutlass"]
+    data["modes"]["kernels"]["kernel_targets"] = {"gru_conv": ["linux:sm_120"]}
+    data["variants"][0]["omit_kernels"] = ["gru_conv"]
     card = parse(data)
     scoped = registry.variant_card(card, card.variants[0])
-    assert scoped.kernel_libs == ("s2m2", "cudnn_hacc")
+    assert scoped.kernel_libs == ("s2m2", "cudnn_hacc", "fvm_conv", "torch_ln")
     assert not scoped.kernel_targets
-    assert "s2m2_cutlass" in card.kernel_libs
+    assert "gru_conv" in card.kernel_libs
 
 
-@pytest.mark.parametrize("invalid", ["s2m2", ["unknown"], ["s2m2", "s2m2"], ["s2m2", "s2m2_cutlass", "cudnn_hacc"]])
+@pytest.mark.parametrize(
+    "invalid",
+    ["s2m2", ["unknown"], ["s2m2", "s2m2"], ["s2m2", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_ln"]],
+)
 def test_bad_kernel_subset(data, invalid):
     data["variants"][0]["omit_kernels"] = invalid
     with pytest.raises(CardError, match="omit_kernels"):

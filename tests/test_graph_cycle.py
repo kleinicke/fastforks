@@ -6,12 +6,14 @@ so a new stream per capture or per loaded model left 32 MB behind each time (dep
 
 from __future__ import annotations
 
+import copy
 import gc
 import weakref
 
 import pytest
 import torch
 
+from fastforks._optimize.fold import fold_bn
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs, capture_stream, side_stream
 
 
@@ -33,6 +35,29 @@ def test_owner_is_freed_without_gc():
         assert owner._graphs(torch.zeros(1, 1, 2, 2)).sum() == 4  # CPU input: runs eagerly through the method
         del owner
         assert ref() is None
+    finally:
+        gc.enable()
+
+
+class _Unpacks(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        _, c, h, w = x.shape
+        a, b = x.chunk(2, 1)
+        return torch.cat((b, a), 1).reshape(-1, c, h * w)
+
+
+def test_a_traced_network_is_freed_without_gc():
+    net = torch.nn.Sequential(torch.nn.Conv2d(3, 8, 3), torch.nn.BatchNorm2d(8), _Unpacks()).eval()
+    gc.collect()
+    gc.disable()
+    try:
+        folded, _ = fold_bn(net)
+        assert isinstance(folded, torch.fx.GraphModule)
+        x = torch.rand(1, 3, 8, 8)
+        assert torch.equal(copy.deepcopy(folded)(x), folded(x))
+        refs = [weakref.ref(t) for n in (net, folded) for t in (*n.parameters(), *n.buffers())]
+        del net, folded
+        assert not [r for r in refs if r() is not None]
     finally:
         gc.enable()
 

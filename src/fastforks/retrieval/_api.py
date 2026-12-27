@@ -14,7 +14,6 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import TextBatch
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 from fastforks.shared.ranking import top_k_stable
@@ -91,7 +90,7 @@ class RetrievalModel(core.Model):
         def run(chunk: torch.Tensor) -> dict[str, torch.Tensor]:
             return self._check_outputs(self._runner(chunk), {"descriptor": (chunk.shape[0], self.dim)})
 
-        d = self._batched(run, x, graph_input=image)["descriptor"]
+        d = self._batched(run, x)["descriptor"]
         return RetrievalResult(d if is_batch(image) else d[0], self.variant.ref, self.backend, self.options)
 
     def encode_image(self, image: ImageLike) -> torch.Tensor:
@@ -121,11 +120,10 @@ class RetrievalModel(core.Model):
         if not items or not all(isinstance(t, str) for t in items):
             msg = f"texts must be a string or a non-empty list of strings, got {texts!r:.80}"
             raise InputError(msg)
-        with self._session(graph_input=TextBatch(len(items))):
+        with self._session():
             out: Any = self._runner.encode_text(items)  # an array from an array runner
         self._check_outputs({"descriptor": out}, {"descriptor": (len(items), self.dim)})
-        if arrays.is_array(out):  # an array runner: the container `fastforks.set_outputs` chose
-            out = self._finish(out, arrays.get_outputs())
+        out = self._finish(out, arrays.get_outputs())
         return cast("torch.Tensor", out[0] if one else out)  # an array under NumPy outputs
 
     def zero_shot(self, image: ImageLike, labels: Sequence[str], template: str = "a photo of a {}.") -> torch.Tensor:
@@ -271,7 +269,7 @@ def pairs(descriptors: torch.Tensor | RetrievalResult, k: int = 20) -> torch.Ten
 
     Args:
         descriptors: `[N, dim]` descriptors of all images.
-        k: Neighbours per image (at most `N - 1`).
+        k: Neighbours per image (all others if there are fewer).
 
     Returns:
         `[P, 2]` int64 image indices on the descriptors' device.
@@ -279,7 +277,8 @@ def pairs(descriptors: torch.Tensor | RetrievalResult, k: int = 20) -> torch.Ten
     Raises:
         InputError: As `top_k`.
     """
-    j: Any = top_k(descriptors, None, k)[1]
+    others = _matrix(descriptors, "descriptors").shape[0] - 1
+    j: Any = top_k(descriptors, None, others if isinstance(k, int) and k > others > 0 else k)[1]
     if arrays.is_array(j):
         i = np.broadcast_to(np.arange(j.shape[0])[:, None], j.shape)
         if j.shape[0] <= 1 << 31:

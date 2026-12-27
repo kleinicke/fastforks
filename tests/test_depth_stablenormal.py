@@ -16,7 +16,7 @@ from fastforks.shared.sd2.net.vae import _upsample_tiled
 def test_card() -> None:
     card, variant = registry.cards("depth")["stablenormal-turbo"]
     assert card.outputs == ("normals",)
-    assert len(variant.weights) == 4
+    assert len(variant.weights) == 3  # UNet, VAE, ControlNet; the text states are shipped
     assert "stablenormal-turbo" in depth.list_models()
 
 

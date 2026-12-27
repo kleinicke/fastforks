@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from typing import Protocol
 
     import torch
+    import torch.nn.functional as F
 
     from fastforks._core.runner import Forward
 
@@ -54,9 +55,10 @@ if TYPE_CHECKING:
 
 else:
     torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 
-__all__ = ["Context", "Forward", "NoParams", "Runner", "Use", "invert", "scale", "take"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "Use", "invert", "resize_views", "scale", "take"]
 
 
 def __getattr__(name: str) -> object:
@@ -84,17 +86,24 @@ class Runner(core.Runner):
         intrinsics: Use of the camera intrinsics.
         cam_to_world: Use of the camera poses.
         depth_range: Use of a `(near, far)` depth search range.
+        range_from_baselines: Without `depth_range` the range follows from the distances between the cameras.
         per_view: `True`: predicts every view; `False`: the reference view (`images[0]`) only.
         min_views: Fewest views per call.
         max_views: Most views per call (`None`: no limit).
+        antialiased: `Gaussians.antialiased` of the scenes it predicts.
+        mixed_sizes: The core may pass photos of different sizes, padded to one (`_mixed.Canvas`): only for models that
+            estimate the cameras and stay accurate with white borders.
     """
 
     intrinsics: ClassVar[Use] = "unused"
     cam_to_world: ClassVar[Use] = "unused"
     depth_range: ClassVar[Use] = "unused"
+    range_from_baselines: ClassVar[bool] = False
     per_view: ClassVar[bool] = True
     min_views: ClassVar[int] = 1
     max_views: ClassVar[int | None] = None
+    antialiased: ClassVar[bool] = False
+    mixed_sizes: ClassVar[bool] = False
 
     @classmethod
     def input_use(cls, params: Any) -> dict[str, Any]:  # noqa: ANN401, ARG003 - the family's `Params`
@@ -117,7 +126,8 @@ class Runner(core.Runner):
         """Run one scene.
 
         Args:
-            images: `[N, 3, H, W]` float32 RGB in `[0, 1]` on `ctx.device`, the reference view first.
+            images: `[N, 3, H, W]` float32 RGB in `[0, 1]` on `ctx.device`, the reference view first (8-bit photos as
+                uint8 with `uint8_input`: `resize_views`).
             intrinsics: `[N, 3, 3]` float32 pixel matrices of `images`, or `None`.
             cam_to_world: `[N, 4, 4]` camera-to-world matrices (float32; float64 if given as float64, on MPS float32
                 relative to the first camera), or `None`.
@@ -150,6 +160,21 @@ class Runner(core.Runner):
             return self(images[order], k, c2w, depth_range)
 
         return predict
+
+
+def resize_views(images: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """The views `[N, 3, H, W]` as float32 RGB in `[0, 1]` at `size` (bicubic, antialiased).
+
+    uint8 views become float32 one at a time: twelve-megapixel photos take 144 MB each in float32.
+    """
+    if images.dtype != torch.uint8:
+        if images.shape[-2:] == size:
+            return images
+        return F.interpolate(images, size, mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+    out = torch.empty((len(images), 3, *size), device=images.device)
+    for i in range(len(images)):
+        out[i : i + 1] = resize_views(images[i : i + 1] / 255.0, size)
+    return out
 
 
 def take(t: torch.Tensor, order: torch.Tensor) -> torch.Tensor:

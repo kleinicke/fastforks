@@ -53,7 +53,7 @@ class BodyPose:
         load_strict(head, net.head_state(state), what, assign=True)
         self.head = head.eval().to(device, torch.float32)
         self.device, self.dtype = device, dtype
-        if kernels is not None:  # fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs
+        if kernels is not None:  # flash attention, fused GEMMs, RoPE, CUDA graphs
             params = DinoParams(arch=ARCH, fp16_accumulate=False)
             runner = dino.Kernels(dataclasses.replace(kernels, params=params, user_state=backbone_state(sd)))
             runner.net.periods = backbone_periods(sd)
@@ -85,6 +85,7 @@ class BodyPose:
 class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the head and the body model stay float32."""
 
+    batch = None
     takes_intrinsics = True
 
     dtypes = ("float32", "float16")
@@ -137,17 +138,26 @@ class Portable(MeshRunner):
     ) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        given = None if intrinsics is None else intrinsics.cpu().numpy()
-        squares = host.square_boxes(boxes.float().cpu().numpy())
-        cuda_crops = (
-            self.ctx.device.type == "cuda"
-        )  # the crops on the device: the same integer arithmetic as `host.crop`
-        if cuda_crops:
+        return self.estimate_batch(image, [boxes], None if intrinsics is None else intrinsics[None])[0]
+
+    def _crops(self, image: torch.Tensor, squares: np.ndarray) -> torch.Tensor:
+        """The normalised crops of one image `[1, 3, H, W]`; on CUDA the same integer arithmetic as `host.crop`."""
+        if self.ctx.device.type == "cuda":
             pixels = (image[0].permute(1, 2, 0) * 255).round().clamp(0, 255).byte()
-            size = pixels.shape[:2]
-        else:
-            pixels = host.frame(image.float().cpu().numpy())
-            size = pixels.shape[:2]
+            return cuda.prepare(pixels, squares, self.ctx.device)
+        return torch.from_numpy(host.prepare(host.frame(image.float().cpu().numpy()), squares))
+
+    @host_code
+    def estimate_batch(
+        self, images: torch.Tensor, boxes: list[torch.Tensor], intrinsics: torch.Tensor | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` on every image `[B, 3, H, W]` with its boxes: `host.CHUNK` people per network call."""
+        counts = [len(b) for b in boxes]
+        height, width = images.shape[-2:]
+        given = [None] * len(boxes) if intrinsics is None else intrinsics.cpu().numpy()
+        cameras = np.concatenate([host.cameras(width, height, n, k) for n, k in zip(counts, given, strict=True)])
+        squares = host.square_boxes(torch.cat(boxes).float().cpu().numpy())
+        owner = np.repeat(np.arange(len(boxes)), counts)
 
         def put(a: np.ndarray) -> torch.Tensor:
             return torch.from_numpy(np.ascontiguousarray(a, np.float32)).to(self.ctx.device)
@@ -155,12 +165,9 @@ class Portable(MeshRunner):
         parts: list[dict[str, torch.Tensor]] = []
         for s in range(0, len(squares), host.CHUNK):
             chunk = squares[s : s + host.CHUNK]
-            k = host.cameras(size[1], size[0], len(chunk), given)
-            crops = (
-                cuda.prepare(pixels, chunk, self.ctx.device)
-                if isinstance(pixels, torch.Tensor)
-                else torch.from_numpy(host.prepare(pixels, chunk))
-            )
+            k, of = cameras[s : s + host.CHUNK], owner[s : s + host.CHUNK]
+            cut = [self._crops(images[i : i + 1], chunk[of == i]) for i in np.unique(of).tolist()]
+            crops = torch.cat(cut) if len(cut) > 1 else cut[0]
             cliff = torch.from_numpy(host.cliff_features(chunk, k)).to(self.ctx.device)
             got = {name: t.cpu().numpy() for name, t in self._network(crops, cliff)._asdict().items()}
             body = self.body(got["identity"], got["scales"], got["rotations"], np.zeros((len(chunk), 3), np.float32))
@@ -170,17 +177,20 @@ class Portable(MeshRunner):
             out["local_rotations"] = put(got["rotations"])
             out["shape_params"], out["scale_params"] = put(got["identity"]), put(got["scales"])
             parts.append(out)
-        return {name: torch.cat([p[name] for p in parts]) for name in parts[0]}
+        split = {name: torch.cat([p[name] for p in parts]).split(counts) for name in parts[0]}
+        return [{name: v[i] for name, v in split.items()} for i in range(len(boxes))]
 
 
 class Kernels(Portable):
-    """The backbone on DINOv3's `Kernels` (fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs)."""
+    """The backbone on DINOv3's `Kernels` (flash attention, fused GEMMs, RoPE, CUDA graphs)."""
+
+    replays = False  # no CUDA graphs
 
     def __init__(self, ctx: Context) -> None:
-        """`Portable`, with the folded head (`FOLD_HEAD`) and the SOMA fit's rotations (`cuda.FAST_FIT`)."""
+        """`Portable`, with the folded head (`FOLD_HEAD`) and the SOMA fit's rotations on `soma_fit`."""
         super().__init__(ctx)
         if isinstance(self.body.fit, cuda.GpuFitter):
-            self.body.fit.fast = cuda.FAST_FIT
+            self.body.fit.fast = True
         for layer in self.pose.head.layers:
             cast("net._Layer", layer).folded = FOLD_HEAD  # noqa: SLF001 - Head.layers stores the private decoder blocks
 

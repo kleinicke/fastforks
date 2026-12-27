@@ -11,6 +11,7 @@ from fastforks.stereo.models.cfnet import model as cfnet_model
 from fastforks.stereo.models.cfnet.model import _cuda_coarse, _cuda_stage, _volume, stage_volume
 from fastforks.stereo.models.cfnet.net.cfnet import cfnet
 from fastforks.stereo.models.gwcnet import model as gwcnet_model
+from fastforks.stereo.models.psmnet import model as psmnet_model
 
 
 def _features() -> dict[str, torch.Tensor]:
@@ -18,7 +19,7 @@ def _features() -> dict[str, torch.Tensor]:
         key: torch.randn(2, channels, 7, 11, device="cuda", dtype=torch.float16).contiguous(
             memory_format=torch.channels_last
         )
-        for key, channels in (("gw4", 16), ("concat_feature4", 3), ("gw5", 16), ("concat_feature5", 3))
+        for key, channels in (("gw4", 16), ("concat_feature4", 3), ("gw5", 32), ("concat_feature5", 3))
     }
 
 
@@ -48,6 +49,15 @@ def test_gwcnet_fused_volume_matches_disparity_loop(concat: int) -> None:
     )
     got = gwcnet_model.cost_volume(net, left, right, fused=True)
     torch.testing.assert_close(got, gwcnet_model.cost_volume(net, left, right), rtol=2e-3, atol=2e-3)
+
+
+@pytest.mark.gpu
+def test_psmnet_fused_volume_matches_disparity_loop() -> None:
+    net = SimpleNamespace(maxdisp=64)  # 16 disparities > width 11
+    left, right = _features()["gw4"], _features()["gw4"]
+    got = psmnet_model.cost_volume(net, left, right, fused=True)
+    assert got.is_contiguous(memory_format=torch.channels_last_3d)
+    torch.testing.assert_close(got, psmnet_model.cost_volume(net, left, right), rtol=0, atol=0)
 
 
 @pytest.mark.gpu

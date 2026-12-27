@@ -4,7 +4,6 @@
 """Model utils meant to provide helper functions for generic modules"""
 
 import math
-import itertools
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -79,88 +78,6 @@ class InputPadder:
         # Calculate crop coordinates [top, bottom, left, right]
         c = [self._pad[2], ht - self._pad[3], self._pad[0], wd - self._pad[1]]
         return x[..., c[0]: c[1], c[2]: c[3]]
-
-
-class CenterPadding(torch.nn.Module):
-    """
-    Applies center padding to input tensors to make their spatial dimensions
-    multiples of a given factor.
-
-    This module is designed to ensure that the height, width, and optionally depth
-    dimensions of an input tensor are perfectly divisible by a specified `multiple`.
-    Padding is applied symmetrically (half on one side, half on the other) to
-    keep the original content centered within the new, padded dimensions. This is
-    useful for preparing inputs for architectures like U-Nets or models with
-    downsampling/upsampling layers that require specific input divisibility.
-    """
-
-    def __init__(self, multiple):
-        """
-        Initializes the CenterPadding module.
-
-        Args:
-            multiple (int): The integer value by which the spatial dimensions
-                            (H, W, and optionally D for 3D tensors) of the
-                            input tensor should be divisible after padding.
-        """
-        super().__init__()
-        self.multiple = multiple
-
-    def _get_pad(self, size):
-        """
-        Calculates the required padding for a single spatial dimension.
-
-        Given an original dimension size, it computes the smallest new size
-        that is a multiple of `self.multiple` and then determines how much
-        padding needs to be added to the left/top and right/bottom sides.
-
-        Args:
-            size (int): The current size of a spatial dimension (e.g., H or W).
-
-        Returns:
-            tuple: A tuple `(pad_size_left, pad_size_right)` indicating the
-                   number of pixels/voxels to add to the left/top side and
-                   the right/bottom side of that dimension, respectively.
-        """
-        # Calculate the new size, which is the smallest multiple of self.multiple
-        # that is greater than or equal to the current size.
-        new_size = math.ceil(size / self.multiple) * self.multiple
-
-        # Calculate the total padding needed for this dimension.
-        pad_size = new_size - size
-
-        # Distribute padding symmetrically: half on the left/top side, the rest on the right/bottom.
-        pad_size_left = pad_size // 2
-        pad_size_right = pad_size - pad_size_left
-        return pad_size_left, pad_size_right
-
-    @torch.inference_mode()
-    def forward(self, x):
-        """
-        Applies center padding to the input tensor's spatial dimensions.
-
-        The padding is applied in reverse order of dimensions (W, H, then D if present)
-        as expected by `torch.nn.functional.pad`.
-
-        Args:
-            x (torch.Tensor): The input tensor. This can be of shape (B, C, H, W)
-                              for 2D images or (B, C, D, H, W) for 3D data.
-                              Padding is applied to the dimensions starting from the
-                              last spatial dimension backwards.
-
-        Returns:
-            torch.Tensor: The padded tensor, with its spatial dimensions
-                          now multiples of `self.multiple`.
-        """
-        # Calculate padding for each spatial dimension.
-        # `x.shape[:1:-1]` gets the spatial dimensions in reverse order (W, H, and potentially D).
-        # `itertools.chain.from_iterable` flattens the list of (left_pad, right_pad) tuples
-        # into a single list required by F.pad (e.g., [pad_w_left, pad_w_right, pad_h_left, pad_h_right]).
-        pads = list(itertools.chain.from_iterable(self._get_pad(m) for m in x.shape[:1:-1]))
-
-        # Apply padding using `torch.nn.functional.pad` in replication mode.
-        # 'replicate' mode fills new pixels by copying the values from the edge pixels.
-        return F.pad(x, pads, mode='replicate')
 
 
 def get_resize_keep_aspect_ratio(height, width, divider=16, max_h=1232, max_w=1232):
@@ -268,30 +185,6 @@ class LayerNorm2d(torch.nn.LayerNorm):
         x = (x - u) * torch.rsqrt(s + self.eps)
         x = x * self.weight[:, None, None] + self.bias[:, None, None]
         return x
-
-
-class LayerNorm3d(torch.nn.LayerNorm):
-    """LayerNorm for channels_first tensors with 3D spatial dimensions (N, C, D, H, W)."""
-
-    def __init__(self, normalized_shape, eps=1e-6):
-        super().__init__(normalized_shape, eps=eps)
-
-    def forward(self, x) -> torch.Tensor:
-        """Forward pass of LayerNorm3d.
-
-        Args:
-            x (torch.Tensor): Input tensor of shape (B, C, D, H, W).
-
-        Returns:
-            torch.Tensor: Normalized output tensor.
-        """
-        return (
-            F.layer_norm(
-                x.permute(0, 2, 3, 4, 1).contiguous(),
-                self.normalized_shape, self.weight, self.bias, self.eps)
-            .permute(0, 4, 1, 2, 3)
-            .contiguous()
-        )
 
 
 def bilinear_sampler(img, coords, mask=False, low_memory=False):
@@ -435,58 +328,6 @@ def disparity_regression(x, maxdisp):
     # and then sum along the disparity dimension (dim=1) to get the expected disparity.
     # `keepdim=True` ensures the output maintains the (B, 1, H, W) shape.
     return torch.sum(x * disp_values, 1, keepdim=True)
-
-
-def upsample_disp_raft(disp, mask, scale_factor=4):
-    """
-    Upsamples a disparity field using a learned mask, inspired by the RAFT architecture.
-
-    This function leverages a high-resolution "mask" to perform a detailed
-    upsampling of a low-resolution disparity map. The mask typically represents
-    weights for a 3x3 local neighborhood contribution for each upsampled pixel.
-    The process involves unfolding the low-resolution disparity, applying the
-    soft-maxed mask as weights, and then reshaping to the high resolution.
-
-    Args:
-        disp (torch.Tensor): The low-resolution disparity map of shape (N, 1, H, W).
-        mask (torch.Tensor): The upsampling mask of shape (N, 1, 9 * S*S, H, W),
-                             where S is the `scale_factor`. This mask typically
-                             contains weights for 9 (3x3) neighborhood elements,
-                             and then `S*S` sub-pixel locations within each upsampled grid cell.
-        scale_factor (int, optional): The integer factor by which to upsample the
-                                      disparity map (e.g., 2, 4, 8). Defaults to 4.
-
-    Returns:
-        torch.Tensor: The high-resolution upsampled disparity map of shape
-                      (N, 1, H * scale_factor, W * scale_factor).
-    """
-    N, _, H, W = disp.shape
-
-    # Reshape the mask to explicitly separate the 9-element neighborhood and
-    # the scale_factor*scale_factor sub-pixel contributions.
-    mask = mask.view(N, 1, 9, scale_factor, scale_factor, H, W)
-
-    # Apply softmax over the 9-element neighborhood dimension (dim=2) to
-    # ensure that the weights for each local patch sum to 1.
-    mask = torch.softmax(mask, dim=2)
-
-    # Unfold the low-resolution disparity map.
-    # F.unfold takes a 3x3 sliding window with padding=1, effectively creating
-    # a feature map where each 'pixel' contains the 9 elements from its 3x3 neighborhood.
-    # We multiply by scale_factor *before* unfolding, assuming disparities are scaled.
-    up_disp = F.unfold(scale_factor * disp, [3, 3], padding=1)
-
-    # Reshape the unfolded disparity to match the dimensions of the mask for element-wise multiplication.
-    # The -1 in reshape infers the correct size for the second dimension (C*k*k, where C=1, k=3).
-    up_disp = up_disp.view(N, 1, 9, 1, 1, H, W)
-
-    # Perform the weighted sum. This sums the 9 neighborhood contributions based on the mask weights.
-    up_disp = torch.sum(mask * up_disp, dim=2)
-
-    # Permute and reshape the tensor to interleave the upsampled pixels correctly
-    # to form the final high-resolution disparity map.
-    up_disp = up_disp.permute(0, 1, 4, 2, 5, 3)  # N, 1, H_upscaled, W_upscaled, factors -> N, 1, H*S, W*S
-    return up_disp.reshape(N, 1, scale_factor * H, scale_factor * W)
 
 
 def context_upsample(disp_low, up_weights):
@@ -890,4 +731,3 @@ def norm_correlation(feature1, feature2):
     # cosine similarities across channels if C > 1. If C=1, it's just the product.
     cost = torch.mean((normalized_feature1 * normalized_feature2), dim=1, keepdim=True)
     return cost
-

@@ -9,9 +9,10 @@ import numpy as np
 import pytest
 import torch
 
+import fastforks
 from fastforks._core import registry
 from fastforks._core.errors import InputError
-from fastforks.retrieval import RetrievalModel, pairs, top_k
+from fastforks.retrieval import RetrievalModel, RetrievalResult, pairs, top_k
 from fastforks.retrieval._runner import Runner
 from fastforks.retrieval.models.image_text.common import crop_start
 from fastforks.retrieval.models.image_text.model import Portable
@@ -53,7 +54,7 @@ def test_card(ref: str) -> None:
 def _bare(kind: str, context: int) -> Portable:
     """A `Portable` without a network: only the tokenizer fields `tokens` reads."""
     r = object.__new__(Portable)
-    r.ctx = SimpleNamespace(params=SimpleNamespace(context=context), device="cpu")
+    r.ctx = SimpleNamespace(params=SimpleNamespace(context=context, dim=1), device="cpu")
     r.sigmoid = kind == "siglip"  # ty: ignore[invalid-attribute-access]
     r._encode = lambda s: [5] * len(s.split()) + ([1] if kind == "siglip" else [])
     return r
@@ -94,6 +95,7 @@ def _model(runner: Runner) -> RetrievalModel:
         def __init__(self) -> None:
             self._runner = runner
             self.variant = SimpleNamespace(ref="stub@1")
+            self.card = SimpleNamespace(task="retrieval")
 
         def _session(self, **_: object):
             return contextlib.nullcontext()
@@ -103,7 +105,7 @@ def _model(runner: Runner) -> RetrievalModel:
             return out
 
         def __call__(self, image):
-            return SimpleNamespace(descriptor=image.reshape(-1, 3))
+            return RetrievalResult(image.reshape(-1, 3), "stub@1", "portable")
 
     return Stub()
 
@@ -174,6 +176,13 @@ def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
     assert isinstance(p, np.ndarray)
     assert p.dtype == np.float32
     np.testing.assert_allclose(p, t.zero_shot(torch.from_numpy(img), labels, template="{}").numpy(), rtol=1e-6)
+    fastforks.set_outputs("numpy")
+    try:
+        q = t.zero_shot(torch.from_numpy(img), labels, template="{}")
+    finally:
+        fastforks.set_outputs(None)
+    assert isinstance(q, np.ndarray)
+    np.testing.assert_allclose(q, p, rtol=1e-6)
     db = img.reshape(4, 3)
     for x, y in zip(a.search("a", db, k=3), t.search("a", torch.from_numpy(db), k=3), strict=True):
         assert isinstance(x, np.ndarray)
@@ -190,21 +199,43 @@ def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
         top_k(db, np.zeros((2, 4), np.float32), k=1)
 
 
-def test_repeated_text_groups_keep_private_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("count", "length"), [(2, 3), (1300, 8), (256, 80)])
+def test_repeated_texts_are_encoded_once(count, length, monkeypatch: pytest.MonkeyPatch) -> None:
+    texts = [f"{i:0{length}}" for i in range(count)]
     runner = _bare("clip", 5)
     runner._text_cache = TextCache(torch.device("cpu"), size=4)
+    runner._long_text_cache = TextCache(torch.device("cpu"), size=1)
     seen = []
+    monkeypatch.setattr(runner, "tokens", lambda group: seen.extend(group) or group)
+    monkeypatch.setattr(runner, "_text_features", lambda group: torch.tensor([[float(s)] for s in group]))
+    want = [[float(s)] for s in texts]
+    runner.encode_text(texts).zero_()  # the cached embeddings stay private
+    assert runner.encode_text(texts).tolist() == want
+    assert seen == texts
+    assert runner.encode_text(texts[::-1]).tolist() == want[::-1]
+    assert seen == texts + texts[::-1]
 
-    def encode(texts):
-        seen.append(texts)
-        return torch.tensor([[len(s)] for s in texts], dtype=torch.float32)
 
-    monkeypatch.setattr(runner, "_encode_group", encode)
-    runner.encode_text(["car", "dog"]).zero_()
-    assert runner.encode_text(["car", "dog"]).tolist() == [[3.0], [3.0]]
-    assert seen == [("car", "dog")]
-    runner.encode_text(["dog", "car"])
-    assert seen[-1] == ("dog", "car")
+def test_siglip_words_stay_in_host_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The text tower gets the embeddings of transformers' token table, and its output is transformers'."""
+    transformers = pytest.importorskip("transformers")
+    from fastforks.retrieval.models.image_text import model as image_text  # noqa: PLC0415
+
+    size = {"hidden_size": 8, "intermediate_size": 16, "num_hidden_layers": 1, "num_attention_heads": 2}
+    text = {**size, "vocab_size": 50, "max_position_embeddings": 4, "projection_size": 8}
+    net = transformers.SiglipModel(
+        transformers.SiglipConfig(text_config=text, vision_config={**size, "image_size": 16, "patch_size": 8})
+    ).eval()
+    net.requires_grad_(requires_grad=False)
+    ids = torch.tensor([[7, 9, 1, 0], [9, 30, 7, 1]])
+    want = torch.nn.functional.normalize(net.get_text_features(input_ids=ids).pooler_output, dim=-1)
+    monkeypatch.setattr(image_text, "pretrained", lambda *_a, **_k: net)
+    monkeypatch.setattr(Portable, "_tokenizer", lambda self: setattr(self, "sigmoid", True))
+    monkeypatch.setattr(Portable, "rows", lambda _self, _texts: ids.tolist())
+    params = SimpleNamespace(open_clip=False, dim=8, context=4)
+    r = Portable(SimpleNamespace(params=params, device=torch.device("cpu"), torch_dtype=torch.float32))  # ty: ignore[invalid-argument-type]
+    assert r.net.text_model.embeddings.token_embedding.weight is None
+    torch.testing.assert_close(r.encode_text(["a", "b"]), want, rtol=0, atol=1e-6)
 
 
 def test_openclip_crop() -> None:

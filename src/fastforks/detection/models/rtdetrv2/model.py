@@ -10,9 +10,8 @@ Follows the official deploy script (`references/deploy/rtdetrv2_torch.py`):
   boxes centre / size -> corners times the original image size, then `score_threshold` and `max_detections` apply.
 
 Portable runs the backbone, encoder and decoder layers in float16 on CUDA (channels-last); the query selection, the
-box refinement and the heads stay float32. Kernels runs the convs as cuDNN fused conv + bias + ReLU (+ residual) or
-fp16-accumulate convs (`cudnn_hacc`), the GEMMs with fp16 accumulation, and replays the network (fixed 640 x 640
-input) from a CUDA graph.
+box refinement and the heads stay float32. Kernels runs each conv with its bias, ReLU and residual as one
+fused kernel (`cudnn_hacc`), the GEMMs as fused ones, and replays the network (fixed 640 x 640 input) from a CUDA graph.
 """
 
 from __future__ import annotations
@@ -59,7 +58,7 @@ class Portable(base.Portable):
 
 
 class Kernels(base.Kernels, Portable):
-    """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs, CUDA graph replay."""
+    """Fused conv + ReLU (+ residual) (`cudnn_hacc`) and GEMMs, CUDA graph replay."""
 
     cudnn_hacc = cudnn_hacc
     detr_ops = detr_ops

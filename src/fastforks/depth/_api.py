@@ -13,10 +13,9 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_stack
+from fastforks._core.image import ImageLike, VideoLike, is_batch, to_rgb_batch, to_rgb_stack, video_frames
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs
 from fastforks._core.save import CLOUD_SUFFIXES
@@ -88,6 +87,16 @@ class Clip:
         return to_rgb_stack([self.frames[i] for i in ids], self.device, lambda shapes: _check_frames(shapes, ids, size))
 
 
+def _full_range(m: np.ndarray, *, zero: bool) -> np.ndarray:
+    """`m` such that `write_png_x256` stores its smallest value (`zero`: the value 0) as 1 and its largest as 65535."""
+    ok = np.isfinite(m) & (m > 0) if zero else np.isfinite(m)
+    if not ok.any():
+        return np.zeros_like(m)
+    low, high = 0.0 if zero else float(m[ok].min()), float(m[ok].max())
+    share = (np.where(ok, m, low).astype(np.float64) - low) / ((high - low) or 1.0)
+    return np.where(ok, (1 + 65534 * share) / 256, 0)
+
+
 @dataclass(frozen=True)
 class DepthResult(MapOutputs):
     """Output of a monocular depth model; maps are on the model's device and aligned with the input image.
@@ -132,15 +141,17 @@ class DepthResult(MapOutputs):
     _save_suffixes = MAP_SUFFIXES + CLOUD_SUFFIXES
 
     def _save_float_png(self, path: str | Path, key: str | None) -> bool:
-        """Write a float map as the x256 uint16 PNG; `False` (nothing written) for an integer or bool map."""
-        m = self._map(key)
-        if isinstance(m, np.ndarray):
-            is_float = m.dtype.kind == "f"
-        else:
-            is_float, m = m.is_floating_point(), m.detach().float().cpu().numpy()
-        if is_float:
-            write_png_x256(path, m)
-        return is_float
+        """Write a float map as a uint16 PNG; `False` (nothing written) for an integer or bool map."""
+        m = arrays.to_numpy(self._map(key))
+        if m.dtype.kind != "f":
+            return False
+        if key in {None, *self._save_fields}:
+            if self.mask is not None:
+                m = np.where(arrays.to_numpy(self._map("mask")), m, np.nan)
+            if self.kind != "metric":
+                m = _full_range(m, zero=self.kind == "scale_invariant")
+        write_png_x256(path, m)
+        return True
 
     def save(
         self,
@@ -155,10 +166,11 @@ class DepthResult(MapOutputs):
 
         `.ply` / `.las` / `.laz` write the finite `points` inside `mask`, coloured by the input image (`key` and `bits`
         are for maps); a metric result without `points` but with `depth` and `intrinsics` writes the unprojected depth.
-        `max_depth=` drops points with z beyond it (metres; default: all). A `.png` of a float map (`depth`,
-        `inverse_depth`) is a uint16 PNG of value x 256 with 0 = invalid, as the stereo disparity PNG (clipped at
-        255.996, non-finite and negative values 0): metric depth in metres keeps 1/256 m resolution. `key="mask"`
-        writes the bool mask as a 1-bit PNG.
+        `max_depth=` drops points with z beyond it (metres; default: all). A `.png` of metric `depth` or
+        `inverse_depth` is a uint16 PNG of value x 256 with 0 = invalid, as the stereo disparity PNG (clipped at
+        255.996; non-finite and negative values and pixels outside `mask` 0): 1/256 m resolution. Of the other kinds,
+        whose scale is unknown, it is stretched to 1..65535 (0 = invalid). `key="mask"` writes the bool mask as a 1-bit
+        PNG.
 
         Args:
             path: Output file; the suffix selects the format.
@@ -257,23 +269,17 @@ class DepthModel(core.Model):
             )
         k = self._intrinsics(intrinsics, x.shape[0])
         p = self._prompt(prompt_depth, x.shape[0])
-        if p is None:
-            maps = self._batched(
-                self._runner, x, k, graph_input=image if intrinsics is None and prompt_depth is None else None
-            )
-        else:
-            guided = ImageGuide(image, prompt_depth, "prompt_depth") if intrinsics is None else None
-            maps = self._batched(self._runner, x, k, p, graph_input=guided)
+        maps = self._batched(self._runner, x, k, *(() if p is None else (p,)))
         return self._result(maps, x, k, batched=is_batch(image))
 
-    def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
+    def video(self, frames: VideoLike) -> DepthResult:
         """Depth of every frame of one video, consistent over time (video models, e.g. Video Depth Anything).
 
         Calling a video model with a batch gives independent frames; `video` runs the frames as one clip.
 
         Args:
             frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
-                `[T, H, W, 3]` / `[T, 3, H, W]` batch.
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch, or a folder of images.
 
         Returns:
             The result with maps `[T, h, w]`, frame `t` at index `t`.
@@ -290,28 +296,16 @@ class DepthModel(core.Model):
             return self._finish(self._clip_video(frames), arrays.get_outputs())
         if isinstance(frames, np.ndarray | torch.Tensor):
             x = to_rgb_batch(frames, self._device)
-        elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
         else:
-            if len(frames) == 0:
-                msg = "video has no frames"
-                raise InputError(msg)
-            x = to_rgb_stack(frames, self._device, _check_frames)
+            x = to_rgb_stack(cast("Sequence[ImageLike]", video_frames(frames)), self._device, _check_frames)
         self._check_size(x)
         with self._session():
             maps = self._runner(x, None)
         return self._finish(self._result(maps, x, None, batched=True), arrays.get_outputs())
 
-    def _clip_video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
+    def _clip_video(self, frames: VideoLike) -> DepthResult:
         """`video` of a `clip_frames` runner: the frames are converted and moved to the device as it asks for them."""
-        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
-        if len(frames) == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
-        clip = Clip(frames, self._device)
+        clip = Clip(video_frames(frames), self._device)
         self._check_size(clip.first)
         with self._session():
             maps = self._runner(cast("torch.Tensor", clip), None)  # a `clip_frames` runner reads a Clip
@@ -387,7 +381,17 @@ class DepthModel(core.Model):
         ):  # one sync, as the other input checks
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
+        if self._runner.prompt_scale:
+            self._check_measured((torch.isfinite(p) & (p > 0)).flatten(1).any(1).tolist())
         return p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
+
+    def _check_measured(self, measured: list[bool]) -> None:
+        if not all(measured):
+            msg = (
+                f"prompt_depth {measured.index(False)} has no measured value (finite and > 0, in metres): "
+                f"{self.variant.ref} takes its scale from it"
+            )
+            raise InputError(msg)
 
     def _prompt_host(self, p: ArrayLike, batch: int) -> np.ndarray:
         """`_prompt` for an array runner: the prompt as a NumPy `[B, 1, h, w]` array."""
@@ -404,6 +408,8 @@ class DepthModel(core.Model):
         if not self._runner.prompt_sparse and not bool(np.isfinite(p).all() and np.min(p) > 0):
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
+        if self._runner.prompt_scale:
+            self._check_measured((np.isfinite(p) & (p > 0)).any((1, 2)).tolist())
         return np.ascontiguousarray(np.broadcast_to(p, (batch, *p.shape[1:]))[:, None])
 
     def _intrinsics(self, k: ArrayLike | None, batch: int) -> torch.Tensor | None:

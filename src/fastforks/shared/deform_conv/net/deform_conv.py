@@ -8,12 +8,15 @@ Same math as the mmdetection-v1 CUDA extension and `torchvision.ops.deform_conv2
   contribute zero (a sample in (-1, 0) interpolates with a zero neighbour)
 - the sampled values are scaled by the mask and contracted with the weight
 
-The sampling is `grid_sample(align_corners=True, padding_mode="zeros")`. Used by AANet (stereo) and ALIKED (matching).
+The sampling is `grid_sample(align_corners=True, padding_mode="zeros")`. A one-pixel axis gets a zero row / column first:
+`align_corners=True` maps every coordinate of a one-pixel axis to that pixel. Used by AANet (stereo), ALIKED (matching)
+and BiRefNet (matting).
 """
 
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
 from torch.nn.modules.utils import _pair
 
 from fastforks._core.sampling import grid_sample
@@ -73,6 +76,8 @@ def modulated_deform_conv(  # noqa: PLR0913, PLR0917 - the mmdet / torchvision s
     outs = []
     for i in range(b):
         src = x[i : i + 1].to(torch.float32, memory_format=torch.contiguous_format).reshape(dg, c // dg, h, w)
+        if h == 1 or w == 1:  # sy / sx above are already those of two pixels
+            src = F.pad(src, (0, int(w == 1), 0, int(h == 1)))
         off = offset[i].reshape(dg, k, 2, ho, wo)
         for r0 in range(0, ho, rows):
             n = min(ho, r0 + rows) - r0

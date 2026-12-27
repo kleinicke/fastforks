@@ -91,12 +91,7 @@ def _net(ctx: Context, *, assign: bool = False) -> FoundationStereo:
 
 def _assign(ctx: Context) -> bool:
     """Assign the published ViT-L checkpoint (no second large CPU copy: the Orin Nano's 8 GB froze at load)."""
-    return (
-        ctx.device.type == "cuda"
-        and ctx.params.encoder == "vitl"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
+    return ctx.assigns and ctx.params.encoder == "vitl"
 
 
 class Portable(TunableStereoGraph, Runner):
@@ -148,7 +143,7 @@ class MetalKernels(Portable):
 
 
 class Kernels(TunableStereoGraph, Runner):
-    """Our kernels: fused geometry lookup / GRU / epilogues, CUTLASS 3-D convolutions, fp16-accumulate convolutions."""
+    """Our kernels: fused geometry lookup, GRU, 2-D and 3-D convolutions."""
 
     Params = Params
 

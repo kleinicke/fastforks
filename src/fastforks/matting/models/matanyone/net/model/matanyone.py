@@ -10,11 +10,10 @@ import torch.nn.functional as F
 
 from fastforks.matting.models.matanyone.net.model.big_modules import PixelEncoder, UncertPred, KeyProjection, MaskEncoder, PixelFeatureFuser, MaskDecoder
 from fastforks.matting.models.matanyone.net.model.aux_modules import AuxComputer
-from fastforks.matting.models.matanyone.net.model.utils.memory_utils import get_affinity, readout
 from fastforks.matting.models.matanyone.net.model.transformer.object_transformer import QueryTransformer
 from fastforks.matting.models.matanyone.net.model.transformer.object_summarizer import ObjectSummarizer
 from fastforks.matting.models.matanyone.net.utils.tensor_utils import aggregate
-from fastforks.matting.models.matanyone.net.utils.device import get_default_device, safe_autocast
+from fastforks.matting.models.matanyone.net.utils.device import get_default_device
 
 device = get_default_device()
 
@@ -83,6 +82,9 @@ class MatAnyone(nn.Module):  # fastforks: without the PyTorchModelHubMixin base 
         ms_image_feat = self.pixel_encoder(image, seq_length) # f16, f8, f4, f2, f1
         return ms_image_feat, self.pix_feat_proj(ms_image_feat[0])
 
+    def normalize_image(self, image: torch.Tensor) -> torch.Tensor:  # fastforks: one place to fuse it
+        return (image - self.pixel_mean) / self.pixel_std
+
     def encode_mask(
             self,
             image: torch.Tensor,
@@ -93,7 +95,7 @@ class MatAnyone(nn.Module):  # fastforks: without the PyTorchModelHubMixin base 
             deep_update: bool = True,
             chunk_size: int = -1,
             need_weights: bool = False) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        image = (image - self.pixel_mean) / self.pixel_std
+        image = self.normalize_image(image)
         others = self._get_others(masks)
         mask_value, new_sensory = self.mask_encoder(image,
                                                     ms_features,
@@ -112,84 +114,6 @@ class MatAnyone(nn.Module):  # fastforks: without the PyTorchModelHubMixin base 
                       need_ek: bool = True) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         key, shrinkage, selection = self.key_proj(final_pix_feat, need_s=need_sk, need_e=need_ek)
         return key, shrinkage, selection
-
-    # Used in training only.
-    # This step is replaced by MemoryManager in test time
-    def read_memory(self, query_key: torch.Tensor, query_selection: torch.Tensor,
-                    memory_key: torch.Tensor, memory_shrinkage: torch.Tensor,
-                    msk_value: torch.Tensor, obj_memory: torch.Tensor, pix_feat: torch.Tensor,
-                    sensory: torch.Tensor, last_mask: torch.Tensor,
-                    selector: torch.Tensor, uncert_output=None, seg_pass=False,
-                    last_pix_feat=None, last_pred_mask=None) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """
-        query_key       : B * CK * H * W
-        query_selection : B * CK * H * W
-        memory_key      : B * CK * T * H * W
-        memory_shrinkage: B * 1  * T * H * W
-        msk_value       : B * num_objects * CV * T * H * W
-        obj_memory      : B * num_objects * T * num_summaries * C
-        pixel_feature   : B * C * H * W
-        """
-        batch_size, num_objects = msk_value.shape[:2]
-
-        uncert_mask = uncert_output["mask"] if uncert_output is not None else None
-
-        # read using visual attention
-        with safe_autocast(enabled=False):
-            affinity = get_affinity(memory_key.float(), memory_shrinkage.float(), query_key.float(),
-                                    query_selection.float(), uncert_mask=uncert_mask)
-
-            msk_value = msk_value.flatten(start_dim=1, end_dim=2).float()
-
-            # B * (num_objects*CV) * H * W
-            pixel_readout = readout(affinity, msk_value, uncert_mask)
-            pixel_readout = pixel_readout.view(batch_size, num_objects, self.value_dim,
-                                            *pixel_readout.shape[-2:])
-            
-            uncert_output = self.pred_uncertainty(last_pix_feat, pix_feat, last_pred_mask, pixel_readout[:,0]-msk_value[:,:,-1])
-            uncert_prob = uncert_output["prob"].unsqueeze(1) # b n 1 h w
-            pixel_readout = pixel_readout*uncert_prob + msk_value[:,:,-1].unsqueeze(1)*(1-uncert_prob)
-                
-        pixel_readout = self.pixel_fusion(pix_feat, pixel_readout, sensory, last_mask)
-
-
-        # read from query transformer
-        mem_readout, aux_features = self.readout_query(pixel_readout, obj_memory, selector=selector, seg_pass=seg_pass)
-
-        aux_output = {
-            'sensory': sensory,
-            'q_logits': aux_features['logits'] if aux_features else None,
-            'attn_mask': aux_features['attn_mask'] if aux_features else None,
-        }
-
-        return mem_readout, aux_output, uncert_output
-    
-    def read_first_frame_memory(self, pixel_readout,
-                    obj_memory: torch.Tensor, pix_feat: torch.Tensor,
-                    sensory: torch.Tensor, last_mask: torch.Tensor,
-                    selector: torch.Tensor, seg_pass=False) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """
-        query_key       : B * CK * H * W
-        query_selection : B * CK * H * W
-        memory_key      : B * CK * T * H * W
-        memory_shrinkage: B * 1  * T * H * W
-        msk_value       : B * num_objects * CV * T * H * W
-        obj_memory      : B * num_objects * T * num_summaries * C
-        pixel_feature   : B * C * H * W
-        """
-                
-        pixel_readout = self.pixel_fusion(pix_feat, pixel_readout, sensory, last_mask)
-
-        # read from query transformer
-        mem_readout, aux_features = self.readout_query(pixel_readout, obj_memory, selector=selector, seg_pass=seg_pass)
-
-        aux_output = {
-            'sensory': sensory,
-            'q_logits': aux_features['logits'] if aux_features else None,
-            'attn_mask': aux_features['attn_mask'] if aux_features else None,
-        }
-
-        return mem_readout, aux_output
 
     def pixel_fusion(self,
                      pix_feat: torch.Tensor,
@@ -270,10 +194,6 @@ class MatAnyone(nn.Module):  # fastforks: without the PyTorchModelHubMixin base 
             prob = logits
         
         return sensory, logits, prob
-
-    def compute_aux(self, pix_feat: torch.Tensor, aux_inputs: Dict[str, torch.Tensor],
-                    selector: torch.Tensor, seg_pass=False) -> Dict[str, torch.Tensor]:
-        return self.aux_computer(pix_feat, aux_inputs, selector, seg_pass=seg_pass)
 
     def forward(self, *args, **kwargs):
         raise NotImplementedError

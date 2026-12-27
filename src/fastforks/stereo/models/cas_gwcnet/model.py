@@ -9,9 +9,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.layout import nchw
+from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels import cascade_volume, cfnet_volume, cudnn_hacc
+from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -20,15 +21,13 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.gwcnet import CostAggregation, GwcNet
 from .net.psmnet import PSMNet
+from .net.submodule import BasicBlock
 from .params import VOL_SCALE, Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 BATCHNORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
-FAST_VOLUME = True  # fixed: implementation switch, not an architecture constant
-"""Kernels: the sampled volumes from `cascade_volume`, bit-equal to `cfnet_volume`'s: gc 544x960 69.0 -> 62.4 ms,
-994x1482 210.0 -> 190.1 ms, peak unchanged (results/kgap_trt/cascade_volume)."""
 # Cost volumes are stored times VOL_SCALE: Cas-GwcNet-gc's stage-2 features reach ~1e4 and their group-wise products
 # ~6e4, at the edge of float16. The factor is folded exactly into the BatchNorm after each first 3D convolution.
 
@@ -214,9 +213,7 @@ def forward(net: GwcNet | PSMNet, left: torch.Tensor, right: torch.Tensor, *, fu
                 assert isinstance(lf, torch.Tensor)  # noqa: S101 - concat checkpoint
                 assert isinstance(rf, torch.Tensor)  # noqa: S101 - concat checkpoint
                 features = (None, None, lf, rf)
-            volume = cascade_volume.cascade(features, low, groups[stage], VOL_SCALE) if FAST_VOLUME else None
-            if volume is None:
-                volume = cfnet_volume.cascade(features, low, groups[stage], VOL_SCALE)
+            volume = cfnet_volume.cascade(features, low, groups[stage], VOL_SCALE)
             del features
         else:
             volume = cost_volume(lf, rf, low, groups[stage])
@@ -266,7 +263,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convolutions, conv + BatchNorm + activation fused into one epilogue, fp16."""
+    """Our kernels: conv + BatchNorm + activation in one kernel, fp16."""
 
     Params = Params
     _GRAPH_PIXELS = 256 * 384  # fixed: the group-wise cost volume makes larger shapes GPU-bound
@@ -275,13 +272,15 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
-        if not prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device)):
+        if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
-        hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, basic_block)
         cap = self._GRAPH_PIXELS_CONCAT if ctx.params.arch == "c" else self._GRAPH_PIXELS
         self._graphs = SmallShapeGraphs(
             self._disparity,
@@ -297,10 +296,6 @@ class Kernels(Runner):
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._graphs(left, right)}
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
 
 
 RUNNERS = {

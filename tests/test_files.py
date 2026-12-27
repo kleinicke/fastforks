@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import urllib.error
 import warnings
 import zipfile
@@ -19,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from fastforks import WeightsDownloadError, WeightsHashError
-from fastforks._core import files
+from fastforks._core import files, transfer
 from fastforks._core.files import FileSpec, locate
 
 ENV = "FF_TEST_PATH"
@@ -319,6 +320,29 @@ def test_same_size_replacement_preserving_mtime_needs_hash(tmp_path):
         files.verify(path, spec)
 
 
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX owners and modes")
+def test_a_blob_moved_with_its_container_image_is_not_hashed_again(tmp_path, monkeypatch):
+    """Other device, inode and ctime, the mtime cut to seconds; only for blobs that nobody else can write."""
+    monkeypatch.setattr(files, "_WRITABLE_BY_OTHERS", 0o002)  # the test folder may be group-writable (umask 002)
+    spec = spec_for(b"good")
+    blob, named = files.blob_path(spec.sha256), tmp_path / "weights"
+    for path in (blob, named):
+        files._mkdir_private(path.parent)
+        path.write_bytes(b"good")
+        files.verify(path, spec)
+        st, other = path.stat(), path.with_suffix(".layer")
+        other.write_bytes(b"good")
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns // 10**9 * 10**9))
+        other.replace(path)
+        assert files.stamped(path, spec) == (path == blob)
+    blob.chmod(0o666)
+    assert not files.stamped(blob, spec)
+    blob.chmod(0o644)
+    assert files.stamped(blob, spec)
+    os.utime(blob, ns=(0, 0))
+    assert not files.stamped(blob, spec)
+
+
 def test_replacement_during_hash_does_not_inherit_stamp(tmp_path, monkeypatch):
     path = tmp_path / "weights"
     path.write_bytes(b"good")
@@ -396,6 +420,18 @@ def test_hub_url_rewrites_only_our_repos(monkeypatch):
     assert files.hub_url(golden) == "file:///srv/hf/datasets/fastforks/reference-outputs/resolve/main/raft@1.npz"
     assert files.hub_url(other) == other
     assert files.hub_url("https://example.com/fastforks/x") == "https://example.com/fastforks/x"
+
+
+def test_hf_endpoint_is_a_mirror_of_every_repo(monkeypatch):
+    other = "https://huggingface.co/someone/repo/resolve/main/w.pth"
+    ours = "https://huggingface.co/fastforks/raft/resolve/main/w.pth"
+    monkeypatch.delenv(files.HF_ENDPOINT_ENV, raising=False)
+    monkeypatch.setenv("HF_ENDPOINT", "https://mirror.example/")
+    monkeypatch.setenv("HF_TOKEN", "secret")
+    assert files.hub_url(other) == "https://mirror.example/someone/repo/resolve/main/w.pth"
+    assert not files._request(files.hub_url(ours)).unredirected_hdrs  # the token stays with huggingface.co
+    monkeypatch.setenv("HF_ENDPOINT", "http://mirror.example")  # not encrypted
+    assert files.hub_url(other) == other
 
 
 def test_hf_token_goes_only_to_our_repos(monkeypatch):
@@ -682,6 +718,89 @@ def test_http_responses_are_closed(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
     assert not [u.exc_value for u in unraisable]
+
+
+class _Flaky(http.server.BaseHTTPRequestHandler):
+    """Serves `data`; the first answers follow `plan`: "busy" = 503, "cut" = half of what was asked for, then closed."""
+
+    data = bytes(range(256)) * 40
+    plan: list[str]
+    ranges: list[str | None]
+    resumes: bool
+
+    def do_GET(self):
+        self.ranges.append(self.headers.get("Range"))
+        step = self.plan.pop(0) if self.plan else "all"
+        if step == "busy":
+            self.send_error(503)
+            return
+        start = int((self.ranges[-1] or "bytes=0-")[6:-1]) if self.resumes else 0
+        body = self.data[start:]
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body[: len(body) // 2] if step == "cut" else body)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - http.server API
+        pass
+
+
+@pytest.mark.parametrize(
+    ("plan", "resumes", "ranges"),
+    [
+        (["cut", "cut"], True, [None, "bytes=5120-", "bytes=7680-"]),
+        (["cut", "busy"], False, [None, "bytes=5120-", "bytes=5120-"]),  # the server sends everything again
+        (["busy"], True, [None, None]),
+        (["busy"] * 9, True, [None] * 4),  # gives up
+        (["cut"] + ["busy"] * 9, True, [None] + ["bytes=5120-"] * 3),  # three more tries since the last progress
+    ],
+)
+def test_dropped_downloads_are_resumed(plan, resumes, ranges, tmp_path, monkeypatch):
+    monkeypatch.setattr(transfer, "RETRY_WAIT_S", (0.0,) * 3)
+    handler = type("H", (_Flaky,), {"plan": list(plan), "ranges": [], "resumes": resumes})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, out = f"http://127.0.0.1:{server.server_address[1]}/w.bin", tmp_path / "w.bin"
+    try:
+        if len(plan) > 3:
+            with pytest.raises(WeightsDownloadError, match="503"):
+                files.download(url, out, spec_for(handler.data))
+            assert not out.exists()
+        else:
+            files.download(url, out, spec_for(handler.data))
+            assert out.read_bytes() == handler.data
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert handler.ranges == ranges
+
+
+def test_the_same_file_is_downloaded_once(tmp_path, monkeypatch, caplog):
+    """Two workers with an empty cache: the second waits and uses the first one's file."""
+    monkeypatch.setattr(files, "_LOCK_POLL_S", 0.01)
+    fetched, started, go = [], threading.Event(), threading.Event()
+
+    def fetch(url, path, *_):
+        fetched.append(url)
+        started.set()
+        go.wait(5)
+        path.write_bytes(b"payload")
+        return hashlib.sha256(b"payload").hexdigest()
+
+    monkeypatch.setattr(files, "_fetch", fetch)
+    out = tmp_path / "c" / "w.bin"
+    args = ("https://example.com/w.bin", out, spec_for(b"payload"))
+    workers = [threading.Thread(target=files.download, args=args) for _ in range(2)]
+    workers[0].start()
+    started.wait(5)
+    workers[1].start()
+    while "waiting for another process" not in caplog.text and workers[1].is_alive():
+        time.sleep(0.01)
+    go.set()
+    for w in workers:
+        w.join(5)
+    assert len(fetched) == 1
+    assert [p.name for p in out.parent.iterdir()] == ["w.bin"]
 
 
 def _hf_snapshot(hub, rev: str, data: bytes):

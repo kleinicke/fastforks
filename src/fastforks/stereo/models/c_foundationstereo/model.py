@@ -15,7 +15,7 @@ from fastforks.stereo._runner import Forward, Runner
 from .net.fast_foundation_stereo.ckpt_utils import remap_state_dict, tao_edgenext_keys
 from .net.fast_foundation_stereo.fast_foundation_stereo import FastFoundationStereo
 from .net.foundation_stereo.foundation_stereo import FoundationStereo
-from .params import Params, iters
+from .params import Params, iters, max_disp
 from .portable import classifier_taps, mps_half, prepare_portable
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ def _args(p: Params) -> _Args:
     """TAO's model config: `DepthNetModelConfig` defaults (C-FS-S), `experiment_fast_foundation_stereo.yaml` (C-FFS)."""
     common = {
         "encoder": p.encoder,
-        "max_disparity": p.max_disp,
+        "max_disparity": max_disp(p),
         "corr_radius": 4,
         "corr_levels": 2,
         "n_downsample": 2,

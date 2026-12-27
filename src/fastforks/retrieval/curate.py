@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -246,7 +247,7 @@ def _load(model: str | Model, mode: str, dev: torch.device) -> tuple[Any, str]:
 
 
 def _native(name: str) -> int:
-    m = re.search(r"siglip2-[a-z0-9]+-(\d+)", name)
+    m = re.search(r"-(\d{3})(?=-|@|$)", name)  # siglip2-b16-256, pe-core-l14-336, clip-h14-378-dfn5b
     return int(m.group(1)) if m else 224
 
 
@@ -272,17 +273,18 @@ def _embed(
     out: list[torch.Tensor] = []
     pixels: list[int] = []
     bad: dict[str, str] = {}
-    with ThreadPoolExecutor(4) as pool:
-        for i in range(0, len(paths), batch):
-            chunk = list(pool.map(_decode, paths[i : i + batch]))[::-1]
-            ims = []
-            for p in paths[i : i + batch]:
-                im = chunk.pop()  # the list lets go of each decoded file once it is a tensor
-                if isinstance(im, str):
-                    bad[p] = im
-                    continue
+    pool = ThreadPoolExecutor(min(16, os.cpu_count() or 1))
+    try:
+        ahead = deque(pool.submit(_decode, p) for p in paths[:batch])  # decoded while the network runs
+        ims: list[torch.Tensor] = []
+        for i, p in enumerate(paths):
+            im = ahead.popleft().result()
+            if i + batch < len(paths):
+                ahead.append(pool.submit(_decode, paths[i + batch]))
+            if isinstance(im, str):
+                bad[p] = im
+            else:
                 x = to_rgb_batch(im, dev)
-                del im
                 pixels.append(x.shape[-2] * x.shape[-1])
                 if is_features:  # one square batch (SigLIP / CLIP squash, as their image processors)
                     # antialiasing overshoots [0, 1] by an ulp; models refuse that
@@ -290,10 +292,13 @@ def _embed(
                 else:  # retrieval models keep their own resize, one image each
                     ims.append(net(x[0]).descriptor)
                 del x
-            if not ims:
-                continue
-            e = net(torch.cat(ims), size=(side, side)).pooler_output if is_features else torch.stack(ims)
-            out.append(tf.normalize(e.float(), dim=-1))
+            del im
+            if len(ims) == batch or (ims and i == len(paths) - 1):
+                e = net(torch.cat(ims), size=(side, side)).pooler_output if is_features else torch.stack(ims)
+                out.append(tf.normalize(e.float(), dim=-1))
+                ims = []
+    finally:
+        pool.shutdown(cancel_futures=True)
     emb = torch.cat(out) if out else torch.zeros(0, 1, device=dev)
     return emb, pixels, bad
 

@@ -3,7 +3,7 @@ name = "EMA-VFI"
 summary = "EMA-VFI (Zhang et al., CVPR 2023): video frame interpolation with inter-frame attention. A hybrid CNN and Transformer backbone; in its two window-attention stages (1/16 and 1/32 of the image) each frame attends to the other, and the attention map gives both the appearance features and motion features (the attention-weighted pixel offsets). Two heads estimate the flow to both frames and a fusion mask, a U-Net refines the blend of both warped frames. `ema-vfi` and `ema-vfi-small` are trained for the middle frame, `ema-vfi-t` and `ema-vfi-small-t` for any time in [0, 1]."
 tier = "experimental"
 outputs = ["frame"]
-uses = ["cuda_graphs", "mlx_vit", "swin_sr", "up_deconv"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_vit", "swin_sr"]  # fastforks.shared modules this family imports
 
 limitations = [
   "CUDA graph replay keeps a private pool and static outputs for the current shape. Use `cuda_graphs=false` to disable capture or `release_graphs()` to free the graph.",
@@ -28,12 +28,14 @@ pad = { multiple = 32, mode = "centre", fill = "replicate" }  # benchmark/utils/
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network from a CUDA graph (false: eager, no graph pool)
+flow_scale = { default = 1.0, choices = [1.0, 0.5, 0.25] }  # size at which the flow is estimated, the frame is made at full size (upstream's `hr_inference(down_scale)`): 0.25 for 2K and 4K, where motions are otherwise larger than the network searches (little faster: the features stay at full size); PyTorch only
 tta = { default = false }  # true: average with the pair flipped upside down and left to right (upstream's benchmarks for `ema-vfi` / `ema-vfi-t`; two passes)
 
 [params]
 width = 32  # config.init_model_config F
 depths = [2, 2, 2, 4, 4]
 window = 7  # attention window of both transformer stages
+middle_only = true  # trained for time 0.5: other times are middle frames of middle frames; not the `-t` variants
 
 [modes.portable]
 cuda_dtype = "float16"
@@ -41,7 +43,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "ema_warp", "sr_ops", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # fp16-accumulate convolutions (transposed ones as parity convs + sr_ops gather, bias + PReLU in one pass), paired border warps with float32 interpolation, the MLP depthwise 3x3 + GELU (fvm_conv)
+kernels = ["cudnn_hacc", "ema_warp", "sr_ops", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "dw_conv", "torch_resize"]  # fused convolutions (bias + PReLU in one pass behind them: sr_ops), paired border warps with float32 interpolation, the MLP depthwise 3x3 + GELU (fvm_conv)
 
 [[papers]]
 title = "Extracting Motion and Appearance via Inter-Frame Attention for Efficient Video Frame Interpolation"
@@ -63,10 +65,11 @@ weights = [{ name = "ema-vfi-ours_small.pkl", size = 58535773, sha256 = "ef0e455
 [[variants]]
 id = "ema-vfi-t"  # README: ours_t, arbitrary-time (4x / 8x) benchmarks
 revision = 1
+params = { middle_only = false }
 weights = [{ name = "ema-vfi-ours_t.pkl", size = 263760209, sha256 = "c09e82d193e303d7b91f1e36bf535886b820cb56105574355211d60a6b557a99", url = "https://drive.usercontent.google.com/download?id=1mL4ht5DYFMA1CYiGDFbej-ufh5QoqfwN&export=download&confirm=t" }]
 
 [[variants]]
 id = "ema-vfi-small-t"  # README: ours_small_t
 revision = 1
-params = { width = 16, depths = [2, 2, 2, 2, 2] }
+params = { width = 16, depths = [2, 2, 2, 2, 2], middle_only = false }
 weights = [{ name = "ema-vfi-ours_small_t.pkl", size = 58535773, sha256 = "ad845671f7250d408937718aca19eaf87aa1ca79215070f7641eea332b703233", url = "https://drive.usercontent.google.com/download?id=1mVC3gZVHibbwvDsw2Z1yuBkMjmDCZyG6&export=download&confirm=t" }]

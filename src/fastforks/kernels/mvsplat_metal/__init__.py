@@ -18,7 +18,7 @@ load = metal_library("mvsplat_metal", Path(__file__).with_name("plane_sweep.meta
 def accumulate(
     lib: MetalLibrary, features: torch.Tensor, grid: torch.Tensor, volume: torch.Tensor, offset: int
 ) -> None:
-    """`mvsplat_corr.accumulate` on MPS: view `n` against view `(n + offset) % V`; offset 1 writes, later ones add.
+    """The plane sweep on MPS: view `n` against view `(n + offset) % V`; offset 1 writes, later ones add.
 
     `features` `[V, C, h, w]` channels-last (fp16 or fp32, `C % 4 == 0`), `grid` `[V, D, h*w, 2]` float32
     (`grid_sample` coordinates, align_corners, zeros padding), `volume` `[V, D, h, w]` float32 (unscaled dot products).

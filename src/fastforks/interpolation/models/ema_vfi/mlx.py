@@ -27,6 +27,9 @@ class MlxPortable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Convert or read the cached weights and build the MLX network."""
         super().__init__(ctx)
+        if ctx.params.flow_scale != 1:
+            msg = f"flow_scale={ctx.params.flow_scale} needs PyTorch: load with device='mps'"
+            raise ValueError(msg)
         from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
 
         from . import mlx_net  # noqa: PLC0415

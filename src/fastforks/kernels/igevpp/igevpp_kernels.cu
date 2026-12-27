@@ -173,34 +173,6 @@ extern "C" __global__ void geo_blend(const __half* __restrict__ e0, const __half
 }
 
 // ------------------------------------------------------------------------------------------------ GREAT-IGEV
-// LayerNorm over the last dim of rows (fp16 in / out, fp32 statistics + affine, C % 8 == 0).
-extern "C" __global__ void layer_norm_rows(const __half* __restrict__ x, int xs, __half* __restrict__ y, int ys,
-                                          const float* __restrict__ w, const float* __restrict__ b, long long P, int C,
-                                          float eps) {
-    GRID_STRIDE(p, P) {
-        const __half* xr = x + p * xs;
-        float f[8], m = 0.f, v = 0.f;
-        for (int k = 0; k < C; k += 8) {
-            load8(xr + k, f);
-#pragma unroll
-            for (int j = 0; j < 8; ++j) m += f[j];
-        }
-        m /= C;
-        for (int k = 0; k < C; k += 8) {
-            load8(xr + k, f);
-#pragma unroll
-            for (int j = 0; j < 8; ++j) v += (f[j] - m) * (f[j] - m);
-        }
-        float r = rsqrtf(v / C + eps);
-        for (int k = 0; k < C; k += 8) {
-            load8(xr + k, f);
-#pragma unroll
-            for (int j = 0; j < 8; ++j) f[j] = (f[j] - m) * r * w[k + j] + b[k + j];
-            store8(y + p * ys + k, f);
-        }
-    }
-}
-
 // Volume attention, pass 1: per pixel the online softmax statistics (max, sum exp) over D of the logits
 // LN(t[b, d, pix]) . g[b, pix] (LN without affine). t fp16 [B, D, HW, C], g fp32 [B, HW, C].
 template <int C>

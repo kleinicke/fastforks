@@ -1,7 +1,7 @@
 """Label volumes after segmentation: connected components, island removal, per-label statistics and meshes.
 
-CPU component labelling uses NumPy. Other operations run in PyTorch on the labels' device. Inputs are a
-`VolumeResult` (voxel size and grid from the call) or a `[D, H, W]` label array with `spacing=` or `meta=`.
+The voxels are read and written in PyTorch on the labels' device. Inputs are a `VolumeResult` (voxel size and grid from
+the call) or a `[D, H, W]` label array with `spacing=` or `meta=`.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from fastforks.stereo.geometry.mesh import MESH_SUFFIXES, Mesh, marching_cubes
 from fastforks.volume._api import VolumeResult
 from fastforks.volume._nifti import VolumeMeta, index_to_world
 from fastforks.volume._resample import fill_holes as _fill_holes
-from fastforks.volume._runs import components as _cpu_components
+from fastforks.volume._runs import parts as _parts
 
 if TYPE_CHECKING:
     import os
@@ -35,6 +35,7 @@ else:
 __all__ = ["LabelStats", "clean", "connected_components", "meshes", "statistics"]
 
 Connectivity = Literal[6, 18, 26]
+_BORDER = 3  # voxels: a label this close to the scan's border counts as cut off (as TotalSegmentator's statistics)
 _Labels: TypeAlias = "VolumeResult | np.ndarray | torch.Tensor"
 
 
@@ -50,6 +51,8 @@ class LabelStats:
         centroid: Centre of mass in mm: scanner RAS coordinates with `meta`, else `index * spacing`; `None` if empty.
         intensity: Mean image value (e.g. HU) inside the label, `None` without an image or if empty.
         intensity_std: Standard deviation of the image values inside the label, `None` like `intensity`.
+        cut: The label reaches the border of the scan, so the organ probably continues outside and `volume_ml` is only
+            the visible part (TotalSegmentator's own `--statistics` writes 0 for these).
     """
 
     __repr__ = short_repr
@@ -61,6 +64,7 @@ class LabelStats:
     centroid: tuple[float, float, float] | None
     intensity: float | None = None
     intensity_std: float | None = None
+    cut: bool = False
 
 
 def connected_components(mask: np.ndarray | torch.Tensor, connectivity: Connectivity = 26) -> torch.Tensor:
@@ -82,7 +86,8 @@ def connected_components(mask: np.ndarray | torch.Tensor, connectivity: Connecti
         msg = f"mask must be a [D, H, W] bool array, got {m.dtype} {tuple(m.shape)}"
         raise InputError(msg)
     _check_connectivity(connectivity)
-    return _components(m, connectivity)
+    found = _parts(m.cpu() if m.device.type == "mps" else m, connectivity)
+    return found.paint(np.arange(1, len(found.sizes) + 1), m.device)
 
 
 def clean(  # noqa: PLR0913
@@ -126,21 +131,18 @@ def clean(  # noqa: PLR0913
             raise InputError(msg)
         min_voxels = math.ceil(min_ml * 1000 / math.prod(sp))
     out = lab.clone()
-    for value, box in _boxes(lab).items():
-        crop = out[box]
-        own = crop == value
-        if min_voxels or largest:
-            parts = _components(own, connectivity)
-            sizes = torch.bincount(parts.reshape(-1).long())
-            keep = sizes >= min_voxels
-            keep[0] = False
-            if largest:
-                keep[2:] = False
-            gone = own & ~keep[parts.long()]
-            crop[gone] = 0
-            own &= ~gone
-        if fill_holes and bool(own.any()):
-            crop[_fill_holes(own) & (crop == 0)] = value
+    if min_voxels or largest:
+        found = _parts(lab.cpu() if lab.device.type == "mps" else lab, connectivity)
+        gone = found.sizes < min_voxels
+        if largest:
+            others = np.ones(len(gone), bool)
+            others[np.unique(found.values, return_index=True)[1]] = False  # largest first
+            gone |= others
+        out.masked_fill_(found.paint(gone, lab.device) != 0, 0)
+    if fill_holes:
+        for value, box in _boxes(out).items():
+            crop = out[box]
+            crop[_fill_holes(crop == value) & (crop == 0)] = value
     if isinstance(labels, VolumeResult):
         return dataclasses.replace(labels, labels=out)
     return out
@@ -176,6 +178,8 @@ def statistics(
         msg = "statistics needs the voxel size: a VolumeResult, or spacing= / meta="
         raise InputError(msg)
     voxel_ml = math.prod(sp) / 1000
+    if lab.device.type == "mps":  # no float64 there
+        lab = lab.cpu()
     values = None
     if image is not None:
         values = _as_tensor(image).to(lab.device, torch.float64)
@@ -200,7 +204,9 @@ def statistics(
             inside = values[box][own]
             mean, std = float(inside.mean()), float(inside.std(correction=0))
         bbox = tuple((b.start, b.stop) for b in box)
-        out[name] = LabelStats(value, len(idx), len(idx) * voxel_ml, bbox, tuple(float(c) for c in centre), mean, std)  # ty: ignore[invalid-argument-type]
+        cut = any(a < _BORDER or b > n - _BORDER for (a, b), n in zip(bbox, lab.shape, strict=True))
+        xyz = tuple(float(c) for c in centre)
+        out[name] = LabelStats(value, len(idx), len(idx) * voxel_ml, bbox, xyz, mean, std, cut)  # ty: ignore[invalid-argument-type]
     if path is not None:
         table = {name: {"volume": s.volume_ml * 1000, "intensity": s.intensity or 0.0} | dataclasses.asdict(s)
                  for name, s in out.items()}  # fmt: skip
@@ -350,53 +356,3 @@ def _affine(sp: tuple[float, float, float], meta: VolumeMeta | None) -> np.ndarr
 def _to_world(sp: tuple[float, float, float], meta: VolumeMeta | None):  # noqa: ANN202
     a = _affine(sp, meta)
     return lambda idx: idx @ a[:3, :3].T + a[:3, 3]
-
-
-def _line_min(x: torch.Tensor, axis: int) -> torch.Tensor:
-    """Minimum over each voxel and its two neighbours along one axis."""
-    out = x.clone()
-    n = x.shape[axis]
-    if n > 1:
-        a = out.narrow(axis, 1, n - 1)
-        a.copy_(torch.minimum(a, x.narrow(axis, 0, n - 1)))
-        b = out.narrow(axis, 0, n - 1)
-        b.copy_(torch.minimum(b, x.narrow(axis, 1, n - 1)))
-    return out
-
-
-def _neighbour_min(x: torch.Tensor, connectivity: int) -> torch.Tensor:
-    if connectivity == 26:  # noqa: PLR2004 - the 3 x 3 x 3 box is separable
-        return _line_min(_line_min(_line_min(x, 0), 1), 2)
-    if connectivity == 18:  # noqa: PLR2004 - offsets with a zero: the union of the three 3 x 3 planes
-        a = _line_min(x, 0)
-        return torch.minimum(torch.minimum(_line_min(a, 1), _line_min(a, 2)), _line_min(_line_min(x, 1), 2))
-    return torch.minimum(torch.minimum(_line_min(x, 0), _line_min(x, 1)), _line_min(x, 2))
-
-
-def _components(mask: torch.Tensor, connectivity: int) -> torch.Tensor:
-    """Link runs on CPU. On accelerators propagate minimum indices with pointer jumping."""
-    n = mask.numel()
-    if not n or not bool(mask.any()):
-        return torch.zeros(mask.shape, dtype=torch.int32, device=mask.device)
-    if mask.device.type == "cpu":
-        return torch.from_numpy(_cpu_components(mask.numpy(), connectivity))
-    outside = torch.tensor(n, device=mask.device)
-    lab = torch.where(mask, torch.arange(n, device=mask.device).reshape(mask.shape), outside)
-    while True:
-        new = torch.where(mask, _neighbour_min(lab, connectivity), outside)
-        while True:  # follow each voxel's label to that voxel's label: labels halve their distance to the root
-            ext = torch.cat([new.reshape(-1), outside[None]])
-            jumped = ext[new]
-            if torch.equal(jumped, new):
-                break
-            new = jumped
-        if torch.equal(new, lab):
-            break
-        lab = new
-    roots, inverse, counts = torch.unique(lab[mask], return_inverse=True, return_counts=True)
-    order = torch.argsort(counts * (n + 1) - roots, descending=True)  # larger first, then lower first voxel
-    rank = torch.empty_like(order)
-    rank[order] = torch.arange(1, len(order) + 1, device=mask.device)
-    out = torch.zeros(mask.shape, dtype=torch.int32, device=mask.device)
-    out[mask] = rank[inverse].to(torch.int32)
-    return out

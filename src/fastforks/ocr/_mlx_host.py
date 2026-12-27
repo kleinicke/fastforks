@@ -19,7 +19,7 @@ import numpy as np
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.detection._cv2_host import taps
 from fastforks.ocr import _crop, _host
-from fastforks.ocr._runner import DET_MEAN, DET_STD, REC_HEIGHT, det_size, rec_width
+from fastforks.ocr._runner import DET_MEAN, DET_STD, REC_HEIGHT, det_size, rec_groups
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -226,17 +226,13 @@ def line_crops(bgr: np.ndarray, quads: np.ndarray) -> Crops:
 def rec_batches(crops: Crops, batch: int) -> Iterator[tuple[list[int], mx.array]]:
     """`_host.rec_batches` of `line_crops`' buffer, channels last: `[b, 48, W, 3]` float32 in [-1, 1]."""
     shapes = crops.shapes
-    order = sorted(range(len(crops)), key=lambda i: shapes[i][1] / float(shapes[i][0]))
-    for start in range(0, len(order), batch):
-        ids = order[start : start + batch]
-        sizes = [rec_width(*shapes[i]) for i in ids]
-        width = max(p for _, p in sizes)
+    for ids, widths, width in rec_groups(shapes, batch):
         xt = np.zeros((len(ids), width, 4), np.int32)
         yt = np.zeros((len(ids), REC_HEIGHT, 4), np.int32)
         meta = np.zeros((len(ids), 4), np.int32)
         assert crops.levels is not None  # noqa: S101
         total = crops.levels.shape[1]
-        for k, (i, (rw, _)) in enumerate(zip(ids, sizes, strict=True)):
+        for k, (i, rw) in enumerate(zip(ids, widths, strict=True)):
             h, w = shapes[i]
             xt[k, :rw] = _axis(w, rw, rows=False)
             yt[k] = _axis(h, REC_HEIGHT, rows=True)

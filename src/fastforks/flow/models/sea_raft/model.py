@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
+from fastforks._core.layout import conv_layout
 from fastforks.flow._raft import fold_resnet_batchnorms
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -76,7 +77,7 @@ class Portable(_Scaled):
             # Fold in FP32 before storing the weights reused by every autocast region.
             half_weights(self.net, channels_last=False)
         # Channels-last on CUDA: -10 % (cuDNN's NHWC convolutions without layout copies; RAFT is slower this way).
-        self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.layout = conv_layout(ctx.device)
         self.net.to(memory_format=self.layout)
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -94,7 +95,7 @@ class Kernels(_Scaled):
     """Our CUDA engine (`kernels/engine.py`): no correlation volume, fused conv epilogues, folded ConvNeXt blocks.
 
     The lookup computes the correlation on the fly from a pooled fmap2 pyramid (O(HW) memory); fp16 activations with
-    fp16-accumulate convolutions, fp32 correlation sums and flow state.
+    fused convolutions, fp32 correlation sums and flow state.
     """
 
     Params = Params
@@ -102,7 +103,7 @@ class Kernels(_Scaled):
     def __init__(self, ctx: Context) -> None:
         """Build the engine."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, cutlass_conv, raft_flow  # noqa: PLC0415 - needs the kernel libraries
+        from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel libraries
 
         from .kernels.engine import Engine  # noqa: PLC0415
 
@@ -110,9 +111,7 @@ class Kernels(_Scaled):
         sd = ctx.state_dict()
         net = _net(ctx.params.size)
         check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
-        self.engine = Engine(
-            sd, net.cfg, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters
-        )
+        self.engine = Engine(sd, net.cfg, d, raft_flow.load(d), ctx.params.iters)
 
         self.adjacent = self.engine.adjacent
 

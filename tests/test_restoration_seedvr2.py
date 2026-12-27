@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
 import fastforks.restoration
 from fastforks._core import registry
-from fastforks.restoration.models.seedvr2.net import vae
+from fastforks._core.errors import InputError
+from fastforks.restoration.models.seedvr2.model import Noise, _clip_noise, _match_colours
+from fastforks.restoration.models.seedvr2.net import dit, vae
+from fastforks.restoration.models.seedvr2.net.fused_vae import ClipVAE, FusedVAE, upsample_weight, upsample_weights
 from fastforks.restoration.models.seedvr2.net.vae import CausalConv3d, State
 from fastforks.shared import host_blocks, nf4
 
@@ -184,23 +189,168 @@ def test_nf4_portable_tiles_preserve_scale_boundaries(monkeypatch: pytest.Monkey
     torch.testing.assert_close(nf4.dequant_lut(q, scales, lut, 13), expected, atol=0, rtol=0)
 
 
-@pytest.mark.gpu
-@pytest.mark.parametrize("temporal", [False, True])
-def test_banded_upsample_keeps_folded_convolution_halo(monkeypatch: pytest.MonkeyPatch, *, temporal: bool) -> None:
-    """Odd height and width exercise the outer boundaries, internal row seams and the first-frame crop."""
-    from fastforks.restoration.models.seedvr2 import model  # noqa: PLC0415
+def test_window_tables_of_the_last_sizes_only_are_kept() -> None:
+    net = SimpleNamespace(plans={}, txt=torch.zeros(58, 1), cfg=SimpleNamespace(mm_rope=True))
+    cpu = torch.device("cpu")
+    for h in range(8, 20):
+        last = dit.Transformer._plans(net, (1, h, 9), cpu)
+        assert dit.Transformer._plans(net, (1, h, 9), cpu) is last
+    assert [k[1] for k in net.plans] == [16, 17, 18, 19]
 
+
+@pytest.mark.parametrize("temporal", [False, True])
+def test_upsampler_of_one_frame_is_one_transposed_convolution(*, temporal: bool) -> None:
     torch.manual_seed(53)
-    monkeypatch.setattr(model, "_UPSAMPLE_BAND_BYTES", 8 * 1024)
-    up = vae.Upsample3D(32, temporal=temporal).to_empty(device="cuda").bfloat16().eval()
+    up = vae.Upsample3D(16, temporal=temporal).to_empty(device="cpu").float()
     up.upscale_conv.reset_parameters()
     up.conv.reset_parameters()
-    up.conv.fold_time()
-    x = torch.randn((2, 32, 1, 13, 33), dtype=torch.bfloat16, device="cuda")
+    x = torch.randn(1, 16, 1, 5, 7)
+    weight = upsample_weight(up.upscale_conv.weight.sum(2), up.upscale_conv.bias, up.conv.weight.sum(2))
+    ones = torch.ones(1, 8, 5, 7)
     with torch.inference_mode():
-        expected = up(x, State.DISABLED)
-        got = model._banded_upsample(up, x, State.DISABLED)
-    torch.testing.assert_close(got, expected, atol=0, rtol=0)
+        got = F.conv_transpose2d(torch.cat((x[:, :, 0], ones), 1), weight, up.conv.bias, stride=2, padding=1)
+        torch.testing.assert_close(got, up(x, State.DISABLED)[:, :, 0], atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("temporal", [False, True])
+def test_upsampler_of_a_clip_is_one_transposed_convolution(*, temporal: bool) -> None:
+    """After the first frame: the frames before it and the new one as a volume, padded by 2 in time."""
+    torch.manual_seed(54)
+    up = vae.Upsample3D(16, temporal=temporal).to_empty(device="cpu").float()
+    up.upscale_conv.reset_parameters()
+    up.conv.reset_parameters()
+    x = torch.randn(1, 16, 4, 5, 7)
+    t = 1 + temporal
+    rest, second = upsample_weights(up.upscale_conv.weight, up.upscale_conv.bias, up.conv.weight)
+    volume = torch.cat((x, torch.ones(1, 8, 4, 5, 7)), 1)
+    with torch.inference_mode():
+        want = up(x, State.DISABLED)
+        for weight, a, b in ((rest, 1, 4), (second, 0, 2)) if temporal else ((rest, 0, 4),):
+            got = F.conv_transpose3d(volume[:, :, a:b], weight, up.conv.bias, stride=(t, 2, 2), padding=(2, 1, 1))
+            start = 1 + 2 * a if temporal else 2
+            torch.testing.assert_close(got, want[:, :, start : start + got.shape[2]], atol=1e-5, rtol=1e-5)
+
+
+def _random_vae(device: str) -> vae.VAE:
+    torch.manual_seed(5)
+    net = torch.nn.ModuleDict({"encoder": vae.Encoder(), "decoder": vae.Decoder()}).to_empty(device=device)
+    for m in net.modules():
+        if isinstance(m, torch.nn.Conv3d | torch.nn.Linear | torch.nn.GroupNorm):
+            m.reset_parameters()
+    return vae.VAE(net.state_dict())
+
+
+def test_vae_of_a_clip_streams_the_whole_clip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Encoding in pieces and decoding frame by frame give the layers' result on the whole clip."""
+    monkeypatch.setattr(vae, "CHANNELS", (32, 32, 32, 32))
+    net = _random_vae("cpu")
+    x, z = torch.rand(1, 3, 9, 16, 24) * 2 - 1, torch.randn(3, 2, 3, 16)
+    with torch.inference_mode():
+        for got, whole in (
+            (net.encode(x, torch.zeros(1, 16, 3, 2, 3)) / vae.SCALE, net.encoder(x, State.DISABLED)[0, :16]),
+            (net.decode(z)[0], net.decoder((z / vae.SCALE).permute(3, 0, 1, 2)[None], State.DISABLED)[0]),
+        ):
+            want = whole.permute(1, 2, 3, 0) if got.shape[-1] == 16 else whole
+            torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.gpu
+def test_fused_vae_of_a_clip_matches_the_plain_one() -> None:
+    plain = _random_vae("cuda")
+    fused = ClipVAE(plain)
+    x = torch.rand(1, 3, 9, 80, 112, device="cuda") * 2 - 1
+    eps = torch.randn(1, 16, 3, 10, 14, device="cuda")
+
+    def relative_rms(got: torch.Tensor, want: torch.Tensor) -> float:
+        """Every frame's error (bf16 against float16) relative to the result's spread; the largest."""
+        dims = [d for d in range(want.ndim) if d != (2 if want.ndim == 5 else 0)]
+        return float(((got.float() - want.float()).square().mean(dims).sqrt() / want.float().std()).max())
+
+    with torch.inference_mode():
+        z = plain.encode(x, eps)
+        assert relative_rms(fused.encode(x, eps), z) < 0.01
+        want = plain.decode(z)
+        for _ in range(2):  # a clip leaves nothing behind for the next one
+            assert relative_rms(fused.decode(z), want) < 0.01
+
+
+def test_windows_share_the_noise_of_their_common_latents() -> None:
+    noise, size, cpu = Noise(666), (2, 3), torch.device("cpu")
+    first = _clip_noise(noise, 0, 21, 21, size, cpu)
+    assert all(torch.equal(a, b) for a, b in zip(first, Noise(666)((6, *size), cpu), strict=True))
+    second = _clip_noise(noise, 16, 21, 21, size, cpu)  # latents 4 ... 9
+    third = _clip_noise(noise, 32, 9, 21, size, cpu)  # 8 ... 10
+    for (a, b, c), time in zip(zip(first, second, third, strict=True), (2, 0), strict=True):
+        assert (a.shape[time], b.shape[time], c.shape[time]) == (6, 6, 3)
+        assert torch.equal(a.narrow(time, 4, 2), b.narrow(time, 0, 2))
+        assert torch.equal(b.narrow(time, 4, 2), c.narrow(time, 0, 2))
+        assert not torch.equal(b.narrow(time, 4, 1), b.narrow(time, 5, 1))
+
+
+def test_colours_follow_the_input() -> None:
+    source = torch.full((1, 3, 96, 160), 0.5)
+    detail = torch.rand(1, 3, 96, 160) * 0.1
+    frame = 0.3 + detail
+    _match_colours(frame, source)
+    assert float((frame.mean((2, 3)) - 0.5).abs().max()) < 2e-3
+    assert float((frame - frame.mean()).std()) > 0.8 * float(detail.std())
+
+
+@pytest.mark.parametrize(("frames", "starts"), [(1, [0]), (9, [0]), (10, [0, 4]), (13, [0, 4]), (14, [0, 4, 8])])
+def test_video_blends_overlapping_windows(frames: int, starts: list[int]) -> None:
+    """A stub that returns its input plus the window's start: every frame once, in order, ramps between windows."""
+    model = object.__new__(fastforks.restoration.RestorationModel)
+    model.device = torch.device("cpu")
+    model.variant = SimpleNamespace(ref="stub@1")
+    model.backend, model.options = None, {}
+    model._check_size = lambda _: None
+    model._session = contextlib.nullcontext
+    calls = []
+
+    def run(x: torch.Tensor, *, tile: int | None, clip: tuple[int, int]) -> dict[str, torch.Tensor]:
+        assert tile is None
+        calls.append((clip, len(x)))
+        return {"image": x * 255 + 100 * clip[0]}
+
+    model._run = run
+    model._runner = SimpleNamespace(clip_step=4)
+    clip = [np.full((4, 6, 3), i, np.uint8) for i in range(frames)]
+    out = [float(r.image.mean()) for r in model.video(clip, window=9, overlap=5)]
+    assert calls == [((s, 9), min(9, frames - s)) for s in starts]
+    assert len(out) == frames
+    if frames > 9:
+        want = [i + (0 if i < 4 else 400 * min(1, (i - 3) / 6)) for i in range(8)]
+        np.testing.assert_allclose(out[:8], want, rtol=1e-5)
+    else:
+        np.testing.assert_allclose(out, range(frames), atol=1e-4)
+    for bad in ({"window": 8}, {"window": 1}, {"overlap": 4}, {"overlap": 0}, {"window": 9, "overlap": 9}):
+        with pytest.raises(InputError, match=r"overlap|window"):
+            model.video(clip, **bad)
+    with pytest.raises(InputError, match="frame 1 is"):
+        next(model.video([clip[0], np.zeros((5, 6, 3), np.uint8)]))
+    model._runner = SimpleNamespace(clip_step=0)
+    with pytest.raises(InputError, match="single images"):
+        model.video(clip)
+
+
+@pytest.mark.gpu
+def test_fused_vae_matches_the_plain_one_on_one_frame() -> None:
+    torch.manual_seed(5)
+    net = torch.nn.ModuleDict({"encoder": vae.Encoder(), "decoder": vae.Decoder()}).to_empty(device="cuda")
+    for m in net.modules():
+        if isinstance(m, torch.nn.Conv3d | torch.nn.Linear | torch.nn.GroupNorm):
+            m.reset_parameters()
+    plain = vae.VAE(net.state_dict())
+    fused = FusedVAE(plain)
+    x = torch.rand(1, 3, 1, 80, 112, device="cuda") * 2 - 1
+    eps = torch.randn(1, 16, 1, 10, 14, device="cuda")
+    with torch.inference_mode():
+        z = plain.encode(x, eps)
+        torch.testing.assert_close(fused.encode(x, eps).float(), z, atol=0.02 * float(z.std()), rtol=0.02)
+        want = plain.decode(z)
+        off = (fused.decode(z).float() - want) / want.std()
+    assert off.abs().max() <= 0.06  # measured 0.04 to 0.05; the bf16 network 0.19 to 0.24
+    assert off.square().mean().sqrt() <= 0.01
 
 
 @pytest.mark.gpu

@@ -6,6 +6,7 @@ outputs = ["logits"]
 uses = ["libnet"]  # fastforks.shared modules this family imports
 limitations = [
   "The accuracy comparison covers the Sexual category of the official UnsafeBench test split. Falconsai's training set is private, so overlap with the evaluation images is unknown.",
+  "It misses many explicit images: it finds 41 % of those in that split (95 % of its nsfw answers are right). `freepik-nsfw-eva02-base` finds 75 % at the same precision.",
   "The image is stretched to 224 x 224 without keeping its aspect ratio, as the original processor does.",
 ]
 
@@ -40,7 +41,7 @@ cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
 
 [output]
 label_set = "nsfw-2"

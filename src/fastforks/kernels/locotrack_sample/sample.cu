@@ -46,51 +46,6 @@ __device__ void sample(const T* grid, const float* points, half* output,
     }
 }
 
-// sample<half, false> with 8 channels (16 bytes) a thread: channels contiguous (sc = 1), c, sy, sx multiples of 8 and
-// the grid 16-byte aligned (the wrapper checks). The same products and fmaf order per channel: bit-identical.
-__device__ __forceinline__ void sample_half8(const half* grid, const float* points, half* output, int t, int h, int w,
-                                            int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx,
-                                            int64_t count) {
-    const int offset = blockIdx.x * blockDim.y + threadIdx.y;
-    if (offset >= 49) return;
-    const int c8 = c / 8;
-    for (int64_t point = blockIdx.y; point < count; point += gridDim.y) {
-        const float x = raster<false>(points[2 * point], w, offset % 7 - 3);
-        const float y = raster<false>(points[2 * point + 1], h, offset / 7 - 3);
-        const half* frame_base = grid + point / t / n * sb + point % t * st;
-        const bool inside = x > -1.f && x < w && y > -1.f && y < h;
-        const int ix = inside ? __float2int_rd(x) : 0, iy = inside ? __float2int_rd(y) : 0;
-        for (int v = threadIdx.x; v < c8; v += blockDim.x) {
-            float sum[8];
-            #pragma unroll
-            for (int k = 0; k < 8; ++k) sum[k] = 0.f;
-            if (inside) {
-                #pragma unroll
-                for (int dy = 0; dy < 2; ++dy) {
-                    #pragma unroll
-                    for (int dx = 0; dx < 2; ++dx) {
-                        if (unsigned(ix + dx) < unsigned(w) && unsigned(iy + dy) < unsigned(h)) {
-                            const float wx = dx ? x - ix : ix + 1 - x;
-                            const float wy = dy ? y - iy : iy + 1 - y;
-                            const float wxy = wx * wy;
-                            const uint4 raw = *reinterpret_cast<const uint4*>(
-                                frame_base + (iy + dy) * sy + (ix + dx) * sx + v * 8);
-                            const half* hv = reinterpret_cast<const half*>(&raw);
-                            #pragma unroll
-                            for (int k = 0; k < 8; ++k) sum[k] = fmaf(float(hv[k]), wxy, sum[k]);
-                        }
-                    }
-                }
-            }
-            uint4 packed;
-            half* ov = reinterpret_cast<half*>(&packed);
-            #pragma unroll
-            for (int k = 0; k < 8; ++k) ov[k] = __float2half_rn(sum[k]);
-            *reinterpret_cast<uint4*>(output + (point * 49 + offset) * c + v * 8) = packed;
-        }
-    }
-}
-
 #define ENTRY(name, T, round) \
 extern "C" __global__ void name(const T* grid, const float* points, half* output, \
         int t, int h, int w, int c, int n, int64_t sb, int64_t st, int64_t sy, \
@@ -101,13 +56,9 @@ extern "C" __global__ void name(const T* grid, const float* points, half* output
 ENTRY(sample_float, float, false)
 ENTRY(sample_half, half, true)
 ENTRY(sample_half_xy32, half, false)
-extern "C" __global__ void sample_half8_xy32(const half* grid, const float* points, half* output, int t, int h, int w,
-                                             int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx, int64_t sc,
-                                             int64_t count) {
-    sample_half8(grid, points, output, t, h, w, c, n, sb, st, sy, sx, count);
-}
 
-// sample_half8_xy32 with the block's 256 threads over a point's (offset, 8-channel vector) pairs: the (offset, vector)
+// sample<half, false> with 8 channels (16 bytes) a load: channels contiguous (sc = 1), c, sy, sx multiples of 8 and the
+// grid 16-byte aligned (the wrapper checks). The block's 256 threads take a point's (offset, vector) pairs: (offset, vector)
 // = (threadIdx.y, threadIdx.x) blocks leave 24 / 16 of 32 lanes idle at 64 / 128 channels (Orin: each of LocoTrack's
 // three neighbourhood calls took 1.15 ms at 64, 128 and 256 channels alike). Same per-channel math: bit-identical.
 // grid (1, points), block (256, 1, 1).
@@ -468,57 +419,171 @@ extern "C" __global__ void in_apply(const half* x, const float* ss, half* y, int
 
 // The pre-LayerNorm transformer's residual step: h += y (fp16 y widened, the float32 add of `h + y`), then
 // layer_norm(h) * gamma + beta rounded to fp16, one warp per row of C (a multiple of 128, at most 1024) values.
-// y may be null (no add). Two-pass float32 statistics: the result can differ from torch's Welford kernel by a float32
-// ulp before the fp16 rounding.
+// y may be null (no add). Without beta: RMSNorm instead. The statistics in the order of torch_ln.cu's float32 rows of
+// 32 lanes x 8 values, so 256 < C <= 1024 gives the bits of its norm rounded to fp16.
 extern "C" __global__ void __launch_bounds__(256) add_layer_norm_half(
         float* h, const half* y, const float* gamma, const float* beta, half* out, int rows, int c, float eps) {
     const int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     const int lane = threadIdx.x % 32;
     if (row >= rows) return;  // warp-uniform
-    const int chunks = c / 128;
-    float* hr = h + int64_t(row) * c;
-    float v[32];
-    float sum = 0.f;
+    const int64_t at = int64_t(row) * c;
+    float v[4][8], sum = 0.f, square = 0.f, rest = 0.f;  // rest: the deviations' sum, the mean's own rounding error
     #pragma unroll
-    for (int j = 0; j < 8; ++j) {
-        if (j < chunks) {
-            const int i = (j * 32 + lane) * 4;
-            float4 a = *reinterpret_cast<const float4*>(hr + i);
-            if (y) {
-                const uint2 raw = *reinterpret_cast<const uint2*>(y + int64_t(row) * c + i);
-                const __half2* yh = reinterpret_cast<const __half2*>(&raw);
-                const float2 y0 = __half22float2(yh[0]), y1 = __half22float2(yh[1]);
-                a.x = a.x + y0.x; a.y = a.y + y0.y; a.z = a.z + y1.x; a.w = a.w + y1.y;
-                *reinterpret_cast<float4*>(hr + i) = a;
-            }
-            v[4 * j] = a.x; v[4 * j + 1] = a.y; v[4 * j + 2] = a.z; v[4 * j + 3] = a.w;
-            sum += (a.x + a.y) + (a.z + a.w);
-        }
-    }
-    for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
-    const float mean = sum / c;
-    float sq = 0.f;
-    #pragma unroll
-    for (int j = 0; j < 8; ++j) {
-        if (j < chunks) {
+    for (int j = 0; j < 4; ++j) {
+        const int i = (j * 32 + lane) * 8;
+        if (i >= c) continue;
+        float4* to = reinterpret_cast<float4*>(h + at + i);
+        float4* a = reinterpret_cast<float4*>(v[j]);
+        a[0] = to[0]; a[1] = to[1];
+        if (y) {
+            const uint4 raw = *reinterpret_cast<const uint4*>(y + at + i);
             #pragma unroll
-            for (int e = 0; e < 4; ++e) sq += (v[4 * j + e] - mean) * (v[4 * j + e] - mean);
+            for (int e = 0; e < 8; ++e) v[j][e] += __half2float(reinterpret_cast<const half*>(&raw)[e]);
+            to[0] = a[0]; to[1] = a[1];
         }
+        #pragma unroll
+        for (int e = 0; e < 8; ++e) sum += v[j][e];
     }
-    for (int o = 16; o > 0; o >>= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
-    const float rstd = rsqrtf(sq / c + eps);
     #pragma unroll
-    for (int j = 0; j < 8; ++j) {
-        if (j < chunks) {
-            const int i = (j * 32 + lane) * 4;
-            const float4 g = *reinterpret_cast<const float4*>(gamma + i);
-            const float4 b = *reinterpret_cast<const float4*>(beta + i);
-            uint2 r;
-            __half2* o2 = reinterpret_cast<__half2*>(&r);
-            o2[0] = __floats2half2_rn((v[4 * j] - mean) * rstd * g.x + b.x, (v[4 * j + 1] - mean) * rstd * g.y + b.y);
-            o2[1] = __floats2half2_rn((v[4 * j + 2] - mean) * rstd * g.z + b.z,
-                                      (v[4 * j + 3] - mean) * rstd * g.w + b.w);
-            *reinterpret_cast<uint2*>(out + int64_t(row) * c + i) = r;
+    for (int o = 16; o > 0; o /= 2) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float count = 1.f / c, mean = beta ? sum * count : 0.f;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        if ((j * 32 + lane) * 8 >= c) continue;
+        float part = 0.f, dev = 0.f;
+        #pragma unroll
+        for (int e = 0; e < 8; ++e) {
+            const float d = v[j][e] - mean;
+            part += d * d;
+            dev += d;
+        }
+        square += part, rest += dev;
+    }
+    #pragma unroll
+    for (int o = 16; o > 0; o /= 2) {
+        square += __shfl_xor_sync(0xffffffffu, square, o);
+        rest += __shfl_xor_sync(0xffffffffu, rest, o);
+    }
+    const float off = beta ? rest * count : 0.f, scale = rsqrtf(square * count - off * off + eps);
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        const int i = (j * 32 + lane) * 8;
+        if (i >= c) continue;
+        float g[8], b[8] = {};
+        #pragma unroll
+        for (int k = 0; k < 2; ++k) {
+            reinterpret_cast<float4*>(g)[k] = reinterpret_cast<const float4*>(gamma + i)[k];
+            if (beta) reinterpret_cast<float4*>(b)[k] = reinterpret_cast<const float4*>(beta + i)[k];
+        }
+        uint4 r;
+        #pragma unroll
+        for (int e = 0; e < 8; ++e)
+            reinterpret_cast<half*>(&r)[e] = __float2half_rn((v[j][e] - mean - off) * scale * g[e] + b[e]);
+        *reinterpret_cast<uint4*>(out + at + i) = r;
+    }
+}
+
+__device__ inline float gelu_tanh(float v) {
+    float t;  // to 2^-11, as the fp16 rounding of a GELU of its own
+    asm("tanh.approx.f32 %0, %1;" : "=f"(t) : "f"(v * (.7978845608f + .0356774081f * v * v)));
+    return .5f * v * (1.f + t);
+}
+
+// TAPIR's temporal mixing: y = x + for every channel the sum of 4 chains conv(gelu(conv(z))), 3 taps along T each, zero
+// padding. x, z, y: [N, T, C], C a multiple of 4. w: [29, C]: per chain the taps, bias and second taps; the second biases'
+// sum. A thread runs 4 channels of one track down T, its sums in float32.
+extern "C" __global__ void __launch_bounds__(256) temporal_mix(const uint2* x, const uint2* z, const uint2* w, uint2* y,
+                                                               int64_t count, int t, int c) {
+    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const int v = c / 4, lane = i % v;
+    const int64_t first = i / v * t * v + lane;
+    auto load = [](const uint2* p, float* f) {
+        const uint2 raw = *p;
+        const __half2* h = reinterpret_cast<const __half2*>(&raw);
+        const float2 a = __half22float2(h[0]), b = __half22float2(h[1]);
+        f[0] = a.x; f[1] = a.y; f[2] = b.x; f[3] = b.y;
+    };
+    float taps[29][4];
+    #pragma unroll
+    for (int k = 0; k < 29; ++k) load(w + k * v + lane, taps[k]);
+    float before[4] = {}, now[4], next[4], sum[3][4] = {};  // rows j - 1, j, j + 1 of z; the sums of the same rows
+    load(z + first, now);
+    for (int j = 0; j < t; ++j) {
+        #pragma unroll
+        for (int e = 0; e < 4; ++e) next[e] = 0.f;
+        if (j + 1 < t) load(z + first + int64_t(j + 1) * v, next);
+        #pragma unroll
+        for (int e = 0; e < 4; ++e) {
+            #pragma unroll
+            for (int m = 0; m < 28; m += 7) {
+                const float h = gelu_tanh(before[e] * taps[m][e] + now[e] * taps[m + 1][e] + next[e] * taps[m + 2][e] + taps[m + 3][e]);
+                sum[0][e] += h * taps[m + 6][e];
+                sum[1][e] += h * taps[m + 5][e];
+                sum[2][e] += h * taps[m + 4][e];
+            }
+        }
+        #pragma unroll
+        for (int r = 0; r < 2; ++r) {  // row j - 1 is complete, and the last one behind it
+            if (r == 0 ? j > 0 : j + 1 == t) {
+                const int64_t at = first + int64_t(j - 1 + r) * v;
+                float old[4];
+                load(x + at, old);
+                #pragma unroll
+                for (int e = 0; e < 4; ++e) old[e] += sum[r][e] + taps[28][e];
+                uint2 out;
+                __half2* o = reinterpret_cast<__half2*>(&out);
+                o[0] = __floats2half2_rn(old[0], old[1]); o[1] = __floats2half2_rn(old[2], old[3]);
+                y[at] = out;
+            }
+        }
+        #pragma unroll
+        for (int e = 0; e < 4; ++e) {
+            before[e] = now[e]; now[e] = next[e];
+            sum[0][e] = sum[1][e]; sum[1][e] = sum[2][e]; sum[2][e] = 0.f;
         }
     }
+}
+
+// AllTracker's correlation lookup: the 9 x 9 bilinear samples of each centre's own [h, w] map, edges clamped, x offset
+// first. All share the centre's fraction: 10 x 10 cells. A thread writes the 9 y offsets of one x offset.
+extern "C" __global__ void __launch_bounds__(252) windows(const half* maps, const float2* centres, half* out,
+                                                          int64_t count, int h, int w, int stride, float scale) {
+    const int64_t p = int64_t(blockIdx.x) * blockDim.y + threadIdx.y;
+    if (p >= count) return;
+    const float x = fminf(fmaxf(centres[p].x * scale, -8.f), w + 8.f), y = fminf(fmaxf(centres[p].y * scale, -8.f), h + 8.f);
+    const int ix = __float2int_rd(x), iy = __float2int_rd(y), a = threadIdx.x;
+    const float fx = x - ix, fy = y - iy;
+    const half* map = maps + p * h * w;
+    const int x0 = min(max(ix + a - 4, 0), w - 1), x1 = min(max(ix + a - 3, 0), w - 1);
+    float above = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 10; ++j) {
+        const half* row = map + min(max(iy + j - 4, 0), h - 1) * w;
+        const float left = row[x0], value = left + (float(row[x1]) - left) * fx;
+        if (j) out[p * stride + a * 9 + j - 1] = __float2half_rn(above + (value - above) * fy);
+        above = value;
+    }
+}
+
+// Bilinear samples of each [h, w] map at its own points: grid_sample (align_corners=False, zeros outside) with float32
+// coordinates on an fp16 map. A thread per sample.
+extern "C" __global__ void __launch_bounds__(256) map_points(const half* maps, const float2* grid, half* out, int64_t count,
+                                                             int points, int h, int w) {
+    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const float x = ((grid[i].x + 1.f) * w - 1.f) * .5f, y = ((grid[i].y + 1.f) * h - 1.f) * .5f;
+    float sum = 0.f;
+    if (x > -1.f && x < w && y > -1.f && y < h) {
+        const int ix = __float2int_rd(x), iy = __float2int_rd(y);
+        const float fx = x - ix, fy = y - iy;
+        const half* map = maps + i / points * h * w;
+        #pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const int cx = ix + k % 2, cy = iy + k / 2;
+            if (unsigned(cx) < unsigned(w) && unsigned(cy) < unsigned(h))
+                sum += float(map[cy * w + cx]) * (k % 2 ? fx : 1.f - fx) * (k / 2 ? fy : 1.f - fy);
+        }
+    }
+    out[i] = __float2half_rn(sum);
 }

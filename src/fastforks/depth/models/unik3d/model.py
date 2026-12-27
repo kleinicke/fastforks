@@ -45,7 +45,7 @@ def _net(ctx: Context) -> UniK3DNet:
 def _prepare(
     ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None
 ) -> tuple[Geometry, torch.Tensor, torch.Tensor | None]:
-    """Normalised, padded, resized network input (float32) and the given camera's rays `[B, H * W, 3]` (or `None`)."""
+    """Normalised, padded, resized network input (float32) and the given camera's rays `[B, 3, H * W]` (or `None`)."""
     g = geometry(image.shape[-2], image.shape[-1], ctx.params.resolution_level)
     paddings, padded, size = g.paddings, g.padded, g.net
     x = F.pad(scale(image, ctx.io), paddings, value=0.0)
@@ -57,7 +57,7 @@ def _prepare(
         k[:, 1, 2] += paddings[2] + 0.5
         k[:, 0] *= size[1] / padded[1]  # fastforks: the actual resize per axis (upstream: the factor before the
         k[:, 1] *= size[0] / padded[0]  # sides are rounded to multiples of 14)
-        rays = pinhole_rays(k, *size).flatten(2).transpose(1, 2)
+        rays = pinhole_rays(k, *size).flatten(2)
     return g, x, rays
 
 
@@ -69,15 +69,14 @@ def _postprocess(t: torch.Tensor, g: Geometry) -> torch.Tensor:
 
 
 def _restore(g: Geometry, logr: torch.Tensor, logc: torch.Tensor | None, rays: torch.Tensor) -> dict[str, torch.Tensor]:
-    """Log-radius / log-confidence `[B, 1, H, W]` and rays `[B, H * W, 3]` -> outputs at the input size."""
-    b = logr.shape[0]
-    h, w = g.net
+    """Log-radius / log-confidence `[B, 1, H, W]` and rays `[B, 3, H * W]` -> outputs at the input size."""
     radius = torch.exp(logr.float().clip(-8.0, 8.0) + 2.0)
-    points = rays.float().transpose(1, 2).reshape(b, 3, h, w) * radius
+    points = rays.float().unflatten(2, g.net) * radius
     pts = _postprocess(points, g)
     out = {"depth": pts[:, 2], "points": pts.permute(0, 2, 3, 1)}
     if logc is not None:
-        out["confidence"] = _postprocess(torch.exp(logc.float().clip(-8.0, 10.0)), g)[:, 0]
+        # fastforks: the network predicts the error of its log depth (upstream returns that as "confidence")
+        out["confidence"] = torch.exp(-_postprocess(torch.exp(logc.float().clip(-8.0, 10.0)), g)[:, 0])
     return out
 
 
@@ -215,9 +214,9 @@ class Portable(Runner):
 
 
 # ------------------------------------------------------------------------------------------------ kernels
-from fastforks.kernels.dpt_fused import ACT_GELU, DptFused, shuffle_weights  # noqa: E402
+from fastforks.kernels.dpt_fused import DptFused, shuffle_weights  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
-from fastforks.kernels.fastbb import Flash64  # noqa: E402
+from fastforks.kernels.flash_hacc import Flash64  # noqa: E402
 from fastforks.shared.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
 
 SLOPE = 0.01  # nn.LeakyReLU default
@@ -237,7 +236,7 @@ class _ViT(FusedViT):
         t = torch.empty((b, gh * gw + 1, vit.embed_dim), device=x.device, dtype=torch.float16)
         t[:, 0] = cls
         for i in range(b):
-            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], acc32=True)
+            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], image=True)
         outs = []
         for i in range(LAYERS[-1] + 1):
             t = self._block(i, t)
@@ -304,18 +303,19 @@ class _Head:
         t = k.conv(t, *self.lr)
         t = k.bilinear(t, size, align_corners=True)
         t = _pad_reflect(t)
-        t = F.leaky_relu_(k.conv(t, *self.hr), SLOPE)
+        t = k.conv(t, *self.hr, act="leaky")
         return F.linear(t, *self.out).permute(0, 3, 1, 2)
 
 
 class Kernels(Runner):
-    """`dpt_fused` kernels: fused-epilogue GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 decoder.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 decoder.
 
     Encoder as `FusedViT`; the camera-prompt cross-attention layers as GEMMs (residuals in the epilogues) + flash
     attention; the kernel == stride deconvolutions as shuffling GEMMs; the residual conv units with LayerScale folded
     into the second conv. The camera head (only without intrinsics) and the ray embedding run in PyTorch.
     """
 
+    replays = False  # no CUDA graphs
     intrinsics = "optional"
     batch = None
     Params = Params
@@ -327,11 +327,11 @@ class Kernels(Runner):
         dev = ctx.device
         k = load_dpt_fused(dev)  # before the weights: a kernel build / load failure costs no weight load
         net = _net(ctx)
-        self.k, self.flash = k, Flash64("hh")
+        self.k, self.flash = k, Flash64()
         dec: Any = net.pixel_decoder
         rm: Any = dec.radial_module
         # exact GELU throughout: the tanh form's bias shifts the depth scale past the golden's tolerance
-        self.vit = _ViT(net.pixel_encoder, dev, k, gelu=ACT_GELU)
+        self.vit = _ViT(net.pixel_encoder, dev, k)
         self.adapters = [(_w(a).to(dev), _b(a).to(dev)) for a in dec.input_adapter.input_adapters]
         self.camera = (dec.camera_token_adapter.to(dev), dec.angular_module.to(dev))  # fp32, run under autocast
         self.prompts = []
@@ -360,15 +360,15 @@ class Kernels(Runner):
         kv = k.gemm(nc(emb), wkv).view(b, n, 2, heads, 64)
         q = k.gemm(nx(x), wq).view(b, n, heads, 64)
         o = flash_attention(q, kv[:, :, 0], kv[:, :, 1], 0.125, self.flash)
-        k.gemm(o.view(b, n, c), wo, res=x, out=x)
-        hid = k.gemm(nm(x), w1, b1, act=ACT_GELU)
+        k.gemm(o, wo, res=x, out=x)
+        hid = k.gemm(nm(x), w1, b1, act="gelu")
         return k.gemm(hid, w2, b2, res=x, out=x)
 
     def _rcu(self, r: tuple, z: torch.Tensor) -> torch.Tensor:
         """`z + gamma * conv2(leaky(conv1(leaky(z))))`, in place on `z` (gamma folded into conv2)."""
         w1, b1, w2, b2 = r
-        o = self.k.conv(F.leaky_relu(z, SLOPE), w1, b1, padding=1)
-        return self.k.conv(F.leaky_relu_(o, SLOPE), w2, b2, padding=1, res=z, out=z)
+        o = self.k.conv(F.leaky_relu(z, SLOPE), w1, b1, padding=1, act="leaky")
+        return self.k.conv(o, w2, b2, padding=1, res=z, out=z)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, points and confidence of a batch."""

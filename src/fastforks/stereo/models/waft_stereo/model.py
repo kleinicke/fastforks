@@ -165,10 +165,6 @@ class Kernels(Runner):
             capture_after=cudnn_hacc.capture_after(),
         )
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return self._forward(self.net, left, right)
 

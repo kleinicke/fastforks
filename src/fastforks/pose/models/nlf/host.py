@@ -124,8 +124,11 @@ def _look_at(forward: np.ndarray) -> np.ndarray:
     return np.stack((x, np.cross(z, x), z), 1).astype(np.float32)
 
 
-def crop_cameras(boxes: np.ndarray, width: int, height: int) -> Crops:
-    """The crop cameras of person boxes `[P, 4]` `(x0, y0, x1, y1)`: turned to the box centre, zoomed to its size."""
+def crop_cameras(boxes: np.ndarray, camera: np.ndarray, width: int, height: int) -> Crops:
+    """The crop cameras of person boxes `[P, 4]` `(x0, y0, x1, y1)`: turned to the box centre, zoomed to its size.
+
+    `camera` `[3, 3]` float32 is the image's (`default_intrinsics` if it is not known).
+    """
     boxes = boxes.astype(np.float32)
     x, y = boxes[:, 0], boxes[:, 1]
     w, h = boxes[:, 2] - x, boxes[:, 3] - y
@@ -134,7 +137,6 @@ def crop_cameras(boxes: np.ndarray, width: int, height: int) -> Crops:
     sides = np.stack(
         (np.stack((cx, y), 1), np.stack((x + w, cy), 1), np.stack((cx, y + h), 1), np.stack((x, cy), 1)), 1
     )
-    camera = default_intrinsics(width, height)
     inverse = np.linalg.inv(camera)
     rotations = _look_at(_homogeneous(centre) @ inverse.T)
     sides = _homogeneous(sides) @ inverse.T
@@ -206,12 +208,11 @@ def absolute(pixels: np.ndarray, points: np.ndarray, uncertainty: np.ndarray, in
     return np.where(inside[..., None], from_2d, from_3d).astype(np.float32)
 
 
-def people(  # noqa: PLR0913, PLR0917 - the decoded arrays and the image
-    pixels: np.ndarray, points: np.ndarray, uncertainty: np.ndarray, crops: Crops, width: int, height: int
+def people(
+    pixels: np.ndarray, points: np.ndarray, uncertainty: np.ndarray, crops: Crops, camera: np.ndarray
 ) -> dict[str, np.ndarray]:
-    """The task outputs of the decoded crops (`net.Crops` as NumPy arrays) in the image's camera."""
+    """The task outputs of the decoded crops (`net.Crops` as NumPy arrays) in the image's `camera`."""
     placed = absolute(pixels, points, uncertainty, crops.intrinsics).astype(np.float64)
-    camera = default_intrinsics(width, height)
     placed = (placed @ crops.rotations.astype(np.float64)).astype(np.float32)  # back into the image camera
     projected = _homogeneous(placed[..., :2] / placed[..., 2:]) @ camera[:2].T
     uncertainty = (uncertainty * np.float32(UNCERTAINTY_FACTOR)).astype(np.float32)

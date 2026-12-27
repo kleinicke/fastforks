@@ -185,7 +185,7 @@ def heatmap_to_keypoints(
         detection_logp = heatmap[b, y, x]
         xy = yx.flip((1,))
 
-        if n is not None:
+        if n is not None and len(yx):  # fastforks: a blank image has no keypoints
             n_ = min(n + 1, detection_logp.numel())
             # torch.kthvalue picks in ascending order and we want to pick in
             # descending order, so we pick n-th smallest among -logp to get

@@ -41,14 +41,8 @@ def weighted(features: torch.Tensor, indices: torch.Tensor, attention: torch.Ten
     if out.numel():
         features = features.contiguous(memory_format=torch.channels_last)
         lib = load(features.device)
-        # one thread per sample with 16-byte loads and stores (bit-equal), else a warp per pixel; builds older than
-        # `weighted8` (its manifest does not list it) run the warp kernel
-        vec = (
-            "weighted8" in lib.symbols
-            and channels % 8 == 0
-            and features.data_ptr() % 16 == 0
-            and out.data_ptr() % 16 == 0
-        )
+        # one thread per sample with 16-byte loads and stores (bit-equal), else a warp per pixel
+        vec = channels % 8 == 0 and features.data_ptr() % 16 == 0 and out.data_ptr() % 16 == 0
         lib.launch(
             "weighted8" if vec else "weighted",
             ((w + 127) // 128 if vec else (w + 7) // 8, min(h, 65535), min(b * depth, 65535)),
@@ -64,11 +58,6 @@ def weighted(features: torch.Tensor, indices: torch.Tensor, attention: torch.Ten
             channels,
         )
     return out
-
-
-def has_heads(device: torch.device) -> bool:
-    """Whether this build has `topk_sorted`, `regress_top2` and `context_up` (builds before them do not list them)."""
-    return {"topk_sorted", "regress_top2", "context_up"} <= load(device).symbols
 
 
 def topk_sorted(prob: torch.Tensor, k: int) -> tuple[torch.Tensor, torch.Tensor]:

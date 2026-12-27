@@ -8,7 +8,7 @@ import numpy as np
 
 from fastforks.multiview._mlx import UnposedRunner, cameras, evaluated, invert, upsample
 
-from .params import Params, network_size
+from .params import Params, network_size, side_padding
 
 if TYPE_CHECKING:
     from fastforks._core.mlx import mx
@@ -32,8 +32,14 @@ class MlxPortable(UnposedRunner):
 
     def maps(self, x: mx.array, net_hw: tuple[int, int], image_hw: tuple[int, int]) -> dict[str, np.ndarray]:
         """Network images -> depth, points, confidences and cameras (VGGT's pose encoding is world-to-camera)."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
+        side = side_padding(*net_hw)
+        if side:
+            x = mx.pad(x, ((0, 0), (0, 0), (0, 0), (side, side)), constant_values=1.0)
         pred = self.mlx(x)
-        rt, intrinsics = cameras(np.array(evaluated(pred["pose_enc"])), net_hw, image_hw)
+        rt, intrinsics = cameras(np.array(evaluated(pred.pop("pose_enc"))), net_hw, image_hw, side)
+        pred = {k: v[:, :, side : side + net_hw[1]] for k, v in pred.items()}  # [V, H, W(, C)]
         return {
             "depth": upsample(evaluated(pred["depth"]).transpose(0, 3, 1, 2), image_hw)[:, 0],
             "confidence": upsample(evaluated(pred["depth_conf"])[:, None], image_hw)[:, 0],

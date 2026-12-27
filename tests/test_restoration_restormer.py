@@ -76,6 +76,22 @@ def test_headwise_attention(heads: int) -> None:
         torch.testing.assert_close(module(x), original(x), atol=1e-6, rtol=1e-5)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize(("channels", "heads"), [(48, 1), (96, 2), (192, 4), (24, 4), (36, 2)])
+def test_kernel_attention_adds_the_residual(channels: int, heads: int) -> None:
+    """`x + attention(norm(x))` in fp16 on the kernels (36 channels: without them) against upstream in float32."""
+    torch.manual_seed(channels)
+    module = _trained_like(Attention(channels, heads, bias=False)).cuda()
+    original = deepcopy(module)
+    _fold_head_attention(module, "cuda")
+    module.half().to(memory_format=torch.channels_last)
+    x, res = (torch.randn(2, 3, channels, 21, 13, device="cuda") * 2).half()
+    x, res = (t.contiguous(memory_format=torch.channels_last) for t in (x, res))
+    with torch.inference_mode():
+        want = res.float() + original(x.float())
+        torch.testing.assert_close(module(x, res).float(), want, rtol=0, atol=1e-2)
+
+
 @pytest.mark.mlx
 @pytest.mark.parametrize("dtype", ["float16", "float32"])
 @pytest.mark.parametrize(("c", "h", "w"), [(8, 9, 13), (16, 16, 24), (48, 3, 3), (36, 1, 5), (96, 40, 56)])

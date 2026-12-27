@@ -13,16 +13,12 @@ the mask to inf; here it is kept and the mask returned).
 
 from __future__ import annotations
 
-import contextlib
-import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.checkpoint import load_strict
-from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
@@ -46,26 +42,10 @@ _MIN_DEPTH = 0.01  # fixed: upstream treats depth <= 1 cm as missing
 _TABLES = 2  # fixed: cache policy, position tables per input size (video always hits)
 
 
-def _assign_checkpoint(ctx: Context) -> bool:
-    """Use the complete official CPU-mapped tensors for Linux CUDA startup."""
-    return (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.dtype == "float16"
-        and ctx.variant.ref in {"lingbot-depth@1", "lingbot-depth-dc@1"}
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-
-
 def _net(ctx: Context) -> LingBotDepthNet:
-    assign = _assign_checkpoint(ctx)
-    with skipped_init() if assign else contextlib.nullcontext():
+    with ctx.checkpoint_build() as apply_state:
         net = LingBotDepthNet()
-    if assign:
-        load_strict(net, ctx.state_dict(key="model"), f"{ctx.variant.ref} checkpoint", assign=True)
-    else:
-        net.load_state_dict(ctx.state_dict(key="model"))
+        apply_state(net, ctx.state_dict(key="model"))
     return net.eval()
 
 
@@ -203,7 +183,7 @@ class Portable(Runner):
 
 # ------------------------------------------------------------------------------------------------ kernels
 class Kernels(Runner):
-    """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 neck.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 neck.
 
     The ViT runs per sample on its own token count (class + image + the depth tokens it has), the patch embeddings and
     the output projection (class token in its bias) are GEMMs; the input resize (bilinear, antialiased) is PyTorch,
@@ -211,6 +191,7 @@ class Kernels(Runner):
     stream and LayerNorms are float32 (`FusedViT.block32`, see `Portable`).
     """
 
+    replays = False  # no CUDA graphs
     batch = None
     Params = Params
     prompt_depth = "required"
@@ -231,7 +212,7 @@ class Kernels(Runner):
         wd[:, :kin] = dp.weight.detach().reshape(c, kin)
         self.w_depth, self.b_depth = wd.to(dev), dp.get_parameter("bias").detach().half().to(dev)
         del vit.depth_patch_embed
-        self.vit = FusedViT(vit, dev, k, attn="ff", res32=True)  # fp32 softmax flash: fastest from ~5k tokens (Orin)
+        self.vit = FusedViT(vit, dev, k, res32=True)
         proj = enc.output_projections[0]
         self.proj = proj.get_parameter("weight").detach()[:, :, 0, 0].half().contiguous().to(dev)
         self.proj_b = proj.get_parameter("bias").detach().float().to(dev)
@@ -275,9 +256,9 @@ class Kernels(Runner):
             for i in range(b):
                 idx = tok[i].nonzero()[:, 0]
                 t16 = torch.empty((1 + n + idx.numel(), vit.vit.embed_dim), device=image.device, dtype=torch.float16)
-                k.gemm(icols[i], vit.w_patch, vit.b_patch, res=pos1, out=t16[1 : n + 1], acc32=True)
+                k.gemm(icols[i], vit.w_patch, vit.b_patch, res=pos1, out=t16[1 : n + 1], image=True)
                 if idx.numel():
-                    k.gemm(dcols[i, idx], self.w_depth, self.b_depth, res=pos2[idx], out=t16[n + 1 :], acc32=True)
+                    k.gemm(dcols[i, idx], self.w_depth, self.b_depth, res=pos2[idx], out=t16[n + 1 :], image=True)
                 t = t16.float()[None]  # the residual stream in float32, as upstream's autocast
                 t[0, 0] = cls
                 for j in range(len(vit.blocks)):

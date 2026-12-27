@@ -6,6 +6,7 @@
 # learned embeddings, other bases and kernels) are removed; einops is replaced by reshapes. Autocast regions are those
 # of upstream on CUDA, switchable through the `amp` attributes (None: float32 as upstream on the CPU).
 import math
+from collections.abc import Callable
 
 import torch
 import torch.nn.functional as F
@@ -64,16 +65,17 @@ class VGG19(nn.Module):
         super().__init__()
         self.layers = nn.ModuleList(_vgg19bn_layers())
 
-    def forward(self, x: torch.Tensor) -> dict[int, torch.Tensor]:
+    def forward(self, x: torch.Tensor, project: Callable[[int, torch.Tensor], torch.Tensor]) -> dict[int, torch.Tensor]:
+        # fastforks: only `project(stride, map)` is kept (upstream projects in the decoder)
         with autocast(x, self.amp):
             feats = {}
             scale = 1
             for layer in self.layers:
                 if isinstance(layer, nn.MaxPool2d):
-                    feats[scale] = x
+                    feats[scale] = project(scale, x)
                     scale = scale * 2
                 x = layer(x)
-            feats[scale] = x  # upstream: the input of features[39], the last max pool
+            feats[scale] = project(scale, x)  # upstream: the input of features[39], the last max pool
             return feats
 
 
@@ -91,12 +93,6 @@ class CNNandDinov2(nn.Module):
         b, _, h, w = x.shape
         tokens = self.dinov2.get_intermediate_layers(x.to(self.dino_dtype), 1)[0]
         return tokens.permute(0, 2, 1).reshape(b, -1, h // 14, w // 14)
-
-    def forward(self, x: torch.Tensor, upsample: bool = False) -> dict[int, torch.Tensor]:  # noqa: FBT001, FBT002
-        feats = self.cnn(x)
-        if not upsample:
-            feats[16] = self.describe(x)
-        return feats
 
 
 class TransformerDecoder(nn.Module):
@@ -188,24 +184,31 @@ class ConvRefiner(nn.Module):
         self.disp_emb = nn.Conv2d(2, emb_dim, 1, 1, 0)
         self.local_corr_radius = local_corr_radius
         self.pad = 0  # zero channels appended to the input (the Kernels runner pads the widths to a multiple of 8)
+        self.join = torch.cat  # `(parts, dim=1)` -> the blocks' input
         self.correlate = local_correlation  # `(f_a, f_b, radius, warp [B, H, W, 2])` -> `[B, K, H, W]`
+
+    def input(self, x: torch.Tensor, y: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor) -> torch.Tensor:
+        """The blocks' input: both maps, the displacement embedding, the correlation window, the zeros of `pad`."""
+        parts = [x, F.grid_sample(y, warp, align_corners=False, mode="bilinear"), emb]
+        if self.local_corr_radius:
+            parts.append(self.correlate(x, y, self.local_corr_radius, warp))
+        if self.pad:
+            parts.append(x.new_zeros((1, 1, 1, 1)).expand(x.shape[0], self.pad, *x.shape[2:]))
+        return self.join(parts, dim=1)
+
+    def head(self, d: torch.Tensor) -> torch.Tensor:  # fastforks: a method of its own
+        return self.out_conv(d.float())
 
     def forward(
         self, x: torch.Tensor, y: torch.Tensor, warp: torch.Tensor, scale_factor: float
     ) -> tuple[torch.Tensor, torch.Tensor]:
         b, _, hs, ws = x.shape
         with autocast(x, self.amp):
-            x_hat = F.grid_sample(y, warp.permute(0, 2, 3, 1), align_corners=False, mode="bilinear")
             emb = self.disp_emb(40 / 32 * scale_factor * (warp - grid(b, hs, ws, x.device)))
-            parts = [x, x_hat, emb]
-            if self.local_corr_radius:
-                parts.append(self.correlate(x, y, self.local_corr_radius, warp.permute(0, 2, 3, 1)))
-            if self.pad:
-                parts.append(x.new_zeros((1, 1, 1, 1)).expand(b, self.pad, hs, ws))
-            d = torch.cat(parts, dim=1)
-            del parts, x, x_hat, emb, y
+            d = self.input(x, y, warp.permute(0, 2, 3, 1), emb)
+            del x, y, emb
             d = self.hidden_blocks(self.block1(d))
-        d = self.out_conv(d.float())
+        d = self.head(d)
         return d[:, :-1], d[:, -1:]
 
 
@@ -232,6 +235,14 @@ class Decoder(nn.Module):
             }
         )
 
+    def project(self, scale: int, f: torch.Tensor) -> torch.Tensor:
+        """The encoder's map at stride `scale` in the refiner's channels.
+
+        Upstream: under autocast on CUDA (`get_autocast_params` enables it there whatever it is asked), else float32.
+        """
+        with autocast(f, self.amp):
+            return self.proj[str(scale)](f.float() if self.amp is None else f)
+
     def forward(
         self,
         f1: dict[int, torch.Tensor],
@@ -239,10 +250,11 @@ class Decoder(nn.Module):
         scale_factor: float,
         flow: torch.Tensor | None = None,
         certainty: torch.Tensor | None = None,
-        *,
-        consume: bool = False,
     ) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
-        """`{scale: (flow [B, 2, h, w], certainty logit [B, 1, h, w])}`; `flow` given: the upsampling pass."""
+        """`{scale: (flow [B, 2, h, w], certainty logit [B, 1, h, w])}`; `flow` given: the upsampling pass.
+
+        `f1`, `f2`: the projected maps (`project`) by stride, emptied on the way.
+        """
         upsample = flow is not None
         scales = ["8", "4", "2", "1"] if upsample else ["16", "8", "4", "2", "1"]
         sizes = {scale: f.shape[-2:] for scale, f in f1.items()}
@@ -257,16 +269,7 @@ class Decoder(nn.Module):
         out = {}
         for scale in scales:
             ins = int(scale)
-            # upstream: under autocast on CUDA (`get_autocast_params` enables it there whatever it is asked), else
-            # float32
-            if consume:
-                f1_s, f2_s = f1.pop(ins), f2.pop(ins)
-            else:
-                f1_s, f2_s = f1[ins], f2[ins]
-            with autocast(f1_s, self.amp):
-                if self.amp is None:
-                    f1_s, f2_s = f1_s.float(), f2_s.float()
-                f1_s, f2_s = self.proj[scale](f1_s), self.proj[scale](f2_s)
+            f1_s, f2_s = f1.pop(ins), f2.pop(ins)
             if scale == "16":
                 cls, certainty = self.embedding_decoder(self.gps[scale](f1_s, f2_s), f1_s)
                 flow = cls_to_flow_refine(cls).permute(0, 3, 1, 2)
@@ -300,9 +303,16 @@ class RoMa(nn.Module):
         self.encoder = CNNandDinov2(dinov2)
         self.decoder = Decoder()
 
+    def pyramid(self, x: torch.Tensor, upsample: bool = False) -> dict[int, torch.Tensor]:  # noqa: FBT001, FBT002
+        """The projected maps of a batch of images by stride."""
+        feats = self.encoder.cnn(x, self.decoder.project)
+        if not upsample:
+            feats[16] = self.decoder.project(16, self.encoder.describe(x))
+        return feats
+
     def features(self, x: torch.Tensor, upsample: bool = False) -> tuple[dict, dict]:  # noqa: FBT001, FBT002
         """Both images' pyramids from one batched encoder pass (upstream `extract_backbone_features`)."""
-        pyramid = self.encoder(x, upsample=upsample)
+        pyramid = self.pyramid(x, upsample)
         return {s: f.chunk(2)[0] for s, f in pyramid.items()}, {s: f.chunk(2)[1] for s, f in pyramid.items()}
 
     def forward(
@@ -313,14 +323,14 @@ class RoMa(nn.Module):
         b_hi: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         hs, ws = a.shape[-2:]
-        out = self.decoder(*self.features(torch.cat((a, b))), scale_factor=math.sqrt(hs * ws) / TRAIN_RES, consume=True)
+        out = self.decoder(*self.features(torch.cat((a, b))), scale_factor=math.sqrt(hs * ws) / TRAIN_RES)
         low_res_certainty = out[16][1]
         flow, certainty = out[1]
         del out
         if a_hi is not None and b_hi is not None:
             hs, ws = a_hi.shape[-2:]
             f1, f2 = self.features(torch.cat((a_hi, b_hi)), upsample=True)
-            flow, certainty = self.decoder(f1, f2, math.sqrt(hs * ws) / TRAIN_RES, flow, certainty, consume=True)[1]
+            flow, certainty = self.decoder(f1, f2, math.sqrt(hs * ws) / TRAIN_RES, flow, certainty)[1]
         low = F.interpolate(low_res_certainty, size=(hs, ws), align_corners=False, mode="bilinear")
         certainty = (certainty - 0.5 * low * (low < 0)).sigmoid()[:, 0]  # upstream attenuate_cert
         certainty = certainty.masked_fill((flow.abs() > 1).any(dim=1), 0)

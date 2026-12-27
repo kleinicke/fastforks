@@ -299,8 +299,9 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Multi())
     two = torch.rand(2, 16, 16, 3)
     kw = {"images": two, "reference_view": 1, "filename_prefix": "fastforks/scene", **base}
-    depth, cams, path = geo.Multiview().run(export="ply", **kw)
-    assert depth.shape == (2, 16, 16, 3)
+    depth, cams, path, raw = geo.Multiview().run(export="ply", **kw)
+    assert depth.shape == raw.shape == (2, 16, 16, 3)
+    assert raw[0].max() < raw[1].min()  # the depths themselves
     assert depth[0].min() == 1.0  # one scale for all views: the near one white, the far one black
     assert depth[1].max() == 0.0
     assert json.loads(cams)["kind"] == "metric"
@@ -320,11 +321,12 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
 
         def __call__(self, _x: torch.Tensor, *, prompt_depth: torch.Tensor) -> Any:
             assert torch.allclose(prompt_depth, torch.full((4, 4), 1.5))
-            return SimpleNamespace(depth=torch.rand(16, 16), inverse_depth=None)
+            return SimpleNamespace(depth=5 + torch.rand(16, 16), inverse_depth=None)
 
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Complete())
-    (dense,) = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="mm", **base)
-    assert dense.shape == (1, 16, 16, 3)  # the stub's depth size
+    dense, raw = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="mm", **base)
+    assert dense.shape == raw.shape == (1, 16, 16, 3)  # the stub's depth size
+    assert raw.min() >= 5  # metres, not scaled or clamped
 
 
 def test_register_clouds_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
@@ -568,7 +570,8 @@ def test_stereo_calibration(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     kw = {"left": img, "right": img, "model": "m", "backend": "auto", "dtype": "auto"}
     with pytest.raises(ValueError, match="needs a calibration"):
         nodes.Stereo().run(**kw, output="depth")
-    (out,) = nodes.Stereo().run(**kw, batch_size=4, calibration="rig.yaml", output="depth")
+    out, raw = nodes.Stereo().run(**kw, batch_size=4, calibration="rig.yaml", output="depth")
+    assert (raw[1, 0, 0, 0], raw[1, 2, 3, 0]) == (0, 4)  # unknown, and the depth itself
     assert seen == [{"rig": str(inp / "rig.yaml")}] * 2
     assert out.shape[0] == 2
     assert out[0, 1, 1, 0] > out[0, 2, 3, 0]  # nearer = whiter
@@ -761,7 +764,7 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert node.VALIDATE_INPUTS(matcher="no-such-model") is not True
     kw = {"model": model, "matcher": matcher, "backend": "auto", "dtype": "auto", "max_size": 1280}
     a, b = torch.rand(1, 6, 8, 3), torch.rand(1, 10, 12, 3)
-    depth, cameras, path, model_3d = node().run(
+    depth, cameras, path, model_3d, raw = node().run(
         first=a, second=b, focal_px=7.0, baseline=0.1, save_ply=True, filename_prefix="fastforks/pair", **kw
     )
     assert seen["k1"].tolist() == [[7.0, 0.0, 3.5], [0.0, 7.0, 2.5], [0.0, 0.0, 1.0]]
@@ -769,7 +772,8 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert (seen["baseline"], seen["model"].label, seen["matcher"].label) == (0.1, model, matcher)
     assert depth.shape == (1, 3, 4, 3)
     assert depth[0, 0, 1, 0] > depth[0, 2, 3, 0]  # nearer = whiter
-    assert depth[0, 0, 0, 0] == 0  # unknown = black
+    assert depth[0, 0, 0, 0] == raw[0, 0, 0, 0] == 0  # unknown = black
+    assert raw.max() > 1  # the depth itself
     info = json.loads(cameras)
     assert info["translation"] == pytest.approx([0.1, 0.0, 0.0])
     assert (info["calibrated"], info["matches"], info["inliers"], info["size"]) == (True, 40, 30, [4, 3])
@@ -777,7 +781,7 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert Path(path).read_text() == "ply"
     assert model_3d == path  # FILE_3D outside ComfyUI: the path
     seen.clear()
-    depth, cameras, path, model_3d = node().run(
+    depth, cameras, path, model_3d, raw = node().run(
         first=a, second=b, focal_px=0.0, baseline=1.0, save_ply=False, filename_prefix="x", **kw
     )
     assert "k1" not in seen
@@ -809,7 +813,7 @@ def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: P
     for name in ("FastforksMultiviewMesh", "FastforksVideoScene"):  # only models with depth and cameras
         listed = {pack.nodes.model_id(m) for m in pack.NODE_CLASS_MAPPINGS[name].INPUT_TYPES()["required"]["model"][0]}
         assert "vggt-1b" in listed
-        assert "pi3" not in listed  # no intrinsics
+        assert "pi3" in listed
         assert "mapanything-apache" in pack.commercial.NODE_CLASS_MAPPINGS[name].ids()
     mesh = pack.nodes.fastforks.stereo.geometry.Mesh(
         torch.tensor([[0.0, 0, 1], [1, 0, 1], [0, 1, 1]]), torch.tensor([[0, 1, 2]]), None
@@ -2066,7 +2070,9 @@ def test_volume_interactive_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp
             mask[3, 2:5, 2:5] = True
             return SimpleNamespace(mask=mask)
 
-    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: SimpleNamespace(session=lambda _x: Session()))
+    starts: list[Any] = []
+    session = lambda _x, mask: (starts.append(mask), Session())[1]  # noqa: E731
+    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: SimpleNamespace(session=session))
     kw = {
         "model": "m",
         "backend": "auto",
@@ -2081,6 +2087,9 @@ def test_volume_interactive_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp
     assert Path(path) == tmp_path / "out" / "fastforks" / "mask_00001.nii.gz"
     assert written["mask"].dtype == torch.uint8
     assert shown.shape == (1, 8, 8, 3)
+    vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="3,3,3", start_mask_path="ct.nii.gz", **kw)
+    assert starts[0] is None
+    assert starts[1] is vol
     with pytest.raises(ValueError, match="at least one voxel"):
         vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="", **kw)
     with pytest.raises(ValueError, match="z,y,x"):
@@ -2331,3 +2340,57 @@ def test_extract_tables_keeps_page_order_and_reuses_models(pack: Any, monkeypatc
     empty, page = json.loads(data)
     assert empty == []
     assert page[0]["cells"][0]["box"] == [0, 0, 7, 5]
+
+
+def test_pose_mesh_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """PoseMesh with stub models: the face box of the landmark model or of `detections`, one file with everyone."""
+    scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene
+    monkeypatch.setattr(
+        sys.modules["folder_paths"], "get_output_directory", lambda: str(tmp_path / "out"), raising=False
+    )
+    cls = pack.NODE_CLASS_MAPPINGS["FastforksPoseMesh"]
+    listed = {pack.nodes.model_id(m) for m in cls.INPUT_TYPES()["required"]["model"][0]}
+    assert {"gnm-head", "sam-3d-body-dinov3-h"} <= listed
+    assert "gnm-landmarks-s" not in listed
+    mesh = pack.nodes.fastforks.stereo.geometry.Mesh(
+        torch.tensor([[0.0, 0, 1], [1, 0, 1], [0, 1, 1]]), torch.tensor([[0, 1, 2]]), None
+    )
+    seen: list[Any] = []
+
+    class Model:
+        device = torch.device("cpu")
+        needs_boxes = True
+        boxes_optional = False
+        variant = SimpleNamespace(ref="gnm-head@1", output_info={"label_set": "gnm-729"})
+
+        def __call__(self, _x: torch.Tensor, *, boxes: Any) -> Any:
+            seen.append(boxes)
+            return People(boxes)
+
+    class People:
+        def __init__(self, boxes: Any) -> None:
+            self.n = len(boxes)
+
+        def __len__(self) -> int:
+            return self.n
+
+        def render(self, x: torch.Tensor) -> torch.Tensor:
+            return 1 - x
+
+        def mesh(self, _person: int) -> Any:
+            return mesh
+
+    finder = SimpleNamespace(boxes=[[1.0, 1.0, 5.0, 5.0]])
+    monkeypatch.setattr(scene, "load", lambda mid, *_a: Model() if mid == "gnm-head" else lambda _x: finder)
+    monkeypatch.setattr(scene, "each", lambda n, fn: [fn(i) for i in range(n)])
+    img = torch.rand(2, 8, 8, 3)
+    kw = {"image": img, "model": "gnm-head", "backend": "auto", "dtype": "auto", "filename_prefix": "p"}
+    preview, path, _ = scene.PoseMesh().run(**kw, format="glb")
+    torch.testing.assert_close(preview, 1 - img)
+    assert seen == [finder.boxes] * 2
+    assert Path(path).read_bytes()[:4] == b"glTF"
+    found = json.dumps([[{"box": [0, 0, 4, 4]}, {"box": [4, 4, 8, 8]}]])
+    path = scene.PoseMesh().run(**kw, format="obj", detections=found)[1]
+    assert len(seen[-1]) == 2
+    assert "f 4 5 6" in Path(path).read_text()  # the second person's vertices follow the first's
+    assert scene.PoseMesh().run(**kw, format="obj", detections="[[]]")[1:] == ("", None)

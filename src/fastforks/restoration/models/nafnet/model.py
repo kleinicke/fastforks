@@ -14,6 +14,7 @@ overflows them on small inputs (upstream's `.half()` too). On CUDA the network r
 from __future__ import annotations
 
 import re
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -21,9 +22,9 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, dpt_fused, nafnet_gate
+from fastforks._core.layout import conv_layout
+from fastforks._core.patch import override
+from fastforks.kernels import cudnn_hacc, dpt_fused, nafnet_gate, vit_gemm
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -59,9 +60,8 @@ def _replicate_pad(kh: int, kw: int) -> tuple[int, int, int, int]:
 
 
 _BOX_BUFFER_BYTES = 16 * 1024**2
-_DEPTHWISE_TILE_BYTES = 128 << 20  # fixed: bound the first gate's expanded pointwise projection
-_FFN_TILE_BYTES = 128 << 20  # fixed: bound the CUDA gate projection of large feature maps
-_FFN_TILE_ROWS = 256  # fixed: cap the number of rows in a CUDA gate tile
+_DEPTHWISE_TILE_BYTES = 64 << 20  # fixed: bound the first gate's expanded pointwise projection
+_FFN_TILE_BYTES = 16 << 20  # fixed: the expanded projection of a CUDA gate stripe, so that it stays in the L2 cache
 
 
 def _box_mean(x: torch.Tensor, k1: int, k2: int) -> torch.Tensor:
@@ -217,7 +217,7 @@ class Portable(Runner):
         self.net = _network(p)
         load_strict(self.net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
         _prepare(self.net, p.tlc)
-        self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
+        self.fmt = conv_layout(ctx.device)
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -261,40 +261,27 @@ def _scale_features(m: NAFBlock, x: torch.Tensor) -> torch.Tensor:
         # The same 1x1 projection is applied at every pixel. Project each valid
         # window once before replicating its boundary scores.
         kh, kw = min(h, pool.window), min(w, pool.window)
-        means = _box_mean(x, kh, kw).to(dtype=x.dtype, memory_format=torch.channels_last)
-        scores = m.sca[1](means).contiguous(memory_format=torch.channels_last)
+        scores = m.sca[1](nafnet_gate.box_mean(x, kh, kw)).contiguous(memory_format=torch.channels_last)
         return nafnet_gate.scale_replicate_(x, scores)
     return x.mul_(m.sca(x))
-
-
-def _kernel_norm(x: torch.Tensor, eps: float) -> torch.Tensor:
-    if x.shape[1] in nafnet_gate.NORM_CHANNELS:
-        return nafnet_gate.channel_norm(x, eps)
-    return _norm(x, eps)
 
 
 def _depthwise_features(m: NAFBlock, inp: torch.Tensor, fused: dpt_fused.DptFused) -> torch.Tensor:
     """Keep the complete gated map for attention, but build it with bounded 3x3 halo stripes."""
 
     def project(x: torch.Tensor) -> torch.Tensor:
-        return _pointwise(m.conv1, _kernel_norm(x, m.norm1.eps), fused)
+        return _pointwise(m.conv1, _norm(x, m.norm1.eps), fused)
 
     def gate(x: torch.Tensor) -> torch.Tensor:
         return nafnet_gate.depthwise_gate(project(x), m.gate_weight, m.conv2.bias)  # ty: ignore[invalid-argument-type]
 
-    b, c, h, w = inp.shape
+    b, _, h, w = inp.shape
     projected = m.conv1.out_channels
     max_rows = _DEPTHWISE_TILE_BYTES // (b * w * projected * inp.element_size())
     if h <= max(1, max_rows):
         return gate(inp)
     rows = max(1, max_rows - 2)  # account for the two halo rows in an interior stripe
     bands = (h + rows - 1) // rows
-    # Keep the full-frame GEMM algorithm even for the shortest stripe. The rule is monotone in the row count.
-    if fused.gemm_cfg(b * (h // bands) * w, projected, c, dpt_fused.ACT_NONE) != fused.gemm_cfg(
-        b * h * w, projected, c, dpt_fused.ACT_NONE
-    ):
-        return gate(inp)
-
     out = torch.empty((b, projected // 2, h, w), device=inp.device, dtype=inp.dtype, memory_format=torch.channels_last)
     for i in range(bands):
         start, end = i * h // bands, (i + 1) * h // bands
@@ -321,7 +308,6 @@ def _fused_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
     rows = max(1, _FFN_TILE_BYTES // row_bytes)
     if rows >= height:
         return _finish_fused_gate(m, y, fused)
-    rows = min(rows, _FFN_TILE_ROWS)
     for start in range(0, height, rows):
         dest = y[:, :, start : start + rows]
         result = _finish_fused_gate(m, dest, fused)
@@ -332,9 +318,9 @@ def _fused_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
 
 def _finish_fused_gate(m: NAFBlock, y: torch.Tensor, fused: dpt_fused.DptFused) -> torch.Tensor:
     """Finish the pointwise gate and reuse its freshly computed residual as the destination."""
-    a, b = _pointwise(m.conv4, _kernel_norm(y, m.norm2.eps), fused).chunk(2, 1)
-    gated = a * b
-    del a, b
+    rows = _norm(y, m.norm2.eps).permute(0, 2, 3, 1).contiguous()
+    gated = vit_gemm.load(y.device).gemm(rows, m.conv4.weight.flatten(1), m.conv4.bias, glu=True).permute(0, 3, 1, 2)
+    del rows
     return _pointwise(m.conv5, gated, fused, y, overwrite_residual=True)
 
 
@@ -375,8 +361,9 @@ def _restore(net: NAFNet, image: torch.Tensor) -> torch.Tensor:
 class Kernels(Portable):
     """Channels-last fp16 convolutions with a fused depthwise convolution and SimpleGate."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
     _GRAPH_PIXELS = 256 * 384  # fixed: small restoration patches where replay reduces launch overhead
+    _GRAPH_TRIAL_PIXELS = 512**2  # fixed: a larger image keeps the GPU busy; a graph would only cost memory
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
@@ -390,10 +377,11 @@ class Kernels(Portable):
                 m.register_buffer("gate_weight", weight, persistent=False)
                 if fused is None:  # custom checkpoints can have channels outside tensor-core alignment
                     override(m, _gated_block)
-                else:
-                    override(m, _fused_block)
-            elif is_base(m, torch.nn.Conv2d) and m.groups == 1:
-                override(m, cudnn_hacc.module_conv)
+                    continue
+                override(m, _fused_block)
+                for p in m.conv4.parameters():
+                    p.data = vit_gemm.swiglu_rows(p)
+        cudnn_hacc.route_convs(self.net.modules())
 
         if fused is not None:
             for i, stage in enumerate(self.net.ups):
@@ -402,24 +390,25 @@ class Kernels(Portable):
         self._graphs = SmallShapeGraphs(
             self._restore_image,
             pixels=self._GRAPH_PIXELS,
+            size=self._graph_size,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
         )
 
+    def _graph_size(self, image: torch.Tensor) -> int:
+        """`batch x H x W`; an image above `_GRAPH_TRIAL_PIXELS` never captures a graph."""
+        pixels = image.shape[0] * image.shape[-2] * image.shape[-1]
+        return pixels if pixels <= self._GRAPH_TRIAL_PIXELS else sys.maxsize
+
     def _restore_image(self, image: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return self.net(image)
+        return self.net(image)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The restored batch."""
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
         return {"image": self._graphs(x)}
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
 
 
 RUNNERS = {

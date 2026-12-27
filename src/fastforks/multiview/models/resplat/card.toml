@@ -2,7 +2,7 @@ schema = 2
 name = "ReSplat"
 summary = "ReSplat (Xu et al. 2025): feed-forward 3D Gaussian splatting from posed, calibrated images with recurrent refinement. DepthSplat's multi-view depth network (cost volume + DINOv2) and a kNN point transformer predict latent Gaussians (SH degree 3); refinement steps render the input views, compare them with the images (ResNet-18 features + colour) and update every Gaussian with a second point transformer. Returns every view's depth and the Gaussians in the given world frame (`result.gaussians`, `.save(\"scene.ply\")`)."
 tier = "experimental"
-uses = ["cspnext", "depth_anything_v2", "mlx_flow", "mlx_graph", "mlx_port", "mlx_resize", "mlx_vit", "mlx_wrap", "sine_position"]  # shared modules imported directly by this family (DINOv2, its attention block)
+uses = ["bn_fold", "cspnext", "cuda_graphs", "depth_anything_v2", "mlx_flow", "mlx_graph", "mlx_port", "mlx_resize", "mlx_vit", "mlx_wrap", "sine_position"]  # shared modules imported directly by this family (DINOv2, its attention block)
 outputs = ["depth", "confidence", "gaussians"]  # confidence: largest match probability over the depth candidates; gaussians: MultiViewResult.gaussians (not a map)
 
 limitations = [
@@ -19,7 +19,7 @@ licence_notes = [
 ]
 
 [output]
-kind = "metric"  # in the units of the given cam_to_world and depth_range (the network is not scale invariant: RealEstate10K / DL3DV scene scale)
+kind = "metric"  # in the units of the given cam_to_world and depth_range (scaled internally: the farthest camera 1.6 units from the middle one; the network is not scale invariant)
 
 [upstream]
 repo = "https://github.com/cvg/resplat"
@@ -42,8 +42,8 @@ near = 0.01  # upstream's fixed depth bounds when no depth_range is given
 size_multiple = 32
 
 [options]
-long_side = { default = 0, min = 0 }  # network long side; 0: the checkpoint's training size (256 x 256 / 256 x 448)
-iters = { default = 2, min = 0, renamed = ["refine"] }  # recurrent refinement steps (upstream evaluation: 2); `refine` until 0.2.0
+long_side = { default = 0, min = 0, zero = "the size the checkpoint was trained at" }  # network long side (256 x 256 or 256 x 448)
+iters = { default = 2, min = 0 }  # recurrent refinement steps (upstream evaluation: 2)
 
 [modes.portable]
 cuda_dtype = "float16"
@@ -51,7 +51,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "gsraster", "depthsplat_corr", "knn_attention", "vit_gemm"]
+kernels = ["fastbb", "flash_hacc", "cudnn_hacc", "fvm_conv", "group_silu", "gsraster", "depthsplat_corr", "knn_attention", "vit_gemm", "dpt_fused", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "ReSplat: Learning Recurrent Gaussian Splats"

@@ -21,7 +21,7 @@ class MlxPortable(Runner):
     """The network in `mlx.core` operations and Metal kernels (`mlx_net`).
 
     float32, or float16 features and convolutions with the flows, the warps, the splat and the SIREN in float32 (the
-    SIREN is float32 on purpose: `Portable` runs it in float16). `ds_factor != 1` (a resized flow part) runs the
+    SIREN is float32 on purpose: `Portable` runs it in float16). `flow_scale != 1` (a resized flow part) runs the
     graph translation of the PyTorch network (`model.GRAPH_RUNNERS`) on CPU tensors: that option imports torch.
     """
 
@@ -32,8 +32,8 @@ class MlxPortable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Convert or read the cached weights and build the MLX network."""
         super().__init__(ctx)
-        self.bridge: Any = None  # the torch graph runner of the `ds_factor` option
-        if ctx.params.ds_factor != 1:
+        self.bridge: Any = None  # the torch graph runner of the `flow_scale` option
+        if ctx.params.flow_scale != 1:
             import torch  # noqa: PLC0415 - only for this option
 
             from .model import GRAPH_RUNNERS  # noqa: PLC0415
@@ -60,7 +60,7 @@ class MlxPortable(Runner):
         if timestep in (0.0, 1.0):  # as `Portable`
             return {"frame": (image1 if timestep == 0.0 else image2).copy()}
         if self.bridge is not None:
-            import torch  # noqa: PLC0415 - the `ds_factor` option
+            import torch  # noqa: PLC0415 - the `flow_scale` option
 
             out = self.bridge(torch.from_numpy(image1), torch.from_numpy(image2), timestep)["frame"]
             return {"frame": out.float().numpy()}

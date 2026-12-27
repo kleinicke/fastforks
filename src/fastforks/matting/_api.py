@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -12,14 +12,16 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch, unbatch
+from fastforks._core.image import ImageLike, VideoLike, deferred_ranges, read_ahead, to_rgb_batch, unbatch, video_frames
+from fastforks._core.io import atomic_write, check_suffix, write_rgb
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
+from fastforks.matting.foreground import estimate
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
+    from pathlib import Path
 
     import torch
 
@@ -37,8 +39,11 @@ TASK = "matting"
 class MattingResult(MapOutputs):
     """Output of a matting model, on the model's device, aligned with the input image.
 
-    `save(path)` writes `alpha` (`MapOutputs.save`): `.tif`, `.npy`, `.pfm`; for an 8-bit PNG mask write
-    `fastforks.save("mask.png", (result.alpha * 255).round().byte())`.
+    ```python
+    result = model("photo.jpg")
+    result.save("cutout.png", image="photo.jpg")  # the photo with a transparent background
+    fastforks.save("mask.png", (result.alpha * 255).round().byte())  # the alpha as an 8-bit mask
+    ```
 
     Attributes:
         alpha: Foreground alpha per pixel `[H, W]` float32 in `[0, 1]` (`[B, H, W]` for a batch); 1 = foreground.
@@ -53,6 +58,50 @@ class MattingResult(MapOutputs):
     options: Mapping[str, Any] = field(default_factory=dict)
 
     _save_fields = ("alpha",)
+
+    def foreground(self, image: ImageLike) -> torch.Tensor | np.ndarray:
+        """The colours of the foreground alone, `[3, H, W]` (`[B, 3, H, W]`) float32 in `[0, 1]`.
+
+        In hair and soft edges the photo's colour is a mix with the old background, which shows as a rim on a new one.
+        These pixels get the estimated colour of the foreground. To compose:
+        `alpha * result.foreground(image) + (1 - alpha) * new_background`.
+
+        Args:
+            image: The image (batch) the model was called with.
+
+        Raises:
+            InputError: `image` has another size or batch than `alpha`.
+        """
+        a = self.alpha if arrays.is_tensor(self.alpha) else arrays.to_torch(cast("np.ndarray", self.alpha))
+        x = to_rgb_batch(image, a.device)
+        if a.shape[-2:] != x.shape[-2:] or a[..., 0, 0].numel() != len(x):
+            msg = f"image {tuple(x.shape)} does not match the alpha {tuple(a.shape)}: pass the image the model got"
+            raise InputError(msg)
+        with torch.inference_mode():
+            fg = estimate(x, a.reshape(x[:, 0].shape)).reshape(*a.shape[:-2], 3, *a.shape[-2:])
+        return arrays.convert(fg, "torch" if arrays.is_tensor(self.alpha) else "numpy")
+
+    def save(
+        self, path: str | Path, key: str | None = None, bits: int | None = None, *, image: ImageLike | None = None
+    ) -> None:
+        """Write the alpha (`.tif`, `.npy`, `.pfm`), or with `image` the cut-out (`.png`, transparent background).
+
+        Args:
+            path: Output file.
+            key: As `MapOutputs.save`.
+            bits: As `MapOutputs.save`.
+            image: The image the model was called with; its colours are `foreground(image)`.
+
+        Raises:
+            InputError: A batch, another suffix, or an `image` of another size.
+        """
+        if image is None:
+            super().save(path, key, bits)
+            return
+        check_suffix(path, (".png",), "a cut-out")
+        a = self._map(None)
+        rgba = arrays.cat([self.foreground(image).reshape(3, *a.shape), a[None]])
+        atomic_write(path, lambda tmp: write_rgb(tmp, rgba))
 
 
 @dataclass(frozen=True)
@@ -113,22 +162,17 @@ class MattingModel(core.Model):
             out = self._runner(chunk, tri)
             return self._check_outputs(out, {"alpha": (chunk.shape[0], *chunk.shape[-2:])})
 
-        graph_input = image
-        if mask is not None:
-            graph_input = ImageGuide(image, mask, "mask")
-        elif trimap is not None:
-            graph_input = ImageGuide(image, trimap, "trimap")
-        maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
+        maps = unbatch(self._batched(run, x, t), image)
         return MattingResult(maps["alpha"], self.variant.ref, self.backend, self.options)
 
-    def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, *, mask: ImageLike) -> VideoMattingResult:
+    def video(self, frames: VideoLike, *, mask: ImageLike) -> VideoMattingResult:
         """Matte the object masked on the first frame through a video (models with `video`, MatAnyone).
 
         Frames are read and processed one at a time; the alpha of each frame goes to the CPU.
 
         Args:
             frames: The frames in order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
-                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch.
+                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch, or a folder of images.
             mask: The object on frame 0: a gray image of the frame size, nonzero = the object; read like `image`.
 
         Returns:
@@ -140,13 +184,8 @@ class MattingModel(core.Model):
         if not self._runner.video:
             msg = f"{self.variant.ref} does not matte video"
             raise InputError(msg)
-        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
+        frames = read_ahead(video_frames(frames))
         n = len(frames)
-        if n == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
         first = self._frame(frames, 0)
         size = (int(first.shape[-2]), int(first.shape[-1]))
 
@@ -161,7 +200,8 @@ class MattingModel(core.Model):
         if m is None or m.shape[0] != 1:
             msg = "video takes one mask (the object on frame 0)"
             raise InputError(msg)
-        with self._session(), deferred_ranges():  # one range check for all frames, not one sync per frame
+        # One range check for all frames, not one sync per frame.
+        with self._session(), deferred_ranges():
             out = self._runner.track(frame, n, size, m[0, 0])
         result = VideoMattingResult(out["alpha"], self.variant.ref, self.backend, self.options)
         return self._finish(result, arrays.get_outputs())

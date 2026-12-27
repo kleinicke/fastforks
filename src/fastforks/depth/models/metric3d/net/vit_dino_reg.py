@@ -1199,41 +1199,6 @@ def vit_giant2(patch_size=14, num_register_tokens=0, checkpoint=None, **kwargs):
 
 
 
-def vit_small_reg(patch_size=14, num_register_tokens=4, checkpoint=None, tuning_mode=None, **kwargs):
-    model = DinoVisionTransformer(
-        patch_size=patch_size,
-        embed_dim=384,
-        depth=12,
-        num_heads=6,
-        mlp_ratio=4,
-        block_fn=partial(Block, attn_class=MemEffAttention),
-        num_register_tokens=num_register_tokens,
-        tuning_mode=tuning_mode,
-        **kwargs,
-    )
-
-    load_ckpt_dino(checkpoint, model)
-
-    return model
-
-
-def vit_base_reg(patch_size=14, num_register_tokens=4, checkpoint=None, **kwargs):
-    model = DinoVisionTransformer(
-        patch_size=patch_size,
-        embed_dim=768,
-        depth=12,
-        num_heads=12,
-        mlp_ratio=4,
-        block_fn=partial(Block, attn_class=MemEffAttention),
-        num_register_tokens=num_register_tokens,
-        **kwargs,
-    )
-
-    load_ckpt_dino(checkpoint, model)
-
-    return model
-
-
 def vit_large_reg(patch_size=14, num_register_tokens=4, checkpoint=None, tuning_mode=None, **kwargs):
     model = DinoVisionTransformer(
         img_size = 518,
@@ -1252,27 +1217,5 @@ def vit_large_reg(patch_size=14, num_register_tokens=4, checkpoint=None, tuning_
 
     return model
 
-
-def vit_giant2_reg(patch_size=14, num_register_tokens=4, checkpoint=None, tuning_mode=None, **kwargs):
-    """
-    Close to ViT-giant, with embed-dim 1536 and 24 heads => embed-dim per head 64
-    """
-    model = DinoVisionTransformer(
-        patch_size=patch_size,
-        embed_dim=1536,
-        depth=40,
-        num_heads=24,
-        mlp_ratio=4,
-        block_fn=partial(Block, attn_class=MemEffAttention),
-        num_register_tokens=num_register_tokens,
-        ffn_layer='swiglu',
-        tuning_mode=tuning_mode,
-        multi_output=True,
-        **kwargs,
-    )
-
-    load_ckpt_dino(checkpoint, model)
-
-    return model
 
 # fastforks: upstream's `__main__` demo (needs mmcv / mmengine and cluster paths) removed

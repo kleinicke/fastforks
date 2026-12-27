@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import functools
 import logging
 import os
 import threading
@@ -18,12 +17,10 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 import numpy as np
 
 from fastforks._core import arrays
-from fastforks._core.arguments import renamed_attributes, warn_renamed
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import checked_ranges
 from fastforks._core.io import MAP_SUFFIXES, check_suffix
 from fastforks._core.lazy import lazy
-from fastforks._core.model import Model
 from fastforks._core.outputs import MapOutputs, short_repr
 from fastforks._core.save import CLOUD_SUFFIXES
 from fastforks.stereo.geometry.calib import read_calib
@@ -220,10 +217,7 @@ def run_views(
     maps: dict[str, dict[str, Any]] = {}
     for i, view in enumerate(view_names(views)):
         # the mirrored pair of "both" has the pixel values just checked by the left run
-        with (
-            checked_ranges() if i else contextlib.nullcontext(),
-            Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
-        ):
+        with checked_ranges() if i else contextlib.nullcontext():
             kw = _kind(model, host)
             res = model(left, right, **kw) if view == "left" else model(_mirror(right), _mirror(left), **kw)
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}
@@ -707,27 +701,6 @@ class StereoResult(PairViews):
 
 
 StereoResult.__repr__ = short_repr  # as every result: tensor shapes, no None fields
-_new_init = StereoResult.__init__
-
-
-@functools.wraps(_new_init)
-def _init_compat(self: StereoResult, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - both signatures
-    """The 0.1.1 `StereoResult(disparity, confidence, extras, model, backend, options)` still builds a result."""
-    if "disparity" not in kwargs and not (args and not isinstance(args[0], str)):
-        _new_init(self, *args, **kwargs)
-        return
-    warn_renamed(
-        "StereoResult(disparity=, confidence=, extras=, ...)",
-        "a result from a model call (maps are held in `StereoView`s: `result.left`)",
-    )
-    names = ("disparity", "confidence", "extras", "model", "backend", "options")
-    given = {**dict(zip(names, args, strict=False)), **kwargs}
-    maps = {"disparity": given.pop("disparity"), "confidence": given.pop("confidence", None), **given.pop("extras", {})}
-    _new_init(self, **given)
-    object.__setattr__(self, "_by_view", {"left": make_view("left", maps, None)})
-
-
-StereoResult.__init__ = _init_compat  # ty: ignore[invalid-assignment]
 
 
 def plain_result(  # noqa: PLR0913, PLR0917 - the maps, then what every result names
@@ -806,6 +779,3 @@ def build_result(
     by_view = {v: make_view(v, m, geometry, image=images[side_of(v)], device=device) for v, m in maps.items()}
     object.__setattr__(result, "_by_view", by_view)
     return result
-
-
-__getattr__ = renamed_attributes(__name__, {"StereoPairResult": ("fastforks.stereo.StereoResult", StereoResult)})

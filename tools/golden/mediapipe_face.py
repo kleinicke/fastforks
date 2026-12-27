@@ -2,8 +2,10 @@
 
 Reference: `vision.FaceLandmarker` (`face_landmarker.task`, num_faces 10, detection and presence confidence 0.5 as the
 card's options) on scikit-image's `astronaut.png` (public domain, NASA; `IMAGE_SHA256`; stored as `input`), CPU. The
-Tasks API returns normalised x, y (and z) per landmark and no scores: stored are `keypoints` `[P, 478, 2]` in input
-pixels (x, y) and `boxes` (their extents, as the runner defines `boxes`). The reference runs in its own environment
+Tasks API returns normalised x, y and z per landmark, 52 blendshape scores and no detection scores: stored are
+`keypoints` `[P, 478, 2]` in input pixels (x, y), `keypoint_depths` `[P, 478]` (z times the image width),
+`blendshapes` `[P, 52]` and `boxes` (their extents, as the runner defines `boxes`). The names of the blendshapes must be
+the label set `face-blendshapes-52`. The reference runs in its own environment
 (`ref-venvs/mediapipe`: mediapipe 1.2.3, numpy, OpenCV; reference only, never imported by fastforks); this tool calls
 itself there with `--reference` and writes the golden from the fastforks environment.
 
@@ -25,7 +27,7 @@ REF_PYTHON = Path(__file__).resolve().parents[3] / "ref-venvs" / "mediapipe" / "
 
 
 def reference(task: str, png: str, out: str) -> None:
-    """In the mediapipe environment: the landmarks `[P, 478, 2]` (normalised) of the image, saved to `out` (.npy)."""
+    """In the mediapipe environment: the image's faces, saved to `out` (.npz; `landmarks` normalised)."""
     import cv2  # noqa: PLC0415 - reference environment
     import mediapipe as mp  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
@@ -37,10 +39,16 @@ def reference(task: str, png: str, out: str) -> None:
         num_faces=10,
         min_face_detection_confidence=0.5,
         min_face_presence_confidence=0.5,
+        output_face_blendshapes=True,
     )
     rgb = cv2.cvtColor(cv2.imread(png), cv2.COLOR_BGR2RGB)
     res = vision.FaceLandmarker.create_from_options(opts).detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-    np.save(out, np.array([[[p.x, p.y] for p in f] for f in res.face_landmarks], np.float64))
+    np.savez(
+        out,
+        landmarks=np.array([[[p.x, p.y, p.z] for p in f] for f in res.face_landmarks], np.float64),
+        blendshapes=np.array([[c.score for c in f] for f in res.face_blendshapes], np.float64),
+        names=np.array([c.category_name for c in res.face_blendshapes[0]]),
+    )
 
 
 def main() -> None:
@@ -56,13 +64,20 @@ def main() -> None:
         msg = f"{png} is not scikit-image's astronaut.png"
         raise SystemExit(msg)
     with tempfile.TemporaryDirectory() as tmp:
-        out = str(Path(tmp) / "lm.npy")
+        out = str(Path(tmp) / "faces.npz")
         subprocess.run([py[0] if py else str(REF_PYTHON), __file__, "--reference", task, png, out], check=True)
-        norm = np.load(out)
+        with np.load(out) as faces:
+            norm, shapes, names = faces["landmarks"], faces["blendshapes"], tuple(faces["names"].tolist())
+    from fastforks._core.labels import label_set  # noqa: PLC0415
+
+    if names != label_set("face-blendshapes-52"):
+        msg = f"other blendshape names: {names}"
+        raise SystemExit(msg)
     img = np.asarray(Image.open(png).convert("RGB"))
     h, w = img.shape[:2]
-    pts = norm * np.array([w, h])
-    pts = pts[np.argsort(-(np.ptp(pts[..., 0], 1) * np.ptp(pts[..., 1], 1)), kind="stable")]  # largest face first
+    pts, depths = norm[..., :2] * np.array([w, h]), norm[..., 2] * w
+    order = np.argsort(-(np.ptp(pts[..., 0], 1) * np.ptp(pts[..., 1], 1)), kind="stable")  # largest face first
+    pts, depths, shapes = pts[order], depths[order], shapes[order]
     boxes = np.concatenate([pts.min(1), pts.max(1)], -1)
     # The Tasks API returns no scores. The detector score and the mesh presence come from the port's own CPU float32
     # run (its two graphs match LiteRT to float rounding, tests / results note), one value per face, largest first.
@@ -76,7 +91,15 @@ def main() -> None:
     kscores = ours.keypoint_scores.numpy().astype(np.float64)
     write(
         "mediapipe-face-landmarker@1",
-        {"input": img, "keypoints": pts, "boxes": boxes, "scores": scores, "keypoint_scores": kscores},
+        {
+            "input": img,
+            "keypoints": pts,
+            "boxes": boxes,
+            "scores": scores,
+            "keypoint_scores": kscores,
+            "keypoint_depths": depths,
+            "blendshapes": shapes,
+        },
         family="mediapipe_face",
         upstream=f"{UPSTREAM}@{COMMIT}",
         patch=None,

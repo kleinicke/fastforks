@@ -55,11 +55,11 @@ embeddings, open-vocabulary detection.
   operation order, so bit-identical (842 dpt_fused / vit_gemm cases; pad_conv, seg_conv, hitnet_conv, ffs_cutlass
   bitwise equal on moge-2, segnext, hitnet-eth3d, fast-foundationstereo). Done in dpt_fused, vit_gemm, pad_conv,
   seg_conv, hitnet_conv, ffs_cutlass, fvm_conv.
-- With the fixed epilogue the 128x128 tile wins every ViT shape (`integrated_gemm_cfg`: smaller tiles only when
+- With the fixed epilogue the 128x128 tile wins every ViT shape (`_gemm.tile`: smaller tiles only when
   128x128 gives fewer tiles than SMs). We now beat cuBLAS at 1024x3072x768 (0.54 vs 0.79 ms) and trail it by 15-20 %
   at 4096x1536x384 and 16384x768x192.
-- `lin` (fvm_conv token GEMMs) on the Orin: the per-shape timing now also tries tile configs 0, 3 and 6 besides
-  the shape rule's pick (`_TIMED_CFGS`).
+- `lin` (fvm_conv token GEMMs) on the Orin: the per-shape timing now also tries three more tiles besides the shape
+  rule's pick (`_TIMED_CFGS`).
 
 ## Attention: flash_hacc vs SDPA on the Orin
 
@@ -125,7 +125,7 @@ its card); switching the others measured no wall change.
 
 ## RetinaFace-ResNet50 (1080x1920, face detection)
 
-- 79.8 ms, GPU 99 % busy. fvm_conv with fp32 accumulation (the Orin's `acc32_cfg` from a reduction of 576)
+- 79.8 ms, GPU 99 % busy. fvm_conv with fp32 accumulation (then from a reduction of 576)
   34.4 ms over 37 calls, fp16-accumulate fvm_conv 24.7 ms, cuBLAS h16816 GEMMs 7.4 ms, nearest upsample 3.3 ms.
 - Tried and dropped: hybrid accumulation in the fp32 configs. Each 32-deep K-tile summed by fp16-accumulating
   mma.sync, and the tiles added in fp32 (a warp operator holding fp16 fragments, swapped into CUTLASS's multistage
@@ -517,8 +517,8 @@ and desktop GPUs keep the old path:
 - YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):
   yunet-n 7.58 (8) / 12.21 (4) / 8.56 (6) / 8.00 (12) / 7.66 ms (16); yunet-s 6.88 / 10.03 / 7.28 / 6.84 /
   6.49 ms. The default is best for -n; -s gains 0.4 ms at 16, not worth a per-model tile table.
-- RTMO: the head on fused conv kernels (`HEAD_KERNELS`) rtmo-t 29.15 -> 29.94 ms, rtmo-s 25.92 -> 24.47 ms:
-  mixed, left off. The grouped head convs (`[104, 13, 3, 3]`, cuDNN's `implicit_convolve_sgemm`, 1.2 ms over
+- RTMO: the head on fused conv kernels rtmo-t 29.15 -> 29.94 ms, rtmo-s 25.92 -> 24.47 ms:
+  mixed, left off then (on since v0.5.1). The grouped head convs (`[104, 13, 3, 3]`, cuDNN's `implicit_convolve_sgemm`, 1.2 ms over
   48 calls) and the float32 DCC GEMMs are small; both models are launch-bound, so the gain is graph replay.
 
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
@@ -554,7 +554,7 @@ Final sweep at 1e0da7a0e (2026-12-13, 144 models, portable + kernels) and the fo
   timing changed it. fvm_conv's fp32-accumulating configs below 576 products fixed it: `ACC32_MIN = 1` (every
   reduction) passes, and 16 fvm_conv models remeasured within noise (evsam-l0 42.6 -> 44.9 ms, the rest +-4 %).
   144 passed too; 288 did not (mean 0.0047), so there is no clean size threshold.
-- megaloc kernels: exact GELU in the fused ViT-B passes. On the Orin `dpt_fused.full_rate` picks the tanh form.
+- megaloc kernels: exact GELU in the fused ViT-B passes. On the Orin `DptFused.gelu` is the tanh form.
   Fused ViTs with tanh GELU that pass anyway: depth-anything-v2-s, any2full, prompt-depth-anything-s,
   video-depth-anything-s.
 - boq-dinov2 kernels failed at every Jetson commit (descriptor mean 0.0292 vs 0.026). Exact GELU, fp32 cuBLAS

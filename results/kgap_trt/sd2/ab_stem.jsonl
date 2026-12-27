@@ -1,6 +1,0 @@
-{"side": "before", "ref": "marigold-depth-v1-1", "input": "994x1482", "ms": 186.754, "rounds": [186.051, 187.16, 186.754], "first_call_s": 0.495, "load_s": 1.68, "resident_mib": 1847, "peak_over_resident_mib": 604.1}
-{"side": "after", "ref": "marigold-depth-v1-1", "input": "994x1482", "ms": 186.523, "rounds": [186.232, 186.523, 186.881], "first_call_s": 0.453, "load_s": 1.48, "resident_mib": 1847, "peak_over_resident_mib": 604.1}
-{"side": "before", "ref": "lotus-normal-d-v1-1", "input": "994x1482", "ms": 114.075, "rounds": [113.89, 114.075, 114.281], "first_call_s": 0.455, "load_s": 4.77, "resident_mib": 1851, "peak_over_resident_mib": 612.4}
-{"side": "after", "ref": "lotus-normal-d-v1-1", "input": "994x1482", "ms": 113.849, "rounds": [113.36, 113.849, 113.86], "first_call_s": 0.408, "load_s": 1.64, "resident_mib": 1851, "peak_over_resident_mib": 612.4}
-{"side": "before", "ref": "stablenormal-turbo", "input": "994x1482", "ms": 127.752, "rounds": [127.138, 127.752, 127.815], "first_call_s": 0.448, "load_s": 2.06, "resident_mib": 2532, "peak_over_resident_mib": 512.4}
-{"side": "after", "ref": "stablenormal-turbo", "input": "994x1482", "ms": 127.4, "rounds": [126.925, 127.4, 127.422], "first_call_s": 0.4, "load_s": 1.81, "resident_mib": 2532, "peak_over_resident_mib": 512.4}

@@ -17,6 +17,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.liveness import release_after
 from fastforks.shared.tflite_parse import (
     ADD,
@@ -56,7 +57,7 @@ def _act(x: torch.Tensor, kind: int) -> torch.Tensor:
     return x
 
 
-MAX_GRAPHS = 4  # captured input shapes per network
+MAX_GRAPHS = 8  # captured input shapes per network
 
 
 class TfliteNet(nn.Module):
@@ -86,7 +87,8 @@ class TfliteNet(nn.Module):
             op.outputs[0]: op.opts.ints(0) for op in self.ops if op.code == RESHAPE and op.opts is not None
         }
         self._shared: dict[int, torch.Tensor] = {}
-        self._graphs: dict[tuple, tuple] = {}
+        # not measured: a batch size without a graph would free those of the smaller ones at every call
+        self.replays = GraphCache(self._eager, graphs=MAX_GRAPHS, measure=False)
 
     def _c(self, tid: int) -> torch.Tensor:
         return self.consts[str(self._dequant.get(tid, tid))]
@@ -97,34 +99,12 @@ class TfliteNet(nn.Module):
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Run the graph on `x` `[B, C, H, W]` (the file's NHWC input transposed); outputs in file order.
 
-        On CUDA the first calls of an input shape capture a CUDA graph (the graphs are ~150 small kernels, launch
-        bound); later calls replay it and return copies. At most `MAX_GRAPHS` shapes are captured, others run eagerly.
+        On CUDA a repeated input shape replays a CUDA graph (~150 small kernels, launch bound).
         """
-        if torch.compiler.is_exporting() or torch.compiler.is_compiling():  # export / compile trace the operators
+        if torch.compiler.is_exporting() or torch.compiler.is_compiling() or torch.is_grad_enabled():
             return self._eager(x)
-        if x.is_cuda and not torch.cuda.is_current_stream_capturing() and not torch.is_grad_enabled():
-            key = (tuple(x.shape), x.dtype)
-            if key not in self._graphs and len(self._graphs) < MAX_GRAPHS:
-                self._graphs[key] = self._capture(x)
-            if key in self._graphs:
-                graph, static_in, static_out = self._graphs[key]
-                static_in.copy_(x)
-                graph.replay()
-                return tuple(o.clone() for o in static_out)
-        return self._eager(x)
-
-    def _capture(self, x: torch.Tensor) -> tuple[torch.cuda.CUDAGraph, torch.Tensor, tuple[torch.Tensor, ...]]:
-        static_in = x.clone()
-        side = torch.cuda.Stream()
-        side.wait_stream(torch.cuda.current_stream())
-        with torch.cuda.stream(side):
-            for _ in range(2):  # cuDNN heuristics / workspace allocation outside the capture
-                self._eager(static_in)
-        torch.cuda.current_stream().wait_stream(side)
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph):
-            out = self._eager(static_in)
-        return graph, static_in, out
+        out = self.replays.run((x.device, x.dtype, tuple(x.shape)), x) if x.is_cuda else None
+        return self._eager(x) if out is None else out
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         g = self.graph

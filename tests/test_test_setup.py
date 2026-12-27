@@ -6,6 +6,7 @@ it. A guard that exists only inside the test body hides the test from every sele
 from __future__ import annotations
 
 import ast
+import re
 import tomllib
 from pathlib import Path
 
@@ -15,8 +16,7 @@ TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 
 # what a skip guard looks like in source (ast.unparse text of the condition)
-_CUDA = "torch.cuda.is_available()"
-_MPS = "torch.backends.mps.is_available()"
+_GUARDS = {"gpu": re.compile(r"not \S*cuda\.is_available\(\)"), "mps": re.compile(r"not \S*mps\.is_available\(\)")}
 
 # (file, test) -> reason: guarded in the body on purpose, the marker would hide a CPU check.
 ALLOWED: dict[tuple[str, str], str] = {}
@@ -53,21 +53,19 @@ def _tests(tree: ast.Module):
     yield from walk(tree.body, base)
 
 
-def _needs(fn: ast.FunctionDef) -> set[str]:
-    """Markers a test needs, read from its own skip guards: `skipif(not <probe>)`, `if not <probe>: pytest.skip(...)`,
-    `pytest.importorskip("mlx...")`."""
+def _needs(fn: ast.FunctionDef, module: ast.Module) -> set[str]:
+    """Markers a test needs, read from its skip guards: `skipif(not <probe>)` (on the test, a `pytest.param` or the
+    module), `if not <probe>: pytest.skip(...)`, `pytest.importorskip("mlx...")`."""
     need: set[str] = set()
 
     def probe(cond: ast.expr) -> None:
         text = ast.unparse(cond)
-        if f"not {_CUDA}" in text:
-            need.add("gpu")
-        if f"not {_MPS}" in text:
-            need.add("mps")
+        need.update(mark for mark, guard in _GUARDS.items() if guard.search(text))
 
-    for dec in fn.decorator_list:
-        if isinstance(dec, ast.Call) and ast.unparse(dec.func) == "pytest.mark.skipif" and dec.args:
-            probe(dec.args[0])
+    marks = [n.value for n in module.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "pytestmark"]
+    for n in (n for d in (*marks, *fn.decorator_list) for n in ast.walk(d)):
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == "pytest.mark.skipif" and n.args:
+            probe(n.args[0])
     for n in ast.walk(fn):
         if isinstance(n, ast.If) and n.body and ast.unparse(n.body[0]).startswith("pytest.skip("):
             probe(n.test)
@@ -87,7 +85,7 @@ def _violations() -> list[str]:
                 continue
             bad += [
                 f"{path.name}::{fn.name} skips without {m} in its body but is not marked `{m}`"
-                for m in sorted(_needs(fn) - marks)
+                for m in sorted(_needs(fn, tree) - marks)
             ]
     return bad
 
@@ -106,15 +104,18 @@ def test_the_guard_scan_finds_a_missing_marker():
         "@pytest.mark.gpu\ndef test_b():\n    if not torch.cuda.is_available():\n        pytest.skip('x')\n"
         "def test_c():\n    pytest.importorskip('mlx.core')\n"
     )
-    found = {fn.name: _needs(fn) - marks for fn, marks in _tests(ast.parse(src))}
+    tree = ast.parse(src)
+    found = {fn.name: _needs(fn, tree) - marks for fn, marks in _tests(tree)}
     assert found == {"test_a": {"gpu"}, "test_b": set(), "test_c": {"mlx"}}
+    tree = ast.parse("pytestmark = pytest.mark.skipif(not torch.cuda.is_available())\ndef test_d(): pass\n")
+    assert _needs(tree.body[1], tree) == {"gpu"}
 
 
 def test_gpu_suite_classes_name_existing_gpu_files():
     """`tools/gpu_suite_classes.toml`: every file exists, none is in both lists, parallel-ok files have a gpu test."""
     cfg = tomllib.loads((ROOT / "tools" / "gpu_suite_classes.toml").read_text(encoding="utf-8"))
     serial, parallel = cfg.get("serial_files", []), cfg.get("parallel_ok_files", [])
-    named = [*serial, *parallel, *cfg.get("chunk", {})]
+    named = [*serial, *parallel, *cfg.get("correctness_files", [])]
     missing = [f for f in named if not (ROOT / f).is_file()]
     assert not missing, f"stale entries in gpu_suite_classes.toml: {missing}"
     assert not set(serial) & set(parallel), f"both serial and parallel-ok: {sorted(set(serial) & set(parallel))}"

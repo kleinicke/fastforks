@@ -1,0 +1,19 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+# Against Google's TFLite files on the CPU, about two to three times the largest value measured (RTX 5060 Ti, float32,
+# float16 and kernels). The crop is resampled by our own code, so a few of its pixels differ by one 8-bit level.
+# gpu_extra is relative to the reference's median |value|.
+cpu_extra = [["keypoints", 0.4], ["shape_params", 0.3], ["expression_params", 0.06], ["local_rotations", 0.006]]
+gpu_mean = 0.035
+gpu_p99 = 0.25
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.005, 0.015], ["joint_coords", 0.002, 0.005], ["vertices", 0.005, 0.015], ["translation", 0.0015, 0.003], ["local_rotations", 0.01, 0.05], ["shape_params", 0.035, 0.11], ["expression_params", 0.035, 0.12]]
+
+[refs."gnm-head@1"]
+sha256 = "6dd8a1e613fcf52d02c38d0e43d525c72126ddad43d2543b36f1e444464881ab"
+upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
+settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"

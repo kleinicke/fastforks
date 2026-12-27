@@ -1,8 +1,0 @@
-x (1, 128, 272, 480) w (3, 3, 128) s (2, 2) p (1, 1) act 0 affine False x2: old 114.4 us, dw_nhwc nan us, bitwise (packed, slice) None
-x (1, 512, 136, 240) w (3, 3, 512) s (2, 2) p (1, 1) act 0 affine False x2: old 112.1 us, dw_nhwc nan us, bitwise (packed, slice) None
-x (1, 1024, 68, 120) w (3, 3, 1024) s (2, 2) p (1, 1) act 0 affine False x2: old 44.1 us, dw_nhwc nan us, bitwise (packed, slice) None
-x (6, 48, 24, 1324) w (3, 3, 48) s (2, 1) p (1, 1) act 0 affine False x1: old 60.7 us, dw_nhwc nan us, bitwise (packed, slice) None
-x (6, 128, 12, 1324) w (3, 3, 128) s (1, 2) p (1, 1) act 0 affine False x1: old 102.9 us, dw_nhwc nan us, bitwise (packed, slice) None
-x (6, 512, 12, 662) w (3, 3, 512) s (2, 1) p (1, 1) act 0 affine False x1: old 201.6 us, dw_nhwc nan us, bitwise (packed, slice) None
-x (6, 1024, 6, 662) w (3, 3, 1024) s (2, 1) p (1, 1) act 0 affine False x1: old 198.6 us, dw_nhwc nan us, bitwise (packed, slice) None
-sum over layers x count: old 1105 us, new 1105 us

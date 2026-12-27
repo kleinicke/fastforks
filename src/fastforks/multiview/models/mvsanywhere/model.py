@@ -28,7 +28,6 @@ from torch import nn
 
 from fastforks._core.checkpoint import Inert, load_strict
 from fastforks._core.deferred_init import skipped_init
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import cudnn_hacc, dpt_fused
@@ -51,6 +50,7 @@ if TYPE_CHECKING:
 IMG_LAYERS = (0, 2, 4, 5, 8, 11)  # fixed: upstream image-encoder layers (2 for the patch embed, 4 for the fusers)
 CV_LAYERS = (2, 5, 8, 11)  # fixed: upstream cost-volume ViT fuser / output layers
 PLANES = 64  # fixed: upstream matching_num_depth_bins
+SAME_PLACE = 0.01  # fixed: a source this close to the reference, of the largest distance, does not set the range
 MATCH = 4  # fixed: matching features at 1/4 of the network size
 MULTIPLE = 16  # fixed: the network size is a multiple of the ViT stride (16 after the 14/16 resize)
 CHUNK = 4  # fixed: depth planes per cost-volume step (fastest at 448x672)
@@ -184,6 +184,8 @@ def geometry(k: torch.Tensor, c2w: torch.Tensor, h: int, w: int) -> Geometry:
     ray = invert(km[0])[:3, :3] @ pix
     fp, r, tm = _pose_distance(cur_t_src)
     dist = src_t_cur[:, :3, 3].norm(dim=-1)
+    far = dist.max()
+    near = torch.where(dist >= SAME_PLACE * far, dist, far).min()  # fastforks: upstream takes `dist.min()`
     fx_over_w = km[1, 0, 0] / w  # upstream get_heuristic_depth_range: first source's fx at the image size
     return Geometry(
         proj=(km[1:] @ src_t_cur)[:, :3],
@@ -191,7 +193,7 @@ def geometry(k: torch.Tensor, c2w: torch.Tensor, h: int, w: int) -> Geometry:
         cray=F.normalize(ray, dim=0),
         pose=torch.stack([_unit_max(fp), r, _unit_max(tm)], 1),
         cams=cur_t_src[:, :3, 3],
-        rng=torch.stack([dist.min() * fx_over_w, dist.max() * fx_over_w / 0.01]),
+        rng=torch.stack([near * fx_over_w, far * fx_over_w / 0.01]),
     )
 
 
@@ -309,6 +311,7 @@ class _Base(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
+    range_from_baselines = True
     per_view = False
     min_views = 2
     batch = None
@@ -523,9 +526,6 @@ class Portable(_Base):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-_fp16_accumulate = fp16_accumulate
-
-
 class _StemPool(nn.Module):
     """ReLU + MaxPool(2, 1) + ReflectionPad(1, 2, 1, 2) + BlurPool(4, stride 2) on channels-last fp16, one kernel."""
 
@@ -545,11 +545,11 @@ class _StemPool(nn.Module):
 
 
 class Kernels(_Base):
-    """Kernels path: fp16-accumulate convs and GEMMs, flash attention, fused cost-volume / stem kernels.
+    """Kernels path: fused convs and GEMMs, flash attention, fused cost-volume / stem kernels.
 
-    Both ViTs run through the fastbb flash-attention kernel (fp32 `q k^T`) with fp16-accumulate GEMMs; the conv nets
-    (matching encoder, cost-volume patch embedding, DPT head) through `cnn_kernels` (fp16 channels-last, fp16-accumulate
-    cuDNN / CUTLASS convs, fused BatchNorm and instance-norm kernels). The `mvsanywhere` kernels compute the whole
+    Both ViTs run through the flash-attention kernel (fp32 `q k^T`) with fused GEMMs; the conv nets
+    (matching encoder, cost-volume patch embedding, DPT head) through `cnn_kernels` (fp16 channels-last,
+    fused convs, BatchNorm and instance-norm kernels). The `mvsanywhere` kernels compute the whole
     cost volume per pixel and plane (warp, MLP, softmax over the views, at most 16 sources) and the matching encoder's
     stem pooling.
 
@@ -570,7 +570,7 @@ class Kernels(_Base):
 
         super().__init__(ctx)
         self.kern = load_kernels(ctx.device)
-        assign = ctx.user_weights is None and ctx.user_state is None
+        assign = ctx.official
         net = _net(ctx, assign=assign)
         l1, l2, l3 = linears(net.mlp)
         w1 = l1.weight.float()
@@ -592,8 +592,8 @@ class Kernels(_Base):
             net.cv_fusers.to(device=ctx.device, dtype=torch.float16)
         self.net = net.to(ctx.device)
         fused = dpt_fused.load(ctx.device)
-        self.fv = FastViT(net.vit, "fh", None, fused=fused)
-        self.fcv = FastViT(net.cv_vit, "fh", None, fused=fused)
+        self.fv = FastViT(net.vit, fused=fused)
+        self.fcv = FastViT(net.cv_vit, fused=fused)
         net.cv_fusers.half()
         for mod in (net.matching, net.cv_patch_embed, net.dpt):
             prepare_generic(mod, ctx.device)
@@ -615,7 +615,7 @@ class Kernels(_Base):
                 graphs=2,
                 share_inputs=(0,),  # same image geometry with an explicit or inferred depth range
                 capture_after=cudnn_hacc.capture_after(),
-                capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+                capture_warmup=False,
             )
             if ctx.params.cuda_graphs
             else None
@@ -644,11 +644,6 @@ class Kernels(_Base):
         key = tuple((t.device, t.dtype, tuple(t.shape)) for t in inputs)  # a depth range: one input more
         out = self.graphs.run(key, *inputs)
         return self._graphed(images, intrinsics, cam_to_world, depth_range) if out is None else out
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool (captured again when needed)."""
-        if self.graphs is not None:
-            self.graphs.release()
 
     def encode_image(self, x: torch.Tensor) -> Sequence[tuple[torch.Tensor, torch.Tensor]]:
         """Upstream `DINOv2.forward` on the fast ViT."""
@@ -684,12 +679,12 @@ class Kernels(_Base):
         return t + self.fcv.pos_embed(h // MATCH, w // MATCH)
 
     def cv_block(self, i: int, t: torch.Tensor) -> torch.Tensor:
-        """Fast block (call under `cv_encoder`'s fp16-accumulate context)."""
+        """Fast block."""
         return self.fcv.block(self.fcv.blocks[i], t)
 
     def cv_encoder(self, cv: torch.Tensor, feats: Sequence[tuple[torch.Tensor, torch.Tensor]]) -> list[torch.Tensor]:
-        """See `_Base.cv_encoder` (fp16, fp16-accumulate GEMMs)."""
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        """See `_Base.cv_encoder` (fp16)."""
+        with torch.autocast("cuda", enabled=False):
             return super().cv_encoder(cv, feats)
 
 

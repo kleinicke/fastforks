@@ -18,10 +18,11 @@ here it uses the buffers where the network is (`_encode_image`). The network is 
 from __future__ import annotations
 
 import contextlib
+import functools
 import itertools
 import math
 import weakref
-from typing import TYPE_CHECKING, Any, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -29,29 +30,32 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.decoder_ops import area_pool, up2_proj, up2_skip
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
-from fastforks._core.patch import override
+from fastforks._core.patch import base_type, override
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks._optimize import conv_ops
-from fastforks.kernels import fvm_conv, image_normalize, seg_up
+from fastforks.kernels import cudnn_hacc, head_conv, image_normalize, seg_up, topk_readout
+from fastforks.kernels.cudnn_hacc import module_conv
 from fastforks.matting._runner import Runner
 from fastforks.shared import mlx_wrap
-from fastforks.shared.bn_fold import fold_bn
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.bn_fold import fold_batchnorms, fold_bn
+from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs, graph_tile
 
 from .net.inference.image_feature_store import ImageFeatureStore
 from .net.inference.inference_core import InferenceCore
 from .net.inference.memory_manager import MemoryManager
 from .net.model.big_modules import MaskDecoder, UncertPred
-from .net.model.group_modules import GroupResBlock
+from .net.model.channel_attn import CAResBlock
+from .net.model.group_modules import GConv2d, GroupResBlock
 from .net.model.matanyone import MatAnyone
 from .net.model.modules import DecoderFeatureProcessor, MaskUpsampleBlock, SensoryUpdater_fullscale, _recurrent_update
 from .net.model.transformer.positional_encoding import PositionalEncoding
+from .net.model.transformer.transformer_layers import PixelFFN
 from .net.model.utils.resnet import BasicBlock, Bottleneck
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Hashable, Iterator, Sequence
 
     from fastforks.matting._runner import Context
 
@@ -134,7 +138,7 @@ def _encode_image(
     last_feats: Any = None,  # noqa: ANN401, ARG001 - unused upstream
 ) -> tuple[list[torch.Tensor], torch.Tensor]:
     """`MatAnyone.encode_image` with the normalisation buffers where they are (upstream: moved per call)."""
-    image = (image - m.pixel_mean) / m.pixel_std
+    image = m.normalize_image(image)
     ms_image_feat = m.pixel_encoder(image, seq_length)
     return ms_image_feat, m.pix_feat_proj(ms_image_feat[0])
 
@@ -184,6 +188,101 @@ def affinity_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
     return torch.cat(reads, 1).transpose(1, 2)
 
 
+def fused_readout(
+    query_key: torch.Tensor,
+    selection: torch.Tensor,
+    mk: torch.Tensor,
+    ms: torch.Tensor,
+    v: torch.Tensor,
+) -> torch.Tensor:
+    """`affinity_readout` of one image in float16: one product for the similarity, one kernel for the rest.
+
+    `(2 (qk qe) . mk - qe . mk^2 - qe . qk^2) ms / sqrt(CK)` is one product of the query's factors with the memory's,
+    so only the similarity itself is rounded to float16. Upstream rounds the first two terms, which are far larger.
+    It is a weighted distance: without the memory keys' mean the factors are smaller, and so are their rounding errors.
+    """
+    qk, qe = (t.flatten(2)[0].t().float() for t in (query_key, selection))
+    key, scale = mk[0].t().float(), ms[0].t().float() / math.sqrt(mk.shape[1])
+    mean = key.mean(0)
+    qk, key = qk - mean, key - mean
+    query = [2 * qk * qe, -qe, -(qe * qk.square()).sum(1, keepdim=True)]
+    memory = [key * scale, key.square() * scale, scale]
+    rows, columns = (torch.cat([t.half() for t in ts], 1) for ts in (query, memory))
+    pad = -rows.shape[1] % 8
+    rows, columns = F.pad(rows, (0, pad)), F.pad(columns, (0, pad, 0, -len(columns) % 8))
+    values = v[0].t().contiguous()
+    chunks = rows.split(READ_TOKENS)
+    reads = [topk_readout.readout(conv_ops.lin(x, columns, exact=True), values) for x in chunks]
+    return torch.cat(reads).t()[None]
+
+
+def mix(  # noqa: PLR0913, PLR0917 - the readout's tensors
+    network: MatAnyone,
+    last_pix_feat: torch.Tensor,
+    pix_feat: torch.Tensor,
+    last_pred_mask: torch.Tensor,
+    visual_readout: torch.Tensor,
+    last_msk_value: torch.Tensor,
+) -> torch.Tensor:
+    """`MemoryManager.read` after the affinity readout: the last frame's values where nothing changed."""
+    uncert_output = network.pred_uncertainty(
+        last_pix_feat, pix_feat, last_pred_mask, visual_readout[:, 0] - last_msk_value[:, 0]
+    )
+    if uncert_output is None:
+        return visual_readout
+    uncert_prob = uncert_output["prob"].unsqueeze(1)
+    return visual_readout * uncert_prob + last_msk_value * (1 - uncert_prob)
+
+
+def fuse(  # noqa: PLR0913, PLR0917 - the readout's tensors
+    network: MatAnyone,
+    pix_feat: torch.Tensor,
+    visual_readout: torch.Tensor,
+    sensory: torch.Tensor,
+    last_mask: torch.Tensor,
+    obj_memory: torch.Tensor,
+) -> torch.Tensor:
+    """The end of `MemoryManager.read` and `read_first_frame`: pixel fusion and object transformer."""
+    pixel_readout = network.pixel_fusion(pix_feat, visual_readout, sensory, last_mask)
+    return network.readout_query(pixel_readout, obj_memory)[0]
+
+
+def _fuse_objects(  # noqa: PLR0913, PLR0917 - the readout's tensors
+    mem: MemoryManager,
+    network: MatAnyone,
+    bucket: list[int],
+    pix_feat: torch.Tensor,
+    visual_readout: torch.Tensor,
+    last_mask: torch.Tensor,
+) -> dict[int, torch.Tensor]:
+    """`fuse` of the objects of a bucket: the readout of each."""
+    step = mem.__dict__.get("fuse") or functools.partial(fuse, network)  # the runner's (a CUDA graph on `Kernels`)
+    readout = step(
+        pix_feat,
+        visual_readout,
+        mem._get_sensory_by_ids(bucket),  # noqa: SLF001 - upstream's helpers
+        mem._get_mask_by_ids(last_mask, bucket),  # noqa: SLF001
+        mem._get_object_mem_by_ids(bucket).unsqueeze(2),  # noqa: SLF001
+    )
+    return {obj: readout[:, i] for i, obj in enumerate(bucket)}
+
+
+def _read_first_frame(  # noqa: PLR0913, PLR0917 - upstream's signature
+    mem: MemoryManager,
+    last_msk_value: torch.Tensor,
+    pix_feat: torch.Tensor,
+    last_mask: torch.Tensor,
+    network: MatAnyone,
+    uncert_output: Any = None,  # noqa: ANN401, ARG001 - unused upstream
+) -> dict[int, torch.Tensor]:
+    """`MemoryManager.read_first_frame` without object chunks, through the runner's `fuse`."""
+    assert mem.chunk_size < 1  # noqa: S101 - no object chunks
+    out = {}
+    for bucket in mem.work_mem.buckets.values():
+        out |= _fuse_objects(mem, network, bucket, pix_feat, last_msk_value, last_mask)
+    return out
+
+
 def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     mem: MemoryManager,
     pix_feat: torch.Tensor,
@@ -210,27 +309,17 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     h, w = pix_feat.shape[-2:]
     bs = pix_feat.shape[0]
     readout = mem.__dict__.get("affinity_readout", affinity_readout)  # the runner's (an MLX graph on MLX)
+    mix_step = mem.__dict__.get("mix") or functools.partial(mix, network)  # likewise
     out = {}
     for bucket_id, bucket in mem.work_mem.buckets.items():
         mk, ms = mem.work_mem.key[bucket_id], mem.work_mem.shrinkage[bucket_id]
-        v = mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001 - upstream's helpers  # bs x (objects C) x N
+        # bs x (objects C) x N, without the helper's copy for one object
+        one = len(bucket) == 1
+        v = mem.work_mem.value[bucket[0]] if one else mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001
         visual_readout = readout(query_key, selection, mk, ms, v, mem.top_k)
         visual_readout = visual_readout.reshape(bs, len(bucket), v.shape[1] // len(bucket), h, w)
-        uncert_output = network.pred_uncertainty(
-            last_pix_feat, pix_feat, last_pred_mask, visual_readout[:, 0] - last_msk_value[:, 0]
-        )
-        if uncert_output is not None:
-            uncert_prob = uncert_output["prob"].unsqueeze(1)
-            visual_readout = visual_readout * uncert_prob + last_msk_value * (1 - uncert_prob)
-        pixel_readout = network.pixel_fusion(
-            pix_feat,
-            visual_readout,
-            mem._get_sensory_by_ids(bucket),  # noqa: SLF001
-            mem._get_mask_by_ids(last_mask, bucket),  # noqa: SLF001
-        )
-        readout_memory, _ = network.readout_query(pixel_readout, mem._get_object_mem_by_ids(bucket).unsqueeze(2))  # noqa: SLF001
-        for i, obj in enumerate(bucket):
-            out[obj] = readout_memory[:, i]
+        visual_readout = mix_step(last_pix_feat, pix_feat, last_pred_mask, visual_readout, last_msk_value)
+        out |= _fuse_objects(mem, network, bucket, pix_feat, visual_readout, last_mask)
     return out
 
 
@@ -238,7 +327,10 @@ class _Memory(MemoryManager):
     """`MemoryManager` with the chunked readout."""
 
     read = _read  # ty: ignore[invalid-method-override] - keyword-only where upstream is untyped
+    read_first_frame = _read_first_frame
     affinity_readout: Callable[..., torch.Tensor]  # set per instance by the runner, read by `_read`
+    mix: Callable[..., torch.Tensor]  # likewise (CUDA graphs on `Kernels`)
+    fuse: Callable[..., torch.Tensor]
 
 
 _FrameFeatures = tuple[list[torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -321,6 +413,12 @@ class Portable(Runner):
     ) -> torch.Tensor:
         return affinity_readout(query_key, selection, mk, ms, v, top_k)
 
+    def _mix(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return mix(self.net, *tensors)
+
+    def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return fuse(self.net, *tensors)
+
     def _alphas(self, frames: Callable[[int], torch.Tensor], n: int, mask: torch.Tensor) -> Iterator[torch.Tensor]:
         """`process_video`'s loop: the alpha `[H, W]` float32 of each frame, in order."""
         p = self.ctx.params
@@ -337,6 +435,7 @@ class Portable(Runner):
         core.memory.__class__ = _Memory  # the chunked readout (a bound method stored on it would be a reference cycle)
         memory = cast("_Memory", core.memory)
         memory.affinity_readout = self._affinity_readout  # the runner holds no reference to the memory
+        memory.mix, memory.fuse = self._mix, self._fuse
         first = frames(0)[0]
         # First-frame predictions reset the feature-store index to zero throughout warm-up.
         with self._autocast():
@@ -361,25 +460,33 @@ class Portable(Runner):
     def track(
         self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], mask: torch.Tensor
     ) -> dict[str, torch.Tensor]:
-        """Alpha `[T, H, W]` float32 on the CPU (pinned on CUDA), each frame copied as it is done."""
-        cuda = self.ctx.device.type == "cuda"
-        out = torch.empty((n_frames, *size), dtype=torch.float32, pin_memory=cuda)
-        for t, alpha in enumerate(self._alphas(frames, n_frames, mask)):
-            out[t].copy_(alpha, non_blocking=cuda)
-        if cuda:
-            torch.cuda.synchronize(self.ctx.device)
+        """Alpha `[T, H, W]` float32 on the CPU, each frame copied as it is done.
+
+        On CUDA through two pinned frames: the whole result in pinned memory (15 GB for a minute of 1080p) could not be
+        swapped out.
+        """
+        out = torch.empty((n_frames, *size), dtype=torch.float32)
+        alphas = enumerate(self._alphas(frames, n_frames, mask))
+        if self.ctx.device.type != "cuda":
+            for t, alpha in alphas:
+                out[t].copy_(alpha)
+            return {"alpha": out}
+        ring = torch.empty((2, *size), dtype=torch.float32, pin_memory=True)
+        done = [torch.cuda.Event(), torch.cuda.Event()]
+        for t, alpha in alphas:
+            if t >= len(done):  # the copy of frame t - 2: finished long ago, its pinned frame is used again
+                done[t % 2].synchronize()
+                out[t - 2].copy_(ring[t % 2])
+            ring[t % 2].copy_(alpha, non_blocking=True)
+            done[t % 2].record()
+        for t in range(max(0, n_frames - 2), n_frames):
+            done[t % 2].synchronize()
+            out[t].copy_(ring[t % 2])
         return {"alpha": out}
 
 
-def _cuda_encode(
-    m: MatAnyone,
-    image: torch.Tensor,
-    seq_length: int | None = None,
-    last_feats: Any = None,  # noqa: ANN401, ARG001 - upstream signature
-) -> tuple[list[torch.Tensor], torch.Tensor]:
-    x = image_normalize.normalize(image, m.pixel_mean, m.pixel_std)
-    features = m.pixel_encoder(x, seq_length)
-    return features, m.pix_feat_proj(features[0])
+def _normalize_image(m: MatAnyone, image: torch.Tensor) -> torch.Tensor:
+    return image_normalize.normalize(image, m.pixel_mean, m.pixel_std)
 
 
 def _canonical(x: torch.Tensor) -> torch.Tensor:
@@ -390,9 +497,6 @@ def _canonical(x: torch.Tensor) -> torch.Tensor:
     return x
 
 
-_POOL_ELEMENTS = 1 << 21  # avoid an extra launch setup on small feature maps
-
-
 def _area(g: torch.Tensor, factor: int) -> torch.Tensor:
     """Upstream `downsample_groups(g, 1 / factor)` ('area'), as an average pool when `factor` divides the size.
 
@@ -401,21 +505,17 @@ def _area(g: torch.Tensor, factor: int) -> torch.Tensor:
     b, k = g.shape[:2]
     x = _canonical(g.flatten(0, 1))
     if x.shape[-2] % factor == 0 and x.shape[-1] % factor == 0:
-        if (
-            x.numel() >= _POOL_ELEMENTS
-            and x.is_cuda
-            and x.dtype == torch.float16
-            and x.is_contiguous(memory_format=torch.channels_last)
-            and x.shape[1] % 8 == 0
-            and x.data_ptr() % 16 == 0
-        ):
-            window = (factor, factor)
-            x = conv_ops.avgpool(x, window, window, (0, 0))
-        else:
-            x = F.avg_pool2d(x, factor)
+        x = F.avg_pool2d(x, factor)
     else:
         x = F.interpolate(x, scale_factor=1 / factor, mode="area")
     return x.view(b, k, *x.shape[1:])
+
+
+def _joined(*maps: torch.Tensor) -> torch.Tensor:
+    """The channels of all maps in one, float16 and channels-last, with the zero channels behind that its conv needs."""
+    rows, k = [t.half().permute(0, 2, 3, 1) for t in maps], sum(t.shape[1] for t in maps)
+    rows.append(rows[0].new_zeros(*rows[0].shape[:3], -k % 8))
+    return cudnn_hacc.first_channels(torch.cat(rows, 3).permute(0, 3, 1, 2), k)
 
 
 def _sensory_update(
@@ -435,9 +535,8 @@ def _sensory_update(
         + m.g1_conv(fine)
     )
     with torch.autocast(h.device.type, enabled=False):
-        g, h = g.float(), h.float()
-        values = m.transform(torch.cat([g, h], dim=2))
-        return _recurrent_update(h, values)
+        values = m.transform(_joined(g.flatten(0, 1), h.flatten(0, 1)).unflatten(0, h.shape[:2]))
+        return _recurrent_update(h.float(), values.float())
 
 
 def _decode_one(  # noqa: PLR0913 - upstream's signature
@@ -463,17 +562,51 @@ def _decode_one(  # noqa: PLR0913 - upstream's signature
     p4 = m.up_8_4(p8, f4)
     p2 = m.up_4_2(p4, f2)
     p1 = m.up_2_1(p2, f1)
-    with torch.autocast(p1.device.type, enabled=False):
-        head = m.pred_seg if seg_pass else m.pred_mat
-        logits = head(F.relu(p1.flatten(0, 1)).float())
-        if last_mask is not None:
-            logits = last_mask + ((torch.sigmoid(logits) - 0.5) * 2 if sigmoid_residual else logits)
+    head = m.pred_seg if seg_pass else m.pred_mat
+    x = p1.flatten(0, 1)
+    shape = (x.shape[0], 1, *x.shape[-2:])
+    if _head_kernel_fits(x, last_mask, shape):  # relu + float32 conv + residual in one pass, no float32 copy of p1
+        logits = x.new_empty(shape, dtype=torch.float32)
+        residual = None if last_mask is None else "sigmoid" if sigmoid_residual else "add"
+        head_conv.head3x3(x, head.weight, head.bias, logits, relu=True, last=last_mask, residual=residual)
+    else:
+        with torch.autocast(p1.device.type, enabled=False):
+            logits = head(F.relu(x).float())
+            if last_mask is not None:
+                logits = last_mask + ((torch.sigmoid(logits) - 0.5) * 2 if sigmoid_residual else logits)
     if update_sensory:
         sensory = m.sensory_update([memory_readout, p8, p4, p2, p1], sensory, logits[:, None])
     return sensory, logits
 
 
-def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tensor) -> torch.Tensor:
+def _head_kernel_fits(x: torch.Tensor, last_mask: torch.Tensor | None, shape: tuple[int, ...]) -> bool:
+    """Whether `head_conv` takes the logit head: dense channels-last fp16 features, a dense float32 residual."""
+    return (
+        x.dtype == torch.float16
+        and x.shape[1] in head_conv.CHANNELS
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and x.data_ptr() % 16 == 0
+        and (last_mask is None or (last_mask.dtype == torch.float32 and last_mask.is_contiguous()
+                                   and tuple(last_mask.shape) == shape))
+    )  # fmt: skip
+
+
+def _up_add(x: torch.Tensor, skip: torch.Tensor, *, relu: bool) -> torch.Tensor:
+    """`relu?(up2(x) + skip)` of channels-last fp16 maps, `[B K, C, h, w]` and `[B, C, 2 h, 2 w]`, both sums rounded."""
+    low, base = x.permute(0, 2, 3, 1), skip.permute(0, 2, 3, 1)
+    size, k = (base.shape[1], base.shape[2]), len(low) // len(base)
+    out = base.new_empty((len(low), *base.shape[1:]))
+    if k == 1:
+        seg_up.up_add(low, base, out, size, relu=relu)
+    else:
+        for i in range(len(low)):
+            seg_up.up_add(low[i : i + 1], base[i // k : i // k + 1], out[i : i + 1], size, relu=relu)
+    return out.permute(0, 3, 1, 2)
+
+
+def _upsample_block(
+    m: MaskUpsampleBlock, in_g: torch.Tensor, skip: torch.Tensor | tuple[torch.Tensor, torch.Tensor | None]
+) -> torch.Tensor:
     """Upstream `MaskUpsampleBlock.forward` with the upsampling in the input's dtype and fewer full-size passes.
 
     Under autocast, upstream's bilinear upsampling runs in float32 (autocast's policy for it), so the skip sum and the
@@ -482,9 +615,14 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
     gets canonical channels-last strides (a flattened 5D map's batch stride is not), else the upsampling writes NCHW
     and every later pass is strided. On the golden's clip the alpha's mean |diff| to float32 is 4.97e-5 (portable
     float16: 4.94e-5), p99 0.
+
+    `skip`: the skip map, or that and its product with the weight of the block's 1x1 shortcut (`_feature_transforms`).
+    The shortcut and the bilinear step are linear: `down(up(x) + skip) = up(down(x)) + down.weight @ skip`. With the
+    product the shortcut runs on the small map and the sum goes through the ReLU in its own pass.
     """
+    skip_f, short = skip if isinstance(skip, tuple) else (skip, None)
     b, k = in_g.shape[:2]
-    x = _canonical(in_g.flatten(0, 1))
+    x = _canonical(in_g.flatten(0, 1).contiguous(memory_format=torch.channels_last))
     low, base = x.permute(0, 2, 3, 1), skip_f.permute(0, 2, 3, 1)
     height, width = skip_f.shape[2:]
     if (
@@ -496,22 +634,14 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
         and (height, width) == (2 * x.shape[2], 2 * x.shape[3])
         and x.shape[1] % 2 == 0
     ):
-        # Keep the addition's FP16 rounding, without materializing the upsampled group before adding.
-        out = torch.empty((b * k, height, width, x.shape[1]), device=x.device, dtype=x.dtype)
-        if k == 1:
-            seg_up.up_add(low, base, out, (height, width), relu=False)
-        else:
-            for batch_idx in range(b):
-                for obj in range(batch_idx * k, (batch_idx + 1) * k):
-                    seg_up.up_add(
-                        low[obj : obj + 1],
-                        base[batch_idx : batch_idx + 1],
-                        out[obj : obj + 1],
-                        (height, width),
-                        relu=False,
-                    )
-        g = out.permute(0, 3, 1, 2)
-        return m.out_conv(g.view(b, k, *g.shape[1:]), consume_input=True)
+        block = m.out_conv
+        if short is None:
+            g = _up_add(x, skip_f, relu=False)
+            return block(g.view(b, k, *g.shape[1:]), consume_input=True)
+        y = module_conv(block.conv1, _up_add(x, skip_f, relu=True), act=conv_ops.RELU)
+        shortcut = _up_add(module_conv(cast("GConv2d", block.downsample), x), short, relu=False)
+        y = module_conv(block.conv2, y, res=shortcut)
+        return y.view(b, k, *y.shape[1:])
     with torch.autocast(x.device.type, enabled=False):
         g = F.interpolate(x, scale_factor=m.scale_factor, mode="bilinear", align_corners=False)
     in_place = k == 1 and skip_f.dtype == g.dtype
@@ -519,75 +649,57 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
     return m.out_conv(g.view(b, k, *g.shape[-3:]), consume_input=True)
 
 
-def _fvm_ok(c: torch.nn.Module) -> TypeGuard[torch.nn.Conv2d]:
-    """Whether `fvm_conv`'s implicit-GEMM conv runs `c`: a dense undilated fp16 conv, channels in multiples of 8."""
-    return (
-        isinstance(c, torch.nn.Conv2d)
-        and c.groups == 1
-        and c.dilation == (1, 1)
-        and c.in_channels % 8 == 0
-        and c.out_channels % 8 == 0
-        and c.weight.dtype == torch.float16
-        and c.bias is not None
-    )
+def _uncertainty(m: UncertPred, **maps: torch.Tensor) -> torch.Tensor:
+    """`UncertPred.forward` without its norms, its input in float16 and with the zero channels its conv needs."""
+    maps["last_mask"] = F.interpolate(maps["last_mask"], size=maps["cur_frame_feat"].shape[-2:], mode="area")
+    x = _joined(*(maps[k] for k in ("last_frame_feat", "cur_frame_feat", "last_mask", "mem_val_diff")))
+    x = module_conv(m.conv1x1_v2, x, act=conv_ops.RELU)
+    return m.conv3x3_out(module_conv(m.conv3x3, x, act=conv_ops.RELU))
 
 
-def _pair(padding: str | tuple[int, ...]) -> tuple[int, int]:
-    return cast("tuple[int, int]", padding)
-
-
-def _fvm(c: torch.nn.Conv2d, x: torch.Tensor, act: int, res: torch.Tensor | None = None) -> torch.Tensor:
-    """act(conv(x) + bias (+ res)) in one `fvm_conv` pass (cuDNN added the bias in a second pass over the output)."""
-    return conv_ops.conv_fused(x, c.weight, c.bias, res, _pair(c.padding), c.stride, act)
-
-
-_FVM_MIN_OUT = 32  # fixed: measured channel count from which the fused bias + residual pays off
-"""Narrower outputs stay on cuDNN: `fvm_conv`'s 64-wide output tiles ran the 16-channel full-size block 2x slower."""
+def _group_conv(m: GConv2d, g: torch.Tensor) -> torch.Tensor:
+    y = module_conv(m, g.flatten(0, 1))
+    return y.view(*g.shape[:2], *y.shape[1:])
 
 
 def _group_res_block(m: GroupResBlock, g: torch.Tensor, *, consume_input: bool = False) -> torch.Tensor:
-    """`GroupResBlock.forward` without the separate bias and ReLU passes.
-
-    conv1 is cuDNN's fused conv + bias + ReLU. From `_FVM_MIN_OUT` output channels conv2 adds its bias and the residual
-    in its `fvm_conv` pass; below, conv2 runs without bias on cuDNN and its bias joins the 1 x 1 projection's, so one
-    addition of the residual is left. Orin Nano per frame step at 480 x 640: 11.8 -> 8.8 ms over the four blocks.
-    """
-    ds = m.downsample
-    identity = isinstance(ds, torch.nn.Identity)
-    if g.dtype != torch.float16 or not (_fvm_ok(m.conv1) and _fvm_ok(m.conv2) and (identity or _fvm_ok(ds))):
-        return type(m).forward(m, g, consume_input=consume_input)
-    b, k = g.shape[:2]
+    """`GroupResBlock.forward`, its second ReLU and its sum in the convs' passes."""
     x = g.flatten(0, 1)
-    c1, c2 = m.conv1, m.conv2
-    wide = c2.out_channels >= _FVM_MIN_OUT
-    if identity:
-        residual = x
-    elif wide:
-        residual = _fvm(ds, x, 0)
-    else:
-        bias = m.__dict__.get("_ff_bias")
-        if bias is None:
-            assert ds.bias is not None  # noqa: S101 - checked by _fvm_ok
-            assert c2.bias is not None  # noqa: S101 - checked by _fvm_ok
-            bias = m.__dict__["_ff_bias"] = (ds.bias.float() + c2.bias.float()).half()
-        residual = F.conv2d(x, ds.weight, bias)
-    project_first = consume_input and not identity
-    y = torch.cudnn_convolution_relu(
-        F.relu(x, inplace=project_first), c1.weight, c1.bias, c1.stride, _pair(c1.padding), c1.dilation, 1
-    )
-    if wide:
-        y = _fvm(c2, y, 0, residual)
-    elif identity:
-        y = F.conv2d(y, c2.weight, c2.bias, c2.stride, c2.padding).add_(residual)
-    else:
-        y = F.conv2d(y, c2.weight, None, c2.stride, c2.padding).add_(residual)
-    return y.view(b, k, *y.shape[1:])
+    identity = isinstance(m.downsample, torch.nn.Identity)
+    shortcut = x if identity else module_conv(cast("GConv2d", m.downsample), x)
+    y = module_conv(m.conv1, F.relu(x, inplace=consume_input and not identity), act=conv_ops.RELU)
+    y = module_conv(m.conv2, y, res=shortcut)
+    return y.view(*g.shape[:2], *y.shape[1:])
 
 
-def _feature_transforms(m: DecoderFeatureProcessor, features: Sequence[torch.Tensor]) -> list[torch.Tensor]:
+def _channel_attention_block(m: CAResBlock, x: torch.Tensor) -> torch.Tensor:
+    """`CAResBlock.forward`, its second ReLU in the conv's pass, the attention and the sum in one."""
+    y = module_conv(m.conv2, module_conv(m.conv1, F.relu(x), act=conv_ops.RELU))
+    w = m.conv(m.pool(y).flatten(2).transpose(1, 2)).transpose(1, 2).unsqueeze(-1).sigmoid()
+    return torch.addcmul(m.downsample(x), y, w) if m.residual else y * w
+
+
+def _pixel_ffn(m: PixelFFN, pixel: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
+    """`PixelFFN.forward`, its map channels-last like the rows."""
+    return m.conv(rows.unflatten(1, pixel.shape[-2:]).permute(0, 3, 1, 2)).view(pixel.shape)
+
+
+def _shortcut(block: MaskUpsampleBlock, proj: torch.nn.Module) -> torch.nn.Conv2d:
+    """The 1x1 shortcut of `block` (without its bias) after the 1x1 `proj` of its skip as one 1x1 convolution."""
+    down, proj = cast("GConv2d", block.out_conv.downsample), cast("torch.nn.Conv2d", proj)
+    weight = down.weight.detach().flatten(1)
+    conv = torch.nn.Conv2d(proj.in_channels, len(weight), 1, device=weight.device, dtype=weight.dtype)
+    conv.weight.data = (weight @ proj.weight.detach().flatten(1))[..., None, None]
+    cast("torch.Tensor", conv.bias).data = weight @ cast("torch.Tensor", proj.bias).detach()
+    return conv
+
+
+def _feature_transforms(
+    m: DecoderFeatureProcessor, features: Sequence[torch.Tensor]
+) -> list[tuple[torch.Tensor, torch.Tensor | None]]:
     """`DecoderFeatureProcessor.forward`, reused while the encoder features are the same tensors.
 
-    The bias rides in the `fvm_conv` pass (cuDNN added it in a second pass: 0.31-1.37 -> 0.22-0.46 ms per transform).
+    With each map of the two large blocks, what the block's shortcut makes of it (`_shortcut`, `_upsample_block`).
 
     An image is a one-frame video stepped 11 times over one set of encoder features: the 1 x 1 transforms ran on the
     same maps at every step (Orin Nano 480 x 640: 64 channels at full size among them). The cache lives for one call
@@ -597,16 +709,19 @@ def _feature_transforms(m: DecoderFeatureProcessor, features: Sequence[torch.Ten
     cached = m.__dict__.get("_ff_cache")
     if cached is not None and all(r() is f for r, f in zip(cached[0], features, strict=True)):
         return cached[1]
+    # the image in the convs' layout once for both of its own
+    maps = [*features[:-1], cudnn_hacc.first_channels(cudnn_hacc.pad8(features[-1].half()), features[-1].shape[1])]
     outs = [
-        _fvm(c, x, 0) if x.dtype == torch.float16 and _fvm_ok(c) else c(x)
-        for x, c in zip(features, m.transforms, strict=True)
+        (c(x), None if isinstance(s, torch.nn.Identity) else s(x))
+        for x, c, s in zip(maps, m.transforms, cast("torch.nn.ModuleList", m.shortcuts), strict=True)
     ]
     m.__dict__["_ff_cache"] = ([weakref.ref(f) for f in features], outs)
     return outs
 
 
-_FLOAT32_LAYERS = frozenset({"transform", "pred_seg", "pred_mat", "feature_pred", "weights_pred"})
-"""Layers upstream runs with autocast off (sensory GRU transforms, the logit heads, the object summarizer's heads)."""
+_FLOAT32_LAYERS = frozenset({"pred_seg", "pred_mat", "feature_pred", "weights_pred"})
+"""Layers upstream runs with autocast off: the logit heads, the object summarizer's heads. The sensory GRUs' transforms
+too, but their fused conv sums as exactly as float32: only their input is rounded to float16, not the state."""
 
 
 def _half_autocast_weights(net: torch.nn.Module) -> None:
@@ -620,30 +735,18 @@ def _half_autocast_weights(net: torch.nn.Module) -> None:
             m.half()
 
 
-def _fold_batchnorms(net: MatAnyone) -> None:
-    """Fold every eval BatchNorm into the conv before it (both ResNet encoders, the uncertainty head), in place.
-
-    The BatchNorms become `nn.Identity`: 1080 x 1920 on an Orin Nano, 223 BatchNorm calls a frame step (38 ms).
-    """
-    pairs: list[tuple[str, str]] = []
-    for m in net.modules():
-        if isinstance(m, (BasicBlock, Bottleneck)):
-            pairs += [(f"conv{i}", f"bn{i}") for i in (1, 2, 3) if hasattr(m, f"bn{i}")]
-            if m.downsample is not None:
-                fold_bn(m.downsample[0], m.downsample[1])
-                m.downsample[1] = torch.nn.Identity()
-        elif isinstance(m, UncertPred):
-            pairs = [("conv1x1_v2", "bn1"), ("conv3x3", "bn2")]
-        elif m is net.pixel_encoder or m is net.mask_encoder:
-            pairs = [("conv1", "bn1")]
-        for conv, bn in pairs:
-            fold_bn(getattr(m, conv), getattr(m, bn))
-            setattr(m, bn, torch.nn.Identity())
-        pairs = []
+_ROUTED = {
+    GConv2d: _group_conv,
+    GroupResBlock: _group_res_block,
+    CAResBlock: _channel_attention_block,
+    PixelFFN: _pixel_ffn,
+    BasicBlock: cudnn_hacc.resnet_block,
+    Bottleneck: cudnn_hacc.resnet_block,
+}
 
 
 class Kernels(Portable):
-    """Fused image normalisation before the frame encoder; the decoder's upsampling in float16 (`_upsample_block`).
+    """Fused image normalisation; the decoder's upsampling in float16 (`_upsample_block`).
 
     1080 x 1920 (an image: 11 steps with the warm-up): 1008 -> 741 ms, peak 1671 -> 1479 MiB.
     """
@@ -651,24 +754,46 @@ class Kernels(Portable):
     compiled_methods = ("__call__",)  # keep the kernel checks around the full call
     module = Runner.module
     _GRAPH_PIXELS = 512 * 768  # fixed: cap the one-image inference graph at launch-bound sizes
+    _VIDEO_GRAPH_PIXELS = (
+        544 * 960
+    )  # fixed: a video's (31 steps of 544 x 960: 472 -> 346 ms, 720 x 1280: 424 -> 463 ms)
 
     def __init__(self, ctx: Context) -> None:
         """Prepare the accelerated inference path on the model device."""
         super().__init__(ctx)
-        override(self.net, _cuda_encode, "encode_image")
+        override(self.net, _normalize_image, "normalize_image")
         for block in self.net.mask_decoder.modules():
             if isinstance(block, MaskUpsampleBlock):
                 override(block, _upsample_block)
         override(self.net.mask_decoder.sensory_update, _sensory_update)
-        _fold_batchnorms(self.net)
+        fold_batchnorms(self.net)
+        for m in self.net.modules():
+            if isinstance(m, UncertPred):
+                if ctx.dtype == "float16":
+                    override(m, _uncertainty)
+                for conv, bn in (("conv1x1_v2", "bn1"), ("conv3x3", "bn2")):
+                    fold_bn(getattr(m, conv), getattr(m, bn))
+                    setattr(m, bn, torch.nn.Identity())
         if ctx.dtype == "float16":
+            decoder = self.net.mask_decoder
+            maps = decoder.decoder_feat_proc
+            # `up_8_4` has no 1x1 shortcut, the maps of `up_16_8` are too small to gain from it
+            shortcuts = _shortcut(decoder.up_4_2, maps.transforms[2]), _shortcut(decoder.up_2_1, maps.transforms[3])
+            maps.shortcuts = torch.nn.ModuleList([torch.nn.Identity(), torch.nn.Identity(), *shortcuts])
             _half_autocast_weights(self.net)
-            override(self.net.mask_decoder, _decode_one)
-            fvm_conv.load(ctx.device)
+            override(decoder, _decode_one)
+            cudnn_hacc.load(ctx.device)
+            head_conv.load(ctx.device)
+            topk_readout.load(ctx.device)
+            cudnn_hacc.join_act(self.net.pixel_encoder)
+            cudnn_hacc.join_act(self.net.mask_encoder)
+            cudnn_hacc.route_convs(self.net.modules(), exact=True)
             for block in self.net.modules():
-                if isinstance(block, GroupResBlock):
-                    override(block, _group_res_block)
-            override(self.net.mask_decoder.decoder_feat_proc, _feature_transforms)
+                forward = _ROUTED.get(base_type(block))
+                if forward is not None:
+                    override(block, forward)
+            override(maps, _feature_transforms)
+        self._steps: dict[Hashable, GraphCache] | None = None  # a video's stage graphs (`track`)
         self._graphs = SmallShapeGraphs(
             self._matte,
             pixels=self._GRAPH_PIXELS,
@@ -678,11 +803,88 @@ class Kernels(Portable):
             capture_warmup=False,
         )
 
+    def _staged(self, stage: Hashable, forward: Callable[..., Any], *inputs: torch.Tensor) -> Any:  # noqa: ANN401
+        """`forward(*inputs)` of a video's frame step, replayed from the stage's CUDA graph once it repeats.
+
+        Each stage sees one input shape per video (the memory readout, whose size grows with the bank, stays eager).
+        """
+        if self._steps is None:
+            return forward(*inputs)
+        cache = self._steps.get(stage)
+        if cache is None:
+            cache = self._steps[stage] = GraphCache(forward, capture_after=2)
+        with graph_tile(complete=True):  # every frame step counts as a call, so a video captures within its request
+            out = cache.run(tuple((t.dtype, t.shape, t.stride()) for t in inputs), *inputs)
+        return forward(*inputs) if out is None else out
+
+    def _drop_maps(self) -> None:
+        """Free the maps `_feature_transforms` keeps."""
+        self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+
+    def _frame_features(self, image: torch.Tensor, last_feats: Any) -> _FrameFeatures:  # noqa: ANN401 - upstream
+        self._drop_maps()  # the last frame's
+        return self._staged("features", functools.partial(super()._frame_features, last_feats=last_feats), image)
+
+    def _encode_mask(
+        self,
+        image: torch.Tensor,
+        ms_features: list[torch.Tensor],
+        sensory: torch.Tensor,
+        masks: torch.Tensor,
+        **kwargs: Any,  # noqa: ANN401 - upstream
+    ) -> tuple[torch.Tensor, ...]:
+        def forward(image: torch.Tensor, sensory: torch.Tensor, masks: torch.Tensor, *ms: torch.Tensor) -> Any:  # noqa: ANN401
+            features: Any = ms[0] if one else list(ms)  # upstream annotates a list; it also takes the one map
+            return self.net.encode_mask(image, features, sensory, masks, **kwargs)
+
+        one = isinstance(ms_features, torch.Tensor)  # the memory frames pass the stride-16 map alone
+        ms = (ms_features,) if one else ms_features
+        return self._staged(("mask", one, *sorted(kwargs.items())), forward, image, sensory, masks, *ms)
+
+    def _segment(
+        self,
+        ms_image_feat: list[torch.Tensor],
+        memory_readout: torch.Tensor,
+        sensory: torch.Tensor,
+        **kwargs: Any,  # noqa: ANN401 - upstream
+    ) -> tuple[torch.Tensor, ...]:
+        def forward(memory_readout: torch.Tensor, sensory: torch.Tensor, *ms: torch.Tensor) -> Any:  # noqa: ANN401
+            # a capture must not read `_feature_transforms`' maps of an eager call (its warm-up's are the same inputs)
+            self._drop_maps()
+            return self.net.segment(list(ms), memory_readout, sensory, **kwargs)
+
+        if self._steps is None:
+            return super()._segment(ms_image_feat, memory_readout, sensory, **kwargs)
+        return self._staged(("segment", *sorted(kwargs.items())), forward, memory_readout, sensory, *ms_image_feat)
+
+    def _affinity_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
+        self,
+        query_key: torch.Tensor,
+        selection: torch.Tensor,
+        mk: torch.Tensor,
+        ms: torch.Tensor,
+        v: torch.Tensor,
+        top_k: int,
+    ) -> torch.Tensor:
+        if v.dtype == torch.float16 and len(v) == 1 and top_k == topk_readout.K <= v.shape[2]:
+            return fused_readout(query_key, selection, mk, ms, v)
+        return super()._affinity_readout(query_key, selection, mk, ms, v, top_k)
+
+    def _mix(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return self._staged("mix", lambda *t: mix(self.net, *t), *tensors)
+
+    def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
+        pix_feat, readout, *others = tensors
+        # the first frames' values come in another layout: one, so that all frames share a graph
+        rows = _canonical(readout.flatten(0, 1).contiguous(memory_format=torch.channels_last))
+        inputs = pix_feat, rows.view(readout.shape), *others
+        return self._staged("fuse", lambda *t: fuse(self.net, *t), *inputs)
+
     def _matte(self, image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         try:
             return super().__call__(image, mask)["alpha"]
         finally:
-            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+            self._drop_maps()
 
     @host
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -697,14 +899,16 @@ class Kernels(Portable):
         """Compute the video alpha through the stateful inference loop."""
         # A video can replace positional tables read by the one-image graph.
         self.release_graphs()
+        small = size[0] * size[1] <= self._VIDEO_GRAPH_PIXELS  # launch-bound; larger frames are GPU-bound (no pools)
+        if self.ctx.params.cuda_graphs and self.ctx.device.type == "cuda" and small:
+            self._steps = {}
         try:
             return super().track(frames, n_frames, size, mask)
         finally:
-            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
+            steps, self._steps = self._steps, None
+            for cache in (steps or {}).values():
+                cache.release()
+            self._drop_maps()
 
 
 def _uncached_encoding(m: PositionalEncoding, tensor: torch.Tensor) -> torch.Tensor:

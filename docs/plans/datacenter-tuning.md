@@ -89,13 +89,6 @@ Keep the existing rules on integrated GPUs, full-rate cards and other GPU config
 
 ## Feature backbones: SigLIP 2, CLIP, Perception Encoder, C-RADIO
 
-- **`fp32_accumulate` option.** All four cards carry it, default off: every GEMM in the `kernels` mode goes through
-  cuBLAS with fp32 accumulation (the portable precision, inside the CUDA graphs). On GeForce it costs 15-40 %
-  (half-rate fp32 accumulation); on full-rate cards it should cost almost nothing, but this is untested and the
-  cards say "to be measured on data-centre GPUs". Measured on the 5060 Ti: CLIP-L mean error drops from 0.022 to
-  0.0126, about the portable level; for `clip-h14-378-dfn5b`, the outlier with the largest kernels error, it cuts the
-  error by roughly a factor of 10. A per-device default (on for full-rate cards) is the open question. Sources:
-  `src/fastforks/features/models/{clip,siglip2,perception_encoder,c_radio}/card.toml`; agent report, 2026-11-09/10.
 - **CUTLASS fp16-accumulate mainloop with fp32 promotion every K-chunk.** A middle way between the fast GEMMs and
   fp32 accumulation. Needs a kernel rebuild. Not built. Source: agent report, 2026-11-09/10.
 - **Small-row dispatch.** At small row counts inside CUDA graphs, cuBLAS (fp16 accumulate) plus a torch epilogue beat
@@ -188,9 +181,8 @@ The measurements below are from an RTX 5060 Ti. Datacenter suggestions are untes
   writable and read-only NumPy RGB, and Pillow RGB. They require the measured provider, weights and kernel builds.
   Use `model.tune_cuda_graphs_for(image)` to check a different Linux CUDA workload on an idle GPU.
 - **Batching.** Batch 1 is launch bound on datacenter GPUs (about 100 launches per call). A graph per batch size exists
-  up to 2^20 input pixels; raise that limit and re-measure the two row thresholds (cuBLAS for GEMMs of up to 600 rows,
-  cuDNN depthwise conv for maps of up to 256 rows), which are tuned for the 5060 Ti. Source:
-  `src/fastforks/classification/models/convnext/card.toml`.
+  up to 2^20 input pixels; raise that limit and re-measure the row threshold tuned for the 5060 Ti (cuDNN
+  depthwise conv for maps of up to 256 rows). Source: `src/fastforks/classification/models/convnext/card.toml`.
 - **TF32 / fp32 accumulation** may have a smaller relative cost on datacenter GPUs, but no measurements are
   available. On the 5060 Ti it did not improve top-1 accuracy, and an fp32-accumulate second GEMM for wide layers
   was slower (Large 3.45 to 3.88 ms). Source: same card.
@@ -222,7 +214,7 @@ The measurements below are from an RTX 5060 Ti. Datacenter suggestions are untes
 - **Fused sigmoid option in `head_dot`** for the metric head. Not worth it on the 5060 Ti: the separate sigmoid pass
   costs about 0.02 ms (metric-S 4.67 ms against DA2-S 4.64 ms). Source: same report.
 - **Per-card tiles and GELU** for the DPT GEMMs: built, see `full-rate-gpus.md` and
-  `src/fastforks/kernels/dpt_fused/__init__.py` (`DptFused.full_rate`, `DptFused.gelu`). The Metric and Distill
+  `src/fastforks/kernels/dpt_fused/__init__.py` (`DptFused.gelu`). The Metric and Distill
   variants share the DA2 network and get the same 1.7x over portable (S 4.63-4.67 ms, B 10.8 ms, L 31.7-31.9 ms
   kernels at 994x1482). Their tolerances come from 5060 Ti measurements only and may be tight on other GPUs.
 - **Marigold: launch-bound on fast cards.** The channels-last group-norm helper keeps the launch count low (7 with
@@ -348,9 +340,7 @@ Source: `src/fastforks/promptable_segmentation/models/mobile_sam/` (`model.py`, 
 - **Half-rate vs full-rate fp16 accumulation.** On GeForce, fp32 accumulation runs at half the fp16-accumulate rate,
   so our fp16-accumulate kernels gain most there; datacenter and workstation cards run both at full rate. The L4
   cuBLAS test showed 48-50 TFLOPS with fp32 accumulation against 48-52 with fp16 (error 0.009 against 0.149 vs an
-  fp32 reference). Consequences already shipped: tanh GELU and larger tiles on full-rate cards. Suggested, not
-  built: an `fp32_accumulate` default per device for the feature backbones, and fp32-accumulate variants of the
-  `dpt_fused` tiles. Source: `full-rate-gpus.md`, `src/fastforks/_core/kernels.py`.
+  fp32 reference). Consequences already shipped: tanh GELU and fp32 sums on full-rate cards. Source: `full-rate-gpus.md`, `src/fastforks/_core/kernels.py`.
 - **Hopper / Blackwell.** All kernel libraries ship sm_90 and sm_100 binaries, but they use `mma.sync`, not wgmma
   or TMA. cuBLASLt or CUTLASS 3.x for those cards is the open item in `full-rate-gpus.md`.
 - **Where tuned numbers are stored.** Per-family notes live in card comments (`card.toml`) and in agent reports; this

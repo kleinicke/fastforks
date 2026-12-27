@@ -4,25 +4,14 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 
+#include "resize_into.h"
+#include "tensor_core.h"
+
 #define GRID_STRIDE(i, n) for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < (n); i += (long long)blockDim.x * gridDim.x)
 
 // ---------------------------------------------------------------------------------------------------------------
-// Input: uint8 HWC RGB -> fp16 NHWC with 3 channels (cuDNN's small-channel 7x7 kernels are fastest at C=3), replicate-padded
-// to (Hp, Wp) with the top/left offsets of upstream's InputPadder ('sintel' mode), value = 2*(v/255)-1 (fp32).
-// mirror != 0: the image is mirrored horizontally on load (right-view pass of the both-views mode).
-extern "C" __global__ void prep_image(const uint8_t* __restrict__ src, __half* __restrict__ dst, int H, int W, int Hp,
-                                      int Wp, int top, int left, int mirror) {
-    GRID_STRIDE(i, (long long)Hp * Wp) {
-        int y = (int)(i / Wp), x = (int)(i % Wp);
-        int sy = min(max(y - top, 0), H - 1), sx = min(max(x - left, 0), W - 1);
-        if (mirror) sx = W - 1 - sx;
-        const uint8_t* p = src + ((long long)sy * W + sx) * 3;
-#pragma unroll
-        for (int c = 0; c < 3; ++c) dst[i * 3 + c] = __float2half(2.f * ((float)p[c] / 255.f) - 1.f);
-    }
-}
-
-// As prep_image, from float32 planar RGB [3, H, W] in [0, 1] (the fastforks input): value = 2*v-1.
+// Input: float32 planar RGB [3, H, W] in [0, 1] -> fp16 NHWC with 3 channels, 2 * v - 1, replicate-padded to (Hp, Wp) with the
+// top / left offsets of upstream's InputPadder ('sintel' mode).
 extern "C" __global__ void prep_image_chw(const float* __restrict__ src, __half* __restrict__ dst, int H, int W, int Hp,
                                           int Wp, int top, int left) {
     const long long plane = (long long)H * W;
@@ -197,96 +186,6 @@ extern "C" __global__ void corr_lookup(const __half* __restrict__ v0, const __ha
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// avg_pool2d(kernel 3, stride 2, padding 1, count_include_pad) of a C-channel slice into another slice.
-__device__ __forceinline__ void pool2x_body(const __half* __restrict__ src, int sstride, int Hs, int Ws, __half* dst,
-                                            int dstride, __half* dst2, int Hd, int Wd, int C) {
-    const int CV = C / 8;  // 8 channels per thread
-    GRID_STRIDE(i, (long long)Hd * Wd * CV) {
-        int c = (int)(i % CV) * 8;
-        long long pd = i / CV;
-        int y = (int)(pd / Wd), x = (int)(pd % Wd);
-        float s[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-#pragma unroll
-        for (int dy = 0; dy < 3; ++dy) {
-            int sy = 2 * y - 1 + dy;
-            if (sy < 0 || sy >= Hs) continue;
-#pragma unroll
-            for (int dx = 0; dx < 3; ++dx) {
-                int sx = 2 * x - 1 + dx;
-                if (sx < 0 || sx >= Ws) continue;
-                uint4 v = *reinterpret_cast<const uint4*>(src + ((long long)sy * Ws + sx) * sstride + c);
-                const __half* h = reinterpret_cast<const __half*>(&v);
-#pragma unroll
-                for (int k = 0; k < 8; ++k) s[k] += __half2float(h[k]);
-            }
-        }
-        __align__(16) __half o[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) o[k] = __float2half(s[k] / 9.f);
-        *reinterpret_cast<uint4*>(dst + pd * dstride + c) = *reinterpret_cast<const uint4*>(o);
-        if (dst2) *reinterpret_cast<uint4*>(dst2 + pd * dstride + c) = *reinterpret_cast<const uint4*>(o);
-    }
-}
-extern "C" __global__ void pool2x_into(const __half* __restrict__ src, int sstride, int Hs, int Ws, __half* dst,
-                                       int dstride, int Hd, int Wd, int C) {
-    pool2x_body(src, sstride, Hs, Ws, dst, dstride, nullptr, Hd, Wd, C);
-}
-// general path: the result goes to two slices with the same pixel stride (the [h | x] and [r*h | x] buffers)
-extern "C" __global__ void pool2x_dual(const __half* __restrict__ src, int sstride, int Hs, int Ws, __half* dst,
-                                       __half* dst2, int dstride, int Hd, int Wd, int C) {
-    pool2x_body(src, sstride, Hs, Ws, dst, dstride, dst2, Hd, Wd, C);
-}
-
-// Bilinear upsampling with align_corners=True (PyTorch formula) of a C-channel slice into another slice.
-__device__ __forceinline__ void interp_body(const __half* __restrict__ src, int sstride, int Hs, int Ws, __half* dst,
-                                            int dstride, __half* dst2, int Hd, int Wd, int C) {
-    float rh = Hd > 1 ? (float)(Hs - 1) / (float)(Hd - 1) : 0.f;
-    float rw = Wd > 1 ? (float)(Ws - 1) / (float)(Wd - 1) : 0.f;
-    const int CV = C / 8;  // 8 channels per thread
-    GRID_STRIDE(i, (long long)Hd * Wd * CV) {
-        int c = (int)(i % CV) * 8;
-        long long pd = i / CV;
-        int y = (int)(pd / Wd), x = (int)(pd % Wd);
-        float h1r = rh * (float)y, w1r = rw * (float)x;
-        int h1 = (int)h1r, w1 = (int)w1r;
-        int h1p = h1 < Hs - 1 ? 1 : 0, w1p = w1 < Ws - 1 ? 1 : 0;
-        float h1l = h1r - (float)h1, w1l = w1r - (float)w1;
-        float h0l = 1.f - h1l, w0l = 1.f - w1l;
-        uint4 a = *reinterpret_cast<const uint4*>(src + ((long long)h1 * Ws + w1) * sstride + c);
-        uint4 b = *reinterpret_cast<const uint4*>(src + ((long long)h1 * Ws + w1 + w1p) * sstride + c);
-        uint4 cc = *reinterpret_cast<const uint4*>(src + ((long long)(h1 + h1p) * Ws + w1) * sstride + c);
-        uint4 d = *reinterpret_cast<const uint4*>(src + ((long long)(h1 + h1p) * Ws + w1 + w1p) * sstride + c);
-        const __half *v00 = reinterpret_cast<const __half*>(&a), *v01 = reinterpret_cast<const __half*>(&b);
-        const __half *v10 = reinterpret_cast<const __half*>(&cc), *v11 = reinterpret_cast<const __half*>(&d);
-        __align__(16) __half o[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k)
-            o[k] = __float2half(h0l * (w0l * __half2float(v00[k]) + w1l * __half2float(v01[k])) +
-                                h1l * (w0l * __half2float(v10[k]) + w1l * __half2float(v11[k])));
-        *reinterpret_cast<uint4*>(dst + pd * dstride + c) = *reinterpret_cast<const uint4*>(o);
-        if (dst2) *reinterpret_cast<uint4*>(dst2 + pd * dstride + c) = *reinterpret_cast<const uint4*>(o);
-    }
-}
-extern "C" __global__ void interp_into(const __half* __restrict__ src, int sstride, int Hs, int Ws, __half* dst,
-                                       int dstride, int Hd, int Wd, int C) {
-    interp_body(src, sstride, Hs, Ws, dst, dstride, nullptr, Hd, Wd, C);
-}
-extern "C" __global__ void interp_dual(const __half* __restrict__ src, int sstride, int Hs, int Ws, __half* dst,
-                                       __half* dst2, int dstride, int Hd, int Wd, int C) {
-    interp_body(src, sstride, Hs, Ws, dst, dstride, dst2, Hd, Wd, C);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Flow (disparity) features. flow_x = coords_x - x in fp32, rounded to fp16 as the network input.
-// Writes channels [flow_x, 0] into a slice (the last two motion-feature channels of the gru08 input).
-extern "C" __global__ void write_flow(const float* __restrict__ coords_x, int W, long long P, __half* dst, int dstride) {
-    GRID_STRIDE(p, P) {
-        float fx = coords_x[p] - (float)(p % W);
-        __half2 v = __halves2half2(__float2half(fx), __float2half(0.f));
-        *reinterpret_cast<__half2*>(dst + p * dstride) = v;
-    }
-}
-
 // convf1: 7x7 conv on the 2-channel flow whose y-channel is always 0 -> only the x-channel weights matter.
 // out[p][k] = relu(b[k] + sum w[k][ky][kx] * flow_x), 64 output channels, fp32 accumulation, weights rounded to fp16.
 #define F1_TILE 16
@@ -336,24 +235,6 @@ extern "C" __global__ void convf1_direct(const float* __restrict__ coords_x, int
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// ConvGRU pieces. zr: [P][256] = sigmoid(z) | sigmoid(r) (from the fused cuDNN graph); h lives in a slice.
-// gate1: rh = r * h
-extern "C" __global__ void gru_gate1(const __half* __restrict__ zr, const __half* __restrict__ h, int hstride,
-                                     __half* __restrict__ rh, long long P) {
-    GRID_STRIDE(i, P * 16) {  // 8 channels per thread
-        long long p = i / 16;
-        int c = (int)(i % 16) * 8;
-        uint4 rv = *reinterpret_cast<const uint4*>(zr + p * 256 + 128 + c);
-        uint4 hv = *reinterpret_cast<const uint4*>(h + p * hstride + c);
-        uint4 o;
-        const __half2 *r2 = reinterpret_cast<const __half2*>(&rv), *h2 = reinterpret_cast<const __half2*>(&hv);
-        __half2* o2 = reinterpret_cast<__half2*>(&o);
-#pragma unroll
-        for (int k = 0; k < 4; ++k) o2[k] = __hmul2(r2[k], h2[k]);
-        *reinterpret_cast<uint4*>(rh + p * 128 + c) = o;
-    }
-}
-
 // Context terms: zqr [P][384] = cz | cr | cq  ->  czr [P][256] = (cz + bz) | (cr + br),  cq [P][128] = cq + bq
 extern "C" __global__ void prep_context(const __half* __restrict__ zqr, const __half* __restrict__ bz,
                                         const __half* __restrict__ br, const __half* __restrict__ bq,
@@ -409,46 +290,6 @@ extern "C" __global__ void upsample_out(const float* __restrict__ coords_x, cons
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Flow head output conv (3x3, 256 -> 1: stereo only uses the x channel) fused with the disparity update:
-// coords_x[p] += fp16(b + sum_{tap, c} w[tap][c] * fh[neighbour][c]). One warp per pixel; each lane covers 8 of the
-// 256 channels with 16-byte loads, then a warp reduction. w: KRSC fp16 [K>=1][3][3][256], channel 0 used.
-extern "C" __global__ void flow_head_out(const __half* __restrict__ fh, int H, int W, const __half* __restrict__ w,
-                                         const __half* __restrict__ b, float* __restrict__ coords_x) {
-    int lane = threadIdx.x & 31;
-    long long p = ((long long)blockIdx.x * blockDim.x + threadIdx.x) >> 5;
-    if (p >= (long long)H * W) return;
-    int y = (int)(p / W), x = (int)(p % W);
-    float acc = 0.f;
-#pragma unroll
-    for (int t = 0; t < 9; ++t) {
-        int ny = y + t / 3 - 1, nx = x + t % 3 - 1;
-        if (ny < 0 || ny >= H || nx < 0 || nx >= W) continue;
-        uint4 fv = *reinterpret_cast<const uint4*>(fh + ((long long)ny * W + nx) * 256 + lane * 8);
-        uint4 wv = *reinterpret_cast<const uint4*>(w + t * 256 + lane * 8);
-        const __half2 *f2 = reinterpret_cast<const __half2*>(&fv), *w2 = reinterpret_cast<const __half2*>(&wv);
-#pragma unroll
-        for (int k = 0; k < 4; ++k) {
-            float2 a = __half22float2(f2[k]), c = __half22float2(w2[k]);
-            acc += a.x * c.x + a.y * c.y;
-        }
-    }
-#pragma unroll
-    for (int o = 16; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
-    if (lane == 0) coords_x[p] += __half2float(__float2half(acc + __half2float(b[0])));
-}
-
-
-// ---------------------------------------------------------------------------------------------------------------
-// Autotuner support: fills n fp16 values with deterministic pseudo-random numbers in [-1, 1) (hash of index + seed).
-extern "C" __global__ void fill_rand(__half* __restrict__ p, long long n, unsigned seed) {
-    GRID_STRIDE(i, n) {
-        unsigned x = (unsigned)i * 2654435761u ^ seed;
-        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
-        p[i] = __float2half((float)(x & 0xffffu) / 32768.f - 1.f);
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Correlation volume (replaces the cuBLAS GEMM: no library load / handle / first-call kernel loading at startup):
 // out[y][i][j] = fp16(alpha * sum_d f1[y][i][d] * f2[y][j][d]), D = 256, fp16 inputs, fp32 accumulation (tensor
 // cores via WMMA). Block = 8 warps computing a 128 (i) x 128 (j) tile of one image row y; K in chunks of 32 with a
@@ -477,11 +318,10 @@ extern "C" __global__ void __launch_bounds__(256) corr_gemm(const __half* __rest
             unsigned sda = (unsigned)__cvta_generic_to_shared(da), sdb = (unsigned)__cvta_generic_to_shared(db);
             const __half* ga = A + (long long)min(ia, W - 1) * 256 + k0 + col;
             const __half* gb = B + (long long)min(jb, W - 1) * 256 + k0 + col;
-            int na = ia < W ? 16 : 0, nb = jb < W ? 16 : 0;  // zero-fill rows past the image edge
-            asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(sda), "l"(ga), "r"(na));
-            asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(sdb), "l"(gb), "r"(nb));
+            cp16(sda, ga, ia < W);  // zeros past the image edge
+            cp16(sdb, gb, jb < W);
         }
-        asm volatile("cp.async.commit_group;\n" ::);
+        cp_commit();
     };
     // warp tile: 64 (i) x 32 (j) -> 4 x 2 fragments of 16 x 16; warps arranged 2 (i) x 4 (j)
     const int wi = (warp >> 2) * 64, wj = (warp & 3) * 32;
@@ -497,9 +337,9 @@ extern "C" __global__ void __launch_bounds__(256) corr_gemm(const __half* __rest
         int buf = kc & 1;
         if (kc + 1 < NK) {
             load(buf ^ 1, (kc + 1) * CG_K);
-            asm volatile("cp.async.wait_group 1;\n" ::);
+            cp_wait<1>();
         } else {
-            asm volatile("cp.async.wait_group 0;\n" ::);
+            cp_wait<0>();
         }
         __syncthreads();
 #pragma unroll
@@ -536,100 +376,9 @@ extern "C" __global__ void __launch_bounds__(256) corr_gemm(const __half* __rest
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// General (size-independent) path, fastforks.stereo.models.raft_stereo.max.engine: plain precompiled cuDNN convs + these elementwise epilogues.
-// Per-channel affine + activation of an NHWC slice y (C % 8 == 0, 16-byte aligned), written to slice o and
-// optionally also to slice o2 (o may equal y: in place):
-//   v = y * s[c] + t[c]   (s == nullptr: scale 1; t == nullptr: shift 0), fp32 math, rounded to fp16
-//   mode 0: v      1: relu(v)      2: tanh(v)      3: relu(fp16(relu(v)) + r)   (residual r: a slice, fp16 add)
-// coords_x != nullptr: channels C-2, C-1 become [coords_x[p] - p % W, 0] (flow input of the GRU, see write_flow).
-extern "C" __global__ void affine_act(const __half* y, int ystride, __half* o, int ostride, __half* o2, int o2stride,
-                                      const float* __restrict__ s, const float* __restrict__ t,
-                                      const __half* __restrict__ r, int rstride, long long P, int C, int mode,
-                                      const float* __restrict__ coords_x, int W) {
-    const int CV = C / 8;
-    GRID_STRIDE(i, P * CV) {
-        long long p = i / CV;
-        int c0 = (int)(i % CV) * 8;
-        uint4 yv = *reinterpret_cast<const uint4*>(y + p * ystride + c0);
-        const __half* yh = reinterpret_cast<const __half*>(&yv);
-        uint4 rv = make_uint4(0, 0, 0, 0);
-        if (mode == 3) rv = *reinterpret_cast<const uint4*>(r + p * rstride + c0);
-        const __half* rh = reinterpret_cast<const __half*>(&rv);
-        __align__(16) __half out[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            int c = c0 + k;
-            float v = __half2float(yh[k]);
-            if (s) v *= s[c];
-            if (t) v += t[c];
-            if (mode == 1) v = fmaxf(v, 0.f);
-            else if (mode == 2) v = tanhf(v);
-            __half hv = __float2half(mode == 3 ? fmaxf(v, 0.f) : v);
-            if (mode == 3) hv = hrelu(__hadd(hv, rh[k]));
-            out[k] = hv;
-        }
-        if (coords_x && c0 + 8 == C) {  // motion features: last two channels = [flow_x, 0] (replaces write_flow)
-            out[6] = __float2half(coords_x[p] - (float)(p % W));
-            out[7] = __float2half(0.f);
-        }
-        *reinterpret_cast<uint4*>(o + p * ostride + c0) = *reinterpret_cast<const uint4*>(out);
-        if (o2) *reinterpret_cast<uint4*>(o2 + p * o2stride + c0) = *reinterpret_cast<const uint4*>(out);
-    }
-}
-
-// GRU gates after the z|r conv (zr: [P][256] raw conv output, czr: [P][256] context terms incl. biases):
-// z = sigmoid(zr[:128] + cz) written back into zr[:128]; rh = sigmoid(zr[128:] + cr) * h written into the rh slice
-// (h and rh slices have the same pixel stride).
-extern "C" __global__ void gru_zr(__half* zr, const __half* __restrict__ czr, const __half* __restrict__ h,
-                                  __half* __restrict__ rh, int stride, long long P) {
-    GRID_STRIDE(i, P * 16) {  // 8 channels per thread
-        long long p = i / 16;
-        int c = (int)(i % 16) * 8;
-        uint4 zv = *reinterpret_cast<const uint4*>(zr + p * 256 + c), rv = *reinterpret_cast<const uint4*>(zr + p * 256 + 128 + c);
-        uint4 czv = *reinterpret_cast<const uint4*>(czr + p * 256 + c), crv = *reinterpret_cast<const uint4*>(czr + p * 256 + 128 + c);
-        uint4 hv = *reinterpret_cast<const uint4*>(h + p * stride + c);
-        const __half *zh = reinterpret_cast<const __half*>(&zv), *rr = reinterpret_cast<const __half*>(&rv);
-        const __half *cz = reinterpret_cast<const __half*>(&czv), *cr = reinterpret_cast<const __half*>(&crv);
-        const __half* hh = reinterpret_cast<const __half*>(&hv);
-        __align__(16) __half oz[8], orh[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float z = 1.f / (1.f + __expf(-(__half2float(zh[k]) + __half2float(cz[k]))));
-            float r = 1.f / (1.f + __expf(-(__half2float(rr[k]) + __half2float(cr[k]))));
-            oz[k] = __float2half(z);
-            orh[k] = __hmul(__float2half(r), hh[k]);
-        }
-        *reinterpret_cast<uint4*>(zr + p * 256 + c) = *reinterpret_cast<const uint4*>(oz);
-        *reinterpret_cast<uint4*>(rh + p * stride + c) = *reinterpret_cast<const uint4*>(orh);
-    }
-}
-
-// GRU state update after the q conv (q: [P][128] raw conv output, cq: [P][128] context term incl. bias, z at zr[:128]):
-// h = (1 - z) h + z tanh(q + cq), in place in the h slice; optionally also written to a packed copy h2 ([P][128]).
-extern "C" __global__ void gru_update(const __half* __restrict__ q, const __half* __restrict__ cq, const __half* __restrict__ zr,
-                                      __half* h, int stride, __half* h2, long long P) {
-    GRID_STRIDE(i, P * 16) {
-        long long p = i / 16;
-        int c = (int)(i % 16) * 8;
-        uint4 qv = *reinterpret_cast<const uint4*>(q + p * 128 + c), cv = *reinterpret_cast<const uint4*>(cq + p * 128 + c);
-        uint4 zv = *reinterpret_cast<const uint4*>(zr + p * 256 + c), hv = *reinterpret_cast<const uint4*>(h + p * stride + c);
-        const __half *qh = reinterpret_cast<const __half*>(&qv), *ch = reinterpret_cast<const __half*>(&cv);
-        const __half *zh = reinterpret_cast<const __half*>(&zv), *hh = reinterpret_cast<const __half*>(&hv);
-        __align__(16) __half o[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float qq = tanhf(__half2float(qh[k]) + __half2float(ch[k]));
-            float hf = __half2float(hh[k]), z = __half2float(zh[k]);
-            o[k] = __float2half(hf + z * (qq - hf));
-        }
-        *reinterpret_cast<uint4*>(h + p * stride + c) = *reinterpret_cast<const uint4*>(o);
-        if (h2) *reinterpret_cast<uint4*>(h2 + p * 128 + c) = *reinterpret_cast<const uint4*>(o);
-    }
-}
-
-// General path: flow_head_out with the hidden layer's bias + ReLU fused (fh = raw conv output, b1: fp32 [256]). One
-// warp per run of FH_RUN pixels of a row: each fh pixel is read once per kernel row (3x, not 9x as with a warp per
-// pixel). Same tap order (dy outer, dx inner) and per-lane channel order as the per-pixel version: bit-equal.
+// Flow head output conv (3x3, 256 -> 1: stereo only uses the x channel) with the hidden layer's bias + ReLU (fh = raw conv
+// output, b1: fp32 [256]) and the disparity update: coords_x[p] += fp16(b + sum w * relu(fh + b1)). One warp per run of
+// FH_RUN pixels of a row: each fh pixel is read once per kernel row (3x, not 9x as with a warp per pixel).
 #define FH_RUN 16
 extern "C" __global__ void flow_head_out_br_run(const __half* __restrict__ fh, const float* __restrict__ b1, int H,
                                                 int W, const __half* __restrict__ w, const __half* __restrict__ b,
@@ -681,7 +430,8 @@ extern "C" __global__ void flow_head_out_br_run(const __half* __restrict__ fh, c
         for (int o = 16; o > 0; o >>= 1) acc[i] += __shfl_xor_sync(0xffffffffu, acc[i], o);
     }
     if (lane == 0) {
-        for (int i = 0; i < FH_RUN && x0 + i < W; ++i)
-            coords_x[(long long)y * W + x0 + i] += __half2float(__float2half(acc[i] + __half2float(b[0])));
+#pragma unroll  // a run-time index would put acc on the stack
+        for (int i = 0; i < FH_RUN; ++i)
+            if (x0 + i < W) coords_x[(long long)y * W + x0 + i] += __half2float(__float2half(acc[i] + __half2float(b[0])));
     }
 }

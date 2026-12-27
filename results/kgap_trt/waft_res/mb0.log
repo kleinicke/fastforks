@@ -1,8 +1,0 @@
-1x48x504x744 nores hacc+ep=615.0us err=0.00674/3.26e-04 cutlass_narrow=430.5us err=0.00674/3.26e-04 halo=309.5us err=0.00674/3.26e-04
-1x48x504x744 res hacc+ep=706.5us err=0.00649/3.68e-04 halo=427.5us err=0.00649/3.68e-04
-2x48x504x744 nores hacc+ep=1240.5us err=0.00603/3.26e-04 halo=604.2us err=0.00603/3.26e-04
-2x48x504x744 res hacc+ep=1416.8us err=0.00668/3.68e-04 halo=832.6us err=0.00668/3.68e-04
-1x48x252x372 nores hacc+ep=125.9us err=0.00593/3.25e-04 cutlass_narrow=114.9us err=0.00593/3.25e-04 halo=83.5us err=0.00593/3.25e-04
-1x48x252x372 res hacc+ep=130.7us err=0.00642/3.68e-04 halo=94.6us err=0.00642/3.68e-04
-1x48x126x186 nores hacc+ep=40.1us err=0.00602/3.33e-04 cutlass_narrow=38.1us err=0.00546/3.23e-04 halo=24.4us err=0.00546/3.23e-04
-1x48x126x186 res hacc+ep=42.0us err=0.00663/3.75e-04 halo=27.1us err=0.00509/3.66e-04

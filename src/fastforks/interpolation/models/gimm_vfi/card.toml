@@ -29,10 +29,10 @@ pad = { multiple = 32, mode = "centre", fill = "replicate" }  # utils.InputPadde
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the whole call from a CUDA graph for inputs up to 2^19 pixels (false: eager, no graph pool)
+flow_scale = { default = 1.0, choices = [1.0, 0.5, 0.25] }  # size at which the flow is estimated, the frame is made at full size (upstream's `--ds-factor`): 0.5 or 0.25 for 2K and 4K, several times faster and with less memory; PyTorch only
 
 [params]
 iters = 20  # GIMMVFI_R.raft_iter
-ds_factor = 1.0  # video_Nx.py --ds-factor: scale of the flow estimation (0.5 / 0.25 for 2K / 4K in X4K.py), synthesis at full size
 
 [modes.portable]
 cuda_dtype = "float16"  # float16 autocast; the correlation lookups sample in float32
@@ -40,7 +40,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "cudnn_hacc", "cutlass_conv", "ema_warp", "gimm_splat", "sr_conv", "sr_ops"]  # correlation windows, half-accumulating convolutions, RAFT's update loop with fused GRU epilogues, decoder warps, packed linear splats and the decoder convs with fused PReLU / residual epilogues
+kernels = ["raft_flow", "cudnn_hacc", "fvm_conv", "ema_warp", "gimm_splat", "sr_conv", "sr_ops", "gru_conv", "torch_resize"]  # correlation windows, half-accumulating convolutions, RAFT's update loop with fused GRU epilogues, decoder warps, packed linear splats and the decoder convs with fused PReLU / residual epilogues
 
 [[papers]]
 title = "Generalizable Implicit Motion Modeling for Video Frame Interpolation"

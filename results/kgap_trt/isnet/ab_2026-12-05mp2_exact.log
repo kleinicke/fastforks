@@ -1,5 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/u2netp_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2netp_1080x1920_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
-/home/florian/.cache/ff_r5_tmp/la_out/u2netp_512x768_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2netp_512x768_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
-/home/florian/.cache/ff_r5_tmp/la_out/u2net_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net_1080x1920_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
-/home/florian/.cache/ff_r5_tmp/la_out/u2net_512x768_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net_512x768_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
-/home/florian/.cache/ff_r5_tmp/la_out/u2net-human-seg_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net-human-seg_1080x1920_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00

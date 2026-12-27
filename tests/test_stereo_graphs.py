@@ -9,6 +9,7 @@ import torch
 from fastforks import stereo
 from fastforks._core.errors import WeightsError
 from fastforks.kernels import cudnn_hacc
+from fastforks.shared import cuda_graphs
 from fastforks.stereo.models.rt_monster_plusplus import model as rt
 
 REF = "rt-monster-plusplus-mix-all@1"
@@ -17,9 +18,8 @@ pytestmark = [pytest.mark.model, pytest.mark.gpu]
 
 
 @pytest.fixture(autouse=True)
-def _plans_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """cuDNN plans on a geometry's first call, graphs on a shape's second (the default is its 4th)."""
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
+def _graphs_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Graphs on a shape's second call (the default is its 4th)."""
     monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)
 
 
@@ -72,6 +72,7 @@ def test_replay_matches_eager_and_is_not_aliased(model: stereo.StereoModel) -> N
 
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_third_and_alternating_shapes(model: stereo.StereoModel, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cuda_graphs, "_MORE_BYTES", 0)  # else a small pool takes the third shape too
     r = _runner(model)
     assert r._cache is not None
     shapes = [(96, 160), (128, 192), (64, 128)]

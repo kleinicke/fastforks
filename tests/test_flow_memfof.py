@@ -1,4 +1,4 @@
-"""MEMFOF: the card's variants, the network on random weights (batch, odd sizes, 2x scale), the kernel lookup."""
+"""MEMFOF: the card's variants, the network on random weights (batch, odd sizes, 2x scale)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks._core.patch import override
+from fastforks.flow import _raft
 from fastforks.flow.models.memfof import model as memfof
-from fastforks.flow.models.memfof.model import _compact_lookup, _kernel_lookup
+from fastforks.flow.models.memfof.model import _compact_lookup
 from fastforks.flow.models.memfof.net import gma
 from fastforks.flow.models.memfof.net.corr import CorrBlock
 from fastforks.flow.models.memfof.net.model import MEMFOF
@@ -120,22 +122,6 @@ def test_attention_softmax_reuses_odd_cuda_rows(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("height", "width", "batch"), [(17, 21, 2), (68, 120, 1)])  # odd cells; the 1080p cells
-def test_kernel_lookup_matches_portable(height: int, width: int, batch: int) -> None:
-    """The on-the-fly windows equal upstream's volume lookup (fp32) up to fp16 operands and output rounding."""
-    from fastforks.kernels import raft_flow  # noqa: PLC0415
-
-    torch.manual_seed(0)
-    f1, f2 = (torch.randn(batch, 1024, height, width, device="cuda").half() for _ in range(2))
-    coords = torch.randn(batch, 2, height, width, device="cuda") * 20  # windows far off and over the border
-    coords += torch.stack(torch.meshgrid(torch.arange(width), torch.arange(height), indexing="xy")).cuda()
-    want = CorrBlock(f1.float(), f2.float(), 4, 4)(coords)
-    got = _kernel_lookup(raft_flow.load(torch.device("cuda")), f1, f2)(coords)
-    assert got.shape == want.shape
-    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # fp16 pooling and output of |corr| < 8
-
-
-@pytest.mark.gpu
 def test_cuda_upsample_forward_flow() -> None:
     from fastforks.kernels.flow_upsample import convex  # noqa: PLC0415
 
@@ -177,22 +163,7 @@ def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: py
     module(*pair)
     monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: False)
     module(*pair)
-    assert calls == [memfof._compact_lookup, None]
-
-
-@torch.inference_mode()
-def test_split_attention_preserves_key_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each key group contributes to every query, including the first and last column of each block."""
-    monkeypatch.setattr(memfof, "_GMA_PIXELS", 120)
-    monkeypatch.setattr(memfof, "_GMA_ROWS", 37)
-    agg = gma.Aggregate(16, 1, 16).half().eval()
-    agg.gamma.fill_(1)
-    rng = torch.Generator().manual_seed(7)
-    fmap = torch.randn(1, 16, 10, 12, generator=rng).half().contiguous(memory_format=torch.channels_last)
-    attn = torch.randn(1, 1, 120, 120, generator=rng).softmax(-1).half()
-    torch.testing.assert_close(memfof._aggregate_split(agg, attn, fmap), agg(attn, fmap), rtol=0, atol=0.002)
-    other = attn.transpose(-1, -2)
-    torch.testing.assert_close(memfof._aggregate_split(agg, other, fmap), agg(other, fmap), rtol=0, atol=0)
+    assert calls == [memfof._compact_lookup, memfof._volume_or_windows]
 
 
 @torch.inference_mode()
@@ -219,3 +190,32 @@ def test_refine_motion_packs_only_after_full_precision_aggregation() -> None:
     actual = memfof._refine_motion(block, state, context, motion, attention)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     assert actual.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_video_sees_the_frame_before(weights: Path) -> None:
+    """The first pair is a pair call, the later ones are upstream's three-frame pass."""
+    model = flow.load("memfof", weights=weights, device="cpu", iters=2)
+    frames = torch.rand(4, 3, 256, 272, generator=torch.Generator().manual_seed(3))
+    flows = [r.flow for r in model.video(frames)]
+    assert len(flows) == 3
+    torch.testing.assert_close(flows[0], model(frames[0], frames[1]).flow)
+    net = model._runner.net
+    for t in (1, 2):
+        with torch.inference_mode():
+            upstream = net(255 * frames[None, t - 1 : t + 2], iters=2)["flow"][-1][0, 1]
+        torch.testing.assert_close(flows[t], upstream, atol=5e-3, rtol=0)  # rounding: the runner folds the BatchNorms
+        assert not torch.allclose(flows[t], model(frames[t], frames[t + 1]).flow, atol=1e-2)
+
+
+def test_large_frames_without_the_quadratic_matrices(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Volumes and attention that do not fit in memory are not built: the same flow (`fits_free_memory` says no)."""
+    model = flow.load("memfof", weights=weights, device="cpu", iters=2)
+    a, b = _pair(256, 272)
+    expected = model(a, b).flow
+    monkeypatch.setattr(_raft, "fits_free_memory", lambda *_: False)
+    monkeypatch.setattr(memfof, "CorrBlock", None)
+    monkeypatch.setattr(memfof, "_GMA_MATRIX_BYTES", 0)
+    net = model._runner.net
+    override(net.att, memfof._attention_qk)
+    override(net.update_block.aggregator, memfof._aggregate_sdpa)
+    torch.testing.assert_close(model(a, b).flow, expected, atol=5e-3, rtol=0)

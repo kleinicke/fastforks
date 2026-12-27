@@ -1,15 +1,18 @@
 """LoopMap fixed-step inference and camera reordering on a small architecture."""
 
 from functools import partial
+from types import SimpleNamespace
 
 import pytest
 import torch
 from safetensors.torch import save_file
 
-from fastforks import multiview
+from fastforks import BackendUnavailableError, multiview
+from fastforks.kernels import flash_hacc, key_sampling
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
 from fastforks.multiview.models.loopmap import model as port
 from fastforks.multiview.models.loopmap.net.layers.attention import LinearKMaskedBias
+from fastforks.multiview.models.loopmap.sampled import Sampler
 
 
 @pytest.mark.parametrize(("steps", "chunk_tokens"), [(1, 0), (3, 0), (3, 8192)])
@@ -155,6 +158,60 @@ def test_offloaded_step_preserves_cached_prefix_and_latent():
             assert torch.equal(original, replay.original_tokens)
 
 
+@pytest.mark.parametrize(("steps", "cutoff"), [(1, 0.2), (4, 0.0), (8, 0.2), (3, 0.2)])
+def test_kernels_loop_stops_where_upstream_stops(monkeypatch, steps, cutoff):
+    """The kernels runner has its own loop: as many passes as upstream's, and it decodes the last one."""
+    net = port.LoopMap(
+        embed_dim=64, depth=4, num_heads=4, register_attention_block_indices=[], cached_layer_indices=(0, 1, 2, 3)
+    )
+    start = net.patch_token_start
+    images = torch.zeros(1, 2, 3, 32, 48)
+    replay = port.LatentReplayInputs(torch.ones(1, 2, start + 6, 64))
+    cfg = port.AdaptiveStoppingConfig(max_steps=steps, cutoff=cutoff)
+
+    def latent(previous):
+        """1, 1.5, 1.75, ...: the rule (twice the change) fires below 0.2 at the fifth pass."""
+        return replay.original_tokens if previous is None else previous / 2 + 1
+
+    def decoded(value):
+        return value.expand(1, 2, 9), value.expand(1, 2, 32, 48)
+
+    monkeypatch.setattr(net, "refine_latent_once", lambda _i, _r, z, **_k: ([latent(z).mean()], start, latent(z)))
+    monkeypatch.setattr(net, "decode_refinement", lambda _i, out, _s: decoded(out[0]))
+    expected = net(images, stopping=cfg, replay_inputs=replay)
+    passes = []
+
+    def alternate(z, rows, cols, *, dense):
+        assert (rows, cols) == (2, 3)
+        passes.append(dense)
+        return ([z.mean().log()] if dense else [None]), z[:, :, :start], z
+
+    runner = SimpleNamespace(
+        stopping=cfg,
+        net=SimpleNamespace(
+            patch_size=16,
+            patch_token_start=start,
+            _fuse_tokens=lambda _original, z: latent(z),
+            camera_head=lambda tokens, **_kw: tokens[0].mean().expand(1, 2, 9),
+        ),
+        blocks=SimpleNamespace(
+            alternate=alternate, dense_chunk=1, dense_logits=lambda out, a, b, h, w: out[0].expand(b - a, 1, h, w)
+        ),
+    )
+    pose, depth = port.Kernels._refine(runner, images, replay)
+    assert len(passes) == expected.executed_steps
+    assert passes[-1]
+    torch.testing.assert_close(pose, expected.pose_enc)
+    torch.testing.assert_close(depth, expected.depth)
+
+
+@pytest.mark.parametrize("option", [{"offload": True}, {"chunk_tokens": 8192}])
+def test_kernels_leave_the_memory_schedules_to_portable(option):
+    params = port.Params(long_side=512, max_steps=4, cutoff=0.2, **{"offload": False, "chunk_tokens": 0, **option})
+    with pytest.raises(BackendUnavailableError, match="portable"):
+        port.Kernels(SimpleNamespace(params=params))
+
+
 def test_loopmap_memory_schedules() -> None:
     base = (512, 32, 0.2)
     assert port.Params(*base, offload=False, chunk_tokens=0).schedule() is None
@@ -249,3 +306,66 @@ def test_portable_attention_prepares_bf16_without_changing_projections(dtype, *,
     torch.testing.assert_close(packed, original, rtol=0, atol=0)
     for x, y in zip(want, got, strict=True):
         torch.testing.assert_close(y, x.bfloat16(), rtol=0, atol=0)
+
+
+def _clustered_tokens(views: int, tokens: int, heads: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    rng = torch.Generator("cuda").manual_seed(0)
+    n = views * tokens
+    base = torch.randn(40, heads, 64, device="cuda", generator=rng)[torch.arange(n, device="cuda") * 7919 % 40]
+    q, k, v = (torch.randn(n, heads, 64, device="cuda", generator=rng) for _ in range(3))
+    return ((base + 0.6 * q) * 0.35).half(), (base + 0.6 * k).half(), (v + base).half()
+
+
+@pytest.mark.gpu
+def test_attend_equals_the_softmax_over_the_drawn_keys():
+    q, k, v = (t[:, 0].contiguous() for t in _clustered_tokens(6, 50, 1))
+    sizes = torch.tensor([130, 0, 1, 64, 105], device="cuda", dtype=torch.int32)
+    order = torch.randperm(len(q), device="cuda").int()
+    first = (sizes.cumsum(0) - sizes).int()
+    counts = [1, 5, 64, 65, 200]
+    index, weight = torch.zeros(5, 210, device="cuda", dtype=torch.int32), torch.zeros(5, 210, device="cuda")
+    for row, n in enumerate(counts):
+        index[row, :n] = torch.randperm(len(k), device="cuda")[:n].sort().values
+        weight[row, : n // 2] = 3 * torch.rand(n // 2, device="cuda")
+    stats = torch.tensor([[n, n // 2, 0] for n in counts], device="cuda", dtype=torch.float32)
+    mass, shift = 0.1 * torch.rand(5, device="cuda"), 0.1 * torch.randn(5, 64, device="cuda")
+    out = torch.full_like(q, torch.nan)
+    key_sampling.attend(q, k, v, out, order, first, sizes, 130, (index, weight, stats), mass, shift)
+    want = torch.empty_like(q, dtype=torch.float64)
+    for row, n in enumerate(counts):
+        at, keys = order[first[row] : first[row] + sizes[row]].long(), index[row, :n].long()
+        p = torch.exp(q[at].double() @ k[keys].double().T) * torch.exp2(weight[row, :n].double())
+        uncertain = (p * (weight[row, :n] > 0)).sum(1, keepdim=True)
+        total = p.sum(1, keepdim=True) + uncertain * mass[row]
+        want[at] = (p @ v[keys].double() + uncertain * shift[row]) / total
+    torch.testing.assert_close(out.double(), want, rtol=0, atol=0.03)
+    assert (out.double() - want).norm() < 0.005 * want.norm()
+
+
+@pytest.mark.gpu
+def test_sampled_attention_approximates_the_dense_one():
+    views, tokens, heads, special = 90, 600, 2, 17
+    q, k, v = _clustered_tokens(views, tokens, heads)
+    dense = flash_hacc.attention(*(t.transpose(0, 1)[None] for t in (q, k, v)), scale=1.0)[0].transpose(0, 1)
+    sampler = Sampler(views, tokens, special, 1)
+    results = [
+        sampler(q, k, v)[0].view_as(dense) for _ in range(3)
+    ]  # the later ones start from the first one's centres
+    for out in results:
+        assert (out.float() - dense.float()).norm() < 0.03 * dense.float().norm()
+    again = Sampler(views, tokens, special, 1)(q, k, v)[0].view_as(dense)
+    assert (again.float() - results[0].float()).norm() < 1e-3 * dense.float().norm()  # seeded
+
+
+@pytest.mark.parametrize(("views", "samples"), [(64, False), (65, True)])
+def test_only_many_views_are_sampled_and_the_centres_are_released(views, samples):
+    tokens = port.DENSE_TOKENS // 64
+    kinds = ["global", "register", "global"]
+    net = SimpleNamespace(aggregator=SimpleNamespace(inter_frame_attention_types=kinds), patch_token_start=17)
+    seen = []
+    runner = SimpleNamespace(net=net, _refine=lambda *_: seen.append(port._sampler.get()))
+    replay = SimpleNamespace(original_tokens=torch.empty(1, views, tokens, 1))
+    port.Kernels._endpoint(runner, torch.empty(1), replay)
+    assert (seen[0] is not None) == samples
+    assert not samples or (seen[0].count, seen[0].views, seen[0].layers) == (views, (tokens, 17), 2)
+    assert port._sampler.get() is None

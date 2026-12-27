@@ -73,6 +73,30 @@ licence = "CC-BY-4.0"  # "licensed under a Creative Commons Attribution 4.0 Inte
 commercial = "yes"
 url = "https://theairlab.org/tartanair-dataset/"
 
+[vkitti2]
+name = "Virtual KITTI 2 (Naver Labs Europe, synthetic)"
+licence = "CC-BY-NC-SA-3.0"  # "may be used for non-commercial purposes only and is subject to the Creative Commons Attribution-NonCommercial-ShareAlike 3.0" (read 2026-12-25)
+commercial = "no"
+url = "https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/"
+
+[unrealstereo4k]
+name = "UnrealStereo4K (SMD-Nets, synthetic)"
+licence = "MIT"  # Hugging Face dataset card: licence mit; the SMD-Nets repository's LICENSE is MIT too (read 2026-12-25)
+commercial = "yes"
+url = "https://huggingface.co/datasets/fabiotosi92/UnrealStereo4K/blob/f310264de8f7d29df7174efa7f695a5c28ffe59d/README.md"
+
+[wmgstereo]
+name = "WMGStereo-150k (Princeton, synthetic)"
+licence = "BSD-3-Clause"  # Hugging Face dataset card (read 2026-12-25)
+commercial = "yes"
+url = "https://huggingface.co/datasets/princeton-vl/WMGStereo/blob/3d558525ace16962643f0d357c7eb80c0cc9a511/README.md"
+
+[tartanground]
+name = "TartanGround (synthetic)"
+licence = "CC-BY-4.0"  # "licensed under the Creative Commons Attribution 4.0 International License" (dataset card, read 2026-12-25)
+commercial = "yes"
+url = "https://huggingface.co/datasets/theairlabcmu/TartanGround/blob/388faf9c800568cfc6828fa47e063f8369397eb3/README.md"
+
 [stereo4d]
 name = "Stereo4D (stereo YouTube videos)"
 licence = "CC-BY-4.0"  # annotations "under CC license" (CC BY 4.0; repo LICENSE file: CC0-1.0); the videos have no stated terms
@@ -436,6 +460,12 @@ name = "Falconsai proprietary NSFW data (about 80 000 images, normal / nsfw)"
 licence = "not stated"  # Falconsai/nsfw_image_detection card: "a proprietary dataset"
 commercial = "unclear"
 url = "https://huggingface.co/Falconsai/nsfw_image_detection/blob/96cb0d0342c7afb80cab76ecc58b265fa44da256/README.md"
+
+[freepik-nsfw]
+name = "Freepik NSFW data (100 000 synthetically labelled images, four levels)"
+licence = "not stated"  # Freepik/nsfw_image_detector card
+commercial = "unclear"
+url = "https://huggingface.co/Freepik/nsfw_image_detector/blob/15b85477e4fd2000db76ae9aae0f89a72f95e2e3/README.md"
 
 [atr]
 name = "ATR human parsing dataset (18 clothes / body-part classes; SegFormer-B2 clothes: Hugging Face mirror mattmdjaga/human_parsing_dataset)"

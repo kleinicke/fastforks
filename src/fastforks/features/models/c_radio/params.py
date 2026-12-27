@@ -18,5 +18,4 @@ class Params:
     layer_scale: bool  # B / L: LayerScale in the blocks
     pos_align_corners: bool  # the position-table resampling's `align_corners` (B / H: true, L / g: false; upstream)
     fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
     stream: bool = False

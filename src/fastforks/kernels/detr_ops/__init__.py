@@ -1,6 +1,7 @@
-"""RT-DETR / D-FINE kernels: the deformable cross-attention core and the Pillow-exact bilinear input step.
+"""Detection kernels: deformable cross-attention, the Pillow-exact bilinear input step, and detectron2's ROI pooling.
 
-The attention in one pass (softmax, sampling locations, bilinear gather, sum), the input step in two.
+The attention in one pass (softmax, sampling locations, bilinear gather, sum), the input step in two, ROIAlign of all
+boxes over the pyramid levels in one.
 """
 
 from pathlib import Path
@@ -10,13 +11,15 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
+MAX_LEVELS = 4
+STRUCTS = {"Levels": "piiilllll" * MAX_LEVELS}  # by-value kernel parameter structs (checked by tests/test_kernels.py)
 SIGNATURES = {
-    "detr_deform": "pppppiiiiiilf" + "piiilllll" * 4,
+    "detr_deform": "pppppiiiiiilf" + STRUCTS["Levels"],
     "prepare_pass1": "ppppiiiiil",
     "prepare_pass2": "ppppiiiiiil",
+    "roi_pool": "pppiiiiil" + STRUCTS["Levels"],
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
-MAX_LEVELS = 4
 MAX_POINTS = 64  # per head, all levels
 
 
@@ -38,6 +41,12 @@ def _rows(t: torch.Tensor, b: int, q: int) -> int | None:
     """Row stride of a `[B, Q, k]` tensor whose rows are evenly spaced (`None` if not)."""
     row = t.stride(1) if q > 1 else t.stride(0)
     return None if t.stride(-1) != 1 or (b > 1 and t.stride(0) != q * row) else row
+
+
+def _packed(levels: list[Level]) -> list[torch.Tensor | int]:
+    """The arguments of the by-value `Levels` struct."""
+    pad = [Level(levels[0].base, 0, 0, 0, 0, 0, 0, 0, 0)] * (MAX_LEVELS - len(levels))
+    return [a for lv in (*levels, *pad) for a in lv]
 
 
 def sample(  # noqa: PLR0913, PLR0917 - the attention's operands
@@ -65,6 +74,7 @@ def sample(  # noqa: PLR0913, PLR0917 - the attention's operands
         and all(t.dtype == torch.float16 and t.device == off.device for t in tensors)
         and 0 < len(levels) <= MAX_LEVELS
         and 0 < n <= MAX_POINTS
+        and dh % 8 == 0
         and off_row is not None
         and logit_row is not None
         and off.shape[-1] == heads * n * 2
@@ -79,11 +89,10 @@ def sample(  # noqa: PLR0913, PLR0917 - the attention's operands
     total = out.numel()
     if not total:
         return out
-    pad = [Level(levels[0].base, 0, 0, 0, 0, 0, 0, 0, 0)] * (MAX_LEVELS - len(levels))
-    args = [a for lv in (*levels, *pad) for a in lv]
+    args = _packed(levels)
     load(off.device).launch(
         "detr_deform",
-        ((total + 255) // 256, 1, 1),
+        ((total + 2047) // 2048, 1, 1),  # 8 channels per thread
         (256, 1, 1),
         off,
         logits,
@@ -128,4 +137,35 @@ def prepare(image: torch.Tensor, passes: list[tuple[bool, torch.Tensor, torch.Te
     lib.launch("prepare_pass1", grid, (256, 1, 1), image, i1, k1, mid, h, w, *i1.shape, int(v1), n1)
     grid = ((n2 + 255) // 256, 1, 1)
     lib.launch("prepare_pass2", grid, (256, 1, 1), mid, i2, k2, out, mh, mw, *i2.shape, int(not v1), c, n2)
+    return out
+
+
+def roi_pool(
+    maps: list[torch.Tensor], boxes: torch.Tensor, level: torch.Tensor, side: int, *, channels_last: bool
+) -> torch.Tensor:
+    """detectron2's `ROIPooler` (torchvision `roi_align`, aligned, `sampling_ratio` 0): `[R, C, side, side]` fp16.
+
+    `maps`: up to 4 `[1, C, H, W]` fp16 channels-last maps of stride 4, 8, 16, 32, C a multiple of 8; `boxes` float32
+    `[R, 4]` in image pixels; `level` int64 `[R]`, each box's index into `maps`; `channels_last`: of the output.
+    """
+    r, c = boxes.shape[0], maps[0].shape[1]
+    mf = torch.channels_last if channels_last else torch.contiguous_format
+    out = torch.empty((r, c, side, side), dtype=torch.float16, device=boxes.device, memory_format=mf)
+    total = out.numel() // 8
+    if not total:
+        return out
+    levels = [Level(f, *f.shape[2:], 0, 0, 0, 1, f.stride(2), f.stride(3)) for f in maps]
+    load(boxes.device).launch(
+        "roi_pool",
+        ((total + 255) // 256, 1, 1),
+        (256, 1, 1),
+        boxes.contiguous(),
+        level,
+        out,
+        c,
+        side,
+        *((1, side * c, c) if channels_last else (side * side, side, 1)),
+        total,
+        *_packed(levels),
+    )
     return out

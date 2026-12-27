@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import dataclasses
 import hashlib
 import importlib
+import itertools
 import os
 import re
+import struct
 import sys
 import threading
 import time
 import tomllib
+import types
 from pathlib import Path
 
 import pytest
@@ -16,14 +21,14 @@ import torch
 
 import build_kernels
 from fastforks import KernelUnavailableError
-from fastforks._core import kernels
+from fastforks._core import kernels, registry
 from fastforks._core.kernel_symbols import expand_export_macros
 from fastforks._core.kernels import read_manifest, select_target
 from fastforks._core.licences import licence_class
 
 LIBS = Path(kernels.__file__).parents[1] / "kernels"
 BUILT = sorted(p.parent for p in LIBS.glob("*/build.toml"))
-ALL = ["sm_80", "sm_86", "sm_89", "sm_90", "sm_120", "compute_80"]
+ALL = ["sm_75", "sm_80", "sm_86", "sm_89", "sm_90", "sm_120", "compute_80"]
 
 
 @pytest.mark.parametrize(
@@ -37,7 +42,8 @@ ALL = ["sm_80", "sm_86", "sm_89", "sm_90", "sm_120", "compute_80"]
         ((10, 0), "compute_80"),  # B200: no SASS of major 10 -> PTX
         ((12, 0), "sm_120"),
         ((12, 1), "sm_120"),
-        ((7, 5), None),  # Turing: older than every target
+        ((7, 5), "sm_75"),
+        ((7, 0), None),  # Volta: older than every target
     ],
 )
 def test_select_target(arch, want):
@@ -60,6 +66,36 @@ def test_half_rate_fp32_acc(monkeypatch, name, env, want):
     assert kernels.half_rate_fp32_acc(torch.device("cuda", 0)) is want
 
 
+@pytest.mark.parametrize(
+    ("name", "arch", "why"),
+    [
+        ("NVIDIA GeForce RTX 2080 Ti", (7, 5), None),
+        ("NVIDIA GeForce RTX 2060 SUPER", (7, 5), None),
+        ("NVIDIA TITAN RTX", (7, 5), None),
+        ("Quadro RTX 4000", (7, 5), None),
+        ("GRID RTX6000-8Q", (7, 5), None),
+        ("Tesla T4", (7, 5), None),
+        ("NVIDIA GeForce RTX 5060 Ti", (12, 0), None),
+        ("NVIDIA GeForce GTX 1660 Ti", (7, 5), "no tensor cores"),
+        ("NVIDIA T400 4GB", (7, 5), "no tensor cores"),
+        ("NVIDIA T1000", (7, 5), "no tensor cores"),
+        ("NVIDIA GeForce MX450", (7, 5), "no tensor cores"),
+        ("Tesla V100-SXM2-16GB", (7, 0), "no binary for sm_70"),
+        ("NVIDIA GeForce GTX 1080", (6, 1), "no binary for sm_61"),
+    ],
+)
+def test_kernels_need_the_tensor_cores_of_turing_or_newer(monkeypatch, name, arch, why):
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: name)
+    reason = kernels.gpu_reason(torch.device("cuda", 0))
+    assert reason is None if why is None else why in reason
+
+
+@pytest.mark.parametrize("lib", BUILT, ids=lambda p: p.name)
+def test_every_desktop_library_is_built_for_turing(lib):
+    assert "sm_75" in tomllib.loads((lib / "build.toml").read_text())["targets"]
+
+
 def test_select_target_prefers_newest_ptx():
     assert select_target(["compute_80", "compute_90"], (12, 0)) == "compute_90"
     assert select_target(["compute_80", "compute_90"], (8, 9)) == "compute_80"
@@ -80,7 +116,7 @@ def _code(param: str, structs: dict[str, str]) -> str:
     p = " ".join(param.split())
     if "*" in p:
         return "p"
-    t = p.removeprefix("const ").rsplit(" ", 1)[0]
+    t = p.removeprefix("const ").rsplit(" ", 1)[0].removesuffix(" const")
     return {**_CODES, **structs}.get(t, f"?{p}")
 
 
@@ -98,9 +134,9 @@ def _expand(src: str) -> str:
     """`src` plus its kernel macros instantiated (`#define K(V) ... name_v##V(...)` / `#define K(name, B) ... name(...)`
     and `K(1)` / `K(k_32, 32)` lines); a (parameter-list) macro as a kernel's whole parameter list (`k(ARGS(T))`) is
     replaced in place."""
-    for name, body in _OBJ_MACRO.findall(src):  # `#define ARGS ...` used as `k(ARGS)`
-        flat = "(" + body.replace("\\\n", " ") + ")"
-        src = re.sub(rf"\(\s*{name}\s*\)", lambda _m, flat=flat: flat, src)
+    for name, body in _OBJ_MACRO.findall(src):  # `#define ARGS ...` used as `k(ARGS)`, `k(int n, ARGS)`
+        flat = body.replace("\\\n", " ")
+        src = re.sub(rf"([(,])\s*{name}\s*(?=[,)])", lambda m, flat=flat: m[1] + flat, src)
     macros = [(name, [p.strip() for p in pars.split(",")], body) for name, pars, body in _MACRO.findall(src)]
     for name, names, body in macros:
 
@@ -135,9 +171,9 @@ def test_signatures_match_sources(lib):
     structs = getattr(mod, "STRUCTS", {})
     found = {
         m[1]: "".join(_code(a, structs) for a in m[2].split(",") if a.strip())
-        for cu in lib.glob("*.cu")
+        for name in tomllib.loads((lib / "build.toml").read_text(encoding="utf-8"))["sources"]  # with shared headers
         for m in _KERNEL.finditer(
-            _expand(re.sub(r"//[^\n]*", "", cu.read_text(encoding="utf-8")))
+            _expand(re.sub(r"//[^\n]*", "", (lib / name).read_text(encoding="utf-8")))
         )  # comments may hold "(" / ","
     }
     bad = {k: (v, found.get(k)) for k, v in mod.SIGNATURES.items() if found.get(k) != v}
@@ -164,6 +200,7 @@ def _manifest_id(path: Path) -> str:
     return path.parent.name + path.name.removeprefix("manifest").removesuffix(".toml").replace(".", "-")
 
 
+@pytest.mark.builds
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
 def test_manifest_is_current(path):
     """The committed manifest belongs to the committed sources (rebuild with tools/build_kernels.py otherwise)."""
@@ -201,23 +238,127 @@ def test_compat_build_matches(lib):
     assert all(f.name.startswith(f"{lib.name}-{c.build_id}-") for f in c.files.values())
 
 
+def test_families_on_cuda_12_drivers():
+    """A card that adds a library without a 12.x build takes its family off every driver before 580: build it too."""
+    manifests = [read_manifest(p) for p in LIBS.glob("*/manifest.toml")]
+    newer = {m.name for m in manifests if (m.compat or m).toolkit >= (13, 0)}
+    libs: dict[tuple[str, str], set[str]] = {}
+    for task in registry.TASKS:
+        for card, variant in registry.cards(task).values():
+            used = registry.variant_card(card, variant).cuda_kernel_libs((8, 9))
+            libs.setdefault((task, card.family), set()).update(used)
+    assert sum(bool(used) and not used & newer for used in libs.values()) >= 139
+
+
 def test_for_driver_picks_the_compat_build():
-    """The compat build loads only on a driver too old for the main build but new enough for it."""
+    """The compat build loads only on a driver older than the main build's toolkit, from its own major version on."""
     m = read_manifest(LIBS / "fvm_conv" / "manifest.toml")
-    assert m.compat is not None
-    assert m.compat.toolkit < m.toolkit
-    assert kernels.for_driver(m, m.toolkit) is m
-    assert kernels.for_driver(m, (m.toolkit[0], m.toolkit[1] + 1)) is m
-    assert kernels.for_driver(m, m.compat.toolkit) is m.compat
-    too_old = (m.compat.toolkit[0], m.compat.toolkit[1] - 1)
-    assert kernels.for_driver(m, too_old) is m  # too old for both: `binary` says so
+    assert (m.toolkit, m.compat.toolkit) == ((13, 0), (12, 8))
+    assert kernels.for_driver(m, (13, 0)) is m
+    assert kernels.for_driver(m, (13, 1)) is m
+    assert kernels.for_driver(m, (12, 8)) is m.compat
+    assert kernels.for_driver(m, (12, 2)) is m.compat
+    assert kernels.for_driver(m, (11, 8)) is m.compat  # too old for both: the error names the lower need
+    newer = dataclasses.replace(m, toolkit=(13, 1))
+    assert kernels.for_driver(newer, (13, 0)) is m.compat  # built for this driver or older, before a newer toolkit
     plain = read_manifest(LIBS / "raft" / "manifest.toml")
     assert plain.compat is None
     assert kernels.for_driver(plain, (11, 0)) is plain
 
 
+def _patch_gpu(monkeypatch, driver, arch=(8, 9), system="linux", machine="x86_64"):
+    """One GPU of compute capability `arch` behind a driver that supports CUDA `driver`; touches no real GPU."""
+    monkeypatch.setattr(torch.version, "hip", None)
+    monkeypatch.setattr(kernels.sys, "platform", system)
+    monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
+    monkeypatch.setattr(kernels, "driver_version", lambda: driver)
+
+
+@pytest.mark.parametrize(
+    ("toolkit", "driver", "arch", "refused"),
+    [
+        ((12, 8), (12, 2), (8, 9), None),
+        ((12, 8), (12, 8), (8, 9), None),
+        ((12, 8), (13, 0), (12, 0), None),
+        ((12, 8), (11, 8), (8, 9), "kernels need >= 12.0; update the NVIDIA driver to >= 525"),
+        ((13, 0), (12, 2), (8, 9), "kernels need >= 13.0; update the NVIDIA driver to >= 580"),
+        ((13, 0), (12, 8), (12, 0), "kernels need >= 13.0; update the NVIDIA driver to >= 580"),
+        ((13, 0), (13, 0), (12, 0), None),
+        ((13, 1), (12, 8), (8, 9), "kernels need >= 13.0; update the NVIDIA driver to >= 580"),
+        ((13, 1), (13, 0), (12, 0), None),
+        ((13, 1), (13, 1), (12, 0), None),
+        # a GPU without SASS runs the PTX, which needs a driver of the toolkit's own version
+        ((12, 8), (12, 2), (11, 0), "kernels need >= 12.8; update the NVIDIA driver to >= 570"),
+        ((13, 1), (13, 0), (13, 0), "kernels need >= 13.1; update the NVIDIA driver to >= 590"),
+        ((13, 1), (13, 1), (13, 0), None),
+    ],
+)
+def test_sass_runs_on_every_driver_of_its_cuda_major_version(monkeypatch, toolkit, driver, arch, refused):
+    """NVIDIA's minor version compatibility: 12.x builds from driver 12.0, 13.x builds from 13.0, PTX excluded."""
+    _patch_gpu(monkeypatch, driver, arch)
+    m = dataclasses.replace(read_manifest(LIBS / "raft" / "manifest.toml"), toolkit=toolkit)
+    device = torch.device("cuda", 0)
+    if refused is None:
+        assert kernels.device_target(m, device) == select_target(m.files, arch)
+    else:
+        with pytest.raises(KernelUnavailableError, match=re.escape(refused)):
+            kernels.device_target(m, device)
+
+
+def test_jetson_builds_need_their_toolkits_driver(monkeypatch):
+    _patch_gpu(monkeypatch, (12, 2), (8, 7), machine="aarch64")
+    m = read_manifest(LIBS / "raft" / "manifest.toml")
+    m = dataclasses.replace(m, toolkit=(12, 6), system="linux-aarch64", files={"sm_87": m.files["sm_89"]}, compat=None)
+    with pytest.raises(KernelUnavailableError, match=r"driver supports CUDA 12\.2, kernels need >= 12\.6"):
+        kernels.device_target(m, torch.device("cuda", 0))
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_gpu_code_a_driver_rejects_makes_a_shared_library_unavailable(monkeypatch, failing):
+    """An older driver sees a shared library's GPU code before the library is used, not in the first launch."""
+    _patch_gpu(monkeypatch, (12, 2))
+    monkeypatch.setattr(torch.cuda, "device", contextlib.nullcontext)
+    monkeypatch.setattr(torch, "zeros", lambda *_a, **_k: None)
+    codes = [kernels._FATBIN + len(b).to_bytes(8, "little") + b for b in (b"first", b"second one")]
+    seen = []
+
+    def load(_module, image):
+        seen.append(image)
+        return 200 if len(seen) == failing else 0
+
+    lib = types.SimpleNamespace(cuModuleLoadData=load, cuModuleUnload=lambda _m: 0)
+    monkeypatch.setattr(kernels, "_libcuda", lambda: lib)
+    monkeypatch.setattr(kernels, "_error_name", lambda _res: "CUDA_ERROR_INVALID_IMAGE")
+    m = read_manifest(LIBS / "fvm_conv" / "manifest.toml").compat
+    image = b"\x7fELF" + b"host".join(codes) + b"tail"
+    reason = r"CUDA_ERROR_INVALID_IMAGE .* driver CUDA 12\.2, .*; update the NVIDIA driver to >= 570"
+    with pytest.raises(KernelUnavailableError, match=reason):
+        kernels._check_gpu_code(image, m, torch.device("cuda", 0))
+    assert seen == codes[:failing]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its DLLs need driver 580 or newer")
 @pytest.mark.gpu
-@pytest.mark.parametrize("name", ["fvm_conv", "igevpp", "mocha", "s2m2_cutlass"])
+@pytest.mark.parametrize(
+    "lib", [p for p in BUILT if read_manifest(p / "manifest.toml").kind == "shared"], ids=lambda p: p.name
+)
+def test_shared_library_loads_on_an_older_minor_driver(monkeypatch, lib):
+    """The GPU code check finds the code nvcc embedded in a real library, and the driver takes it."""
+    loaded = []
+    check = kernels._check_load
+    monkeypatch.setattr(kernels, "_check_load", lambda res, what, *a: (loaded.append(what), check(res, what, *a)))
+    m = read_manifest(lib / "manifest.toml")
+    newer = dataclasses.replace(m, toolkit=(m.toolkit[0], 99), compat=None)
+    monkeypatch.setattr(kernels, "_load_manifest", lambda _path: newer)
+    monkeypatch.setattr(kernels, "driver_version", lambda: (m.toolkit[0], 0))
+    assert kernels.shared_library(lib / "manifest.toml", torch.device("cuda"))[1].startswith(f"{m.tag}:sm_")
+    assert [w for w in loaded if w.startswith("cuModuleLoadData")]
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("name", [p.name for p in BUILT if (p / "manifest.compat.toml").is_file()])
 def test_compat_build_loads(monkeypatch, name):
     """On a driver for the compat toolkit only, a library with a compat build loads that build."""
     mod = importlib.import_module(f"fastforks.kernels.{name}")  # needs the GPU library
@@ -265,6 +406,7 @@ def test_refresh_symbols_checks_all_sources_before_writing(tmp_path, monkeypatch
     assert updated["sources_sha256"] == digest
 
 
+@pytest.mark.builds
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
 def test_manifest_symbols_are_current(path):
     """`[symbols]` matches the sources (refresh with `tools/build_kernels.py --symbols`)."""
@@ -318,7 +460,7 @@ K_(7, c, 3)
 
 
 def test_nested_and_same_line_macro_exports():
-    """Several invocations a line and macros invoking export macros (flash80's `FLASH80_ALL`) give every export."""
+    """Several invocations a line and macros invoking export macros (a macro of macros) give every export."""
     from fastforks._core.kernel_symbols import exports, symbol_hashes  # noqa: PLC0415
 
     names = ["k7_c", "k8_a", "k8_b", "k9_a", "k9_b"]
@@ -417,6 +559,12 @@ def test_binary_rejects_other_platforms(monkeypatch, patch, match):
     m = dataclasses.replace(m, kind=patch.get("kind", m.kind))
     with pytest.raises(KernelUnavailableError, match=match):
         kernels.binary(m, torch.device("cuda", 0))
+
+
+def test_torch_remedy():
+    assert kernels.torch_remedy((13, 2)).endswith("whl/cu130`")
+    assert kernels.torch_remedy((12, 0)).endswith("whl/cu126`")
+    assert "driver" in kernels.torch_remedy((11, 4))
 
 
 @pytest.mark.parametrize(("os_name", "machine"), [("linux", "x86_64"), ("win32", "AMD64")])
@@ -613,55 +761,52 @@ def test_msvc_env_preserves_unicode_paths(tmp_path, monkeypatch):
     ],
 )
 def test_binary_names_the_driver_remedy(monkeypatch, system, machine, manifest_name, remedy):
-    monkeypatch.setattr(torch.version, "hip", None)
-    monkeypatch.setattr(kernels.sys, "platform", system)
-    monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(kernels, "driver_version", lambda: (12, 4))
+    _patch_gpu(monkeypatch, (12, 4), system=system, machine=machine)
     manifest = read_manifest(LIBS / "fvm_conv" / manifest_name)
     message = f"driver supports CUDA 12.4, kernels need >= 13.0; {remedy}"
     with pytest.raises(KernelUnavailableError, match=re.escape(message)):
         kernels.binary(manifest, torch.device("cuda", 0))
 
 
-def test_linux_cuda_131_driver_remedy(monkeypatch):
-    monkeypatch.setattr(torch.version, "hip", None)
-    monkeypatch.setattr(kernels.sys, "platform", "linux")
-    monkeypatch.setattr(kernels.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(kernels, "driver_version", lambda: (13, 0))
-    manifest = dataclasses.replace(read_manifest(LIBS / "sam_ops" / "manifest.toml"), toolkit=(13, 1))
-    with pytest.raises(KernelUnavailableError, match=r"kernels need >= 13\.1; update the NVIDIA driver to >= 590"):
-        kernels.binary(manifest, torch.device("cuda", 0))
+def _cubin_module(monkeypatch, signature, launch=None, index=0):
+    """A loaded `CubinModule` with the kernel `example`, launched by `launch` instead of the driver."""
+    module = object.__new__(kernels.CubinModule)
+    module.device = torch.device("cuda", index)
+    module.tag = "test"
+    module.signatures, module._funcs, module._smem = {"example": signature}, {"example": None}, {}
+    module._local = threading.local()
+    module._get_device, module._get_stream = (lambda: 0), (lambda _: 0)
+    monkeypatch.setattr(kernels, "_libcuda", type("Lib", (), {"cuLaunchKernel": staticmethod(launch)}))
+    return module
 
 
 def test_cubin_launch_checks_the_current_device(monkeypatch):
-    module = object.__new__(kernels.CubinModule)
-    module.device = torch.device("cuda", 1)
-    module.tag = "test"
-    module.signatures, module._funcs, module._smem = {"example": "p"}, {"example": None}, {}
-    module._local = threading.local()
-    module._get_device, module._get_stream, module._tensor = (lambda: 0), (lambda _: 0), torch.Tensor
-    monkeypatch.setattr(kernels, "_libcuda", type("Lib", (), {"cuLaunchKernel": None}))
+    module = _cubin_module(monkeypatch, "p", index=1)
     with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
         module.launch("example", (1, 1, 1), (1, 1, 1))
-    with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
-        module.prepare("example")((1, 1, 1), (1, 1, 1), None)
 
 
 @pytest.mark.parametrize("signature", ["p", "ppiiiiii", "ipfl", "ilpf" + "f" * 7, "ppppppppp" + "iii" + "f" * 1890])
-def test_prepared_launch_buffer_matches_the_packed_parameters(signature):
-    """`PreparedLaunch` slots fill one buffer laid out as `struct.pack("@...")`: by-value structs (spelled as their
-    field codes, e.g. mvsanywhere's `MlpWeights`) stay contiguous; per-parameter pointers split them (2026-12-03)."""
-    import struct  # noqa: PLC0415
+def test_launch_passes_one_parameter_buffer(monkeypatch, signature):
+    """Laid out as in C: by-value structs (spelled as their field codes, e.g. mvsanywhere's `MlpWeights`) stay
+    contiguous; per-parameter pointers split them (2026-12-03)."""
+    got = []
 
-    fmt = "@" + "".join({"p": "P", "i": "i", "l": "q", "f": "f"}[c] for c in signature)
-    values = [(k * 4099 + 17) if c in "pil" else k * 0.5 - 3 for k, c in enumerate(signature)]
-    buf, slots, size = kernels.param_buffer(signature)
-    for slot, v in zip(slots, values, strict=True):
-        slot.value = v
-    assert size.value == struct.calcsize(fmt)
-    assert bytes(buf)[: size.value] == struct.pack(fmt, *values)
+    def launch(*args):
+        extra = args[-1]
+        got.append(ctypes.string_at(extra[1], ctypes.c_size_t.from_address(extra[3]).value))
+
+    module = _cubin_module(monkeypatch, signature, launch)
+    x = torch.zeros(3)
+    pointers = itertools.cycle((x, None, 4099))
+    args = [
+        next(pointers) if c == "p" else k * 4099 + 17 if c in "il" else k * 0.5 - 3 for k, c in enumerate(signature)
+    ]
+    module.launch("example", (1, 1, 1), (1, 1, 1), *args)
+    want = [x.data_ptr() if a is x else a or 0 for a in args]
+    assert got == [struct.pack("@" + "".join({"p": "P", "l": "q"}.get(c, c) for c in signature), *want)]
+    with pytest.raises(TypeError, match="arguments for"):
+        module.launch("example", (1, 1, 1), (1, 1, 1), *args, 0)
 
 
 def _h(*shape: int) -> torch.Tensor:
@@ -671,15 +816,7 @@ def _h(*shape: int) -> torch.Tensor:
 @pytest.mark.parametrize(
     ("call", "match"),
     [
-        (lambda fb: fb.ln_lastdim(_h(2, 16), torch.ones(8), None, 1e-5, bias_free=True), "ln_lastdim"),
-        (
-            lambda fb: fb.ln_lastdim(_h(2, 16), torch.ones(16), torch.ones(16).half(), 1e-5, bias_free=False),
-            "ln_lastdim",
-        ),
-        (lambda fb: fb.ln_lastdim(_h(2, 4096), torch.ones(4096), None, 1e-5, bias_free=True), "C <= 2048"),
         (lambda fb: fb.dwgate(_h(1, 4, 4, 8), torch.ones(9, 8), torch.ones(8).half()), "dwgate"),
-        (lambda fb: fb.dwconv3(_h(1, 4, 4, 8), _h(3, 3, 8), torch.ones(8)), "dwconv3"),
-        (lambda fb: fb.dwconv3(_h(1, 4, 4, 8), _h(3, 3, 8), _h(4)), "dwconv3"),
         (
             lambda fb: fb.win_rpe_attn(
                 _h(1, 4, 4, 1, 96), _h(48, 96), None, heads=1, ws=4, n=1, grid=(4, 4), shift=0, scale=1.0
@@ -741,23 +878,6 @@ def test_in_memory_images_do_not_alias():
 
 
 @pytest.mark.gpu
-def test_swiglu_long_sequence():
-    """Check the ViT-H+ activation at 512 px, above the golden fixture's sequence length."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    mod = importlib.import_module("fastforks.kernels.swiglu")
-    device = torch.device("cuda")
-    generator = torch.Generator(device=device).manual_seed(13)
-    packed = torch.randn((1029, 10240), dtype=torch.float16, device=device, generator=generator)
-    gate, up = packed.chunk(2, dim=-1)
-    expected = torch.nn.functional.silu(gate) * up
-    result = torch.empty_like(expected)
-    pairs = result.numel() // 2
-    mod.load(device).launch("swiglu", *kernels.linear(pairs), packed, result, result.shape[-1] // 2, pairs)
-    torch.testing.assert_close(result, expected, atol=2e-5, rtol=2e-3)
-
-
-@pytest.mark.gpu
 def test_edge_component_threshold():
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
@@ -779,6 +899,8 @@ def test_pil_cuda_integer_resampling(size):
     resize = importlib.import_module("fastforks.shared.pil_resize")
     image = torch.randint(256, (2, 3, 17, 23), dtype=torch.uint8, device="cuda")
     torch.testing.assert_close(resize.pil_bicubic_cuda(image, size), resize.pil_bicubic(image, size), atol=0, rtol=0)
+    want = torch.nn.functional.interpolate(image.cpu(), size, mode="bicubic", antialias=True)
+    assert torch.equal(resize.torch_bicubic_cuda(image, size).cpu(), want)
 
 
 @pytest.mark.gpu
@@ -814,52 +936,75 @@ def test_multiscale_deformable_sampling(channels):
     got = module.sample(value, shapes, levels, starts, locations, weights, 0)
     torch.testing.assert_close(got, want, atol=0, rtol=0)
 
+    reference = torch.rand(2, 19, len(levels), 2, **args)
+    offsets = torch.randn_like(locations) * 2
+    locations = reference[:, :, None, :, None] + offsets / shapes.flip(1)[:, None]
+    want = module.sample(value, shapes, levels, starts, locations, weights, 0)
+    got = module.sample(value, shapes, levels, starts, offsets, weights, 0, reference)
+    torch.testing.assert_close(got, want, atol=0, rtol=0)
+
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("sampler_only", [False, True])
-def test_grounding_dino_fusion_softmax(monkeypatch, sampler_only):
-    """`msda.fusion` (float16 logits, as upstream) against float64 attention, with text and image padding."""
+def test_grounding_dino_fusion(monkeypatch):
+    """The fusion attention in kernels mode against transformers' formula in float64, with text and image padding."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    module = importlib.import_module("fastforks.kernels.msda")
-    if sampler_only:
-        from types import SimpleNamespace  # noqa: PLC0415
-
-        monkeypatch.setattr(module, "load", lambda _: SimpleNamespace(symbols={"deform_sample"}))
-    generator = torch.Generator(device="cuda").manual_seed(3)
+    model = importlib.import_module("fastforks.detection.models.grounding_dino.model")
+    monkeypatch.setattr(model, "_FUSION_MIN", 1)
+    torch.manual_seed(3)
     b, nv, nt, heads, d = 2, 700, 13, 4, 32
-    x = {n: torch.randn(b, nv if n in "qw" else nt, heads * d, device="cuda", generator=generator) for n in "qkvw"}
-    x["q"] *= d**-0.5
+
+    class Fusion(torch.nn.Module):
+        """`GroundingDinoBiMultiHeadAttention`'s members, the heads as wide as the model."""
+
+        num_heads, head_dim, embed_dim, scale = heads, d, heads * d, d**-0.5
+
+        def __init__(self) -> None:
+            super().__init__()
+            for name in ("vision", "text", "values_vision", "values_text"):
+                setattr(self, f"{name}_proj", torch.nn.Linear(d, heads * d))
+            self.out_vision_proj, self.out_text_proj = (torch.nn.Linear(heads * d, d) for _ in range(2))
+            for p in self.parameters():
+                p.data = torch.randn_like(p) * (p.shape[-1] ** -0.5 if p.ndim == 2 else 1)
+
+    net = Fusion().cuda().half().requires_grad_(requires_grad=False)
+    x, y = (torch.randn(b, n, d).cuda().half() for n in (nv, nt))
+    scale = torch.linspace(0.01, 1, d, device="cuda").half()
     text_pad = torch.zeros(b, nt, dtype=torch.bool, device="cuda")
     text_pad[0, 10:] = True
     image_pad = torch.zeros(b, nv, dtype=torch.bool, device="cuda")
     image_pad[1, 600:] = True
+    (image, _), (text, _) = model._bi_attention_kernels(net, x, y, image_pad, text_pad, vision_scale=scale)
 
     def split(t):
-        return t.double().view(b, t.shape[1], heads, d).transpose(1, 2)
+        return t.view(b, t.shape[1], heads, d).transpose(1, 2)
 
-    s = split(x["q"]) @ split(x["k"]).transpose(-1, -2)
-    image = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(x["v"])
-    text = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).transpose(-1, -2) @ split(x["w"])
-    got = module.fusion(*(x[n].half() for n in "qkvw"), text_pad, image_pad, heads)
-    for g, want in zip(got, (image, text), strict=True):
-        torch.testing.assert_close(g.double(), want.transpose(1, 2).reshape(g.shape), atol=4e-3, rtol=4e-3)
+    net.double()
+    x, y = x.double(), y.double()
+    s = split(net.vision_proj(x)) @ split(net.text_proj(y)).mT * net.scale
+    ov = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(net.values_text_proj(y))
+    ot = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).mT @ split(net.values_vision_proj(x))
+    want = x + net.out_vision_proj(ov.transpose(1, 2).flatten(2)) * scale.double()  # the image's sum included
+    torch.testing.assert_close(image.double(), want, atol=1e-2, rtol=1e-2)
+    want = net.out_text_proj(ot.transpose(1, 2).flatten(2))
+    torch.testing.assert_close(text.double(), want, atol=1e-2, rtol=1e-2)
 
 
-@pytest.mark.gpu
-def test_prepared_launch_matches_torch():
-    """A prepared launch (XFeat BatchNorm + ReLU) reuses its argument slots across tensors and keeps the rounding."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    mod = importlib.import_module("fastforks.kernels.keypoint_nms")
-    device = torch.device("cuda")
-    generator = torch.Generator(device=device).manual_seed(5)
-    fused = mod.BnRelu(device)
-    for channels, size in ((8, 12), (24, 20)):
-        x = torch.randn((2, channels, size, size), device=device, generator=generator)
-        mean = torch.randn(channels, device=device, generator=generator)
-        invstd = torch.rand(channels, device=device, generator=generator) + 0.5
-        expected = torch.relu((x - mean.view(-1, 1, 1)) * invstd.view(-1, 1, 1))
-        assert fused(x, mean, invstd)
-        assert torch.equal(x, expected)
-    assert not fused(torch.zeros((1, 8, 3, 3), device=device), mean[:8], invstd[:8])  # plane % 4
+def _cubin(sizes: dict[str, int]) -> bytes:
+    """An ELF with one empty-named and one `.nv.constant0.<kernel>` section per kernel (headers only, no code)."""
+    names = b"\0" + b"".join(b".nv.constant0." + k.encode() + b"\0" for k in sizes)
+    rows = [struct.pack("<IIQQQQII16x", 0, 3, 0, 0, 64, len(names), 0, 0)]
+    at = 1
+    for kernel, size in sizes.items():
+        rows.append(struct.pack("<IIQQQQII16x", at, 1, 0, 0, 0, size, 0, 0))
+        at += len(b".nv.constant0.") + len(kernel) + 1
+    header = b"\x7fELF".ljust(40, b"\0") + struct.pack("<Q", 64 + len(names))
+    return header.ljust(58, b"\0") + struct.pack("<HHH", 64, len(rows), 0) + names + b"".join(rows)
+
+
+def test_kernels_with_large_parameters_are_found():
+    """The Windows driver rejects a Linux cubin with parameters over 4 KB: the Linux build names such a library."""
+    small, large = _cubin({"a": 1232, "b": 4096}), _cubin({"tao_post": 11116, "c": 900})
+    assert build_kernels.large_parameters(small) == {}
+    assert build_kernels.large_parameters(b"fatbin header" + small + b"\0" * 7 + large) == {"tao_post": 11116}
+    assert build_kernels.large_parameters(b"PTX only") == {}

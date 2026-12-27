@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks.multiview._mlx import UnposedRunner, evaluated, invert, upsample
+from fastforks.multiview._mlx import UnposedRunner, evaluated, fitted_intrinsics, invert, upsample
 from fastforks.shared.pi3.resize import network_size
 
 from .params import Params
@@ -14,26 +14,6 @@ from .params import Params
 if TYPE_CHECKING:
     from fastforks._core.mlx import mx
     from fastforks.multiview._runner import Context
-
-
-def intrinsics(points: np.ndarray, height: int, width: int) -> np.ndarray:
-    """Pixel intrinsics `[V, 3, 3]` of the images from the local points `[V, hn, wn, 3]`: `model._camera_intrinsics`.
-
-    Each focal length is fitted to the predicted rays with a centred principal point (upstream `example_mm`).
-    """
-    p = points.astype(np.float32)
-    rays = p / np.maximum(np.sqrt((p * p).sum(-1, keepdims=True)), np.float32(1e-12))
-    hn, wn = rays.shape[1:3]
-    z = np.abs(rays[..., 2]) + np.float32(1e-10)
-    x, y = rays[..., 0] / z, rays[..., 1] / z
-    col = np.arange(wn, dtype=np.float32) - np.float32((wn - 1) / 2)
-    row = (np.arange(hn, dtype=np.float32) - np.float32((hn - 1) / 2))[:, None]
-    fx = (x * col).sum((-2, -1)) / np.square(x).sum((-2, -1))
-    fy = (y * row).sum((-2, -1)) / np.square(y).sum((-2, -1))
-    k = np.zeros((len(rays), 3, 3), np.float32)
-    k[:, 0, 0], k[:, 1, 1] = fx * np.float32(width / wn), fy * np.float32(height / hn)
-    k[:, 0, 2], k[:, 1, 2], k[:, 2, 2] = (width - 1) / 2, (height - 1) / 2, 1
-    return k
 
 
 class MlxPortable(UnposedRunner):
@@ -69,7 +49,7 @@ class MlxPortable(UnposedRunner):
             "depth": up(local[..., 2:])[:, 0],
             "confidence": np.float32(1) / (np.float32(1) + np.exp(-logit)),
             "world_points": up(mx.array(points), channels_last=True),
-            "intrinsics": intrinsics(np.array(local), *image_hw),
+            "intrinsics": fitted_intrinsics(np.array(local), *image_hw),
             "cam_to_world": to0 @ c2w,
         }
 

@@ -11,24 +11,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
-from torch.nn import functional as F
 
 from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import CheckpointMismatchError, InputError
 from fastforks._core.runner import Forward, host
-from fastforks.kernels import torch_ln
-from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
+from fastforks._optimize.conv_ops import fuse_linears
+from fastforks.kernels import cudnn_hacc
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.pil_resize import torch_bicubic_cuda
 from fastforks.vision_language._runner import Runner
 
+from .decoder import Decoder
+from .fused import Encoder, fuse_vision
 from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
     from fastforks._core.runner import Context
-
-
-_TRIGRAM = 3  # fixed: the device processor implements trigrams only
 
 
 @contextlib.contextmanager
@@ -105,19 +105,6 @@ def prompt_ids(p: Any, prompt: str, max_length: int) -> tuple[str, torch.Tensor]
     return task, ids
 
 
-class _NoRepeatTrigram:
-    """Ban each earlier completion of the current pair without copying beam histories to the host."""
-
-    def __call__(self, input_ids: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:
-        if input_ids.shape[1] < _TRIGRAM:
-            return scores
-        match = (input_ids[:, :-2] == input_ids[:, -2:-1]) & (input_ids[:, 1:-1] == input_ids[:, -1:])
-        # Nonmatches write into a disposable column so no real token is masked by them.
-        out = F.pad(scores, (0, 1), value=-float("inf"))
-        out.scatter_(1, torch.where(match, input_ids[:, 2:], scores.shape[1]), -float("inf"))
-        return out[:, :-1]
-
-
 class Portable(Runner):
     """Encode the image separately and combine its projected features with the task prompt."""
 
@@ -134,15 +121,13 @@ class Portable(Runner):
         if ctx.device.type == "cuda" and sys.platform == "linux" and ctx.params.cuda_graphs:
             size = self.processor.image_processor.size
             self.graphs = SmallShapeGraphs(
-                lambda x: self.vision(x),  # noqa: PLW0108 - resolve after compile() replaces the method
+                self._vision,
                 pixels=size.height * size.width,
                 one_shape=True,
             )
 
-    def release_graphs(self) -> None:
-        """Drop the cached vision graph."""
-        if self.graphs is not None:
-            self.graphs.release()
+    def _vision(self, x: torch.Tensor) -> torch.Tensor:
+        return self.vision(x)  # the attribute: compile() replaces it
 
     def vision(self, pixels: torch.Tensor) -> torch.Tensor:
         """Project the vision features into the language embedding space."""
@@ -160,16 +145,42 @@ class Portable(Runner):
     def encode(self, image: torch.Tensor) -> torch.Tensor:
         """Preprocess one RGB image on its input device."""
         levels = image if image.dtype == torch.uint8 else image.mul(255).round_().to(torch.uint8)
-        pixels = self.processor.image_processor(images=levels[0], return_tensors="pt").pixel_values
-        x = pixels.to(self.ctx.device, self.ctx.torch_dtype)
+        x = self._pixels(levels)
         return self.vision(x) if self.graphs is None else self.graphs(x)
+
+    def _pixels(self, levels: torch.Tensor) -> torch.Tensor:
+        """The network's input for a uint8 `[1, 3, H, W]` image."""
+        pixels = self.processor.image_processor(images=levels[0], return_tensors="pt").pixel_values
+        return pixels.to(self.ctx.device, self.ctx.torch_dtype)
 
     def _prompt(self, prompt: str) -> tuple[str, torch.Tensor]:
         task, ids = prompt_ids(self.processor, prompt, self.max_length)
         return task, ids.to(self.ctx.device)
 
-    def _processors(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:  # noqa: ARG002 - kernels hook
-        return {}
+    def _generate(self, features: torch.Tensor, x: torch.Tensor, beams: int, limit: int) -> torch.Tensor:
+        """The token ids of the answer to the prompt `x` `[1, N]`."""
+        from .cache import BeamCache  # noqa: PLC0415 - imports transformers (optional)
+
+        emb = self._embed(features, x)
+        mask = torch.ones_like(x)
+        encoder = self.net.model.language_model.encoder(inputs_embeds=emb, attention_mask=mask)
+        # without a config of its own, `generate` builds and validates the model's default config on every call
+        config = type(self.net.generation_config)(
+            num_beams=beams,
+            max_new_tokens=limit,
+            early_stopping=None if beams > 1 else False,  # None: the model's, which warns for one beam
+        )
+        return self.net.generate(
+            input_ids=x,
+            encoder_outputs=encoder,
+            attention_mask=mask,
+            generation_config=config,
+            past_key_values=BeamCache(self.net.config.text_config),
+        )[0]
+
+    def _embed(self, features: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        words = self.net.get_input_embeddings()(x[:, self.processor.num_image_tokens :])
+        return torch.cat([features, words], dim=1)
 
     @host
     def __call__(
@@ -185,52 +196,47 @@ class Portable(Runner):
             msg = f"max_new_tokens must be at most {self.max_length}"
             raise InputError(msg)
         task, x = self._prompt(prompt)
-        words = self.net.get_input_embeddings()(x[:, self.processor.num_image_tokens :])
-        emb = torch.cat([features, words], dim=1)
-        mask = torch.ones_like(x)
-        encoder = self.net.model.language_model.encoder(inputs_embeds=emb, attention_mask=mask)
-        ids = self.net.generate(
-            input_ids=x,
-            encoder_outputs=encoder,
-            attention_mask=mask,
-            num_beams=beams,
-            max_new_tokens=limit,
-            **self._processors(encoder.last_hidden_state, beams),
-        )[0]
+        ids = self._generate(features, x, beams, limit)
         text = self.processor.tokenizer.decode(ids.tolist(), skip_special_tokens=False)
         parsed = self.processor.post_process_generation(text, task=task, image_size=size)
         return ids, text, parsed
 
 
 class Kernels(Portable):
-    """CUDA LayerNorm for the vision tower and device-side trigram suppression."""
+    """Our convolutions, GEMMs, attention and LayerNorm, fused; beam search on the device, a CUDA graph per token."""
 
-    auto_patch_layer_norm = False
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Load the checkpoint and configure the vision encoder."""
+        """Load the checkpoint and fuse the vision tower, the encoder and the decoder."""
         super().__init__(ctx)
-        torch_ln.patch(self.net.model.vision_tower)
-        self.decoder_graph = None
+        cudnn_hacc.load(ctx.device)
+        # exact sums: 94 and 57 of 100 captions and detections equal float32's instead of 91 and 51, in the same time
+        cudnn_hacc.route_convs(self.net.modules(), exact=True)
+        fuse_linears(self.net, every=True, exact=True)
+        fuse_vision(self.net.model.vision_tower)
+        self.encoder = Encoder(self.net.model.language_model.encoder)
+        replays = sys.platform == "linux" and ctx.params.cuda_graphs
+        self.decoder = Decoder(self.net, graphs=replays)
+        p = self.processor.image_processor
+        self.size = p.size.height, p.size.width
+        levels = torch.tensor([p.image_mean, p.image_std], device=ctx.device).div_(p.rescale_factor)
+        self.mean, self.std = levels.view(2, 3, 1, 1).unbind(0)
+
+    def _vision(self, x: torch.Tensor) -> torch.Tensor:
+        return self.vision(x)  # the attribute: compile() replaces it
 
     def release_graphs(self) -> None:
         """Release both the vision and the recurrent decoder buffers."""
         super().release_graphs()
-        if self.decoder_graph is not None:
-            self.decoder_graph.release()
+        self.decoder.release()
 
-    def _processors(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:
-        options: dict[str, object] = {}
-        if self.net.generation_config.no_repeat_ngram_size == _TRIGRAM:
-            options.update(logits_processor=[_NoRepeatTrigram()], no_repeat_ngram_size=0)
-        if sys.platform == "linux" and self.ctx.params.cuda_graphs and graph_replay_allowed():
-            from .decoder import DecoderGraph  # noqa: PLC0415 - varlen requires the measured torch build
+    def _pixels(self, levels: torch.Tensor) -> torch.Tensor:
+        x = torch_bicubic_cuda(levels.to(self.ctx.device), self.size)
+        return x.float().sub_(self.mean).div_(self.std).to(self.ctx.torch_dtype, memory_format=torch.channels_last)
 
-            if self.decoder_graph is None:
-                self.decoder_graph = DecoderGraph(self.net)
-            options.update(self.decoder_graph.prepare(encoded, beams))
-        return options
+    def _generate(self, features: torch.Tensor, x: torch.Tensor, beams: int, limit: int) -> torch.Tensor:
+        return self.decoder(self.encoder(self._embed(features, x)), beams, limit)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

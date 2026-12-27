@@ -29,6 +29,7 @@ from __future__ import annotations
 import abc
 import platform
 import sys
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.pose._render import MeshLook
 else:
     torch = lazy("torch")
 
@@ -75,19 +77,12 @@ PEOPLE = BUCKETS[-1]  # fixed: people per `estimate_batch` call the core gathers
 
 
 def direct_capture(ctx: Context) -> bool:
-    """Skip a redundant warmup when the first eager crop batch prepares the convolution plans."""
+    """Skip a redundant warmup where the first eager crop batch has done the set-up."""
     # HRNet W48 at 384 already uses direct capture on all Linux CUDA devices.
     if sys.platform != "linux" or (platform.machine() != "x86_64" and ctx.variant.ref != "hrnet-w48-384@1"):
         return False
 
-    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - only the CUDA runners call this
-
-    return (
-        ctx.user_weights is None
-        and ctx.user_state is None
-        and not getattr(ctx.params, "flip_test", False)
-        and cudnn_hacc.BUILD_AFTER == 0
-    )
+    return ctx.official and not getattr(ctx.params, "flip_test", False)
 
 
 def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Tensor) -> torch.Tensor:
@@ -145,8 +140,17 @@ class Runner(core.Runner):
     batch = 1
     needs_boxes: ClassVar[bool] = True
     """Top-down: the call needs one box per person (one-stage families find the people themselves)."""
+    locates: ClassVar[bool] = False
+    """Top-down, with a `locate(image)` that finds one face or person `[0 or 1, 4]` where the caller gives no boxes."""
+    group: ClassVar[int] = PEOPLE
+    """People of several images the core gathers into one `estimate_batch` call (one image is never split)."""
     takes_intrinsics: ClassVar[bool] = False
-    """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera."""
+    """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera.
+
+    With `batch` other than 1, `estimate_batch` takes `[B, 3, 3]`, one per image.
+    """
+    extra_shapes: Mapping[str, tuple[int, ...]] = MappingProxyType({})
+    """Per-person shape of every output of `__call__` besides the keypoint ones, `[P, *shape]`."""
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -170,13 +174,8 @@ class Runner(core.Runner):
 class Pose3DRunner(Runner):
     """A top-down runner that also places each person in 3D.
 
-    `__call__` returns the keypoint outputs and one output per `extra_shapes` entry, `[P, *shape]`.
-
-    Attributes:
-        extra_shapes: Per-person shape of every further output.
+    `extra_shapes` names its 3D outputs (every such runner has some).
     """
-
-    extra_shapes: Mapping[str, tuple[int, ...]]
 
 
 class MeshRunner(Pose3DRunner):
@@ -184,9 +183,11 @@ class MeshRunner(Pose3DRunner):
 
     Attributes:
         faces: `[F, 3]` int64 vertex indices of the body model's mesh, counter-clockwise seen from outside.
+        look: How `PoseMeshResult.render` draws it (`None`: plain).
     """
 
     faces: torch.Tensor
+    look: MeshLook | None = None
 
 
 class TopDown(Runner):
@@ -231,7 +232,7 @@ class TopDown(Runner):
 
 
 class TunableTopDown(TunableImageStage[tuple["torch.Tensor", "torch.Tensor"]], TopDown):
-    """Offer the portable crop network and decoder for local Linux CUDA calibration.
+    """The portable crop network and decoder, replayed from a CUDA graph on Linux where that saves time.
 
     Keep the exact crop count. Padding to a larger batch can change the heatmap or SimCC peak.
     Boxes, crop sampling and mapping back to image coordinates stay outside the graph.

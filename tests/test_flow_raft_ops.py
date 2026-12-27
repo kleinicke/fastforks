@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks.flow import _raft
-from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
+from fastforks.flow._raft import convex_upsample, coords_grid, corr_lookup, corr_pyramid, kernel_lookup
 from fastforks.kernels import raft_flow
 
 
@@ -189,3 +189,17 @@ def test_feature_pyramid_stops_at_last_requested_level():
             expected = F.avg_pool2d(expected, 2)
         assert torch.equal(level, expected)
         assert level.is_contiguous(memory_format=torch.channels_last)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("move", [0.3, 20.0])  # neighbours share their windows; far apart and over the border
+@pytest.mark.parametrize(("channels", "levels"), [(128, 1), (256, 1), (256, 4), (384, 4), (1024, 4)])
+def test_kernel_lookup_matches_the_volume(channels: int, levels: int, move: float) -> None:
+    """The windows without a volume equal those of the float32 volume, up to fp16 pooling and output."""
+    torch.manual_seed(0)
+    fmap1, fmap2 = torch.randn(2, 2, channels, 19, 21, device="cuda").half()  # a batch of two, odd cells
+    coords = coords_grid(2, 19, 21, fmap1.device) + move * torch.randn(2, 2, 19, 21, device="cuda")
+    got = kernel_lookup(fmap1, fmap2, levels)(coords)
+    want = corr_lookup(corr_pyramid(fmap1.float(), fmap2.float(), levels), coords, 4)
+    assert got.is_contiguous(memory_format=torch.channels_last) or got.shape[1] % 8
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # |corr| < 8

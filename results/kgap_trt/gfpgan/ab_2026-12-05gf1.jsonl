@@ -1,2 +1,0 @@
-{"side": "before", "ref": "gfpgan-v1.4", "input": "512x512", "ms": 13.9, "rounds": [13.9, 13.896, 13.923], "first_call_s": 0.069, "load_s": 0.79, "resident_mib": 174, "peak_over_resident_mib": 47.0}
-{"side": "after", "ref": "gfpgan-v1.4", "input": "512x512", "ms": 11.839, "rounds": [11.808, 11.839, 11.849], "first_call_s": 0.067, "load_s": 0.75, "resident_mib": 174, "peak_over_resident_mib": 47.0}

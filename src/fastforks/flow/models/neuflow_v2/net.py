@@ -25,15 +25,18 @@ from __future__ import annotations
 import contextlib
 import functools
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.memory import fits_free_memory
 from fastforks._core.mlx_cast import float32_call, to_float32
 from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
+from fastforks.flow._raft import volume_wont_fit, window_lookup
+from fastforks.shared.cuda_softmax import softmax_rows_
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,8 +45,8 @@ FACTOR = 16  # fixed: the coarse level works at 1/16 resolution
 FEATURE, CONTEXT, ITER_CONTEXT = 128, 64, 64  # fixed: upstream NeuFlow/config.py (the same at 1/16 and 1/8)
 RADIUS = 4  # fixed: correlation lookup radius (one level), upstream neuflow.py
 ITERS_S16 = 1  # fixed: refinements at 1/16, upstream's `iters_s16` default (all its evaluations)
+_MATCH_ROWS = 4096  # fixed: queries at a time where the whole score matrix does not fit
 _MATCH_MIN_TOKENS = 4096
-_MATCH_SOFTMAX_BYTES = 32 * 2**20
 
 
 class ConvBlock(nn.Module):
@@ -150,7 +153,7 @@ def _conv_input(parts: list[torch.Tensor]) -> torch.Tensor:
     return torch.cat(parts, dim=1)
 
 
-class _Conv(nn.Module):
+class Conv(nn.Module):
     """3 x 3 conv (no bias) and LeakyReLU(0.1) (upstream refine.ConvBlock)."""
 
     def __init__(self, cin: int, cout: int) -> None:
@@ -171,9 +174,9 @@ class Refine(nn.Module):
         """Build the convs."""
         super().__init__()
         dim = CONTEXT + ITER_CONTEXT
-        self.conv1 = _Conv((RADIUS * 2 + 1) ** 2 + dim + 2 + 1, dim)
-        self.conv2 = _Conv(dim, inter_dim)
-        self.conv_layers = nn.ModuleList([_Conv(inter_dim, inter_dim) for _ in range(num_layers)])
+        self.conv1 = Conv((RADIUS * 2 + 1) ** 2 + dim + 2 + 1, dim)
+        self.conv2 = Conv(dim, inter_dim)
+        self.conv_layers = nn.ModuleList([Conv(inter_dim, inter_dim) for _ in range(num_layers)])
         self.conv3 = nn.Conv2d(inter_dim, ITER_CONTEXT + 2, 3, 1, 1)
 
     def forward(
@@ -248,37 +251,37 @@ def _split(features: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return features, torch.relu(context.chunk(2, dim=0)[0])
 
 
-def _match(feature0: torch.Tensor, feature1: torch.Tensor) -> torch.Tensor:
-    """Global matching: the softmax-weighted position in image 2 minus the own position (upstream matching.py)."""
-    b, _, h, w = feature0.shape
-    grid = _grid(feature0)
-    f0, f1 = (f.flatten(-2).permute(0, 2, 1) for f in (feature0, feature1))
+def _attend(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
+    """`softmax(query @ key^T / sqrt(C)) @ value` for `[B, N, C]`, `[B, M, C]` and `[B, M, 2]`."""
     # ONNX's SDPA translator requires [batch, heads, tokens, channels], including for one head.
-    values = grid.flatten(-2).permute(0, 2, 1).expand(b, h * w, 2)
-    q, k, v = f0.unsqueeze(1), f1.unsqueeze(1), values.unsqueeze(1)
+    if query.shape[1] > _MATCH_ROWS and not fits_free_memory(2 * 4 * query.shape[1] * key.shape[1], query.device):
+        return torch.cat([_attend(part, key, value) for part in query.split(_MATCH_ROWS, dim=1)], dim=1)
+    q, k, v = query.unsqueeze(1), key.unsqueeze(1), value.unsqueeze(1)
     if (
-        feature0.is_cuda
-        and feature0.dtype == torch.float32
-        and h * w >= _MATCH_MIN_TOKENS
+        q.is_cuda
+        and q.dtype == torch.float32
+        and q.shape[2] >= _MATCH_MIN_TOKENS
         and torch.is_inference_mode_enabled()
         and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export())
         and not torch.is_autocast_enabled("cuda")
         and torch.backends.cuda.math_sdp_enabled()
     ):
         # Match the math SDPA's two full-size FP32 products. Changing the reduction in either product can amplify
-        # small coordinate shifts during refinement. Normalize in row blocks to reuse the logits' storage safely.
+        # small coordinate shifts during refinement.
         scale = math.sqrt(1.0 / math.sqrt(q.shape[-1]))
-        logits = torch.matmul(q * scale, k.transpose(-1, -2) * scale)
-        rows = max(1, _MATCH_SOFTMAX_BYTES // (b * h * w * logits.element_size()))
-        for block in logits.split(rows, dim=-2):
-            empty = block.amax(dim=-1, keepdim=True).isneginf()
-            probs = block.softmax(dim=-1)
-            probs.masked_fill_(empty, 0)
-            block.copy_(probs)
-            del probs
-        match = torch.matmul(logits, v).squeeze(1)
-    else:
-        match = F.scaled_dot_product_attention(q, k, v).squeeze(1)
+        return torch.matmul(softmax_rows_(torch.matmul(q * scale, k.transpose(-1, -2) * scale)), v).squeeze(1)
+    return F.scaled_dot_product_attention(q, k, v).squeeze(1)
+
+
+Attend: TypeAlias = "Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]"
+
+
+def _match(feature0: torch.Tensor, feature1: torch.Tensor, attend: Attend = _attend) -> torch.Tensor:
+    """Global matching: the softmax-weighted position in image 2 minus the own position (upstream matching.py)."""
+    b, _, h, w = feature0.shape
+    grid = _grid(feature0)
+    f0, f1 = (f.flatten(-2).permute(0, 2, 1) for f in (feature0, feature1))
+    match = attend(f0, f1, grid.flatten(-2).permute(0, 2, 1).expand(b, h * w, 2))
     return match.view(b, h, w, 2).permute(0, 3, 1, 2) - grid
 
 
@@ -339,7 +342,11 @@ def volume_lookup(features: torch.Tensor) -> Callable[[torch.Tensor], torch.Tens
     fp32 features (float32 mode): fp32 volume and `grid_sample`, as upstream's float path. fp16 features (the fp16
     autocast mode): the volume is an fp16 matmul (fp32 accumulation) stored in fp16, half the memory and traffic of
     the largest tensor, with the scale applied to the first operand so the stored values stay small.
+    A volume that does not fit in the free memory is not built: the windows come from the features (slower).
     """
+    if volume_wont_fit(*features.chunk(2, dim=0), 1):
+        windows = window_lookup(*features.float().chunk(2, dim=0), 1, RADIUS)
+        return lambda flow: windows(_grid(flow) + flow)
     if features.dtype != torch.float16:
         return functools.partial(_lookup, _correlation(*to_float32(features).chunk(2, dim=0)))
     feature0, feature1 = features.chunk(2, dim=0)
@@ -365,7 +372,8 @@ class NeuFlow(nn.Module):
         self.conv_s8 = ConvBlock(3, FEATURE, 8, 8, 0)
         self.upsample_s8 = UpSample(FEATURE)
         self.fp16 = False  # fp16 autocast for the convolutions and the cross-attention (CUDA)
-        # features -> lookup(flow); the kernels runner replaces it with a lookup without the volume
+        # the global matching, and features -> lookup(flow): the kernels runner replaces both, without N x N matrices
+        self.attend: Attend = _attend
         self.correlate: Callable[[torch.Tensor], Callable[[torch.Tensor], torch.Tensor]] = volume_lookup
 
     def _amp(self, device: torch.device) -> contextlib.AbstractContextManager:
@@ -391,7 +399,7 @@ class NeuFlow(nn.Module):
             features_s16, features_s8 = float32_call(self.backbone, torch.cat([image1, image2], dim=0))
             features_s16, context_s16 = _split(self.cross_attn_s16(features_s16))
             features_s8, context_s8 = _split(features_s8)
-        flow = _match(*to_float32(features_s16).chunk(2, dim=0))
+        flow = _match(*to_float32(features_s16).chunk(2, dim=0), self.attend)
         flow = self._refine(self.refine_s16, features_s16, context_s16, flow, ITERS_S16)
         flow = F.interpolate(flow, scale_factor=2, mode="nearest") * 2
         with self._amp(device):

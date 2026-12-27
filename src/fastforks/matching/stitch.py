@@ -644,13 +644,15 @@ def _gains(cams: list, canvas: _Canvas) -> np.ndarray:
             small = tf.interpolate(image[None], size=size, mode="bilinear", antialias=True, align_corners=False)[0]
             f = f * size[1] / image.shape[-1]  # noqa: PLW2901
         vals, weight = _sample((small, f, rot), canvas, rows, cols, 1 / q)
-        valid.append((weight > 0).reshape(-1).double())
-        value.append(vals.norm(dim=0).reshape(-1).double())
+        valid.append((weight > 0).reshape(-1))
+        value.append(vals.norm(dim=0).reshape(-1))
     return solve_gains(torch.stack(valid), torch.stack(value))
 
 
 def solve_gains(v: torch.Tensor, value: torch.Tensor) -> np.ndarray:
-    """Brown and Lowe's gains from `[N, P]` coverage (0 / 1) and intensity samples of the photos on one canvas."""
+    """Brown and Lowe's gains from `[N, P]` coverage and intensity samples of the photos on one canvas."""
+    dtype = torch.float32 if v.device.type == "mps" else torch.float64  # MPS has no float64
+    v, value = v.to(dtype), value.to(dtype)
     count = v @ v.T
     mean = ((value * v) @ v.T / count.clamp_min(1)).cpu().numpy()
     count = count.cpu().numpy()

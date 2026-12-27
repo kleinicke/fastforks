@@ -9,8 +9,8 @@ the latitude field and their confidences, float32, in PyTorch's layout (the Leve
   `norm1(x)`, is the affine map `a * x + c`, so `x + scale * (proj_2(..) + norm1(x))` is `a' * x + proj_2'(..)`);
 - depthwise convolutions are the shared Metal kernel (`ops.depthwise`), 1 x 1 convolutions GEMMs with the bias fused;
 - both heads share the encoder maps' resized concatenation; the factorisation starts from the fixed bases of the
-  PyTorch runner (`ff_bases`: torch's seed-0 draws, drawn once in the conversion) and runs in float32, as does the
-  head's last stage (normalisation, tanh / asin, sigmoid).
+  PyTorch runner (`Hamburger.bases`: torch's seed-0 draws, drawn once in the conversion) and runs in float32, as does
+  the head's last stage (normalisation, tanh / asin, sigmoid).
 """
 
 from __future__ import annotations
@@ -34,9 +34,9 @@ DIMS = (64, 128, 320, 512)
 HEADS = ("up", "latitude")
 BAND = 68  # rows of the full-resolution tail per step
 HALO = 5  # rows a band reads beyond its own: five 3 x 3 convolutions
-STEPS = 7  # `NMF2D.eval_steps`
-RANK = 64  # `NMF2D.R`
-EPS = 1e-6  # `NMF2D`'s denominator
+STEPS = 7  # `shared.mscan.NMF_STEPS`
+RANK = 64  # `net.modules.Hamburger`'s rank
+EPS = 1e-6  # `shared.mscan.NMF_EPS`
 BN_EPS = 1e-5
 LN_EPS = 1e-5
 
@@ -207,7 +207,7 @@ def _block(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
 
 
 def _nmf(x: mx.array, bases: mx.array) -> mx.array:
-    """`NMF2D` on `[B, N, D]` (>= 0, float32) with the start `bases` `[1, D, R]` -> `[B, N, D]`."""
+    """`shared.mscan.nmf` on `[B, N, D]` (>= 0, float32) with the start `bases` `[1, D, R]` -> `[B, N, D]`."""
     xt = x.swapaxes(1, 2)
 
     def coefficients(coef: mx.array, bases: mx.array) -> mx.array:

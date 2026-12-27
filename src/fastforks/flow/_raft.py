@@ -7,7 +7,7 @@ its window lookup (SEA-RAFT, FlowSeek); `pooled_pyramid` the average-pooled volu
 FlowSeek when the volume does not fit). The kernels modes replace them with `flow_upsample.convex` and the fused
 correlation lookups. `coords_grid`: the pixel grid (RAFT, SEA-RAFT, FlowSeek, MemFlow, MegaFlow). SEA-RAFT's network
 modules with upstream's parameter names: `ResNetFPN` and `BasicUpdateBlock` (SEA-RAFT, FlowSeek), `ConvNextBlock`
-(also ReCoVER).
+(also ReCoVER, MEMFOF) with its kernels version `fuse_convnext`.
 """
 
 from __future__ import annotations
@@ -21,12 +21,15 @@ from torch import nn
 
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.memory import fits_free_memory
+from fastforks._core.patch import override
 from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.bn_fold import fold_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from fastforks.kernels.dpt_fused import DptFused
 
 
 def convex_upsample(flow: torch.Tensor, mask: torch.Tensor, factor: int = 8) -> torch.Tensor:
@@ -256,6 +259,45 @@ def pyramid_lookup(
     return lambda coords: corr_lookup(pyramid, coords, radius)
 
 
+def kernel_lookup(
+    fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int, scale: float | None = None
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`corr_lookup`'s windows of radius 4 by the `raft_flow` kernels, without a volume, as a function of `coords`.
+
+    Both ways to shrink the volume over fmap2 (`window_lookup`'s `pool`) average 2 x 2 pixels, which commutes with the
+    dot product, so only the pooled fmap2 is kept. fp16 features, fp32 sums and weights. The windows `[B, 81 * levels,
+    h, w]` are fp16 and channels-last; zero channels follow in memory for a conv (`pad8`). `scale`: default `C ** -0.5`.
+    """
+    from fastforks.kernels import raft_flow  # noqa: PLC0415 - kernels only
+    from fastforks.kernels.cudnn_hacc import first_channels  # noqa: PLC0415
+
+    b, c, h, w = fmap1.shape
+    if fmap1.shape != fmap2.shape:
+        msg = f"The lookup needs two feature maps of one shape, got {tuple(fmap1.shape)} and {tuple(fmap2.shape)}"
+        raise ValueError(msg)
+    k, name = raft_flow.load(fmap1.device), f"corr_tile_c{c}_r4" + ("_l1" if levels == 1 else "")
+    left = fmap1.to(torch.float16).permute(0, 2, 3, 1).contiguous()
+    maps = [x.permute(0, 2, 3, 1) for x in raft_flow.feature_pyramid(fmap2, levels)]
+    side, factor = 81 * levels, c**-0.5 if scale is None else scale
+    wide = side + -side % 8
+
+    def lookup(coords: torch.Tensor) -> torch.Tensor:
+        xy = coords.float().permute(0, 2, 3, 1).contiguous()
+        out = left.new_empty((b, h, w, wide))
+        for i in range(b):
+            raft_flow.corr_lookup(k, name, left[i], [x[i] for x in maps], h, w, xy[i], out[i], wide, factor)
+        return first_channels(out.permute(0, 3, 1, 2), side)
+
+    return lookup
+
+
+def kernel_flow_lookup(fmap1: torch.Tensor, fmap2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`kernel_lookup` of one level around each pixel's match, as a function of the flow."""
+    lookup = kernel_lookup(fmap1, fmap2, 1)
+    grid = coords_grid(fmap1.shape[0], *fmap1.shape[-2:], fmap1.device)
+    return lambda flow: lookup(grid + flow)
+
+
 class EncoderConfig(Protocol):
     """The config fields `ResNetFPN` reads."""
 
@@ -374,6 +416,38 @@ class ConvNextBlock(nn.Module):
         y = self.dwconv(x).permute(0, 2, 3, 1)
         y = self.gamma * self.pwconv2(self.act(self.pwconv1(self.norm(y))))
         return self.final(x + y.permute(0, 3, 1, 2))
+
+
+def convnext_mlp(  # noqa: PLR0913, PLR0917 - the block's tensors and layers
+    gemms: DptFused, x: torch.Tensor, y: torch.Tensor, fc1: nn.Linear, fc2: nn.Linear, scale: torch.Tensor | None = None
+) -> torch.Tensor:
+    """`x + scale * fc2(gelu(fc1(y)))` in two GEMMs; fp16 `x` `[B, C, h, w]` channels-last, `y` `[B, h, w, C]`."""
+    b, h, w, c = y.shape
+    hidden = gemms.gemm(y.reshape(-1, c), fc1.weight, fc1.bias, act="gelu")
+    res = x.permute(0, 2, 3, 1).reshape(-1, c)
+    return gemms.gemm(hidden, fc2.weight, fc2.bias, scale=scale, res=res).view(b, h, w, c).permute(0, 3, 1, 2)
+
+
+def _convnext_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
+    gemms, weight, bias, gamma = block.__dict__["_fused"]
+    x = image.half().contiguous(memory_format=torch.channels_last)
+    with torch.autocast("cuda", enabled=False):
+        y = F.layer_norm(block.dwconv(x).permute(0, 2, 3, 1), weight.shape, weight, bias, block.norm.eps)
+        return block.final(convnext_mlp(gemms, x, y, block.pwconv1, block.pwconv2, gamma))
+
+
+def fuse_convnext(block: ConvNextBlock, gemms: DptFused) -> bool:
+    """Run `block` in fp16 end to end, its MLP, layer scale and residual in two GEMMs; False if its widths do not fit.
+
+    Autocast instead runs the LayerNorm in fp32 and casts its output, the MLP input and the residual sum back (about
+    16 ms of copies in MEMFOF's 1080 x 1920 forward). `cudnn_hacc.route_convs` takes the convs.
+    """
+    if block.pwconv1.in_features % 8 or block.pwconv1.out_features % 8:
+        return False
+    weight, bias = block.norm.weight.detach().half(), block.norm.bias.detach().half()
+    block.__dict__["_fused"] = gemms, weight, bias, block.gamma.detach().float().contiguous()
+    override(block, _convnext_fused)
+    return True
 
 
 class BasicMotionEncoder(nn.Module):

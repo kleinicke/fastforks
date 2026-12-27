@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -9,9 +10,10 @@ import pytest
 import torch
 
 from fastforks._core import arrays
+from fastforks._core.errors import InputError
 from fastforks.multiview._api import MultiViewResult
-from fastforks.multiview._gaussians import Gaussians
-from fastforks.multiview.models.resplat.render import render
+from fastforks.multiview._gaussians import FIELDS, Gaussians
+from fastforks.multiview._render import CLASSIC, render
 
 C0 = 0.28209479177387814
 
@@ -121,7 +123,7 @@ def test_ply_roundtrip_renders_identically(tmp_path, degree: int) -> None:
     def rend(x: Gaussians) -> torch.Tensor:
         sh = torch.zeros(len(x), 3, 16)
         sh[..., : min(16, x.harmonics.shape[-1])] = x.harmonics[..., :16]
-        return render(x.means, _cov(x), x.opacities, sh, c2w, k, hw, hw, 0.1, 100.0)
+        return render(x.means, _cov(x), x.opacities, sh, c2w, k, hw, hw, 0.1, 100.0, *CLASSIC)
 
     a, b = rend(g), rend(back)
     assert float(a.std()) > 0.01  # something was drawn
@@ -131,6 +133,49 @@ def test_ply_roundtrip_renders_identically(tmp_path, degree: int) -> None:
                         torch.tensor([0.99]))  # fmt: skip
         centre = rend(_from_ply_roundtrip(tmp_path, one))[0][:, hw // 2, hw // 2]
         torch.testing.assert_close(centre, (0.5 + C0 * one.harmonics[0, :, 0]).clamp_min(0) * 0.99, atol=0.02, rtol=0)
+
+
+@pytest.mark.parametrize("degree", [0, 3, 4])
+def test_render_draws_the_scene_in_opencv_cameras(degree: int) -> None:
+    """`Gaussians.render` = the rasteriser with `K` moved by half a pixel; one view or several, tensors or arrays."""
+    g = _gaussians(60, degree)
+    h, w, f = 40, 56, 45.0
+    k = torch.tensor([[f, 0, 27.0], [0, f, 19.0], [0, 0, 1.0]])
+    norm = torch.tensor([[f / w, 0, 27.5 / w], [0, f / h, 19.5 / h], [0, 0, 1.0]])[None]
+    away = torch.eye(4)
+    away[0, 3] = 0.4
+    poses = torch.stack([torch.eye(4), away])
+    sh = torch.zeros(60, 3, 16)
+    sh[..., : min(16, g.harmonics.shape[-1])] = g.harmonics[..., :16]
+    want = render(g.means, _cov(g), g.opacities, sh, poses, norm.expand(2, 3, 3), h, w, 0.01, 1e10, *CLASSIC).clamp(
+        0, 1
+    )
+    got = g.render(poses, k, h, w)
+    assert float(want[0].std()) > 0.01
+    torch.testing.assert_close(got, want, atol=2e-4, rtol=0)
+    torch.testing.assert_close(g.render(away.tolist(), k, h, w), got[1], atol=0, rtol=0)
+    as_arrays = Gaussians(**{n: getattr(g, n).numpy() for n in FIELDS})
+    host = as_arrays.render(poses.numpy(), k.numpy(), h, w)
+    assert isinstance(host, np.ndarray)
+    np.testing.assert_array_equal(host, got.numpy())
+    assert float((dataclasses.replace(g, antialiased=True).render(poses, k, h, w) - got).abs().max()) > 0.01
+    # a small splat at the centre of pixel (30, 10) lights that pixel most
+    z = 2.0
+    spot = Gaussians(torch.tensor([[(30 - 27) * z / f, (10 - 19) * z / f, z]]), torch.full((1, 3), 0.02),
+                     g.rotations[:1], torch.ones(1, 3, 1), torch.tensor([0.9]))  # fmt: skip
+    assert divmod(int(spot.render(torch.eye(4), k, h, w)[0].argmax()), w) == (10, 30)
+
+
+def test_render_refuses_wrong_cameras() -> None:
+    g, k = _gaussians(3, 0), torch.eye(3)
+    for pose, intr, size, text in (
+        (torch.eye(3), k, (8, 8), r"\[4, 4\]"),
+        (torch.eye(4) * 2, k, (8, 8), "last row"),
+        (torch.eye(4), k[None].expand(2, 3, 3), (8, 8), "intrinsics"),
+        (torch.eye(4), k, (0, 8), "1 x 1"),
+    ):
+        with pytest.raises(InputError, match=text):
+            g.render(pose, intr, *size)
 
 
 def _from_ply_roundtrip(tmp_path, g: Gaussians) -> Gaussians:
@@ -165,7 +210,6 @@ def test_numpy_runner_gaussians_follow_the_result_container(*, gaussians: bool) 
     )
     torched = result.to("cpu")
     assert isinstance(torched.depth, torch.Tensor)
-    assert "_holds_outputs" not in Gaussians.__dataclass_fields__  # goldens iterate these as outputs
     if not gaussians:
         assert torched.gaussians is None
         return

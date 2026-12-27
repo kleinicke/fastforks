@@ -9,7 +9,8 @@ from dataclasses import dataclass
 class Params:
     """Card `[params]` + variant `params`."""
 
-    scale: int  # 4, 2 or 1 (x2 / x1: the input is pixel-unshuffled by 2 / 4)
+    scale: int  # output size / input size
+    stages: int  # 2x upsampling stages, 2 in the release models; the input is pixel-unshuffled by 2^stages / scale
     num_block: int  # RRDB blocks: 23, 6 in the anime model
     num_feat: int  # trunk channels (64 in the release models)
     num_grow: int  # dense-block growth channels (32 in the release models)

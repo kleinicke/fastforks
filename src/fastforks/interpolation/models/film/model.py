@@ -19,12 +19,11 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.mps import release
-from fastforks._core.patch import base_type, override
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, ema_warp, raft_flow, sr_conv
+from fastforks.kernels import cudnn_hacc, ema_warp, raft_flow
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -139,7 +138,7 @@ def _wide_first(w: torch.Tensor, width: int) -> torch.Tensor:
     return torch.cat([w[:, a:b] for a, b in ranges], 1)
 
 
-def _conv(weight: torch.Tensor, bias: torch.Tensor | None, padding: int | str) -> torch.nn.Conv2d:
+def _conv(weight: torch.Tensor, bias: torch.Tensor | None, padding: int | tuple[int, int]) -> torch.nn.Conv2d:
     o, i, kh, kw = weight.shape
     conv = torch.nn.Conv2d(i, o, (kh, kw), padding=padding, bias=bias is not None)
     with torch.no_grad():
@@ -147,6 +146,19 @@ def _conv(weight: torch.Tensor, bias: torch.Tensor | None, padding: int | str) -
         if bias is not None:
             conv.bias.copy_(bias)  # ty: ignore[unresolved-attribute]
     return conv
+
+
+def _leaky(conv: torch.nn.Module, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`leaky_relu(conv(x) (+ res), 0.2)`, one pass where `conv` runs on `cudnn_hacc` (kernels)."""
+    if type(conv).forward is cudnn_hacc.module_conv:
+        return cudnn_hacc.module_conv(conv, x, res=res, act=cudnn_hacc.conv_ops().LEAKY)
+    y = conv(x)
+    return F.leaky_relu(y if res is None else y.add_(res), 0.2, inplace=True)
+
+
+def _seq_leaky(seq: util.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`util.Conv2d.forward` of an odd kernel with its LeakyReLU."""
+    return _leaky(seq[0], x)
 
 
 def _phases(up: torch.nn.Conv2d) -> torch.nn.Conv2d:
@@ -167,7 +179,17 @@ def _shuffle_into(dest: torch.Tensor, y: torch.Tensor) -> None:
     """`dest` `[N, 2H, 2W, C]` (a channel slice) = `pixel_shuffle` of the phase-major `y` `[N, 4C, H, W]`, one copy."""
     _, c4, h, w = y.shape
     src = y.permute(0, 2, 3, 1).unflatten(3, (2, 2, c4 // 4)).permute(0, 1, 3, 2, 4, 5)  # [N, H, i, W, j, C]
-    dest.unflatten(1, (h, 2)).unflatten(3, (w, 2)).copy_(src)
+    dest = dest.unflatten(1, (h, 2)).unflatten(3, (w, 2))
+    if dest.dtype == torch.float16 and dest.is_cuda and c4 % 16 == 0 and dest.storage_offset() % 4 == 0:
+        dest, src = dest.view(torch.int64), src.view(torch.int64)  # four channels at a time: half the time
+    dest.copy_(src)
+
+
+def _upsample(up: torch.nn.Conv2d, net: torch.Tensor) -> torch.Tensor:
+    """`up(F.pad(net, (0, 1, 0, 1)))`; kernels: no padded copy, but padding on all sides and a row and column less."""
+    if type(up).forward is not cudnn_hacc.module_conv:
+        return up(F.pad(net, (0, 1, 0, 1)))
+    return cudnn_hacc.conv_half_acc(net, up.weight, up.bias, (1, 1), (1, 1))[..., 1:, 1:]
 
 
 class _Fusion(torch.nn.Module):
@@ -193,16 +215,12 @@ class _Fusion(torch.nn.Module):
             _conv(
                 _wide_first(_with_zeros(c[1].weight, widths[-2 - k], self.pads[-2 - k]), widths[-2 - k]),
                 c[1].bias,
-                "same",
+                1,
             )
             for k, c in enumerate(convs)
         )
         self.refine = torch.nn.ModuleList(c[2] for c in convs)
         self.output_conv = fuse.output_conv
-        self.act_in_conv = False  # the merge / refine convs apply the LeakyReLU themselves (Kernels: `_conv_act`)
-
-    def _act(self, conv: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
-        return conv(x) if self.act_in_conv else F.leaky_relu(conv(x), 0.2, inplace=True)
 
     def forward(self, pyramid: list[list[torch.Tensor]]) -> torch.Tensor:
         """The frame from the NHWC pieces of every level (fine to coarse, each with its zero padding last)."""
@@ -222,7 +240,7 @@ class _Fusion(torch.nn.Module):
             pieces.clear()  # the warped level is in `out` now
             net = _nchw(out)
             del out
-            net = self._act(refine, self._act(merge, net))
+            net = _leaky(refine, _leaky(merge, net))
         return self.output_conv(net)
 
     def forward_from_flows(
@@ -267,9 +285,9 @@ class _Fusion(torch.nn.Module):
             index = levels - 2 - level
             up = cast("torch.nn.Conv2d", self.up[index])
             # Keeping the pyramids for another time would overlap them with the full 208-channel
-            # input to the final merge. Split only levels that already use sr_conv for both convolutions.
-            if shared and level < 2 and height * width >= _SR_PIXELS:  # noqa: PLR2004 - the two finest levels
-                upsampled = up(F.pad(net, (0, 1, 0, 1)))
+            # input to the final merge.
+            if shared and level < 2 and height * width >= _BAND_PIXELS:  # noqa: PLR2004 - the two finest levels
+                upsampled = _upsample(up, net)
                 del net
                 net = self._bands(index, (image, feat), (lflow, rflow), upsampled, pad, final=level == 0)
                 del upsampled, image, feat, flow, lflow, rflow
@@ -279,12 +297,12 @@ class _Fusion(torch.nn.Module):
             fixed = 2 * channels + up.out_channels // 4
             out = _level_input((image, feat), (lflow, rflow), fixed, pad, 0, height)
             del image, feat, flow, lflow, rflow
-            upsampled = up(F.pad(net, (0, 1, 0, 1)))
+            upsampled = _upsample(up, net)
             _shuffle_into(out[:, 2 * channels : fixed].permute(0, 2, 3, 1), upsampled)
             del upsampled
-            net = self._act(self.merge[index], out)
+            net = _leaky(self.merge[index], out)
             del out
-            net = self._act(self.refine[index], net)
+            net = _leaky(self.refine[index], net)
         return self.output_conv(net)
 
     def _bands(  # noqa: PLR0913
@@ -315,16 +333,17 @@ class _Fusion(torch.nn.Module):
             y0, y1 = max(start - 2, 0), min(end + 2, height)
             out = _level_input(inputs, flows, fixed, pad, y0, y1)
             _shuffle_into(out[:, 2 * channels : fixed].permute(0, 2, 3, 1), upsampled[:, :, y0 // 2 : y1 // 2])
-            # Use the same kernels as for the whole level, even on a short final band.
-            band = _sr_act(merge, out)
+            band = _leaky(merge, out)
             del out
-            band = _sr_act(refine, band)
+            band = _leaky(refine, band)
             if final:
                 band = self.output_conv(band)
             result[:, :, start:end].copy_(band[:, :, start - y0 : end - y0])
             del band
         return result
 
+
+_BAND_PIXELS = 2 * 272 * 480  # smaller levels run whole
 
 # Two RGB samples, two 2-channel flows and padding form one 16-channel run per pixel.
 # Keep about 3 MiB of these writes together before copying to the much wider decoder input.
@@ -410,7 +429,7 @@ def _predict(
     del other
     net = head.other(_nchw(warped) if warp is not None else warped)
     del warped
-    net = F.leaky_relu(head.own(f).add_(net), 0.2, inplace=True)
+    net = _leaky(head.own, f, net)
     for conv in head.rest:
         net = conv(net)
     return net.float()
@@ -420,27 +439,30 @@ _WARP_TILE_BYTES = 128 << 20  # fixed: target bytes for one pair of warped featu
 
 
 def _predict_rows(head: _Head, f: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
-    """Predict from bounded row bands, including the convolutions' receptive fields at the seams."""
+    """Predict from bounded row bands, including the convolutions' receptive fields at the seams.
+
+    One image at a time: a band of one is packed, so the first conv reads it in place.
+    """
     batch2, channels, height, width = f.shape
-    batch = batch2 // 2
-    rows = max(1, _WARP_TILE_BYTES // (batch2 * width * channels * f.element_size()))
-    if rows >= height:
+    rows = max(1, _WARP_TILE_BYTES // (width * channels * f.element_size()))
+    if rows >= batch2 * height:
         return _predict(head, f, f, _warper(flow, f.dtype, other=True, fused=True))
     halo = head.own.kernel_size[0] // 2 + sum(
         part.kernel_size[0] // 2 for part in head.rest.modules() if isinstance(part, torch.nn.Conv2d)
     )
     result = f.new_empty((batch2, 2, height, width), dtype=torch.float32)
-    for start in range(0, height, rows):
-        end = min(height, start + rows)
-        lo, hi = max(0, start - halo), min(height, end + halo)
-        warped = torch.empty(
-            (batch2, channels, hi - lo, width), device=f.device, dtype=f.dtype, memory_format=torch.channels_last
-        )
-        ema_warp.write_rows(f[batch:], flow[:batch], warped[:batch], lo)
-        ema_warp.write_rows(f[:batch], flow[batch:], warped[batch:], lo)
-        val = _predict(head, f[..., lo:hi, :], warped, None)
-        result[..., start:end, :].copy_(val[..., start - lo : end - lo, :])
-        del val, warped
+    for n in range(batch2):
+        own, other = f[n : n + 1], (n + batch2 // 2) % batch2
+        for start in range(0, height, rows):
+            end = min(height, start + rows)
+            lo, hi = max(0, start - halo), min(height, end + halo)
+            warped = torch.empty(
+                (1, channels, hi - lo, width), device=f.device, dtype=f.dtype, memory_format=torch.channels_last
+            )
+            ema_warp.write_rows(f[other : other + 1], flow[n : n + 1], warped, lo)
+            val = _predict(head, own[..., lo:hi, :], warped, None)
+            result[n, :, start:end].copy_(val[0, :, start - lo : end - lo])
+            del val, warped
     return result
 
 
@@ -644,51 +666,6 @@ def _sublevels(module: SubTreeExtractor, image: torch.Tensor, n: int) -> list[to
     return pyramid
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    pad = tuple(k // 2 for k in conv.kernel_size) if conv.padding == "same" else conv.padding  # odd kernels only
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, pad, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
-
-
-_SR_PIXELS = 2 * 272 * 480  # output pixels from which `sr_conv` beats a cuDNN conv + leaky_relu_ (RTX 5060 Ti)
-
-
-def _conv_act(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`leaky_relu(conv(x), 0.2)`; 3x3 convs to 64-256 channels at large sizes in one `sr_conv` pass (bias + act fused).
-
-    1080p, RTX 5060 Ti (cuDNN conv + bias -> + leaky_relu_ vs sr_conv): 2 x 64 -> 64 7.24 -> 6.41 ms, 2 x 128 -> 128 at
-    544 x 960 5.11 -> 4.37, 2 x 256 -> 256 at 272 x 480 4.19 -> 4.02; same sums (bit-identical); narrower, smaller or
-    512-channel convs stay on cuDNN.
-    """
-    n, c, h, w = x.shape
-    k = conv.out_channels
-    if (
-        conv.kernel_size == (3, 3)
-        and conv.stride == (1, 1)
-        and conv.dilation == (1, 1)
-        and conv.padding in ("same", (1, 1))
-        and conv.bias is not None
-        and 64 <= k <= 256  # noqa: PLR2004 - see the docstring
-        and c % 8 == 0
-        and n * h * w >= _SR_PIXELS
-        and x.stride(1) == 1
-        and x.stride(3) % 8 == 0
-        and x.data_ptr() % 16 == 0
-    ):
-        return _sr_act(conv, x)
-    return F.leaky_relu(_hacc_conv(conv, x), 0.2, inplace=True)
-
-
-def _sr_act(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    n, _, h, w = x.shape
-    out = torch.empty((n, conv.out_channels, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
-    return sr_conv.load(x.device).conv(x, conv.weight, cast("torch.Tensor", conv.bias), out)
-
-
-def _seq_act(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    """`util.Conv2d.forward` (odd kernel, LeakyReLU) through `_conv_act`."""
-    return _conv_act(cast("torch.nn.Conv2d", seq[0]), x)
-
-
 # a graph replaces the eager launches while the host is slower than the GPU; RTX 5060 Ti, Windows, ms per frame
 # eager -> graph: 256 x 448 26.4 -> 16.9, 384 x 384 28.8 -> 20.6, 384 x 640 39.8 -> 35.3, 512 x 512 41.8 -> 38.2,
 # 448 x 768 54.1 -> 50.6, 480p 71.9 -> 68.5 (+114 MiB reserved for 5 %); larger inputs keep no graph pool
@@ -696,32 +673,26 @@ _GRAPH_PIXELS = 512 * 512
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convs (`cudnn_hacc`), warp kernels (`ema_warp`), CUDA graphs when small.
+    """float16, channels-last, fused convs (`cudnn_hacc`), warp kernels (`ema_warp`), CUDA graphs when small.
 
-    Large 3x3 conv + LeakyReLU pairs run in one `sr_conv` pass (`_conv_act`). The warp kernels replace 4-row
-    `embedding_bag`s with tap tables (1080p, RTX 5060 Ti: 285 -> 237 ms per frame).
+    Each LeakyReLU runs in its conv's pass (`_leaky`). The warp kernels replace 4-row `embedding_bag`s with tap tables
+    (1080p, RTX 5060 Ti: 285 -> 237 ms per frame).
     """
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
-        sr_conv.load(ctx.device)
         if "raft_flow" in ctx.card.kernel_libs_on(ctx.device):
             raft_flow.load(ctx.device)
             override(self.net.extract.extract_sublevels, _sublevels)
+        cudnn_hacc.route_convs(self.net.modules())
         for m in self.net.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
-                override(m, _hacc_conv)
-            elif isinstance(m, util.Conv2d) and m.size % 2 and m.activation is not None:
-                override(m, _seq_act)
-        fuse = cast("_Fusion", self.net.fuse)
-        for conv in (*fuse.merge, *fuse.refine):
-            override(conv, _conv_act)
-        fuse.act_in_conv = True
+            if isinstance(m, util.Conv2d) and m.size % 2 and m.activation is not None:
+                override(m, _seq_leaky)
         self.graphs = SmallShapeGraphs(
             self._eager,
             pixels=_GRAPH_PIXELS,
@@ -731,21 +702,15 @@ class Kernels(Portable):
         )
 
     def _eager(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return _frame(self.net, image1, image2, t, fused=True)
+        return _frame(self.net, image1, image2, t, fused=True)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""
         return {"frame": self.graphs(image1, image2, _time(image1, timestep))}
 
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
-        """Run shared pyramids and each fused decoder with the usual accumulation policy."""
-        with fp16_accumulate():
-            return _frames(self.net, image1, image2, timesteps, fused=True)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self.graphs.release()
+        """Run shared pyramids and each fused decoder."""
+        return _frames(self.net, image1, image2, timesteps, fused=True)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

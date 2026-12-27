@@ -310,6 +310,8 @@ class RoPEAttention(nn.Module):
             cos, sin = cos.repeat(1, n // q.shape[1], 1), sin.repeat(1, n // q.shape[1], 1)
         kf = k_rot.float()
         k = torch.cat([(kf * cos + rotate_pairwise(kf) * sin).to(v.dtype), k_pass], dim=1)
+        if q.shape[0] != k.shape[0]:  # one image for all objects
+            q = q.expand(k.shape[0], -1, -1).contiguous()
         return self.o_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
 
 

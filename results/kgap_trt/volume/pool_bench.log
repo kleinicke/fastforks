@@ -1,7 +1,0 @@
-# 2026-12-06, RTX 5060 Ti, torch 2.14.1+cu130, code 2458952d4 + _AvgPool unchanged (pool_bench.py defines the variants)
-# cmd: bash results/kgap_trt/ocr_v5rec/env.sh vpool results/kgap_trt/volume/pool_bench.py
-32x224^3 | current 10.427 ms mism 0 cl True | mean 1.935 ms mism 8 cl True | sum32 29.059 ms mism 9 cl False
-64x112^3 | current 2.596 ms mism 0 cl True | mean 0.485 ms mism 1 cl True | sum32 7.270 ms mism 2 cl False
-128x56^3 | current 0.357 ms mism 0 cl True | mean 0.126 ms mism 0 cl True | sum32 0.782 ms mism 0 cl False
-256x28^3 | current 0.118 ms mism 0 cl True | mean 0.020 ms mism 0 cl True | sum32 0.175 ms mism 0 cl False
-320x14^3 | current 0.117 ms mism 0 cl True | mean 0.016 ms mism 0 cl True | sum32 0.039 ms mism 0 cl False

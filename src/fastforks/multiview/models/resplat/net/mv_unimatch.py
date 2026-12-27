@@ -251,6 +251,7 @@ class MultiViewUniMatch(nn.Module):
         return features
 
     cost_volume = staticmethod(reference_cost_volume)
+    cat = staticmethod(torch.cat)  # fastforks: the kernels runner sets `cudnn_hacc.cat`
 
     def forward(
         self,
@@ -484,7 +485,7 @@ class MultiViewUniMatch(nn.Module):
                 )  # [BV]
 
                 linear_space = (
-                    torch.linspace(0, 1, num_depth_candidates)
+                    to_device(torch.linspace(0, 1, num_depth_candidates), images.device)  # fastforks: to_device (a pageable upload syncs the host)
                     .type_as(features_list_cnn[0])
                     .view(1, num_depth_candidates, 1, 1)
                 )  # [1, D, 1, 1]
@@ -513,7 +514,7 @@ class MultiViewUniMatch(nn.Module):
                 ).clamp(max=max_depth.view(-1, 1, 1, 1))
 
                 linear_space = (
-                    torch.linspace(0, 1, num_depth_candidates)
+                    to_device(torch.linspace(0, 1, num_depth_candidates), images.device)  # fastforks: to_device (a pageable upload syncs the host)
                     .type_as(features_list_cnn[0])
                     .view(1, num_depth_candidates, 1, 1)
                 )  # [1, D, 1, 1]
@@ -534,7 +535,7 @@ class MultiViewUniMatch(nn.Module):
 
             features_mono = features_list_mono[scale_idx]  # [BV, C, H, W]
 
-            concat = torch.cat(
+            concat = self.cat(
                 (cost_volume, features_cnn, features_mv, features_mono), dim=1
             )
 

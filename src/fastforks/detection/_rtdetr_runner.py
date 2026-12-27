@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.errors import InputError
-from fastforks._core.half import fp16_accumulate, tf32_matmul
+from fastforks._core.half import tf32_matmul
+from fastforks._core.layout import conv_layout
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
 from fastforks.detection._rtdetr import ConvBn, RepVgg
-from fastforks.detection._runner import Forward, Runner, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes, split_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
 from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
@@ -45,13 +46,14 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
+    lists = True
     compiled_methods = ("__call__", "detect_batch")
     label: str  # the family, in messages
 
     def __init__(self, ctx: Context) -> None:
         """Build the network (BatchNorm folded, RepVGG merged), convert it to the compute dtype on the device."""
         super().__init__(ctx)
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.dt = ctx.torch_dtype
         self.net = self.build(ctx).to(ctx.device, self.dt).to(memory_format=self.mf)
         heads = self.float_heads()
@@ -85,25 +87,28 @@ class Portable(Runner):
         """Official postprocessor on one image."""
         return self.detect_batch(image, score_threshold)[0]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """Official postprocessor on every image of `images` `[B, 3, H, W]`, one network call."""
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """Official postprocessor on every image of `images` (`[B, 3, H, W]` or a list), one network call."""
         p: Any = self.ctx.params
-        h, w = images.shape[-2:]
-        logits, boxes = self._forward(self._input(images, p.size))
-        scores, idx = logits.float().sigmoid().flatten(1).topk(p.num_queries)  # [B, num_queries]
-        labels, query = idx % p.num_classes, idx // p.num_classes
-        cx, cy, bw, bh = boxes.float().gather(1, query[..., None].expand(-1, -1, 4)).unbind(-1)
-        out = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * device_tensor(
-            [w, h, w, h], device=boxes.device, dtype=boxes.dtype
-        )
+        scores, labels, boxes = self._forward(joined(images, lambda x: self._input(x, p.size)))
+        scale = [[(w, h, w, h)] for h, w in sizes(images)]
+        out = boxes * device_tensor(scale, device=boxes.device, dtype=boxes.dtype)
         return split_kept(scores >= score_threshold, p.max_detections, boxes=out, scores=scores, labels=labels)
 
     def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
         """The network input: `prepare` in the compute dtype and memory format."""
         return prepare(images, size).to(self.dt).contiguous(memory_format=self.mf)
 
-    def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        return self.net(x)
+    def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """The best `num_queries` scores, their labels and boxes (`x0, y0, x1, y1`, 0..1) of the network input `x`."""
+        p: Any = self.ctx.params
+        logits, boxes = self.net(x)
+        scores, idx = logits.float().sigmoid().flatten(1).topk(p.num_queries)  # [B, num_queries]
+        labels, query = idx % p.num_classes, idx // p.num_classes
+        cx, cy, bw, bh = boxes.float().gather(1, query[..., None].expand(-1, -1, 4)).unbind(-1)
+        return scores, labels, torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1)
 
 
 _MULTIPLE = 32  # fixed: the encoder's stride, as `size_range()` (`module()` takes multiples; the model call pads)
@@ -122,7 +127,7 @@ def _quantise(x: torch.Tensor, label: str) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """cuDNN fused convs (`cudnn_hacc`), fp16-accumulate GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
+    """Fused convs (`cudnn_hacc`) and GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
 
     uint8_input = False
     conv_modules: tuple[type, ...] = (ConvBn, RepVgg)  # modules whose `cv` runs their convolutions
@@ -130,24 +135,22 @@ class Kernels(Portable):
     cudnn_hacc: ModuleType  # the family's kernel libraries, graph cache (its file imports them: card checks)
     detr_ops: ModuleType
     GraphCache: type[GraphCache]
-    # float32 heads as TF32 GEMMs: D-FINE-S 800 x 1344 2.79 -> 2.55 ms, COCO-500 mAP same (results/kgap_trt/dfine_ew)
+    # float32 heads as TF32 GEMMs: D-FINE-S 800 x 1344 2.79 -> 2.55 ms, COCO-500 mAP same
     tf32_heads = True
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network, route its convs through `cudnn_hacc` / cuDNN fused calls."""
+        """Build the network, route its convs through `cudnn_hacc`."""
         super().__init__(ctx)
         cv = self.convs(self.cudnn_hacc.load(ctx.device), ctx.device)
         for m in self.net.modules():
             if isinstance(m, self.conv_modules):
                 m.cv = cv  # ty: ignore[invalid-assignment]
-        self.classes = ctx.params.num_classes
         self._capture_at = self.cudnn_hacc.capture_after() + 1  # the call of a shape that captures its graph
         self._graphs = (
-            self.GraphCache(
+            list_graphs(self.GraphCache)(
                 self._eager,
-                graphs=1,
                 capture_after=self._capture_at - 1,
-                capture_warmup=self.cudnn_hacc.BUILD_AFTER > 0,
+                capture_warmup=False,
             )
             if ctx.params.cuda_graphs
             else None
@@ -169,15 +172,15 @@ class Kernels(Portable):
             x = self.detr_ops.prepare(images, passes) if x is None else x
         return super()._input(images, size) if x is None else x
 
-    def _eager(self, x: torch.Tensor) -> torch.Tensor:
-        """Class logits and boxes as one float32 `[B, Q, classes + 4]` tensor (one graph output).
+    def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """The graph's forward: network and selection.
 
         The float32 heads' GEMMs run as TF32 when `tf32_heads` (the rest of the network is float16).
         """
-        with fp16_accumulate(), tf32_matmul() if self.tf32_heads else contextlib.nullcontext():
-            return torch.cat(self.net(x), dim=-1)
+        with tf32_matmul() if self.tf32_heads else contextlib.nullcontext():
+            return super()._forward(x)
 
-    def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         out = None
         if self._graphs is not None and graph_replay_allowed():
             key = (x.device, x.dtype, tuple(x.shape))
@@ -193,12 +196,4 @@ class Kernels(Portable):
             if fresh and key in self._graphs.graphs:  # just captured: the capture warm-up's blocks
                 self._seen.pop(key, None)
                 torch.cuda.empty_cache()
-        if out is None:
-            out = self._eager(x)
-        logits, boxes = out.split([self.classes, 4], dim=-1)
-        return logits, boxes
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self._graphs is not None:
-            self._graphs.release()
+        return self._eager(x) if out is None else out

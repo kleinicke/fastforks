@@ -141,14 +141,16 @@ def test_initial_heat_matches_autocast_path() -> None:
     torch.testing.assert_close(points.view(1, n, t, 2), soft_argmax(heat) * 4, rtol=0, atol=0.05)
 
 
+@pytest.mark.gpu
 @pytest.mark.parametrize(("hw", "kernel", "stride"), [((8, 7), 3, 2), ((7, 7), 5, 4), ((2, 2), 2, 2), ((24, 16), 3, 1)])
 def test_implicit_padding_matches_same(hw: tuple[int, int], kernel: int, stride: int) -> None:
-    from fastforks.tracking.models.locotrack.model import _same_conv  # noqa: PLC0415
-    from fastforks.tracking.models.locotrack.net.locotrack import same_conv  # noqa: PLC0415
+    from fastforks.tracking._resnet import same_conv  # noqa: PLC0415
+    from fastforks.tracking.models.locotrack.net import locotrack  # noqa: PLC0415
 
-    conv = same_conv(3, 8, kernel, stride)
-    x = torch.randn(2, 3, *hw)
-    torch.testing.assert_close(_same_conv(conv, x), conv(x))
+    conv = locotrack.same_conv(8, 16, kernel, stride).cuda()
+    x = torch.randn(2, 8, *hw, device="cuda").half()
+    want = conv(x.float())
+    torch.testing.assert_close(same_conv(conv.half(), x).float(), want, rtol=0, atol=5e-3)
 
 
 @pytest.mark.gpu
@@ -218,8 +220,6 @@ def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
     from fastforks.kernels import locotrack_sample  # noqa: PLC0415
 
     lib = locotrack_sample.load(torch.device("cuda"))
-    if "sample_half8d_xy32" not in lib.symbols:
-        pytest.skip("a locotrack_sample build without the dense kernel")
     torch.manual_seed(3)
     grid = torch.randn(1, 6, hw, hw, c, device="cuda").half()
     points = torch.rand(1, 9, 6, 2, device="cuda") * 300 - 20
@@ -232,10 +232,8 @@ def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
 @pytest.mark.gpu
 @pytest.mark.parametrize(("c", "add"), [(256, True), (256, False), (128, True), (1024, True)])
 def test_add_layer_norm_matches_torch(c: int, *, add: bool) -> None:
-    from fastforks.kernels.locotrack_sample import add_layer_norm, has_add_layer_norm  # noqa: PLC0415
+    from fastforks.kernels.locotrack_sample import add_layer_norm  # noqa: PLC0415
 
-    if not has_add_layer_norm(torch.device("cuda")):
-        pytest.skip("a locotrack_sample build without add_layer_norm_half")
     torch.manual_seed(7)
     ln = torch.nn.LayerNorm(c, device="cuda")
     with torch.no_grad():
@@ -248,3 +246,28 @@ def test_add_layer_norm_matches_torch(c: int, *, add: bool) -> None:
     got = add_layer_norm(h, y, ln)
     assert torch.equal(h, want_h)  # the residual add is the same float32 add
     torch.testing.assert_close(got, want, rtol=0, atol=4e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("rms", [True, False])
+def test_add_norm_has_the_bits_of_separate_passes(*, rms: bool) -> None:
+    """TAPNext's rows: the float32 add, `torch_ln`'s norm and the cast in one pass."""
+    from fastforks.kernels import torch_ln  # noqa: PLC0415
+    from fastforks.kernels.locotrack_sample import add_layer_norm, add_rms_norm  # noqa: PLC0415
+
+    torch.manual_seed(7)
+    ln = torch.nn.LayerNorm(768, eps=1e-6, device="cuda")
+    h = torch.randn(1, 1281, 768, device="cuda") * 4 + 2
+    y = (torch.randn_like(h) * 3).half()
+    want_h = h + y
+    with torch.inference_mode():
+        ln.weight.normal_()
+        ln.bias.normal_()
+        if rms:
+            want = torch_ln.rms_norm(want_h, (768,), ln.weight, 1e-6, every=True)
+            got = add_rms_norm(h, y, ln.weight, 1e-6)
+        else:
+            want = torch_ln.layer_norm(want_h, (768,), ln.weight, ln.bias, 1e-6, every=True)
+            got = add_layer_norm(h, y, ln)
+    assert torch.equal(h, want_h)
+    assert torch.equal(got, want.half())

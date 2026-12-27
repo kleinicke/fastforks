@@ -19,6 +19,7 @@ class Arch:
     height: int  # network input height
     width: int  # network input width
     neck: bool  # RTMW: PAFPN neck + the two-scale head
+    score_scale: float  # brings the SimCC peaks to about 0..1 (0.1: trained with loss temperature 1 instead of 10)
 
 
 @dataclass(frozen=True)
@@ -26,4 +27,3 @@ class Params(Arch):
     """Card `[params]` + variant `params` + `[options]`."""
 
     flip_test: bool  # average with the mirrored crop (option; the reference's COCO AP protocol)
-    conv_accumulation_channels: int = 0  # zero keeps the standard kernel recipe

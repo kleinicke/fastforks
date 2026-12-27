@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-__all__ = ["SH", "Params", "network_size"]
+__all__ = ["SH", "SPREAD", "Params", "network_size"]
 
 SH = 16  # fixed: SH degree 3 (gaussian_adapter.sh_degree)
+SPREAD = 1.6  # fixed: the scene is scaled so that the farthest camera is this far from the middle one (own sweep)
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ class Params:
     lowest: int  # lowest_feature_resolution = upsample_factor
     size_multiple: int  # network sides are multiples of this
     train_size: tuple[int, int]  # training resolution (h, w)
-    near: float  # training depth bounds (used without depth_range)
+    near: float  # training depth bounds, in the scaled scene (used without depth_range)
     far: float
     long_side: int  # network long side (0: the training size's)
     iters: int  # recurrent refinement steps (upstream num_refine; the option was `refine` until 0.2.0)

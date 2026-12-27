@@ -250,6 +250,15 @@ _DERIVED: dict[str, dict[str, tuple[str, str, str, str, str]]] = {  # result fie
             "always",
         ),
     },
+    "matting": {
+        "foreground": (
+            "[B, 3, H, W]",
+            "float32",
+            "RGB in [0, 1] without the old background (method `foreground(image)`)",
+            "input pixels",
+            "always",
+        ),
+    },
     "matching": {
         "matches": (
             "([n, 2], [n, 2])",
@@ -282,6 +291,15 @@ _DERIVED: dict[str, dict[str, tuple[str, str, str, str, str]]] = {  # result fie
             "world-to-camera [R | t], from cam_to_world",
             "",
             "when cam_to_world is",
+        ),
+    },
+    "detection": {
+        "label_map": (
+            "[H, W]",
+            "int32",
+            "i + 1 in the pixels of instance i, 0 elsewhere",
+            "input pixels",
+            "cell models only (else None)",
         ),
     },
     "promptable_segmentation": {
@@ -354,7 +372,7 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
     },
     "calibration": {
         "intrinsics": ("[B, 3, 3]", "float32", "pixels of the input image", "K; principal point as the model fits it"),
-        "gravity": ("[B, 3]", "float32", "unit vector, camera frame", "x right, y down, z forward"),
+        "gravity": ("[B, 3]", "float32", "unit vector pointing up, camera frame", "x right, y down, z forward"),
         "roll": ("[B]", "float32", "radians", "rotation about the optical axis"),
         "pitch": ("[B]", "float32", "radians", "tilt of the optical axis against the horizon"),
         "vfov": ("[B]", "float32", "radians", "vertical field of view"),
@@ -383,7 +401,12 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
         "keypoint_scores": ("[P, K]", "float32", "keypoint confidence (heatmap maximum)", ""),
         "boxes": ("[P, 4]", "float32", "pixels of the input image", "(x0, y0, x1, y1); top-down: the boxes given"),
         "scores": ("[P]", "float32", "person confidence", ""),
-        "keypoints_3d": ("[P, K, 3]", "float32", "metres", f"around the body origin, camera axes: {CAMERA_AXES}"),
+        "keypoints_3d": (
+            "[P, K, 3]",
+            "float32",
+            "metres",
+            f"around the body (hand) origin, camera axes: {CAMERA_AXES}",
+        ),
         "vertices": ("[P, V, 3]", "float32", "metres", "mesh vertices, as keypoints_3d"),
         "translation": ("[P, 3]", "float32", "metres", "body origin in the camera frame (add to keypoints_3d)"),
         "focal": ("[P]", "float32", "pixels of the input image", "focal length; principal point = image centre"),
@@ -391,8 +414,8 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
         "body_pose": ("[P, 133]", "float32", "body model parameters", "joint angles"),
         "hand_pose": ("[P, 108]", "float32", "body model parameters", "hand pose, left then right"),
         "scale_params": ("[P, S]", "float32", "body model parameters", "skeleton scales: 28 (MHR), 57 (SOMA)"),
-        "shape_params": ("[P, C]", "float32", "body model parameters", "identity shape: 45 (MHR), 128 (SOMA)"),
-        "expression_params": ("[P, 72]", "float32", "body model parameters", "face expression components"),
+        "shape_params": ("[P, C]", "float32", "body model parameters", "shape: 45 (MHR), 128 (SOMA), 253 (GNM)"),
+        "expression_params": ("[P, E]", "float32", "body model parameters", "face expression: 72 (MHR), 383 (GNM)"),
         "model_params": ("[P, 204]", "float32", "body model parameters", "what the body model is posed with"),
         "joint_coords": ("[P, J, 3]", "float32", "metres", "skeleton joints, as keypoints_3d"),
         "joint_rotations": ("[P, J, 3, 3]", "float32", "rotation matrices", "global rotation of every joint"),
@@ -404,6 +427,19 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
         ),
         "hand_boxes": ("[P, 2, 4]", "float32", "pixels of the input image", "(x0, y0, x1, y1), left then right hand"),
         "hands_used": ("[P, 2]", "bool", "hand decoder result used", "left, right"),
+        "right_hand": (
+            "[P]",
+            "float32",
+            "probability",
+            "a right hand, else a left one (as seen in an unmirrored image)",
+        ),
+        "keypoint_depths": (
+            "[P, K]",
+            "float32",
+            "pixels of the input image",
+            "relative depth around the face's centre, smaller is closer",
+        ),
+        "blendshapes": ("[P, 52]", "float32", "0..1", "expression scores (option `blendshapes`)"),
         "keypoint_uncertainties": ("[P, K]", "float32", "metres", "expected error of each keypoint, lower is better"),
     },
 }

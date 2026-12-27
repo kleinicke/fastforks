@@ -4,33 +4,6 @@ import numpy as np
 from fastforks._core.sampling import grid_sample
 
 
-def load_ckpt(model, path):
-    """Load checkpoint"""
-    state_dict = torch.load(path, map_location=torch.device("cpu"), weights_only=True)[
-        "state_dict"
-    ]
-    model.load_state_dict(state_dict, strict=True)
-
-
-def load_ckpt_submission(model, path):
-    """Load checkpoint"""
-    state_dict = torch.load(path, map_location=torch.device("cpu"), weights_only=True)[
-        "state_dict"
-    ]
-    state_dict = {k[6:]: v for k, v in state_dict.items()}
-    model.load_state_dict(state_dict, strict=True)
-
-
-def resize_data(img1, img2, flow, factor=1.0):
-    _, _, h, w = img1.shape
-    h = int(h * factor)
-    w = int(w * factor)
-    img1 = F.interpolate(img1, (h, w), mode="area")
-    img2 = F.interpolate(img2, (h, w), mode="area")
-    flow = F.interpolate(flow, (h, w), mode="area") * factor
-    return img1, img2, flow
-
-
 class InputPadder:
     """Pads images such that dimensions are divisible by 8"""
 
@@ -114,32 +87,3 @@ def reproject(depth1, pose1, pose2, K1, K2):
     rel_pose = np.linalg.inv(pose2) @ pose1
     cam2_coords = transform(rel_pose, cam1_coords)
     return from_homog(np.einsum("H W j, i j -> H W i", cam2_coords, K2))
-
-
-def induced_flow(depth0, depth1, data):
-    H, W = depth0.shape
-    coords1 = reproject(depth0, data["T0"], data["T1"], data["K0"], data["K1"])
-    x, y = np.meshgrid(np.arange(W), np.arange(H), indexing="xy")
-    coords0 = np.stack([x, y], axis=-1)
-    flow_01 = coords1 - coords0
-
-    H, W = depth1.shape
-    coords1 = reproject(depth1, data["T1"], data["T0"], data["K1"], data["K0"])
-    x, y = np.meshgrid(np.arange(W), np.arange(H), indexing="xy")
-    coords0 = np.stack([x, y], axis=-1)
-    flow_10 = coords1 - coords0
-
-    return flow_01, flow_10
-
-
-def check_cycle_consistency(flow_01, flow_10):
-    flow_01 = torch.from_numpy(flow_01).permute(2, 0, 1)[None]
-    flow_10 = torch.from_numpy(flow_10).permute(2, 0, 1)[None]
-    H, W = flow_01.shape[-2:]
-    coords = coords_grid(1, H, W, flow_01.device)
-    coords1 = coords + flow_01
-    flow_reprojected = bilinear_sampler(flow_10, coords1.permute(0, 2, 3, 1))
-    cycle = flow_reprojected + flow_01
-    cycle = torch.norm(cycle, dim=1)
-    mask = (cycle < 0.1 * min(H, W)).float()
-    return mask[0].numpy()

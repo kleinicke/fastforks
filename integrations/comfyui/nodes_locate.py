@@ -18,12 +18,10 @@ from .nodes import (
     _mm,
     _Node,
     _out_device,
-    labels,
+    check_model,
     load,
-    model_id,
     model_input,
     node_errors,
-    unlisted,
 )
 from .nodes_geometry import _folder
 from .nodes_pipelines import _backend_tip, _Pipeline
@@ -39,10 +37,10 @@ def _check(cls: type[_Node], backend: str | None, values: dict[str, str | None])
         return msg
     drops = cls.dropdowns()
     for name, value in values.items():
-        if value is None or value in {NO_FEATURES, NO_RETRIEVAL}:
+        if value in {NO_FEATURES, NO_RETRIEVAL}:
             continue
-        if model_id(value) not in {model_id(e) for e in labels(drops[name].ids())}:
-            return unlisted(value, drops[name])
+        if (msg := check_model(value, drops[name])) is not True:
+            return msg
     return True
 
 
@@ -558,27 +556,22 @@ class AnomalyInspector(_Pipeline):
                 "the references are identical, so the automatic threshold is 0: use varied references or set threshold"
             )
             raise ValueError(msg)
-        heats, masks, previews, scores = [], [], [], []
+        heats, masks, previews = (convert.Batch(images.shape[0], _out_device()) for _ in range(3))
+        scores = []
         for i in range(images.shape[0]):
             _mm().throw_exception_if_processing_interrupted()
             image = convert.frame(images, i, dev).float()
             with node_errors():
                 r = bank.score(image)
             heat = (r.heatmap / (2 * thr)).clamp(0, 1)
-            heats.append(heat)
-            masks.append(r.heatmap > thr)
-            previews.append(
+            heats.add(heat)
+            masks.add(r.heatmap > thr)
+            previews.add(
                 image * (1 - 0.6 * heat[None]) + 0.6 * heat[None] * torch.tensor(_RGB_CHANGE, device=dev)[:, None, None]
             )
             scores.append({"score": round(r.score, 4), "anomalous": bool(r.score > thr)})
-        out = _out_device()
         report = {"model": bank.model, "references": bank.shots, "threshold": round(float(thr), 4), "images": scores}
-        return (
-            convert.to_mask(heats, out),
-            convert.to_mask(masks, out),
-            convert.to_image(previews, out),
-            convert.to_json(report),
-        )
+        return heats.result(), masks.result(), previews.result(), convert.to_json(report)
 
 
 NODES = (

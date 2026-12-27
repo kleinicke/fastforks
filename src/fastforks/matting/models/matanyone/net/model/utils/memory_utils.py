@@ -89,13 +89,6 @@ def do_softmax(
     return affinity
 
 
-def get_affinity(mk: torch.Tensor, ms: torch.Tensor, qk: torch.Tensor,
-                 qe: torch.Tensor, uncert_mask = None) -> torch.Tensor:
-    # shorthand used in training with no top-k
-    similarity = get_similarity(mk, ms, qk, qe, uncert_mask=uncert_mask)
-    affinity = do_softmax(similarity)
-    return affinity
-
 def readout(affinity: torch.Tensor, mv: torch.Tensor, uncert_mask: torch.Tensor=None) -> torch.Tensor:
     B, CV, T, H, W = mv.shape
 

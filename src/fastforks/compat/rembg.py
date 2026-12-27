@@ -10,19 +10,21 @@ cutout = remove(Image.open("photo.jpg"), session=session)  # RGBA PIL image, lik
 The session names of rembg map to fastforks matting models (`SESSIONS`). The default (no `session`) is
 `birefnet-general` (MIT code and weights); rembg's default `bria-rmbg` is non-commercial (RMBG-1.4 weights) and is
 mapped to the RMBG-2.0 weights of BRIA (`rmbg-2.0`, CC-BY-NC-4.0, labelled) only when named. Names of rembg without a
-fastforks model (`silueta`, `isnet-anime`, `birefnet-portrait` / `-dis` / `-hrsod` / `-cod` / `-massive`,
-`u2net_cloth_seg`, `sam`, the cloud sessions) raise `ValueError` with the available names. `FASTFORKS_COMMERCIAL_ONLY=1`
+fastforks model (`silueta`, `isnet-anime`, `birefnet-dis` / `-hrsod` / `-cod` / `-massive`, `u2net_cloth_seg`,
+`sam`, the cloud sessions) raise `ValueError` with the available names. `FASTFORKS_COMMERCIAL_ONLY=1`
 blocks the non-commercial ones as everywhere else.
 
 Differences to rembg: masks come from the fastforks runner (GPU, fp16 where the card says so), not from ONNX
 Runtime; `alpha_matting=True` and `vitmatte=True` both run ViTMatte on a trimap built from the mask thresholds
-(`alpha_matting_*`), not closed-form matting (no pymatting); `decontaminate` is not available.
+(`alpha_matting_*`), not closed-form matting (no pymatting); `decontaminate=True` estimates the foreground colours
+with `MattingResult.foreground`, not with pymatting.
 """
 
 # ruff: noqa: PLR0917, PLR0913, PLR0912, C901, FBT001, FBT002 - signatures copied from the original library
 
 from __future__ import annotations
 
+import functools
 import io
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +34,8 @@ import torch.nn.functional as tf
 from PIL import Image, ImageOps
 
 from fastforks._core.errors import ArgumentError
+from fastforks._core.image import to_rgb_batch
+from fastforks.matting.foreground import estimate
 
 if TYPE_CHECKING:
     from fastforks.matting import MattingModel
@@ -43,6 +47,7 @@ SESSIONS: dict[str, str] = {
     "birefnet-general": "birefnet",
     "birefnet-general-lite": "birefnet-lite",
     "birefnet-general-fp16": "birefnet",  # the fastforks BiRefNet runs fp16 on CUDA by default
+    "birefnet-portrait": "birefnet-portrait",
     "u2net": "u2net",
     "u2netp": "u2netp",
     "u2net_human_seg": "u2net-human-seg",
@@ -50,6 +55,8 @@ SESSIONS: dict[str, str] = {
     # fastforks models rembg does not ship
     "birefnet": "birefnet",
     "birefnet-lite": "birefnet-lite",
+    "birefnet-matting": "birefnet-matting",
+    "birefnet-hr-matting": "birefnet-hr-matting",
     "ben2": "ben2",
     "inspyrenet": "inspyrenet",
     "inspyrenet-fast": "inspyrenet-fast",
@@ -61,13 +68,18 @@ SESSIONS: dict[str, str] = {
 NONCOMMERCIAL = frozenset({"bria-rmbg", "rmbg-2.0"})
 sessions_names = list(SESSIONS)
 _DEFAULT = "birefnet-general"
-_VITMATTE = {"small": "vitmatte-s", "base": "vitmatte-b"}  # rembg's `vitmatte_model`: "<small|base>-<dataset>"
+_VITMATTE = {"small-composition-1k": "vitmatte-s", "base-composition-1k": "vitmatte-b"}  # rembg's `vitmatte_model`
 
 
 def _model(name: str, **kwargs: Any) -> MattingModel:  # noqa: ANN401 - load options
     from fastforks import matting  # noqa: PLC0415 - torch-free import of this module
 
     return matting.load(name, **kwargs)
+
+
+@functools.lru_cache(maxsize=1)
+def _vitmatte_model(name: str) -> MattingModel:
+    return _model(name)  # kept, as a session keeps its model
 
 
 class BaseSession:
@@ -155,13 +167,21 @@ def _trimap(mask: np.ndarray, fg: int, bg: int, erode: int) -> np.ndarray:
 
 
 def _vitmatte(img: Image.Image, mask: Image.Image, name: str | None, fg: int, bg: int, erode: int) -> Image.Image:
-    kind = (name or "base-composition-1k").split("-")[0]
+    kind = name or "base-composition-1k"
     if kind not in _VITMATTE:
-        msg = f"vitmatte_model={name!r}: fastforks has ViTMatte 'small-...' and 'base-...'"
+        msg = f"vitmatte_model={name!r}: fastforks has {', '.join(_VITMATTE)}"
         raise ArgumentError(msg)
     tri = _trimap(np.asarray(mask), fg, bg, erode)
-    out = _model(_VITMATTE[kind])(img.convert("RGB"), trimap=tri).alpha
+    out = _vitmatte_model(_VITMATTE[kind])(img.convert("RGB"), trimap=tri).alpha
     return _to_mask(out)
+
+
+def _foreground(img: Image.Image, mask: Image.Image) -> Image.Image:
+    """`img` with the colours of the old background taken out of its half-transparent pixels."""
+    rgb = to_rgb_batch(img.convert("RGB"), torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+    alpha = torch.from_numpy(np.array(mask)).to(rgb.device).float() / 255
+    fg = estimate(rgb[0], alpha)
+    return Image.fromarray((fg * 255).round().byte().permute(1, 2, 0).cpu().numpy())
 
 
 def remove(
@@ -188,12 +208,9 @@ def remove(
     background pixels zeroed), as rembg's `naive_cutout`.
 
     Raises:
-        ArgumentError: `decontaminate=True`, or a `vitmatte_model` fastforks does not have.
+        ArgumentError: A `vitmatte_model` fastforks does not have.
         ValueError: An input type that is not bytes, PIL or numpy (use `force_return_bytes` for a file object).
     """
-    if decontaminate:
-        msg = "decontaminate is not available in fastforks.compat.rembg (it needs pymatting's foreground estimation)"
-        raise ArgumentError(msg)
     if isinstance(data, bytes) or force_return_bytes:
         kind = "bytes"
         img = Image.open(io.BytesIO(data))  # ty: ignore[invalid-argument-type]
@@ -226,11 +243,12 @@ def remove(
                     alpha_matting_background_threshold,
                     alpha_matting_erode_size,
                 )
+            colours = _foreground(img, mask) if decontaminate else img
             if putalpha:
-                cutout = img.copy()
+                cutout = colours.copy()
                 cutout.putalpha(mask)
             else:
-                cutout = Image.composite(img, Image.new("RGBA", img.size, 0), mask)
+                cutout = Image.composite(colours, Image.new("RGBA", img.size, 0), mask)
         cutouts.append(cutout)
     cutout = cutouts[0]
     if bgcolor is not None and not only_mask:

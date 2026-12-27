@@ -18,7 +18,7 @@ weights stay; only how some of them compute changes (the same math in another as
 - `kernels` (fp16 on CUDA, `fvm_seg`): the Swin LayerNorm + gather and the inverse gather + residual + LayerNorm each
   in one kernel, and the pixel decoder's multi-scale deformable self-attention after its projections in one kernel
   that takes each query's reference point from its position (transformers' pixel decoders never pad: valid ratios 1),
-  softmax and sampling in float32. GEMMs accumulate in fp16. OneFormer's query-transformer cross-attention over the
+  softmax and sampling in float32. OneFormer's query-transformer cross-attention over the
   1/4-scale memory runs its key / value projections and SDPA in fp16 (softmax and sums in float32); its decoder layers'
   masked cross-attention runs through SDPA with one keep mask for all heads (no `[heads, queries, keys]` scores, no
   attention weights); Mask2Former's masked cross-attention likewise (one block mask for all heads). The decoders'
@@ -30,29 +30,33 @@ weights stay; only how some of them compute changes (the same math in another as
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import sys
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.kernels import note_fallback
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import base_type, override
 from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
-from fastforks.kernels import fvm_seg
+from fastforks._optimize.conv_ops import GELU, RELU, lin, linear
+from fastforks.kernels import fvm_seg, swin_attn
 from fastforks.shared.activations import linear_relu as _linear_relu
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.group_norm import group_norm_act
+from fastforks.shared.sine_position import detr_position
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 __all__ = ["MaskFormer"]
 
+GRAPH_PIXELS = 640**2  # largest input with a CUDA graph where the cache does not time it (Windows)
 _Hf = Any  # transformers modules: attribute access the type checker cannot follow
 
 
@@ -153,10 +157,9 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     ln1, ln2 = self.layernorm_before, self.layernorm_after
     x = hidden_states.reshape(n, c)
     fused = self.ff_kernels and x.is_cuda and x.dtype == torch.float16
-    fa = self.ff_attn  # `swin_attn` (q / k / v rows in 16-byte steps: C % 8 == 0)
-    fa = fa if fused and fa is not None and (ws, hd) == (fa.WINDOW, fa.HEAD_DIM) and c % 8 == 0 else None
+    whole = fused and (ws, hd) == (swin_attn.WINDOW, swin_attn.HEAD_DIM)  # bias and shift mask in one kernel
     geom = _geom.__wrapped__ if torch.compiler.is_compiling() else _geom  # dynamo warns on lru_cache
-    g = geom(h, w, ws, s, hidden_states.device, fa is not None)
+    g = geom(h, w, ws, s, hidden_states.device, whole)
     if not torch.compiler.is_compiling() and capture_uploads_active():
         g.retain(fused=fused)
     if fused:
@@ -166,11 +169,15 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     else:
         xl = F.layer_norm(x, (c,), ln1.weight, ln1.bias, ln1.eps)
         win = torch.cat([xl, to_run_dtype(xl.new_zeros(1, c), xl.dtype)]).index_select(0, g.idx)  # MLX twin: f32
-    qkv = F.linear(win, a.ff_qkv_w, a.ff_qkv_b).view(g.windows, t, 3, nh, hd).permute(2, 0, 3, 1, 4)
+    qkv = (
+        (linear if fused else F.linear)(win, a.ff_qkv_w, a.ff_qkv_b)
+        .view(g.windows, t, 3, nh, hd)
+        .permute(2, 0, 3, 1, 4)
+    )
     q, k, v = qkv.unbind(0)
     rpb, ni = a.ff_rpb, g.interior
-    if fa is not None:  # [1, windows, T, heads, head dim]: the projection's row layout
-        o = fa.attention(q[None], k[None], v[None], rpb[0], -(-w // ws), s).view(g.rows, c)
+    if whole:  # [1, windows, T, heads, head dim]: the projection's row layout
+        o = swin_attn.attention(q[None], k[None], v[None], rpb[0], -(-w // ws), s).view(g.rows, c)
     elif g.mask is None:
         o = F.scaled_dot_product_attention(q, k, v, attn_mask=rpb.expand(g.windows, -1, -1, -1), scale=a.scaling)
     else:
@@ -181,9 +188,9 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
                 q[:ni], k[:ni], v[:ni], attn_mask=rpb.expand(ni, -1, -1, -1), scale=a.scaling
             )
             o = torch.cat([oi, o])
-    if fa is None:
+    if not whole:
         o = o.transpose(1, 2).reshape(g.rows, c)
-    o = F.linear(o, a.o_proj.weight, a.o_proj.bias)
+    o = a.o_proj(o)
     if fused:
         hs, y = x.new_empty((n, c)), x.new_empty((n, c))
         args = (o, g.inv_k, x, ln2.weight, ln2.bias, hs, y, n, c, float(ln2.eps))
@@ -216,12 +223,12 @@ def _swin_backbone(self: _Hf, pixel_values: torch.Tensor, **_kw: _Hf) -> _Hf:
 
 
 def _swin_mlp(self: _Hf, y: torch.Tensor, hs: torch.Tensor, *, fused: bool) -> torch.Tensor:
-    """`hs + mlp(y)`; `vit_gemm`: GELU and residual in the GEMM epilogues, written into hs (this layer's own sum)."""
-    mlp, gemm = self.mlp, self.ff_gemm if fused else None
-    if gemm is None:
+    """`hs + mlp(y)`; `fused`: GELU and residual in the GEMM epilogues, written into hs (this layer's own sum)."""
+    mlp = self.mlp
+    if not (fused and self.ff_gelu):
         return mlp(y) + hs
-    hid = gemm.gemm(y, mlp.fc1.weight, mlp.fc1.bias, gelu=True)
-    return gemm.gemm(hid, mlp.fc2.weight, mlp.fc2.bias, res=hs, out=hs)
+    hid = lin(y, mlp.fc1.weight, mlp.fc1.bias, act=GELU, exact=self.ff_exact)
+    return lin(hid, mlp.fc2.weight, mlp.fc2.bias, hs, out=hs, exact=self.ff_exact)
 
 
 @functools.lru_cache(maxsize=16)
@@ -229,6 +236,40 @@ def _msda_meta(shapes: tuple[tuple[int, int], ...], device: torch.device) -> tup
     starts = [sum(h * w for h, w in shapes[:i]) for i in range(len(shapes))]
     flat = [v for hw in shapes for v in hw]
     return torch.tensor(flat, dtype=torch.int32, device=device), torch.tensor(starts, dtype=torch.int32, device=device)
+
+
+def _pixel_decoder(self: _Hf, features: Sequence[torch.Tensor], **_kw: _Hf) -> SimpleNamespace:
+    """Both models' pixel decoder on the kernels, without the masks and reference points of padded images.
+
+    Transformers uploads the level shapes for them, which waits for the GPU (and no CUDA graph can hold).
+    """
+    levels = [
+        project(x) for project, x in zip(self.input_projections, features[::-1][: self.num_feature_levels], strict=True)
+    ]
+    shapes = [(int(x.shape[2]), int(x.shape[3])) for x in levels]
+    hidden = torch.cat([x.flatten(2).transpose(1, 2) for x in levels], 1)
+    position = torch.cat(
+        [
+            self.position_embedding(x.shape, x.device, x.dtype).flatten(2).transpose(1, 2) + embed
+            for x, embed in zip(levels, self.level_embed, strict=True)
+        ],
+        1,
+    )
+    for layer in self.encoder.layers:
+        hidden = layer(hidden, None, position_embeddings=position, spatial_shapes_list=shapes)[0]
+    parts = hidden.split([h * w for h, w in shapes], 1)
+    maps = [x.transpose(1, 2).unflatten(2, shape) for x, shape in zip(parts, shapes, strict=True)]
+    one = hasattr(self, "lateral_convs")  # OneFormer's names
+    lateral = self.lateral_convs if one else self.lateral_convolutions
+    output = self.output_convs if one else self.output_convolutions
+    y = maps[-1]
+    for i, x in enumerate(features[: self.num_fpn_levels][::-1]):
+        fine = lateral[i](x)
+        y = output[i](fine + F.interpolate(y, fine.shape[-2:], mode="bilinear", align_corners=False))
+        maps.append(y)
+    return SimpleNamespace(
+        mask_features=self.mask_projection(y), multi_scale_features=tuple(maps[: self.num_feature_levels])
+    )
 
 
 def _msda_torch(
@@ -299,7 +340,7 @@ def _msda(
     shapes, starts = _msda_meta(tuple((int(h), int(w)) for h, w in spatial_shapes_list), value.device)
     retain_for_cuda_graph(shapes, starts)
     out = torch.empty_like(value)
-    n = b * s * nh * (c // nh // 2)
+    n = b * s * nh * (c // nh // 8)
     args = (value, off, logit, shapes, starts, out, b, s, nh, c // nh, levels, points)
     fvm_seg.load(value.device).launch("msda_self_h", *_grid(n, 256), *args)
     return self.output_proj(out), None
@@ -358,11 +399,11 @@ def _oneformer_layer_keep(  # noqa: PLR0913, PLR0917 - the signature of transfor
     nh = a.num_heads
     d = e // nh
     w, bias = a.in_proj_weight, a.in_proj_bias
-    q = F.linear(q_in, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3)
-    k = F.linear(mem + pos, w[e : 2 * e], bias[e : 2 * e]).view(mem.shape[0], b, nh, d).permute(1, 2, 0, 3)
-    v = F.linear(mem, w[2 * e :], bias[2 * e :]).view(mem.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    q = linear(q_in, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3)
+    k = linear(mem + pos, w[e : 2 * e], bias[e : 2 * e]).view(mem.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    v = linear(mem, w[2 * e :], bias[2 * e :]).view(mem.shape[0], b, nh, d).permute(1, 2, 0, 3)
     o = F.scaled_dot_product_attention(q, k, v, attn_mask=keep)
-    o = F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), a.out_proj.weight, a.out_proj.bias)
+    o = linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), a.out_proj.weight, a.out_proj.bias)
     output = c.norm(output + o)
     output, _ = self.self_attn(output, output_mask=None, output_key_padding_mask=None, query_pos=query_embeddings)
     output = self.ffn(output)
@@ -396,23 +437,8 @@ def _identity(x: torch.Tensor) -> torch.Tensor:
     return x
 
 
-def _group_norm_cl(self: _Hf, x: torch.Tensor) -> torch.Tensor:
-    """GroupNorm (+ the ReLU that followed it) on a channels-last fp16 map, written channels-last.
-
-    `group_silu` statistics (float32 mean, rstd per sample and group), then native GroupNorm's float32 per-channel
-    affine `x * (rstd w) + (b - mean rstd w)` in one pass.
-    """
-    n, c = x.shape[:2]
-    g = self.num_groups
-    if not (x.is_cuda and x.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)):
-        note_fallback("group_silu", "GroupNorm of a map that is not fp16 channels-last on CUDA")
-        y = F.group_norm(x, g, self.weight, self.bias, self.eps)
-        return y.relu_() if self.ff_relu else y
-    stats = self.ff_stats(x, g, self.eps).view(n, g, 2)
-    scale = stats[..., 1:] * self.ff_weight.view(g, -1)
-    shift = self.ff_bias - (stats[..., :1] * scale).view(n, c, 1, 1)
-    y = torch.addcmul(shift, x, scale.view(n, c, 1, 1), out=torch.empty_like(x))
-    return y.relu_() if self.ff_relu else y
+def _group_norm(self: _Hf, x: torch.Tensor) -> torch.Tensor:
+    return group_norm_act(self, x, self.ff_act)
 
 
 def _head_state(m: _Hf, last: int) -> None:
@@ -464,11 +490,11 @@ def _mha_block_mask(
     nh = self.num_heads
     d = e // nh
     w, bias = self.in_proj_weight, self.in_proj_bias
-    q = F.linear(query, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3)
-    k = F.linear(key, w[e : 2 * e], bias[e : 2 * e]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
-    v = F.linear(value, w[2 * e :], bias[2 * e :]).view(value.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    q = linear(query, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3)
+    k = linear(key, w[e : 2 * e], bias[e : 2 * e]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    v = linear(value, w[2 * e :], bias[2 * e :]).view(value.shape[0], b, nh, d).permute(1, 2, 0, 3)
     o = F.scaled_dot_product_attention(q, k, v, attn_mask=mask.logical_not())
-    return F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
+    return linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
 
 
 def _mask2former_predictor(
@@ -497,11 +523,11 @@ def _mha_cross_half(
     nh = self.num_heads
     d = e // nh
     w, bias = self.in_proj_weight, self.in_proj_bias
-    q = F.linear(query, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3).half()
-    k = F.linear(key.half(), self.ff_kv_w[:e], self.ff_kv_b[:e]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
-    v = F.linear(value.half(), self.ff_kv_w[e:], self.ff_kv_b[e:]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    q = linear(query, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3).half()
+    k = linear(key.half(), self.ff_kv_w[:e], self.ff_kv_b[:e]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    v = linear(value.half(), self.ff_kv_w[e:], self.ff_kv_b[e:]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
     o = F.scaled_dot_product_attention(q, k, v).float()
-    return F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
+    return linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
 
 
 def _cast(o: _Hf, src: torch.dtype, dst: torch.dtype) -> _Hf:
@@ -541,7 +567,7 @@ class _TaskToken(torch.nn.Module):
 
 
 def _group_norms_cl(model: _Hf, device: torch.device) -> None:
-    """Patch every affine GroupNorm inside a `Sequential` to `_group_norm_cl`, a ReLU right after it into the norm."""
+    """Every affine GroupNorm inside a `Sequential`, with the ReLU after it, as `group_norm_act`."""
     from fastforks.kernels import group_silu  # noqa: PLC0415 - loaded only for the cards that list it
 
     group_silu.load(device)
@@ -550,9 +576,7 @@ def _group_norms_cl(model: _Hf, device: torch.device) -> None:
             for i, gn in enumerate(m):
                 if isinstance(gn, torch.nn.GroupNorm) and gn.affine:
                     relu = i + 1 < len(m) and isinstance(m[i + 1], torch.nn.ReLU)
-                    _patch(gn, _group_norm_cl, ff_stats=group_silu.group_stats, ff_relu=relu)
-                    gn.register_buffer("ff_weight", gn.weight.detach().float(), persistent=False)
-                    gn.register_buffer("ff_bias", gn.bias.detach().float().view(1, -1, 1, 1), persistent=False)
+                    _patch(gn.float(), _group_norm, ff_act=RELU if relu else 0)
                     if relu:
                         m[i + 1] = torch.nn.Identity()
 
@@ -589,22 +613,45 @@ def _sine_position_embedding(
     return to_run_dtype(_upstream_sine_position_embedding(self, shape, device, dtype, mask), dtype)
 
 
+def _positions(
+    self: _Hf, shape: torch.Size, device: torch.device, dtype: torch.dtype, _mask: torch.Tensor | None = None
+) -> torch.Tensor:
+    """The position embedding from float32 angles; Transformers keeps its last one, with the memory of a CUDA graph."""
+    n, _, h, w = shape
+    d = 2 * self.num_position_features
+    table = detr_position(h, w, d, device, float(self.temperature)).to(dtype)
+    return table.transpose(1, 2).reshape(1, d, h, w).expand(n, -1, -1, -1)
+
+
 def patch_swin(model: _Hf, *, kernels: bool) -> None:
     """The Swin layers and `SwinBackbone` of a transformers model through the gathers above (`fvm_seg` with `kernels`).
 
-    `kernels` needs fp16 CUDA inputs at run time (else the torch gathers) and an even channel count (checked here).
+    `kernels` needs fp16 CUDA inputs at run time (else the torch gathers) and head dims of 8 n (checked here). 12 x 12
+    windows with head dim 32 then take the bias and the shift mask in the attention kernel (`swin_attn`). The MLPs
+    run with exact sums: the detectors' boxes are more sensitive to them than masks, where they cost 8 %.
     """
     for m in model.modules():
         if type(m).__name__ == "SwinLayer":
-            _patch_swin_layer(m, kernels=kernels)
+            _patch_swin_layer(m, kernels=kernels, exact=True)
+            _share_projections(m.attention)
         elif type(m).__name__ == "SwinBackbone":
             override(m, _swin_backbone)
 
 
-def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
-    if kernels:
-        _even(m, "channel count", int(m.layernorm_before.normalized_shape[0]))
-    a = m.attention
+def _share_projections(a: _Hf) -> None:
+    """The separate q / k / v projections of a patched Swin attention (its fallback) as views of the merged weights."""
+    for name, merged in (("weight", a.ff_qkv_w), ("bias", a.ff_qkv_b)):
+        if merged is not None:
+            for projection, part in zip((a.q_proj, a.k_proj, a.v_proj), merged.chunk(3), strict=True):
+                setattr(projection, name, torch.nn.Parameter(part, requires_grad=False))
+
+
+def _patch_swin_layer(m: _Hf, *, kernels: bool, exact: bool = False) -> None:
+    a, act = m.attention, m.mlp.activation_fn
+    if kernels and a.head_dim % 8:
+        msg = f"the Swin kernels need a head dim of 8 n, not {a.head_dim}; use mode='portable'"
+        raise BackendUnavailableError(msg)
+    gelu = type(act).__name__ == "GELUActivation" or (isinstance(act, torch.nn.GELU) and act.approximate == "none")
     qkv_b = [a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]
     bufs = {
         "ff_qkv_w": torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]),
@@ -614,8 +661,8 @@ def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
     for k, v in bufs.items():
         a.register_buffer(k, None if v is None else v.detach(), persistent=False)
     _patch(
-        m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels,
-        ff_gemm=None, ff_attn=None,
+        m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels, ff_gelu=gelu,
+        ff_exact=exact,
     )  # fmt: skip
 
 
@@ -630,17 +677,19 @@ def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
             _patch(m, _msda, ff_kernels=kernels, ff_msda_torch=torch_fn)  # the library's own pure-torch kernel
         elif type(m).__name__ == "SwinBackbone":
             override(m, _swin_backbone)
-        elif not kernels and type(m).__name__ in {"Mask2FormerSinePositionEmbedding", "OneFormerSinePositionEmbedding"}:
-            _patch(m, _sine_position_embedding)
+        elif type(m).__name__ in {"Mask2FormerSinePositionEmbedding", "OneFormerSinePositionEmbedding"}:
+            _patch(m, _positions if kernels else _sine_position_embedding)
         elif kernels:
             _patch_kernels_only(m)
 
 
 def _patch_kernels_only(m: _Hf) -> None:
-    """Kernels mode: pixel-decoder fc1 + ReLU (`_linear_relu`), Mask2Former's heads and masked cross-attention."""
+    """Kernels mode: the pixel decoder and its fc1 + ReLU, Mask2Former's heads and masked cross-attention."""
     if type(m).__name__.endswith("PixelDecoderEncoderLayer") and m.activation_fn is F.relu:
         override(m.fc1, _linear_relu)
         m.activation_fn = _identity  # in fc1's GEMM epilogue
+    elif type(m).__name__ in {"Mask2FormerPixelDecoder", "OneFormerPixelDecoder"}:
+        override(m, _pixel_decoder)
     elif type(m).__name__ == "Mask2FormerMaskPredictor":
         override(m, _mask2former_predictor)
     elif type(m).__name__ == "Mask2FormerMaskedAttentionDecoder":
@@ -654,7 +703,7 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
     for m in qt.modules():
         if isinstance(m, torch.nn.MultiheadAttention) and m._qkv_same_embed_dim:  # noqa: SLF001
             _patch(m, _mha_sdpa)
-    keep = kernels  # the masked cross-attention through SDPA: results/kgap_trt/ofm_dec
+    keep = kernels  # the masked cross-attention through SDPA
     for m in model.modules():
         if type(m).__name__ == "OneFormerTransformerDecoderLayer":
             _patch(m, _oneformer_layer_keep if keep else _oneformer_layer)
@@ -662,9 +711,9 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
             override(m, _prediction_heads_keep, "forward_prediction_heads")
             _head_state(m, len(m.layers))
     if dtype != torch.float32:
-        half_kv = kernels and dtype == torch.float16  # fp16 cross-attention: results/kgap_trt/ofm_net
+        half_kv = kernels and dtype == torch.float16  # fp16 cross-attention
         # its memory (src) and memory positions (pos_embed) only feed the fp16 key / value projections: kept fp16
-        # (the fp16 sum is the rounded float32 sum of the fp16 values, so the same keys; results/kgap_trt/ofm_qmem)
+        # (the fp16 sum is the rounded float32 sum of the fp16 values, so the same keys)
         _float32_island(qt, dtype, keep=(0, 3) if half_kv else ())
         if half_kv:
             for layer in qt.decoder.layers:
@@ -675,10 +724,6 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
                 override(m, _mha_cross_half)
 
 
-def _fp16_accumulate(*, enabled: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if enabled else contextlib.nullcontext()
-
-
 class MaskFormer(torch.nn.Module):
     """A transformers Mask2Former / OneFormer network prepared for inference (the modules are patched in place).
 
@@ -686,11 +731,12 @@ class MaskFormer(torch.nn.Module):
         model: `Mask2FormerForUniversalSegmentation` or `OneFormerForUniversalSegmentation`, float32, eval mode.
         dtype: Weights and activations (float32, or float16 on CUDA); the OneFormer query transformer stays float32
             (kernels: its cross-attention over the 1/4-scale memory in fp16).
-        kernels: Use the `fvm_seg` kernels and fp16-accumulate GEMMs (float16 on CUDA only).
+        kernels: Use the `fvm_seg` kernels and fused GEMMs (float16 on CUDA only).
         task_inputs: OneFormer: the task's token ids (CLIP tokenizer, zero-padded to the config's `task_seq_len`).
     """
 
     task: torch.Tensor
+    graphs: SmallShapeGraphs[tuple[torch.Tensor, torch.Tensor]] | None = None  # kernels: one per input shape
 
     def __init__(
         self, model: _Hf, dtype: torch.dtype, *, kernels: bool, task_inputs: Sequence[int] | None = None
@@ -729,47 +775,29 @@ class MaskFormer(torch.nn.Module):
                     projection.bias = None
         self.to(device)
         for a in attentions:
-            projections = (a.q_proj, a.k_proj, a.v_proj)
-            for projection, weight in zip(projections, a.ff_qkv_w.chunk(3), strict=True):
-                projection.weight = torch.nn.Parameter(weight, requires_grad=False)
-            if a.ff_qkv_b is not None:
-                for projection, bias in zip(projections, a.ff_qkv_b.chunk(3), strict=True):
-                    projection.bias = torch.nn.Parameter(bias, requires_grad=False)
+            _share_projections(a)
         return self
 
     def use_kernel_libs(self, libs: Sequence[str], device: torch.device) -> None:
-        """Run the Swin layers and the pixel decoder's GroupNorms (kernels, fp16 CUDA) on the card's libs.
-
-        `vit_gemm`: the MLP as an fc1 + exact GELU and an fc2 + residual GEMM (fp16 accumulation, as the cuBLAS GEMMs
-        here). `swin_attn`: the 12 x 12 window attention with the bias and the shift mask in one kernel (the windows in
-        grid order). `group_silu`: channels-last GroupNorm (+ ReLU), `_group_norm_cl`.
-        """
+        """Run the convs (`cudnn_hacc`) and the pixel decoder's GroupNorms + ReLU (`group_silu`) on the card's libs."""
         if "group_silu" in libs:
             _group_norms_cl(self.model, device)
-        gemm = attn = None
-        if "vit_gemm" in libs:
-            from fastforks.kernels import vit_gemm  # noqa: PLC0415 - loaded only for the cards that list it
+        if "cudnn_hacc" in libs:
+            from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - loaded only for the cards that list it
 
-            gemm = vit_gemm.load(device)
-        if "swin_attn" in libs:
-            from fastforks.kernels import swin_attn  # noqa: PLC0415 - gated lib
-
-            attn = swin_attn
-        for m in self.model.modules():
-            if type(m).__name__ == "SwinLayer":
-                act = m.mlp.activation_fn
-                exact = type(act).__name__ == "GELUActivation" or (
-                    isinstance(act, torch.nn.GELU) and act.approximate == "none"
-                )
-                m.ff_gemm, m.ff_attn = (gemm if exact else None), attn
+            cudnn_hacc.load(device)
+            cudnn_hacc.route_convs(self.model.modules(), exact=True)
+        self.graphs = SmallShapeGraphs(self._run, pixels=GRAPH_PIXELS)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Normalised image `[1, 3, H, W]` (sides multiples of 32) -> mask and class logits (model dtype).
 
         Mask logits are `[1, Q, H/4, W/4]`, class logits `[1, Q, classes + 1]` (the last class is "no object").
         """
+        return self._run(x) if self.graphs is None else self.graphs(x)
+
+    def _run(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         x = x.to(self.ff_dtype).contiguous(memory_format=torch.channels_last)
         kw = {"task_inputs": self.task} if self.oneformer else {}
-        with _fp16_accumulate(enabled=self.kernels and x.is_cuda and self.ff_dtype == torch.float16):
-            o = self.model(pixel_values=x, **kw)
+        o = self.model(pixel_values=x, **kw)
         return o.masks_queries_logits, o.class_queries_logits

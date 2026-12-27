@@ -2,7 +2,7 @@
 
 Every platform (torch, MLX, numpy) must fold bit-identically within a family, so folded weights can be stored and
 shared. This module is the reference; which BatchNorm goes into which conv stays per family (discovery), only the
-arithmetic is shared. The families do NOT share one arithmetic (results/fold_core/survey.md: float32 or float64
+arithmetic is shared. The families do NOT share one arithmetic (float32 or float64
 intermediates, `g * rsqrt` or `g / sqrt`, two bias orders); shipped numbers must not change, so each family passes its
 own `dtype`, `div`, `order` and this module reproduces it bit for bit.
 
@@ -35,6 +35,8 @@ fold of the original file (an unfolded stand-in computes `x / sqrt(1 + eps) + be
 from __future__ import annotations
 
 import copy
+import itertools
+import re
 from typing import Any, TypeVar, cast
 
 import torch
@@ -149,6 +151,18 @@ def fuse_conv_bn(conv: _C, bn: _BN) -> _C:
     return fused
 
 
+def fold_batchnorms(net: torch.nn.Module) -> None:
+    """Fold each eval BatchNorm2d into the conv before it: in a `Sequential`, or `bnN` / `normN` behind `convN`."""
+    for mod in list(net.modules()):
+        named = [(re.sub("^(bn|norm)", "conv", n), n) for n, _ in mod.named_children()]
+        in_order = list(itertools.pairwise(mod._modules)) if isinstance(mod, torch.nn.Sequential) else []  # noqa: SLF001
+        for a, b in named + in_order:
+            conv, bn = getattr(mod, a, None), getattr(mod, b)
+            if isinstance(conv, torch.nn.Conv2d) and isinstance(bn, torch.nn.BatchNorm2d):
+                fold_bn(conv, bn)
+                setattr(mod, b, torch.nn.Identity())
+
+
 def fold_bn(conv: _Conv, bn: _BN, **arith: Any) -> None:  # noqa: ANN401 - fold_conv_bn's keywords
     """Fold the eval BatchNorm `bn` into the conv (or ConvTranspose) before it, in place; `bn` is then a no-op.
 
@@ -167,4 +181,5 @@ def fold_bn(conv: _Conv, bn: _BN, **arith: Any) -> None:  # noqa: ANN401 - fold_
         conv.weight.copy_(w)
     conv.bias = nn.Parameter(b)
     for name, v in (("running_mean", 0.0), ("running_var", 1.0 - bn.eps), ("weight", 1.0), ("bias", 0.0)):
-        getattr(bn, name).data.fill_(v)
+        if getattr(bn, name) is not None:  # no weight and bias without `affine`
+            getattr(bn, name).data.fill_(v)

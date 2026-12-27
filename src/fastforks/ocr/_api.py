@@ -9,13 +9,14 @@ import numpy as np
 
 from fastforks._core import model as core
 from fastforks._core.api import task_api
+from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     import torch
 
@@ -67,7 +68,7 @@ class OCRModel(core.Model):
     Has the attributes of `fastforks.Model`.
     """
 
-    _list_images = 1
+    _list_images = 0  # `__call__` takes lists itself: recognisers read many crops per network call
     _runner: Runner
 
     def __call__(self, image: ImageLike) -> OCRResult | list[OCRResult]:
@@ -82,18 +83,42 @@ class OCRModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
+        if not isinstance(image, (list, tuple)):
+            return self._read_one(image)
+        if not image:
+            msg = "give at least one image (got an empty list)"
+            raise InputError(msg)
+        if self._runner.images == 1 or any(map(is_batch, image)):
+            return [self._read_one(i) for i in image]  # ty: ignore[invalid-return-type] - a batch gives a nested list
+        results = []
+        for start in range(0, len(image), self._runner.images):  # uploaded as they are read
+            results += self._read([self._load(i) for i in image[start : start + self._runner.images]])
+        return results
+
+    def _load(self, image: ImageLike) -> torch.Tensor:
         x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         self._check_size(x)
-        results = [self._read(x[i : i + 1], graph_input=image) for i in range(x.shape[0])]
+        return x
+
+    def _read_one(self, image: ImageLike) -> OCRResult | list[OCRResult]:
+        x = self._load(image)  # a NumPy array for an array runner
+        results = self._read([x[i : i + 1] for i in range(len(x))])
         return results if is_batch(image) else results[0]
 
-    def _read(self, x: torch.Tensor, *, graph_input: ImageLike) -> OCRResult:
-        with self._session(graph_input=graph_input):
-            out = dict(self._runner(x))
-        texts = list(out.pop("texts"))
-        n = len(texts)
-        maps = self._check_outputs(out, {"boxes": (n, 4, 2), "scores": (n,)})
-        return OCRResult(maps["boxes"], texts, maps["scores"], self.variant.ref, self.backend, self.options)
+    def _read(self, images: Sequence[torch.Tensor]) -> list[OCRResult]:
+        """The results of images `[1, 3, H, W]`, `Runner.images` per call."""
+        results = []
+        for start in range(0, len(images), self._runner.images):
+            with self._session():
+                outs = self._runner.read_batch(images[start : start + self._runner.images])
+            for out in map(dict, outs):
+                texts = list(out.pop("texts"))
+                n = len(texts)
+                maps = self._check_outputs(out, {"boxes": (n, 4, 2), "scores": (n,)})
+                results.append(
+                    OCRResult(maps["boxes"], texts, maps["scores"], self.variant.ref, self.backend, self.options)
+                )
+        return results
 
 
 _WORDS = [

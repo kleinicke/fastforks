@@ -248,7 +248,7 @@ def predictor(ref: str, tier: str) -> Any:  # noqa: ANN401
             vm: Any = vitmatte.network(snap, fp16=tier == "upstream16")  # transformers types `.cuda` oddly
             vm = vm.cuda()
             return lambda x, t: vitmatte.predict(vm, x, t)[0]
-        from birefnet import network, predict  # noqa: PLC0415 - tools/golden/birefnet.py
+        from birefnet import SIZE, SIZES, network, predict  # noqa: PLC0415 - tools/golden/birefnet.py
 
         net = network(Path(os.environ["FF_BIREFNET_HF"]) / ref, Path(weights)).cuda()
         if tier == "upstream16":
@@ -256,7 +256,7 @@ def predictor(ref: str, tier: str) -> Any:  # noqa: ANN401
 
         def call(x: torch.Tensor, _: None) -> torch.Tensor:
             with torch.inference_mode():
-                return predict(net, x)[0]
+                return predict(net, x, SIZES.get(ref, SIZE))[0]
 
         return call
     from fastforks import matting  # noqa: PLC0415

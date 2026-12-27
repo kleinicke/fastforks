@@ -21,6 +21,12 @@ papers' headline numbers. Bottom-up models (RTMO) instead run on the image witho
 without labelled people, and are ranked by their predicted person scores after their own NMS. Timing is the call
 per image (all its people).
 
+Whole body (`--task wholebody`, `coco_wholebody_val_v1.0.json`, DWPose / RTMW): the same boxes and call, all 133
+keypoints scored as mmpose's `CocoWholeBodyMetric`: OKS AP of the body (17), feet (6), face (68), left and right hand
+(21 each) and all 133 points together, each with the COCO-WholeBody sigmas and the person's area, over the people with a
+labelled point in the part; one score per person, the mean of the keypoint scores above 0.2. `hands` is the mean of
+the two hand APs, as the papers report it. The papers use detector boxes and the flip test, this does not.
+
 Detection: the model's own call on the RGB uint8 image; boxes (and for Mask R-CNN the pasted masks) of the top 100
 detections go to pycocotools `COCOeval` (bbox, and segm for masks); the 80 classes map to the 91 COCO category ids by
 name. A one-class detector (the RTMDet person detectors) gets the box AP of its class alone (`person_ap`, dataset
@@ -60,6 +66,24 @@ from _data import DATA
 from _prefetch import prefetch
 
 CONCEPT_THRESHOLD = 0.5  # SAM 3's default (fastforks CONCEPT_THRESHOLD, transformers' post-processing example)
+# COCO-WholeBody: annotation key, points and OKS sigmas of each part, in keypoint order (mmpose coco_wholebody.py)
+_HAND_SIGMAS = (0.029, 0.022, 0.035, 0.037, 0.047, 0.026, 0.025, 0.024, 0.035, 0.018, 0.024,
+                0.022, 0.026, 0.017, 0.021, 0.021, 0.032, 0.02, 0.019, 0.022, 0.031)  # fmt: skip
+WHOLEBODY = {
+    "body": ("keypoints", (0.026, 0.025, 0.025, 0.035, 0.035, 0.079, 0.079, 0.072, 0.072,
+                           0.062, 0.062, 0.107, 0.107, 0.087, 0.087, 0.089, 0.089)),
+    "foot": ("foot_kpts", (0.068, 0.066, 0.066, 0.092, 0.094, 0.094)),
+    "face": ("face_kpts", (0.042, 0.043, 0.044, 0.043, 0.040, 0.035, 0.031, 0.025, 0.020, 0.023, 0.029, 0.032, 0.037,
+                           0.038, 0.043, 0.041, 0.045, 0.013, 0.012, 0.011, 0.011, 0.012, 0.012, 0.011, 0.011, 0.013,
+                           0.015, 0.009, 0.007, 0.007, 0.007, 0.012, 0.009, 0.008, 0.016, 0.010, 0.017, 0.011, 0.009,
+                           0.011, 0.009, 0.007, 0.013, 0.008, 0.011, 0.012, 0.010, 0.034, 0.008, 0.008, 0.009, 0.008,
+                           0.008, 0.007, 0.010, 0.008, 0.009, 0.009, 0.009, 0.007, 0.007, 0.008, 0.011, 0.008, 0.008,
+                           0.008, 0.01, 0.008)),
+    "lefthand": ("lefthand_kpts", _HAND_SIGMAS),
+    "righthand": ("righthand_kpts", _HAND_SIGMAS),
+}  # fmt: skip
+WHOLEBODY_K = 133
+KEYPOINT_THR = 0.2  # mmpose's keypoint_score_thr of the person score
 MIN_LEFT_S = 20  # seconds of budget below which no new model is started
 COCO = str(DATA / "coco")
 
@@ -76,8 +100,8 @@ def _load_rgb(path: Path) -> np.ndarray:
 def _gt(task: str = "detection") -> Any:  # noqa: ANN401 - pycocotools.coco.COCO
     from pycocotools.coco import COCO as Coco  # noqa: PLC0415, N811
 
-    name = "person_keypoints" if task == "pose" else "instances"
-    return Coco(f"{COCO}/annotations/{name}_val2017.json")
+    name = {"pose": "person_keypoints_val2017", "wholebody": "coco_wholebody_val_v1.0"}.get(task, "instances_val2017")
+    return Coco(f"{COCO}/annotations/{name}.json")
 
 
 def _f(stem: Path, ext: str) -> Path:
@@ -134,7 +158,7 @@ def _load(task: str, ref: str, tier: str) -> Any:  # noqa: ANN401 - a model of e
     import fastforks.promptable_segmentation as seg  # noqa: PLC0415
 
     mode, dtype = ("portable", "float32") if tier == "portable32" else (tier, None)
-    if task == "pose":
+    if task in ("pose", "wholebody"):
         # DETR OKS evaluation keeps the top 100 query/class pairs, then only the person class.
         # Public inference defaults to threshold 0.5.
         opts = {"score_threshold": 0.0} if ref.startswith("rf-detr-keypoint") else None
@@ -193,8 +217,24 @@ GOLIATH_K = 308  # Goliath keypoints
 GOLIATH_COCO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 62, 41, 9, 10, 11, 12, 13, 14]
 
 
-def _pose(model: Any, coco: Any, files: list[Path], rec: dict[str, Any]) -> tuple[list[dict[str, Any]], list[float]]:  # noqa: ANN401
-    """Evaluate top-down GT-box or bottom-up pose using the 17 COCO body keypoints."""
+def person_scores(ks: np.ndarray, scale: float = 1.0) -> np.ndarray:
+    """Person score of mmpose: the mean of the keypoint scores above `KEYPOINT_THR` (`ks` [people, points]).
+
+    `scale`: the card's `score_scale`; mmpose compares the scores before it.
+    """
+    ok = ks > KEYPOINT_THR * scale
+    return (ks * ok).sum(1) / ok.sum(1).clip(1)
+
+
+def _pose(
+    model: Any,  # noqa: ANN401
+    coco: Any,  # noqa: ANN401
+    files: list[Path],
+    rec: dict[str, Any],
+    *,
+    whole: bool = False,
+) -> tuple[list[dict[str, Any]], list[float]]:
+    """Evaluate top-down GT-box or bottom-up pose: the 17 COCO body keypoints, or all 133 (`whole`)."""
     dets, ms = [], []
     rec["pose_gt_boxes"] = getattr(model, "needs_boxes", True)
     if rec.get("model", "").startswith("rf-detr-keypoint"):
@@ -221,12 +261,20 @@ def _pose(model: Any, coco: Any, files: list[Path], rec: dict[str, Any]) -> tupl
         ms.append(1e3 * (_sync() - t))
         # whole-body models: the body keypoints come first (Goliath-308: mapped)
         sel = GOLIATH_COCO if r.keypoints.shape[1] == GOLIATH_K else slice(17)
+        if whole:
+            if r.keypoints.shape[1] != WHOLEBODY_K:
+                msg = f"{r.keypoints.shape[1]} keypoints, not the {WHOLEBODY_K} of COCO-WholeBody"
+                raise ValueError(msg)
+            sel = slice(None)
         kp = np.asarray(r.keypoints.float().cpu())[:, sel]
         ks = np.asarray(r.keypoint_scores.float().cpu())[:, sel]
-        scores = ks.mean(axis=1) if rec["pose_gt_boxes"] else np.asarray(r.scores.float().cpu())
+        if whole:
+            scores = person_scores(ks, model.variant.params.get("score_scale", 1.0))
+        else:
+            scores = ks.mean(axis=1) if rec["pose_gt_boxes"] else np.asarray(r.scores.float().cpu())
         for i in range(len(kp)):
             k = np.concatenate([kp[i], ks[i, :, None]], 1)
-            dets.append({"image_id": iid, "category_id": 1, "keypoints": [float(x) for x in k.ravel()],
+            dets.append({"image_id": iid, "category_id": 1, "keypoints": [round(float(x), 4) for x in k.ravel()],
                          "score": float(scores[i])})  # fmt: skip
     rec["people"] = len(dets) + rec.get("people", 0)
     return dets, ms
@@ -331,7 +379,7 @@ def _run(a: argparse.Namespace, ref: str, tier: str) -> bool:  # noqa: PLR0915
     rec["dtype"] = str(be.dtype).removeprefix("torch.")
     rec["how"] = getattr(be, "how", None)
     rec["build_s"] = round(time.perf_counter() - t0, 1)
-    fn = {"detection": _detect, "pose": _pose}.get(a.task, _prompt)
+    fn = {"detection": _detect, "pose": _pose, "wholebody": partial(_pose, whole=True)}.get(a.task, _prompt)
     if start == 0:  # warm-up on the first image, untimed
         try:
             fn(model, coco, files[:1], {})
@@ -373,7 +421,7 @@ def _run(a: argparse.Namespace, ref: str, tier: str) -> bool:  # noqa: PLR0915
         date=time.strftime("%Y-%m-%d %H:%M"),
         command=" ".join(["python", *sys.argv]),
     )
-    ext = ".dets.json" if a.task in ("detection", "pose") or rec.get("concept") else ".ious.json"
+    ext = ".dets.json" if a.task in ("detection", "pose", "wholebody") or rec.get("concept") else ".ious.json"
     f = _f(stem, ext)
     f.write_text(
         json.dumps((json.loads(f.read_text(encoding="utf-8")) if f.exists() else []) + items), encoding="utf-8"
@@ -388,8 +436,19 @@ def _append(stem: Path, rec: dict[str, Any]) -> None:
         f.write(json.dumps(rec) + "\n")
 
 
-def _coco_map(coco: Any, dets: list[dict[str, Any]], kind: str, ids: list[int], only: str = "") -> float:  # noqa: ANN401
-    """COCO AP (0.50:0.95, in %) over the images `ids`; `only`: of that one category (else the mean over all)."""
+def _coco_map(  # noqa: PLR0913 - the options
+    coco: Any,  # noqa: ANN401
+    dets: list[dict[str, Any]],
+    kind: str,
+    ids: list[int],
+    only: str = "",
+    *,
+    sigmas: tuple[float, ...] = (),
+) -> float:
+    """COCO AP (0.50:0.95, in %) over the images `ids`; `only`: of that one category (else the mean over all).
+
+    `sigmas`: of the keypoints, if they are not the 17 COCO ones.
+    """
     from pycocotools.cocoeval import COCOeval  # noqa: PLC0415
 
     if not dets:
@@ -398,10 +457,54 @@ def _coco_map(coco: Any, dets: list[dict[str, Any]], kind: str, ids: list[int], 
     ev.params.imgIds = ids
     if only:
         ev.params.catIds = coco.getCatIds(catNms=[only])
+    if sigmas:
+        ev.params.kpt_oks_sigmas = np.array(sigmas)
     ev.evaluate()
     ev.accumulate()
     ev.summarize()
     return round(100 * float(ev.stats[0]), 2)
+
+
+def wholebody_ap(gt: dict[str, Any], dets: list[dict[str, Any]], ids: list[int]) -> dict[str, float]:
+    """OKS AP (%) of each `WHOLEBODY` part and of all 133 points (`whole`); `gt` = the COCO-WholeBody annotations."""
+    from pycocotools.coco import COCO as Coco  # noqa: PLC0415, N811
+
+    def ap(keys: list[str], sigmas: tuple[float, ...], first: int) -> float:
+        anns = []
+        for a in gt["annotations"]:
+            k = [x for key in keys for x in a[key]]
+            anns.append({n: a[n] for n in ("id", "image_id", "category_id", "bbox", "area", "iscrowd")}
+                        | {"keypoints": k, "num_keypoints": sum(v > 0 for v in k[2::3])})  # fmt: skip
+        coco = Coco()
+        coco.dataset = {"images": gt["images"], "categories": gt["categories"], "annotations": anns}
+        coco.createIndex()
+        part = slice(3 * first, 3 * (first + len(sigmas)))
+        return _coco_map(coco, [d | {"keypoints": d["keypoints"][part]} for d in dets], "keypoints", ids, sigmas=sigmas)
+
+    out, first = {}, 0
+    for name, (key, sigmas) in WHOLEBODY.items():
+        out[name] = ap([key], sigmas, first)
+        first += len(sigmas)
+    out["whole"] = ap([k for k, _ in WHOLEBODY.values()], tuple(x for _, s in WHOLEBODY.values() for x in s), 0)
+    out["hands"] = round((out["lefthand"] + out["righthand"]) / 2, 2)
+    return out
+
+
+def _pose_metrics(task: str, gt: Any, dets: list[dict[str, Any]], ids: list[int], source: str) -> tuple[dict, str]:  # noqa: ANN401
+    """The metrics of a pose or whole-body run and their text for the table."""
+    if task == "wholebody":
+        met = {f"{k}_ap": v for k, v in wholebody_ap(gt.dataset, dets, ids).items()}
+        return met, ", ".join(f"{k} {v}" for k, v in met.items())
+    ap = _coco_map(gt, dets, "keypoints", ids)
+    return {"keypoint_ap": ap}, f"keypoint AP {ap} ({source}, {len(dets)} people)"
+
+
+def _dataset(task: str, every: int, *, gt_boxes: bool) -> str:
+    """The docs/data dataset key of a run."""
+    if task == "wholebody":
+        return f"coco-wholebody-val-every{every}-gtbox"
+    suffix = ("-keypoints-gtbox" if gt_boxes else "-keypoints") if task == "pose" else ""
+    return f"coco-val2017-every{every}{suffix}"
 
 
 def _summarize(a: argparse.Namespace) -> None:  # noqa: PLR0915 - one branch per task
@@ -423,9 +526,9 @@ def _summarize(a: argparse.Namespace) -> None:  # noqa: PLR0915 - one branch per
             "upstreamhalf": "upstreamhalf",
             "upstreambf16": "upstreamhalf",
         }.get(tier, last.get("mode", tier))
-        row: dict[str, Any] = {"ref": ref, "task": task, "tier": tier, "mode": mode,
+        row: dict[str, Any] = {"ref": ref, "task": "pose" if task == "wholebody" else task, "tier": tier, "mode": mode,
                                "dtype": last.get("dtype"), "how": last.get("how"),
-                               "dataset": f"coco-val2017-every{every}" + (("-keypoints-gtbox" if last.get("pose_gt_boxes", True) else "-keypoints") if task == "pose" else "")}  # fmt: skip  # noqa: E501
+                               "dataset": _dataset(task, every, gt_boxes=last.get("pose_gt_boxes", True))}  # fmt: skip
         if last.get("pose_protocol"):
             row["protocol"] = last["pose_protocol"]
         if err := next((r for r in rows if "error" in r or "skipped" in r), None):
@@ -436,11 +539,10 @@ def _summarize(a: argparse.Namespace) -> None:  # noqa: PLR0915 - one branch per
         ms = [m for r in rows for m in r["ms"]]
         alloc, res = max(r["alloc_mb"] for r in rows), max(r["res_mb"] for r in rows)
         met: dict[str, Any] = {}
-        if task == "pose":
+        if task in ("pose", "wholebody"):
             dets = json.loads(_f(stem, ".dets.json").read_text(encoding="utf-8"))
-            met["keypoint_ap"] = _coco_map(coco, dets, "keypoints", ids)
             box_source = "GT boxes" if last.get("pose_gt_boxes", True) else "predicted people"
-            metric = f"keypoint AP {met['keypoint_ap']} ({box_source}, {len(dets)} people)"
+            met, metric = _pose_metrics(task, coco, dets, ids, box_source)
             t = f"{statistics.median(ms):.1f}"
             tm = {"ms": round(statistics.median(ms), 2)}
         elif task == "detection" or rows[0].get("concept"):
@@ -485,7 +587,9 @@ def main() -> None:
     """Command line entry."""
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["run", "summarize"])
-    ap.add_argument("--task", choices=["detection", "promptable_segmentation", "pose"], default="detection")
+    ap.add_argument(
+        "--task", choices=["detection", "promptable_segmentation", "pose", "wholebody"], default="detection"
+    )
     ap.add_argument("--models", default="")
     ap.add_argument("--tiers", default="portable,max")
     ap.add_argument("--every", type=int, default=10)

@@ -318,25 +318,3 @@ def adjust_image_dims(
     return images, intrinsics, ref_height, ref_width
 
 
-def patchmatchnet_loss(
-    depth_patchmatch: Dict[int, List[torch.Tensor]],
-    depth_gt: List[torch.Tensor],
-    mask: List[torch.Tensor],
-) -> torch.Tensor:
-    """Patchmatch Net loss function
-
-    Args:
-        depth_patchmatch: depth map predicted by patchmatch net
-        depth_gt: ground truth depth map
-        mask: mask for filter valid points
-
-    Returns:
-        loss: result loss value
-    """
-    loss = 0
-    for i in range(4):
-        gt_depth = depth_gt[i][mask[i]]
-        for depth in depth_patchmatch[i]:
-            loss = loss + F.smooth_l1_loss(depth[mask[i]], gt_depth, reduction="mean")
-
-    return loss

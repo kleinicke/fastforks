@@ -10,7 +10,7 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks._core.cards import ModelCard
+from fastforks._core.half import half_weights
 from fastforks.flow.models.flowseek.net import FlowSeek, motion_bases
 
 if TYPE_CHECKING:
@@ -54,6 +54,21 @@ def test_motion_bases() -> None:
     torch.testing.assert_close(motion_bases(disp[1:]), bases[1:], rtol=0, atol=1e-6)  # per image
 
 
+def test_depth_stays_fp32_under_autocast() -> None:
+    """The motion bases show the steps of an fp16 depth: a visible loss on real pairs."""
+    with torch.device("meta"):
+        convs = FlowSeek().dav2.depth_head.scratch.output_conv2
+    convs = convs.to_empty(device="cpu")
+    for p in convs.parameters():
+        torch.nn.init.uniform_(p)
+    x = torch.rand(1, 32, 8, 8)
+    with torch.inference_mode():
+        want = convs(x)
+        half_weights(convs, channels_last=False)
+        with torch.autocast("cpu", torch.bfloat16):
+            torch.testing.assert_close(convs(x), want, rtol=0, atol=0)
+
+
 @pytest.mark.slow
 def test_net_shape() -> None:
     torch.manual_seed(0)
@@ -89,64 +104,3 @@ def test_odd_size_and_export(weights: Path) -> None:
     with torch.inference_mode():
         exported = model.module()(a, b)  # export does what the call does
     torch.testing.assert_close(exported, out, rtol=0, atol=1e-5)
-
-
-@pytest.mark.gpu
-def test_native_correlation_batch_and_pyramid() -> None:
-    from fastforks.flow._raft import coords_grid, corr_lookup, corr_pyramid  # noqa: PLC0415
-    from fastforks.flow.models.flowseek import model  # noqa: PLC0415
-    from fastforks.kernels import flowseek_corr  # noqa: PLC0415
-
-    device = torch.device("cuda")
-    rng = torch.Generator(device=device).manual_seed(72)
-    a, b = torch.randn(2, 2, 384, 19, 21, device=device, dtype=torch.float16, generator=rng)
-    coords = coords_grid(2, 19, 21, device) + torch.randn(2, 2, 19, 21, device=device, generator=rng)
-    got = model._lookup(flowseek_corr.load(device), a, b)(coords).float()
-    want = corr_lookup(corr_pyramid(a.float(), b.float(), 4), coords, 4)
-    torch.testing.assert_close(got, want, atol=0.002, rtol=0.001)
-
-
-@pytest.mark.gpu
-@pytest.mark.slow
-@pytest.mark.parametrize("extra", [("fvm_conv",), ("fvm_conv", "cutlass_conv")])
-def test_fvm_conv_relu_convs_match_cudnn_hacc(
-    weights: Path, monkeypatch: pytest.MonkeyPatch, extra: tuple[str, ...]
-) -> None:
-    """Card listing `fvm_conv`: the ResNet blocks and `merge_head` run conv + bias + ReLU in one launch; with
-    `cutlass_conv` also the block tails (residual + ReLU)."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    from fastforks.flow._raft import BasicBlock  # noqa: PLC0415
-    from fastforks.flow.models.flowseek import model as fs  # noqa: PLC0415
-
-    a, b = (t.cuda() for t in _pair(131, 150, batch=2))  # odd size; fnet runs both images as one batch of 4
-    want = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)(a, b).flow
-    libs = ModelCard.kernel_libs_on
-    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), *extra))
-    model = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)
-    net = model._runner.net
-    fused = [dict(getattr(type(m), "_fastforks_methods", ())).get("forward") for m in net.modules()]
-    assert fused.count(fs._fvm_block) == sum(isinstance(m, BasicBlock) for m in net.modules())
-    assert fs._fvm_merge_head in fused
-    tails = [m.conv2.__dict__.get("_bias32") is not None for m in net.modules() if isinstance(m, BasicBlock)]
-    assert all(tails) == ("cutlass_conv" in extra)
-    got = model(a, b).flow
-    assert (got - want).abs().max() < 0.01 * want.abs().mean()  # fp16 accumulation in both; the summation order differs
-
-
-@pytest.mark.gpu
-@pytest.mark.slow
-def test_fastbb_runs_depth_anything_on_fast_vit(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Card listing `fastbb`: Depth Anything's ViT-S runs as the fp16 `FastViT` (flash attention, fused GEMMs)."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    from fastforks.shared.depth_anything_v2 import FastViT  # noqa: PLC0415
-
-    a, b = (t.cuda() for t in _pair(131, 150, batch=2))
-    want = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)(a, b).flow
-    libs = ModelCard.kernel_libs_on
-    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), "fastbb"))
-    model = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)
-    assert isinstance(model._runner.net.dav2.pretrained.get_intermediate_layers.__self__, FastViT)
-    got = model(a, b).flow
-    assert (got - want).abs().max() < 0.01 * want.abs().mean()  # fp16 attention and GEMM accumulation differ

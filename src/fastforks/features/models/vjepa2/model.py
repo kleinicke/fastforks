@@ -18,10 +18,10 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks.features._runner import Forward, Runner
+from fastforks.features._runner import Forward, TunableFeatures
 from fastforks.kernels import vjepa2_ops
-from fastforks.kernels.dpt_fused import ACT_GELU, DptFused
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.dpt_fused import DptFused
+from fastforks.kernels.flash_hacc import Flash64
 
 from .params import Params
 
@@ -30,9 +30,6 @@ if TYPE_CHECKING:
 
 _PATCH, _TUBELET = 16, 2
 _THETA = 10000.0  # fixed: RoPE base of the V-JEPA 2 encoder, same for every size
-# fp16 q k^T and p v accumulators (`Flash64` widens them after an overflow). ViT-L, 64 frames at 256 px, RTX 5060 Ti,
-# cuBLAS GEMMs: 216 ms ("hh") vs 272 ms ("ff"); error of the output vs float32 0.025 vs 0.021 (portable 0.021).
-_FLASH = "hh"
 
 
 class _Block(torch.nn.Module):
@@ -108,7 +105,7 @@ def _block(b: _Block, x: torch.Tensor, heads: int, cos: torch.Tensor, sin: torch
     return x + F.linear(F.gelu(F.linear(y, b.fc1.weight, b.fc1.bias)), b.fc2.weight, b.fc2.bias)
 
 
-class Portable(Runner):
+class Portable(TunableFeatures):
     """Plain PyTorch, SDPA attention: float32 or fp16 weights / activations (fp32 rotary tables)."""
 
     dtypes = ("float32", "float16")
@@ -164,10 +161,6 @@ class Portable(Runner):
     def _block(self, b: _Block, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
         return _block(b, x, self.net.heads, cos, sin)
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised image batch `[B, 3, h, w]` or clip batch `[B, T, 3, h, w]`."""
-        return self._run(image, layers)
-
     def module(self) -> torch.nn.Module:
         """The network: normalised `[B, 3, h, w]` (one tubelet) or `[B, T, 3, h, w]` -> `last_hidden_state`."""
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
@@ -177,8 +170,8 @@ class Kernels(Portable):
     """fp16: the RoPE of q and k as one kernel in place on the packed qkv, flash attention on its views, fused GEMMs.
 
     `vjepa2_ops.rope_qk` rotates q and k in the packed `[B, N, 3, heads, 64]` projection with the portable path's fp16
-    roundings (bit-identical); `fastbb`'s `Flash64` (`_FLASH`) attends straight on the strided q / k / v views (no
-    transposes). The GEMMs are `dpt_fused` fp32-accumulate GEMMs with their epilogues fused (qkv + bias, projection +
+    roundings (bit-identical); `flash_hacc`'s `Flash64` attends straight on the strided q / k / v views (no
+    transposes). The GEMMs are `dpt_fused` ones with their epilogues fused (qkv + bias, projection +
     bias + residual, fc1 + bias + erf GELU, fc2 + bias + residual in place). LayerNorm runs in PyTorch fp16.
     """
 
@@ -193,7 +186,7 @@ class Kernels(Portable):
             msg = f"the V-JEPA 2 kernels need a head dimension of {vjepa2_ops.HEAD_DIM}"
             raise BackendUnavailableError(msg)
         self.ops = vjepa2_ops.load(ctx.device)
-        self.attn = Flash64(_FLASH)
+        self.attn = Flash64()
         self.k = DptFused(ctx.device)
 
     def _block(self, b: _Block, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
@@ -201,17 +194,17 @@ class Kernels(Portable):
         bs, n, c = x.shape
         h, k = self.net.heads, self.k
         y = F.layer_norm(x, (c,), b.norm1.weight, b.norm1.bias, 1e-6)
-        qkv = k.gemm(y, b.qkv.weight, b.qkv.bias, acc32=True).view(bs, n, 3, h, c // h)
+        qkv = k.gemm(y, b.qkv.weight, b.qkv.bias).view(bs, n, 3, h, c // h)
         del y
         vjepa2_ops.rope_qk_(self.ops, qkv, cos, sin)
         o = self.attn(*qkv.unbind(2), (c // h) ** -0.5).view(bs, n, c)
         del qkv
-        x = k.gemm(o, b.proj.weight, b.proj.bias, res=x, acc32=True)
+        x = k.gemm(o, b.proj.weight, b.proj.bias, res=x)
         del o
         y = F.layer_norm(x, (c,), b.norm2.weight, b.norm2.bias, 1e-6)
-        hid = k.gemm(y, b.fc1.weight, b.fc1.bias, act=ACT_GELU, acc32=True)
+        hid = k.gemm(y, b.fc1.weight, b.fc1.bias, act="gelu")
         del y
-        return k.gemm(hid, b.fc2.weight, b.fc2.bias, res=x, out=x, acc32=True)
+        return k.gemm(hid, b.fc2.weight, b.fc2.bias, res=x, out=x)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the kernels are not PyTorch operations.

@@ -7,7 +7,8 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 - `kernels` = our kernels, `portable` = plain PyTorch, `original` = the original code named on the model page (size in brackets).
 - speed-up: `kernels` against the faster of original fp16 / fp32 where both were timed at the original's size, else against `portable` (labelled).
 - commercial use: `yes` only if the code and the weights licence both allow it.
-- Accuracy is a check on public images, not a leaderboard: † = trained on that data, ? = training data not stated; the most-accurate picks skip both. Best trade-off = the fastest model within 1.25x of the lowest error.
+- Best at their speed = no other model of the task is as fast and more accurate; the lists go in steps of at least 1.5x in time. Many of the other models are here to compare with papers.
+- Accuracy is a check on public images, not a leaderboard: † = trained on that data (never listed as best), ? = training data not stated.
 - Peak memory = the kernels run's peak allocated GPU memory (CUDA, weights included); the model pages' summary tables list peak reserved (what the caching allocator holds, larger). – = not measured.
 - Other devices: [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](devices/l4-22gb.md), [NVIDIA L40S](devices/l40s-44gb.md), [NVIDIA A10](devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md); [across devices](benchmarks.md#other-devices).
 
@@ -15,83 +16,89 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 
 70 models; size 994x1482.
 
-- Fastest: [`las2-s`](models/stereo.md#liteanystereo-v2) (14.3 ms).
-- Most accurate: [`bridgedepth-sf`](models/stereo.md#bridgedepth) (349.7 ms, error 1.24).
-- Fastest commercially usable: [`las2-s`](models/stereo.md#liteanystereo-v2) (14.3 ms).
-- Most accurate commercially usable: [`c-foundationstereo-s`](models/stereo.md#c-foundationstereo) (1300.0 ms, error 1.24).
+Best at their speed, fastest first:
 
-| model | commercial use | ETH3D bad > 1 px (%) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|---|
-| [`las2-s`](models/stereo.md#liteanystereo-v2) | yes | 4.10 ? | 43.5 (994x1482) | 27.9 | 14.3 | 1.9x vs portable | 226 |
-| [`las2-m`](models/stereo.md#liteanystereo-v2) | yes | 2.98 ? | 52.4 (994x1482) | 37.1 | 18.1 | 2.1x vs portable | 235 |
-| [`hitnet-eth3d`](models/stereo.md#hitnet) | yes | 0.93 † | 182.2 (994x1482) | 67.6 | 22.8 | 3.0x vs portable | 623 |
-| [`las2-l`](models/stereo.md#liteanystereo-v2) | yes | 2.24 ? | 90.8 (994x1482) | 75.7 | 30.1 | 2.5x vs portable | 268 |
-| [`fast-acvnet-kitti12`](models/stereo.md#fast-acvnet) | yes | 19.06 | 60.6 (994x1482) | 54.0 | 36.1 | 1.5x vs portable | 541 |
-| [`fast-acvnet-generalization`](models/stereo.md#fast-acvnet) | yes | 6.51 | 60.6 (994x1482) | 54.1 | 36.1 | 1.5x vs portable | 541 |
-| [`fast-acvnet-kitti15`](models/stereo.md#fast-acvnet) | yes | 17.59 | 60.6 (994x1482) | 54.0 | 36.1 | 1.5x vs portable | 541 |
-| [`fast-acvnet-sceneflow`](models/stereo.md#fast-acvnet) | yes | 8.43 | 60.6 (994x1482) | 54.0 | 36.2 | 1.5x vs portable | 541 |
-| [`fast-acvnet-plus-kitti12`](models/stereo.md#fast-acvnet) | yes | 21.62 | 80.9 (994x1482) | 63.8 | 38.6 | 1.7x vs portable | 537 |
-| [`fast-acvnet-plus-sceneflow`](models/stereo.md#fast-acvnet) | yes | 12.62 | 80.9 (994x1482) | 63.8 | 38.6 | 1.7x vs portable | 537 |
-| [`fast-acvnet-plus-generalization`](models/stereo.md#fast-acvnet) | yes | 6.20 | 80.9 (994x1482) | 63.8 | 38.6 | 1.7x vs portable | 537 |
-| [`fast-acvnet-plus-kitti15`](models/stereo.md#fast-acvnet) | yes | 21.63 | 80.9 (994x1482) | 63.8 | 38.6 | 1.7x vs portable | 537 |
-| [`rt-monster-plusplus-mix-all`](models/stereo.md#rt-monster) | no | 2.05 ? | 251.4 (994x1482) | 95.8 | 48.2 | 2.0x vs portable | 836 |
-| [`hitnet-middlebury-d400`](models/stereo.md#hitnet) | yes | 7.07 | 483.1 (994x1482) | 176.3 | 49.0 | 3.6x vs portable | 1207 |
-| [`las2-h`](models/stereo.md#liteanystereo-v2) | yes | 2.14 ? | 134.9 (994x1482) | 112.7 | 53.6 | 2.1x vs portable | 872 |
-| [`aanet-sceneflow`](models/stereo.md#aanet) | yes | 14.64 | 178.0 (994x1482) | 114.6 | 75.9 | 2.3x vs original (994x1482) | 539 |
-| [`aanet-plus-sceneflow`](models/stereo.md#aanet) | yes | 18.50 | 194.2 (994x1482) | 148.1 | 77.5 | 2.5x vs original (994x1482) | 677 |
-| [`s2m2-s`](models/stereo.md#s2m2) | no | 1.10 ? | 350.2 (994x1482) | 348.4 | 113.5 | 3.1x vs original (994x1482) | 686 |
-| [`gwcnet-g-sceneflow`](models/stereo.md#gwcnet) | yes | 9.59 | 352.4 (994x1482) | 334.2 | 130.7 | 2.7x vs original (994x1482) | 1128 |
-| [`fast-foundationstereo`](models/stereo.md#c-foundationstereo) | no | 1.72 | 527.2 (994x1482) | 330.4 | 134.8 | – | 1124 |
-| [`c-fast-foundationstereo`](models/stereo.md#c-foundationstereo) | yes | 2.20 | 527.1 (994x1482) | 330.4 | 135.2 | – | 1124 |
-| [`psmnet-sceneflow`](models/stereo.md#psmnet) | yes | 15.13 | 607.8 (994x1482) | 308.4 | 139.6 | 2.2x vs portable | 1747 |
-| [`cfnet-sceneflow`](models/stereo.md#cfnet) | yes | 5.60 | 545.4 (994x1482) | 372.3 | 143.0 | 2.6x vs portable | 951 |
-| [`gwcnet-gc-sceneflow`](models/stereo.md#gwcnet) | yes | 10.96 | 364.8 (994x1482) | 343.4 | 149.3 | 2.3x vs portable | 1543 |
-| [`cas-gwcnet-c-sceneflow`](models/stereo.md#cas-gwcnet) | yes | 7.85 | 389.1 (994x1482) | 326.6 | 153.3 | 2.5x vs original (994x1482) | 1199 |
-| [`nmrf-sceneflow`](models/stereo.md#nmrf) | yes | 3.81 | 312.6 (994x1482) | 208.0 | 164.2 | 1.9x vs original (994x1482) | 777 |
-| [`cas-gwcnet-gc-sceneflow`](models/stereo.md#cas-gwcnet) | yes | 8.09 | 566.7 (994x1482) | 438.1 | 179.6 | 2.4x vs portable | 1265 |
-| [`waft-stereo-s`](models/stereo.md#waft-stereo) | yes | 0.95 ? | 689.3 (994x1482) | 650.6 | 195.7 | 3.5x vs original (994x1482) | 842 |
-| [`dlnr-middlebury`](models/stereo.md#dlnr) | yes | 34.38 | 597.7 (994x1482) | 398.7 | 212.8 | 2.8x vs original (994x1482) | 860 |
-| [`dlnr-sceneflow`](models/stereo.md#dlnr) | yes | 30.27 | 597.7 (994x1482) | 398.2 | 213.9 | 2.8x vs original (994x1482) | 1236 |
-| [`crestereo-eth3d`](models/stereo.md#crestereo) | yes | 1.39 † | 1597.4 (994x1482) | 723.6 | 228.9 | 7.0x vs original (994x1482) | 644 |
-| [`s2m2-m`](models/stereo.md#s2m2) | no | 0.95 ? | 666.2 (994x1482) | 670.0 | 247.9 | 2.7x vs original (994x1482) | 876 |
-| [`waft-stereo-b`](models/stereo.md#waft-stereo) | no | 0.74 ? | 1139.5 (994x1482) | 1092.2 | 269.0 | 4.2x vs original (994x1482) | 1312 |
-| [`raft-stereo-sceneflow`](models/stereo.md#raft-stereo) | yes | 2.60 | 1036.7 (994x1482) | 745.6 | 274.1 | – | 722 |
-| [`raft-stereo-middlebury`](models/stereo.md#raft-stereo) | yes | 2.79 | 1036.7 (994x1482) | 745.6 | 274.2 | – | 722 |
-| [`raft-stereo-eth3d`](models/stereo.md#raft-stereo) | yes | 2.61 † | 1036.7 (994x1482) | 745.6 | 274.6 | – | 722 |
-| [`igev-stereo-sceneflow`](models/stereo.md#igev-stereo) | yes | 4.04 | 941.3 (994x1482) | 763.2 | 280.2 | 3.4x vs original (994x1482) | 835 |
-| [`igev-stereo-middlebury`](models/stereo.md#igev-stereo) | yes | 19.80 ? | 941.3 (994x1482) | 763.1 | 280.5 | 3.4x vs original (994x1482) | 835 |
-| [`igev-stereo-eth3d`](models/stereo.md#igev-stereo) | yes | 0.56 † | 941.3 (994x1482) | 763.1 | 280.6 | 3.4x vs original (994x1482) | 835 |
-| [`igev-stereo-kitti15`](models/stereo.md#igev-stereo) | yes | 24.63 | 941.3 (994x1482) | 763.0 | 280.7 | 3.4x vs original (994x1482) | 835 |
-| [`igev-stereo-kitti12`](models/stereo.md#igev-stereo) | yes | 26.02 | 941.3 (994x1482) | 763.0 | 280.8 | 3.4x vs original (994x1482) | 835 |
-| [`selective-igev-eth3d-finetune`](models/stereo.md#selective-igev) | yes | 0.32 † | 1455.0 (994x1482) | 995.5 | 340.0 | 2.9x vs portable | 823 |
-| [`selective-igev-sceneflow`](models/stereo.md#selective-igev) | yes | 6.06 | 1455.0 (994x1482) | 997.8 | 340.8 | 4.3x vs original (994x1482) | 832 |
-| [`selective-igev-middlebury-finetune`](models/stereo.md#selective-igev) | yes | 24.24 | 1455.0 (994x1482) | 998.0 | 340.9 | 4.3x vs original (994x1482) | 832 |
-| [`selective-igev-middlebury-train`](models/stereo.md#selective-igev) | yes | 10.25 | 1455.0 (994x1482) | 998.0 | 341.0 | 4.3x vs original (994x1482) | 832 |
-| [`selective-igev-kitti15`](models/stereo.md#selective-igev) | yes | 24.26 | 1455.0 (994x1482) | 997.9 | 341.0 | 4.3x vs original (994x1482) | 832 |
-| [`selective-igev-kitti12`](models/stereo.md#selective-igev) | yes | 24.07 | 1455.0 (994x1482) | 997.9 | 341.1 | 4.3x vs original (994x1482) | 832 |
-| [`selective-igev-eth3d-train`](models/stereo.md#selective-igev) | yes | 0.78 † | 1455.0 (994x1482) | 998.0 | 341.1 | 4.3x vs original (994x1482) | 832 |
-| [`bridgedepth-sf`](models/stereo.md#bridgedepth) | no | 1.24 | 459.9 (994x1482) | 437.8 | 349.7 | 1.3x vs original (994x1482) | 2046 |
-| [`bridgedepth-rvc-pretrain`](models/stereo.md#bridgedepth) | no | 1.22 ? | 470.1 (994x1482) | 443.9 | 355.0 | 1.3x vs original (994x1482) | 2097 |
-| [`s2m2-l`](models/stereo.md#s2m2) | no | 0.82 ? | 1004.7 (994x1482) | 1016.8 | 375.8 | 2.7x vs original (994x1482) | 1249 |
-| [`igev-plusplus-eth3d`](models/stereo.md#igev) | yes | 0.50 † | 1277.9 (994x1482) | 1066.7 | 383.1 | 2.8x vs portable | 961 |
-| [`igev-plusplus-middlebury`](models/stereo.md#igev) | yes | 18.46 ? | 1277.9 (994x1482) | 1067.3 | 383.8 | 2.8x vs portable | 961 |
-| [`igev-plusplus-sceneflow`](models/stereo.md#igev) | yes | 4.66 | 1277.9 (994x1482) | 1066.6 | 383.9 | 2.8x vs portable | 961 |
-| [`igev-plusplus-kitti15`](models/stereo.md#igev) | yes | 25.50 | 1277.9 (994x1482) | 1067.3 | 384.4 | 2.8x vs portable | 961 |
-| [`igev-plusplus-kitti12`](models/stereo.md#igev) | yes | 26.78 | 1277.9 (994x1482) | 1067.3 | 384.6 | 2.8x vs portable | 961 |
-| [`great-igev-kitti`](models/stereo.md#great-igev) | yes | 23.36 | 1458.3 (994x1482) | 1085.9 | 391.4 | – | 1137 |
-| [`great-igev-sceneflow`](models/stereo.md#great-igev) | yes | 4.44 | 1458.3 (994x1482) | 1085.8 | 392.0 | – | 1137 |
-| [`great-igev-eth3d`](models/stereo.md#great-igev) | yes | 0.49 † | 1458.3 (994x1482) | 1085.8 | 392.5 | – | 1137 |
-| [`mocha-v2-sceneflow`](models/stereo.md#mocha-stereo) | yes | 3.82 | 1295.1 (994x1482) | 1033.2 | 445.7 | 2.9x vs original (994x1482) | 1409 |
-| [`mocha-v1-sceneflow`](models/stereo.md#mocha-stereo) | yes | 4.35 | 1456.2 (994x1482) | 1056.7 | 451.5 | 3.2x vs original (994x1482) | 1408 |
-| [`great-igev-middlebury`](models/stereo.md#great-igev) | yes | 27.53 ? | OOM (994x1482) | 1786.9 | 579.1 | – | 1482 |
-| [`defom-stereo-vitl-sceneflow`](models/stereo.md#defom-stereo) | no | 2.44 | 2815.8 (994x1482) | 1436.3 | 617.5 | 2.3x vs portable | 2400 |
-| [`monster-mix-all`](models/stereo.md#monster) | no | 1.25 † | 4275.0 (994x1482) | 1585.1 | 622.6 | 2.5x vs portable | 1844 |
-| [`monster-sceneflow`](models/stereo.md#monster) | no | 1.34 | 4275.0 (994x1482) | 1585.3 | 623.5 | 2.5x vs portable | 1844 |
-| [`monster-plusplus-mix-all`](models/stereo.md#monster) | no | 1.08 ? | 4334.5 (994x1482) | 1634.4 | 635.1 | 6.8x vs original (994x1482) | 1842 |
-| [`s2m2-xl`](models/stereo.md#s2m2) | no | 0.52 ? | 1796.1 (994x1482) | 1824.3 | 681.9 | 2.6x vs original (994x1482) | 2092 |
-| [`foundationstereo-vit-s`](models/stereo.md#foundationstereo) | no | 1.10 ? | 3608.6 (994x1482) | 2510.8 | 1114.3 | 3.2x vs original (994x1482) | 1679 |
-| [`c-foundationstereo-s`](models/stereo.md#c-foundationstereo) | yes | 1.24 | 3873.9 (994x1482) | 3628.1 | 1300.0 | – | 2232 |
-| [`foundationstereo-vit-l`](models/stereo.md#foundationstereo) | no | 0.65 ? | 4237.0 (994x1482) | 2989.3 | 1438.4 | 2.9x vs original (994x1482) | 2334 |
+- ETH3D bad > 1 px (%): [`las2-m`](models/stereo.md#liteanystereo-v2) (10.9 ms, 2.98), [`las2-l`](models/stereo.md#liteanystereo-v2) (20.2 ms, 2.24), [`las2-h`](models/stereo.md#liteanystereo-v2) (32.4 ms, 2.14), [`waft-stereo-s`](models/stereo.md#waft-stereo) (151.6 ms, 0.95).
+  - Better at their speed, not for commercial use: [`fast-foundationstereo`](models/stereo.md#c-foundationstereo) (100.1 ms, 1.72), [`waft-stereo-b`](models/stereo.md#waft-stereo) (225.4 ms, 0.74), [`foundationstereo-vit-l`](models/stereo.md#foundationstereo) (1260.6 ms, 0.65).
+  - Better at their speed, but training data not stated: [`rt-monster-plusplus-mix-all`](models/stereo.md#rt-monster) (36.3 ms, 2.05, non-commercial), [`s2m2-s`](models/stereo.md#s2m2) (94.9 ms, 1.10, non-commercial), [`s2m2-xl`](models/stereo.md#s2m2) (645.2 ms, 0.52, non-commercial).
+- Middlebury half size bad > 2 px (%): [`las2-m`](models/stereo.md#liteanystereo-v2) (10.9 ms, 11.24), [`las2-h`](models/stereo.md#liteanystereo-v2) (32.4 ms, 9.27), [`c-fast-foundationstereo`](models/stereo.md#c-foundationstereo) (100.1 ms, 7.82), [`waft-stereo-s`](models/stereo.md#waft-stereo) (151.6 ms, 4.77), [`c-foundationstereo-s`](models/stereo.md#c-foundationstereo) (926.5 ms, 3.87).
+  - Better at their speed, not for commercial use: [`fast-foundationstereo`](models/stereo.md#c-foundationstereo) (100.1 ms, 7.17), [`waft-stereo-b`](models/stereo.md#waft-stereo) (225.4 ms, 3.38), [`foundationstereo-vit-l`](models/stereo.md#foundationstereo) (1260.6 ms, 2.48).
+  - Better at their speed, but training data not stated: [`s2m2-s`](models/stereo.md#s2m2) (94.9 ms, 3.24, non-commercial), [`s2m2-l`](models/stereo.md#s2m2) (342.0 ms, 2.85, non-commercial), [`s2m2-xl`](models/stereo.md#s2m2) (645.2 ms, 2.33, non-commercial).
+
+ETH3D has small grey images, Middlebury large indoor photos with fine detail.
+
+| model | commercial use | ETH3D bad > 1 px (%) ↓ | Middlebury half size bad > 2 px (%) ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|---|
+| [`las2-s`](models/stereo.md#liteanystereo-v2) | yes | 4.10 | 16.18 | 43.5 (994x1482) | 27.9 | 8.5 | 3.3x vs portable | 213 |
+| [`las2-m`](models/stereo.md#liteanystereo-v2) | yes | 2.98 | 11.24 | 52.4 (994x1482) | 37.4 | 10.9 | 3.4x vs portable | 221 |
+| [`hitnet-eth3d`](models/stereo.md#hitnet) | yes | 0.93 † | 17.27 | 182.2 (994x1482) | 68.0 | 15.4 | 4.4x vs portable | 623 |
+| [`fast-acvnet-plus-generalization`](models/stereo.md#fast-acvnet) | yes | 6.20 | 18.69 | 80.9 (994x1482) | 63.8 | 19.3 | 3.3x vs portable | 533 |
+| [`fast-acvnet-plus-kitti12`](models/stereo.md#fast-acvnet) | yes | 21.62 | 29.87 | 80.9 (994x1482) | 63.9 | 19.3 | 3.3x vs portable | 533 |
+| [`fast-acvnet-plus-kitti15`](models/stereo.md#fast-acvnet) | yes | 21.63 | 28.09 | 80.9 (994x1482) | 63.9 | 19.3 | 3.3x vs portable | 533 |
+| [`fast-acvnet-plus-sceneflow`](models/stereo.md#fast-acvnet) | yes | 12.62 | 33.29 | 80.9 (994x1482) | 63.9 | 19.4 | 3.3x vs portable | 533 |
+| [`las2-l`](models/stereo.md#liteanystereo-v2) | yes | 2.24 | 11.85 | 90.8 (994x1482) | 75.8 | 20.2 | 3.8x vs portable | 290 |
+| [`fast-acvnet-generalization`](models/stereo.md#fast-acvnet) | yes | 6.51 | 18.60 | 60.6 (994x1482) | 53.2 | 20.6 | 2.6x vs portable | 536 |
+| [`fast-acvnet-kitti12`](models/stereo.md#fast-acvnet) | yes | 19.06 | 28.21 | 60.6 (994x1482) | 53.2 | 20.6 | 2.6x vs portable | 536 |
+| [`fast-acvnet-kitti15`](models/stereo.md#fast-acvnet) | yes | 17.59 | 28.69 | 60.6 (994x1482) | 53.2 | 20.6 | 2.6x vs portable | 536 |
+| [`fast-acvnet-sceneflow`](models/stereo.md#fast-acvnet) | yes | 8.43 | 25.55 | 60.6 (994x1482) | 53.2 | 20.6 | 2.6x vs portable | 536 |
+| [`las2-h`](models/stereo.md#liteanystereo-v2) | yes | 2.14 | 9.27 | 134.9 (994x1482) | 113.2 | 32.4 | 3.5x vs portable | 525 |
+| [`rt-monster-plusplus-mix-all`](models/stereo.md#rt-monster) | no | 2.05 ? | 11.02 ? | 251.4 (994x1482) | 93.2 | 36.3 | 2.6x vs portable | 832 |
+| [`hitnet-middlebury-d400`](models/stereo.md#hitnet) | yes | 7.07 | 7.51 † | 483.1 (994x1482) | 177.0 | 37.5 | 4.7x vs portable | 1207 |
+| [`aanet-sceneflow`](models/stereo.md#aanet) | yes | 14.64 | 32.16 | 178.0 (994x1482) | 114.9 | 37.7 | 4.7x vs original (994x1482) | 534 |
+| [`aanet-plus-sceneflow`](models/stereo.md#aanet) | yes | 18.50 | 29.86 | 194.2 (994x1482) | 148.4 | 45.3 | 4.3x vs original (994x1482) | 637 |
+| [`gwcnet-g-sceneflow`](models/stereo.md#gwcnet) | yes | 9.59 | 25.84 | 352.4 (994x1482) | 335.1 | 77.2 | 4.6x vs original (994x1482) | 1025 |
+| [`gwcnet-gc-sceneflow`](models/stereo.md#gwcnet) | yes | 10.96 | 25.63 | 364.8 (994x1482) | 344.0 | 82.4 | 4.2x vs portable | 1229 |
+| [`psmnet-sceneflow`](models/stereo.md#psmnet) | yes | 15.13 | 36.07 | 607.8 (994x1482) | 308.5 | 84.2 | 3.7x vs portable | 1744 |
+| [`cfnet-sceneflow`](models/stereo.md#cfnet) | yes | 5.60 | 21.32 | 545.4 (994x1482) | 368.5 | 91.8 | 4.0x vs portable | 796 |
+| [`s2m2-s`](models/stereo.md#s2m2) | no | 1.10 ? | 3.24 ? | 350.2 (994x1482) | 315.9 | 94.9 | 3.7x vs original (994x1482) | 662 |
+| [`cas-gwcnet-c-sceneflow`](models/stereo.md#cas-gwcnet) | yes | 7.85 | 30.07 | 389.1 (994x1482) | 326.0 | 99.0 | 3.9x vs original (994x1482) | 1180 |
+| [`c-fast-foundationstereo`](models/stereo.md#c-foundationstereo) | yes | 2.20 | 7.82 | 527.1 (994x1482) | 330.3 | 100.1 | – | 1120 |
+| [`fast-foundationstereo`](models/stereo.md#c-foundationstereo) | no | 1.72 | 7.17 | 527.2 (994x1482) | 330.4 | 100.1 | – | 1120 |
+| [`cas-gwcnet-gc-sceneflow`](models/stereo.md#cas-gwcnet) | yes | 8.09 | 23.83 | 566.7 (994x1482) | 437.9 | 118.6 | 3.7x vs portable | 1260 |
+| [`nmrf-sceneflow`](models/stereo.md#nmrf) | yes | 3.81 | 13.35 | 312.6 (994x1482) | 208.0 | 121.7 | 2.6x vs original (994x1482) | 771 |
+| [`waft-stereo-s`](models/stereo.md#waft-stereo) | yes | 0.95 | 4.77 | 689.3 (994x1482) | 648.7 | 151.6 | 4.5x vs original (994x1482) | 833 |
+| [`dlnr-middlebury`](models/stereo.md#dlnr) | yes | 34.38 | 7.18 † | 597.7 (994x1482) | 398.0 | 179.5 | 3.3x vs original (994x1482) | 860 |
+| [`dlnr-sceneflow`](models/stereo.md#dlnr) | yes | 30.27 | 11.42 | 597.7 (994x1482) | 398.3 | 179.6 | 3.3x vs original (994x1482) | 860 |
+| [`s2m2-m`](models/stereo.md#s2m2) | no | 0.95 ? | 3.28 ? | 666.2 (994x1482) | 634.4 | 203.0 | 3.3x vs original (994x1482) | 789 |
+| [`crestereo-eth3d`](models/stereo.md#crestereo) | yes | 1.39 † | 4.86 † | 1597.4 (994x1482) | 725.2 | 203.5 | 7.8x vs original (994x1482) | 641 |
+| [`bridgedepth-sf`](models/stereo.md#bridgedepth) | no | 1.24 | 10.00 | 459.9 (994x1482) | 420.8 | 225.2 | 2.0x vs original (994x1482) | 1328 |
+| [`waft-stereo-b`](models/stereo.md#waft-stereo) | no | 0.74 | 3.38 | 1139.5 (994x1482) | 1088.8 | 225.4 | 5.1x vs original (994x1482) | 1297 |
+| [`bridgedepth-rvc-pretrain`](models/stereo.md#bridgedepth) | no | 1.22 | 6.37 | 470.1 (994x1482) | 426.0 | 236.8 | 2.0x vs original (994x1482) | 1354 |
+| [`igev-stereo-middlebury`](models/stereo.md#igev-stereo) | yes | 19.80 ? | 5.48 † | 941.3 (994x1482) | 764.7 | 254.5 | 3.7x vs original (994x1482) | 829 |
+| [`igev-stereo-eth3d`](models/stereo.md#igev-stereo) | yes | 0.56 † | 11.90 ? | 941.3 (994x1482) | 764.7 | 254.5 | 3.7x vs original (994x1482) | 829 |
+| [`igev-stereo-kitti12`](models/stereo.md#igev-stereo) | yes | 26.02 | 17.33 | 941.3 (994x1482) | 764.6 | 254.7 | 3.7x vs original (994x1482) | 829 |
+| [`igev-stereo-kitti15`](models/stereo.md#igev-stereo) | yes | 24.63 | 19.32 | 941.3 (994x1482) | 764.6 | 254.8 | 3.7x vs original (994x1482) | 829 |
+| [`igev-stereo-sceneflow`](models/stereo.md#igev-stereo) | yes | 4.04 | 11.93 | 941.3 (994x1482) | 764.8 | 255.2 | 3.7x vs original (994x1482) | 829 |
+| [`raft-stereo-eth3d`](models/stereo.md#raft-stereo) | yes | 2.61 † | 11.98 ? | 1036.7 (994x1482) | 744.9 | 272.4 | – | 736 |
+| [`raft-stereo-middlebury`](models/stereo.md#raft-stereo) | yes | 2.79 | 7.21 † | 1036.7 (994x1482) | 744.8 | 272.4 | – | 736 |
+| [`raft-stereo-sceneflow`](models/stereo.md#raft-stereo) | yes | 2.60 | 11.23 | 1036.7 (994x1482) | 744.8 | 272.4 | – | 736 |
+| [`selective-igev-eth3d-finetune`](models/stereo.md#selective-igev) | yes | 0.32 † | 12.34 | 1455.0 (994x1482) | 995.8 | 297.3 | 3.3x vs portable | 822 |
+| [`selective-igev-middlebury-finetune`](models/stereo.md#selective-igev) | yes | 24.24 | 5.67 † | 1455.0 (994x1482) | 998.4 | 297.9 | 4.9x vs original (994x1482) | 830 |
+| [`selective-igev-eth3d-train`](models/stereo.md#selective-igev) | yes | 0.78 † | 8.01 | 1455.0 (994x1482) | 998.4 | 298.1 | 4.9x vs original (994x1482) | 830 |
+| [`selective-igev-middlebury-train`](models/stereo.md#selective-igev) | yes | 10.25 | 5.99 † | 1455.0 (994x1482) | 998.3 | 298.1 | 4.9x vs original (994x1482) | 830 |
+| [`selective-igev-kitti15`](models/stereo.md#selective-igev) | yes | 24.26 | 19.64 | 1455.0 (994x1482) | 998.5 | 298.1 | 4.9x vs original (994x1482) | 830 |
+| [`selective-igev-kitti12`](models/stereo.md#selective-igev) | yes | 24.07 | 20.09 | 1455.0 (994x1482) | 998.3 | 298.2 | 4.9x vs original (994x1482) | 830 |
+| [`selective-igev-sceneflow`](models/stereo.md#selective-igev) | yes | 6.06 | 11.80 | 1455.0 (994x1482) | 998.3 | 298.3 | 4.9x vs original (994x1482) | 830 |
+| [`igev-plusplus-eth3d`](models/stereo.md#igev) | yes | 0.50 † | 10.60 | 1277.9 (994x1482) | 1068.5 | 332.1 | 3.2x vs portable | 921 |
+| [`great-igev-eth3d`](models/stereo.md#great-igev) | yes | 0.49 † | 11.21 ? | 1458.3 (994x1482) | 1085.9 | 332.2 | – | 1129 |
+| [`great-igev-kitti`](models/stereo.md#great-igev) | yes | 23.36 | 18.00 | 1458.3 (994x1482) | 1085.8 | 332.2 | – | 1129 |
+| [`igev-plusplus-middlebury`](models/stereo.md#igev) | yes | 18.46 ? | 4.79 † | 1277.9 (994x1482) | 1069.0 | 332.6 | 3.2x vs portable | 921 |
+| [`great-igev-sceneflow`](models/stereo.md#great-igev) | yes | 4.44 | 11.16 | 1458.3 (994x1482) | 1085.8 | 332.7 | – | 1129 |
+| [`igev-plusplus-sceneflow`](models/stereo.md#igev) | yes | 4.66 | 10.56 | 1277.9 (994x1482) | 1068.6 | 332.9 | 3.2x vs portable | 921 |
+| [`igev-plusplus-kitti15`](models/stereo.md#igev) | yes | 25.50 | 20.69 | 1277.9 (994x1482) | 1069.1 | 333.2 | 3.2x vs portable | 921 |
+| [`igev-plusplus-kitti12`](models/stereo.md#igev) | yes | 26.78 | 21.25 | 1277.9 (994x1482) | 1069.2 | 333.3 | 3.2x vs portable | 921 |
+| [`s2m2-l`](models/stereo.md#s2m2) | no | 0.82 ? | 2.85 ? | 1004.7 (994x1482) | 965.5 | 342.0 | 2.9x vs original (994x1482) | 1123 |
+| [`mocha-v2-sceneflow`](models/stereo.md#mocha-stereo) | yes | 3.82 | 10.77 | 1295.1 (994x1482) | 1033.8 | 377.7 | 3.4x vs original (994x1482) | 1355 |
+| [`mocha-v1-sceneflow`](models/stereo.md#mocha-stereo) | yes | 4.35 | 9.56 | 1456.2 (994x1482) | 1057.4 | 382.1 | 3.8x vs original (994x1482) | 1355 |
+| [`great-igev-middlebury`](models/stereo.md#great-igev) | yes | 27.53 ? | 4.14 † | OOM (994x1482) | 1787.8 | 455.6 | – | 1475 |
+| [`defom-stereo-vitl-sceneflow`](models/stereo.md#defom-stereo) | no | 2.44 | 6.02 | 2815.8 (994x1482) | 1438.0 | 538.8 | 2.7x vs portable | 2267 |
+| [`monster-sceneflow`](models/stereo.md#monster) | no | 1.34 | 10.16 | 4275.0 (994x1482) | 1586.0 | 578.7 | 2.7x vs portable | 1805 |
+| [`monster-mix-all`](models/stereo.md#monster) | no | 1.25 † | 7.84 † | 4275.0 (994x1482) | 1586.2 | 579.0 | 2.7x vs portable | 1805 |
+| [`monster-plusplus-mix-all`](models/stereo.md#monster) | no | 1.08 ? | 3.75 ? | 4334.5 (994x1482) | 1635.8 | 586.7 | 7.4x vs original (994x1482) | 1814 |
+| [`s2m2-xl`](models/stereo.md#s2m2) | no | 0.52 ? | 2.33 ? | 1796.1 (994x1482) | 1726.6 | 645.2 | 2.8x vs original (994x1482) | 1764 |
+| [`c-foundationstereo-s`](models/stereo.md#c-foundationstereo) | yes | 1.24 | 3.87 | 3873.9 (994x1482) | 3304.9 | 926.5 | – | 2205 |
+| [`foundationstereo-vit-s`](models/stereo.md#foundationstereo) | no | 1.10 | 3.30 | 3608.6 (994x1482) | 2510.8 | 992.0 | 3.6x vs original (994x1482) | 1672 |
+| [`foundationstereo-vit-l`](models/stereo.md#foundationstereo) | no | 0.65 | 2.48 | 4237.0 (994x1482) | 2988.3 | 1260.6 | 3.4x vs original (994x1482) | 2357 |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
 
@@ -99,647 +106,715 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 
 ## Monocular depth
 
-50 models; size 994x1482.
+53 models; size 994x1482.
 
-- Fastest: [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms).
-- Most accurate: [`unik3d-vitl`](models/depth.md#unik3d) (63.0 ms, error 0.0346).
-- Best trade-off: [`da3metric-large`](models/depth.md#depth-anything-3) (14.4 ms, error 0.0398).
-- Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms).
-- Most accurate commercially usable: [`marigold-v2-depth`](models/depth.md#marigold-v2) (3804.8 ms, error 0.0386).
+Best at their speed, fastest first:
 
-AbsRel here measures relative depth after aligning scale and shift per image. The table does not measure accuracy in metres. For metric depth the commercial filter includes `da3metric-large` (supply `intrinsics=`) and `zoedepth-nk`. It excludes MoGe (CC BY-NC-SA 4.0 weights), `metric3d-vit-large` (no weights licence on record) and `unidepth-v2-vitl14`. See the [depth page](models/depth.md) for `kind` and `intrinsics=`.
+- NYUv2 AbsRel (scale+shift aligned): [`zipdepth-base-npu`](models/depth.md#zipdepth) (0.8 ms, 0.0761), [`da3-small`](models/depth.md#depth-anything-3) (2.5 ms, 0.0671), [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) (3.9 ms, 0.0509), [`da3metric-large`](models/depth.md#depth-anything-3) (13.4 ms, 0.0398), [`marigold-v2-depth`](models/depth.md#marigold-v2) (2684.3 ms, 0.0386).
+  - Better at their speed, not for commercial use: [`unik3d-vitl`](models/depth.md#unik3d) (57.8 ms, 0.0346).
+- Depth in metres, NYUv2 AbsRel: [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth-anything-v2) (4.0 ms, 0.1790), [`zoedepth-nk`](models/depth.md#zoedepth) (32.2 ms, 0.1189).
+  - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](models/depth.md#moge) (34.1 ms, 0.0917), [`moge-2-vitl-normal`](models/depth.md#moge) (68.5 ms, 0.0758).
+- Surface normals, NYUv2 mean angle (deg): [`marigold-normals-v1-1`](models/depth.md#marigold-normals) (108.5 ms, 16.4).
+  - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](models/depth.md#moge) (34.1 ms, 15.2), [`metric3d-vit-large`](models/depth.md#metric3d-v2) (87.1 ms, 13.7).
 
-| model | commercial use | NYUv2 AbsRel (scale+shift aligned) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `depth-anything-v2-metric-hypersim-*` are for rooms and `-vkitti-*` for streets. Videos without flicker: `video-depth-anything-*` (their time here is one image; a clip takes far less per frame). Filling in a sensor's depth map: `any2full-*`, `lingbot-depth`, `prompt-depth-anything-*`, `omni-dc`.
+
+| model | commercial use | NYUv2 AbsRel (scale+shift aligned) ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | 2.3 | – | 87 |
-| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | 2.4 | – | 80 |
-| [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) | yes | 0.0509 | 41.0 (994x1482) | 7.7 | 4.6 | 8.8x vs original (994x1482) | 141 |
-| [`distill-any-depth-s`](models/depth.md#depth-anything-v2) | yes | 0.0529 | 35.2 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 138 |
-| [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth-anything-v2) | yes | 0.1225 | 36.0 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 138 |
-| [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth-anything-v2) | yes | 0.0643 | 43.6 (994x1482) | 7.7 | 4.8 | 1.6x vs portable | 138 |
-| [`any2full-s`](models/depth.md#any2full) | yes | – | 47.5 (994x1482) | 12.4 | 8.1 | 5.9x vs original (994x1482) | 192 |
-| [`depth-anything-v2-b`](models/depth.md#depth-anything-v2) | no | 0.0462 | 63.2 (994x1482) | 18.7 | 10.6 | 6.0x vs original (994x1482) | 334 |
-| [`distill-any-depth-b`](models/depth.md#depth-anything-v2) | no | 0.0470 | 59.8 (994x1482) | 18.7 | 10.7 | 1.8x vs portable | 330 |
-| [`depth-anything-v2-metric-hypersim-b`](models/depth.md#depth-anything-v2) | no | 0.0549 | 60.7 (994x1482) | 18.9 | 10.7 | 1.8x vs portable | 330 |
-| [`depth-anything-v2-metric-vkitti-b`](models/depth.md#depth-anything-v2) | no | 0.1089 | 60.6 (994x1482) | 18.9 | 10.7 | 1.8x vs portable | 330 |
-| [`prompt-depth-anything-s`](models/depth.md#prompt-depth-anything) | yes | – | 74.2 (994x1482) | 17.5 | 10.7 | – | 248 |
-| [`da3metric-large`](models/depth.md#depth-anything-3) | yes | 0.0398 | 85.1 (994x1482) | 24.3 | 14.4 | 1.7x vs portable | 779 |
-| [`da3mono-large`](models/depth.md#depth-anything-3) | yes | 0.0402 | 85.2 (994x1482) | 24.1 | 14.4 | 1.7x vs portable | 782 |
-| [`da3-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0468 | 165.6 (994x1482) | 30.0 | 16.1 | 1.9x vs portable | 824 |
-| [`any2full-b`](models/depth.md#any2full) | no | – | 108.3 (994x1482) | 26.8 | 17.2 | 6.3x vs original (994x1482) | 442 |
-| [`pointdit-b-512`](models/depth.md#pointdit) | yes | 0.0453 | 48.7 (994x1482) | 31.1 | 18.4 | 1.7x vs portable | 446 |
-| [`moge-2-vits-normal`](models/depth.md#moge) | no | 0.0484 | 82.6 (994x1482) | 56.3 | 26.9 | 2.1x vs portable | 713 |
-| [`distill-any-depth-l`](models/depth.md#depth-anything-v2) | no | 0.0444 | 139.3 (994x1482) | 55.0 | 31.4 | 1.8x vs portable | 875 |
-| [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth-anything-v2) | no | 0.0491 | 140.7 (994x1482) | 54.9 | 31.5 | 1.7x vs portable | 875 |
-| [`depth-anything-v2-metric-vkitti-l`](models/depth.md#depth-anything-v2) | no | 0.0968 | 140.7 (994x1482) | 55.0 | 31.5 | 1.7x vs portable | 875 |
-| [`depth-anything-v2-l`](models/depth.md#depth-anything-v2) | no | 0.0439 | 140.2 (994x1482) | 54.8 | 31.7 | 4.4x vs original (994x1482) | 879 |
-| [`moge-2-vitb-normal`](models/depth.md#moge) | no | 0.0404 | 102.2 (994x1482) | 74.4 | 35.8 | 2.1x vs portable | 870 |
-| [`any2full-l`](models/depth.md#any2full) | no | – | 268.8 (994x1482) | 67.7 | 42.3 | 6.4x vs original (994x1482) | 1042 |
-| [`da3-giant-1.1`](models/depth.md#depth-anything-3) | no | 0.0397 | 227.1 (994x1482) | 71.5 | 45.1 | 1.6x vs portable | 2491 |
-| [`video-depth-anything-metric-s`](models/depth.md#video-depth-anything) | yes | – | 1437.5 (994x1482) | 159.7 | 48.3 | 3.3x vs portable | 691 |
-| [`video-depth-anything-s`](models/depth.md#video-depth-anything) | yes | – | 1440.9 (994x1482) | 159.6 | 48.3 | 3.3x vs portable | 691 |
-| [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 78.8 | 50.2 | 6.6x vs original (994x1482) | 979 |
-| [`da3nested-giant-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0387 | 308.2 (994x1482) | 92.5 | 53.7 | 1.7x vs portable | 3112 |
-| [`pointdit-l-512`](models/depth.md#pointdit) | yes | 0.0410 | 112.0 (994x1482) | 94.6 | 56.3 | 1.7x vs portable | 1318 |
-| [`prompt-depth-anything-l`](models/depth.md#prompt-depth-anything) | no | – | 380.8 (994x1482) | 111.9 | 61.6 | – | 1084 |
-| [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) | no | 0.0355 | 132.0 (994x1482) | 99.8 | 62.2 | – | 994 |
-| [`unik3d-vitl`](models/depth.md#unik3d) | no | 0.0346 | 133.7 (994x1482) | 106.7 | 63.0 | 2.1x vs original (994x1482) | 994 |
-| [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 69.5 | 3.9x vs original (994x1482) | 1722 |
-| [`moge-2-vitl-normal`](models/depth.md#moge) | no | 0.0357 | 170.7 (994x1482) | 136.5 | 70.8 | 2.4x vs original (994x1482) | 1316 |
-| [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 152.2 | 79.8 (2048x1536) | 1.9x vs portable | 1295 |
-| [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 165.2 | 90.8 | 1.8x vs portable | 1260 |
-| [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 268.8 | 114.2 | 3.0x vs original (994x1482) | 2446 |
-| [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 268.7 | 114.5 | 3.0x vs original (994x1482) | 2446 |
-| [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
-| [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.2 | 128.1 | 2.3x vs original (994x1482) | 3028 |
-| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 137.1 | 2.4x vs portable | 1176 |
-| [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 280.3 | 160.1 | 1.9x vs original (994x1482) | 1243 |
-| [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 160.2 | 1.9x vs original (994x1482) | 1243 |
-| [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.1 | 187.5 | 2.2x vs portable | 2448 |
-| [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | 369.7 | 190.1 (2048x1536) | 1.9x vs portable | 3366 |
-| [`omni-dc`](models/depth.md#omni-dc) | no | – | 875.5 (994x1482) | 395.6 | 245.9 | 3.6x vs original (994x1482) | 2607 |
-| [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 520.7 | 274.0 | 1.9x vs portable | 2221 |
-| [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4895.3 | 2167.5 | 2.3x vs portable | 3724 |
-| [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4762.5 | 3804.8 | 1.3x vs portable | 1408 |
+| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.1 | 0.8 | – | 96 |
+| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.1 | 0.9 | – | 104 |
+| [`da3-small`](models/depth.md#depth-anything-3) | yes | 0.0671 | – | 5.1 | 2.5 | 2.0x vs portable | 119 |
+| [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) | yes | 0.0509 | 41.0 (994x1482) | 7.7 | 3.9 | 10.5x vs original (994x1482) | 151 |
+| [`distill-any-depth-s`](models/depth.md#depth-anything-v2) | yes | 0.0529 | 35.2 (994x1482) | 7.8 | 4.0 | 2.0x vs portable | 147 |
+| [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth-anything-v2) | yes | 0.0643 | 43.6 (994x1482) | 7.8 | 4.0 | 1.9x vs portable | 147 |
+| [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth-anything-v2) | yes | 0.1225 | 36.0 (994x1482) | 7.8 | 4.0 | 1.9x vs portable | 147 |
+| [`da3-base`](models/depth.md#depth-anything-3) | yes | 0.0539 | – | 9.9 | 5.2 | 1.9x vs portable | 276 |
+| [`any2full-s`](models/depth.md#any2full) | yes | – | 47.5 (994x1482) | 12.7 | 5.9 | 8.0x vs original (994x1482) | 231 |
+| [`prompt-depth-anything-s`](models/depth.md#prompt-depth-anything) | yes | – | 74.2 (994x1482) | 16.4 | 8.2 | 2.0x vs portable | 192 |
+| [`depth-anything-v2-b`](models/depth.md#depth-anything-v2) | no | 0.0462 | 63.2 (994x1482) | 18.8 | 9.9 | 6.4x vs original (994x1482) | 311 |
+| [`distill-any-depth-b`](models/depth.md#depth-anything-v2) | no | 0.0470 | 59.8 (994x1482) | 18.9 | 10.0 | 1.9x vs portable | 307 |
+| [`depth-anything-v2-metric-vkitti-b`](models/depth.md#depth-anything-v2) | no | 0.1089 | 60.6 (994x1482) | 18.9 | 10.0 | 1.9x vs portable | 307 |
+| [`depth-anything-v2-metric-hypersim-b`](models/depth.md#depth-anything-v2) | no | 0.0549 | 60.7 (994x1482) | 18.9 | 10.0 | 1.9x vs portable | 307 |
+| [`da3metric-large`](models/depth.md#depth-anything-3) | yes | 0.0398 | 85.1 (994x1482) | 23.8 | 13.4 | 1.8x vs portable | 776 |
+| [`da3mono-large`](models/depth.md#depth-anything-3) | yes | 0.0402 | 85.2 (994x1482) | 23.8 | 13.5 | 1.8x vs portable | 778 |
+| [`da3-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0468 | 165.6 (994x1482) | 26.8 | 14.0 | 1.9x vs portable | 824 |
+| [`any2full-b`](models/depth.md#any2full) | no | – | 108.3 (994x1482) | 27.2 | 14.4 | 7.5x vs original (994x1482) | 461 |
+| [`video-depth-anything-s`](models/depth.md#video-depth-anything) | yes | – | 1440.9 (994x1482) | 160.0 | 17.9 | 8.9x vs portable | 467 |
+| [`video-depth-anything-metric-s`](models/depth.md#video-depth-anything) | yes | – | 1437.5 (994x1482) | 160.1 | 18.0 | 8.9x vs portable | 467 |
+| [`pointdit-b-512`](models/depth.md#pointdit) | yes | 0.0453 | 48.7 (994x1482) | 29.1 | 18.7 | 1.6x vs portable | 446 |
+| [`moge-2-vits-normal`](models/depth.md#moge) | no | 0.0484 | 82.6 (994x1482) | 56.2 | 23.5 | 2.4x vs portable | 492 |
+| [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 61.1 | 26.7 | 12.5x vs original (994x1482) | 920 |
+| [`depth-anything-v2-l`](models/depth.md#depth-anything-v2) | no | 0.0439 | 140.2 (994x1482) | 55.2 | 30.4 | 4.6x vs original (994x1482) | 834 |
+| [`distill-any-depth-l`](models/depth.md#depth-anything-v2) | no | 0.0444 | 139.3 (994x1482) | 55.1 | 30.4 | 1.8x vs portable | 830 |
+| [`depth-anything-v2-metric-vkitti-l`](models/depth.md#depth-anything-v2) | no | 0.0968 | 140.7 (994x1482) | 55.1 | 30.5 | 1.8x vs portable | 830 |
+| [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth-anything-v2) | no | 0.0491 | 140.7 (994x1482) | 55.1 | 30.5 | 1.8x vs portable | 830 |
+| [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 120.1 | 32.2 | 8.4x vs original (994x1482) | 1330 |
+| [`moge-2-vitb-normal`](models/depth.md#moge) | no | 0.0404 | 102.2 (994x1482) | 74.3 | 34.1 | 2.2x vs portable | 636 |
+| [`da3-giant-1.1`](models/depth.md#depth-anything-3) | no | 0.0397 | 227.1 (994x1482) | 68.6 | 37.4 | 1.8x vs portable | 2467 |
+| [`any2full-l`](models/depth.md#any2full) | no | – | 268.8 (994x1482) | 68.5 | 37.4 | 7.2x vs original (994x1482) | 984 |
+| [`pointdit-l-512`](models/depth.md#pointdit) | yes | 0.0410 | 112.0 (994x1482) | 90.6 | 45.7 | 2.0x vs portable | 1282 |
+| [`da3nested-giant-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0387 | 308.2 (994x1482) | 91.6 | 50.7 | 1.8x vs portable | 3112 |
+| [`unik3d-vitl`](models/depth.md#unik3d) | no | 0.0346 | 133.7 (994x1482) | 104.0 | 57.8 | 2.3x vs original (994x1482) | 991 |
+| [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) | no | 0.0355 | 132.0 (994x1482) | 100.4 | 58.2 | – | 992 |
+| [`prompt-depth-anything-l`](models/depth.md#prompt-depth-anything) | no | – | 380.8 (994x1482) | 111.2 | 60.6 | 1.8x vs portable | 976 |
+| [`moge-2-vitl-normal`](models/depth.md#moge) | no | 0.0357 | 170.7 (994x1482) | 136.7 | 68.5 | 2.5x vs original (994x1482) | 1079 |
+| [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 153.0 | 78.0 (2048x1536) | 2.0x vs portable | 1297 |
+| [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0547 | 438.5 (994x1482) | 165.4 | 87.1 | 1.9x vs portable | 1107 |
+| [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 268.6 | 105.3 | 3.3x vs original (994x1482) | 2322 |
+| [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 269.0 | 105.4 | 3.3x vs original (994x1482) | 2322 |
+| [`marigold-normals-v1-1`](models/depth.md#marigold-normals) | yes | – | 283.5 (994x1482) | 273.3 | 108.5 | 2.6x vs original (994x1482) | 2220 |
+| [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 273.3 | 108.6 | 2.8x vs original (994x1482) | 2886 |
+| [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals) | yes | – | 279.5 (994x1482) | 273.3 | 108.6 | 2.6x vs original (994x1482) | 2220 |
+| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 323.1 | 127.5 | 2.5x vs portable | 1150 |
+| [`omni-dc`](models/depth.md#omni-dc) | no | – | 875.5 (994x1482) | 396.0 | 156.2 | 5.6x vs original (994x1482) | 2095 |
+| [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 278.6 | 158.8 | 1.9x vs original (994x1482) | 1125 |
+| [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 278.5 | 158.8 | 1.9x vs original (994x1482) | 1125 |
+| [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 411.5 | 171.8 | 2.4x vs portable | 2373 |
+| [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | 370.7 | 191.0 (2048x1536) | 1.9x vs portable | 3370 |
+| [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 524.9 | 276.8 | 1.9x vs portable | 2213 |
+| [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4901.1 | 2165.5 | 2.3x vs portable | 3689 |
+| [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4768.4 | 2684.3 | 1.8x vs portable | 1408 |
 
 ## Classification
 
-103 models; size 224x224.
+105 models; size 224x224.
 
-- Fastest: [`squeezenet1_1`](models/classification.md#squeezenet) (0.5 ms).
-- Fastest commercially usable: [`squeezenet1_1`](models/classification.md#squeezenet) (0.5 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`squeezenet1_1`](models/classification.md#squeezenet) | yes | 1.7 (224x224) | 1.8 | 0.5 | 3.6x vs original (224x224) | 8 |
-| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | 2.9 (224x224) | 2.1 | 0.5 | 6.1x vs original (224x224) | 38 |
-| [`mobilenetv1_100`](models/classification.md#mobilenetv1) | yes | 2.2 (224x224) | 1.8 | 0.5 | 4.5x vs original (224x224) | 43 |
-| [`mobilenet_v2`](models/classification.md#mobilenetv2) | yes | 3.6 (224x224) | 3.0 | 0.6 | 6.5x vs original (224x224) | 42 |
-| [`resnet18`](models/classification.md#resnet) | yes | 1.9 (224x224) | 1.4 | 0.6 | 3.4x vs original (224x224) | 58 |
-| [`starnet_s2`](models/classification.md#starnet) | yes | 3.6 (224x224) | 3.0 | 0.6 | 6.3x vs original (224x224) | 43 |
-| [`hgnetv2_b0`](models/classification.md#hgnetv2) | yes | 4.5 (224x224) | 3.5 | 0.7 | 6.8x vs original (224x224) | 46 |
-| [`mobilenet_v3_large`](models/classification.md#mobilenetv3) | yes | 4.3 (224x224) | 3.8 | 0.7 | 6.6x vs original (224x224) | 46 |
-| [`starnet_s1`](models/classification.md#starnet) | yes | 4.6 (224x224) | 3.9 | 0.7 | 6.7x vs original (224x224) | 41 |
-| [`hgnetv2_b1`](models/classification.md#hgnetv2) | yes | 4.6 (224x224) | 3.5 | 0.7 | 6.6x vs original (224x224) | 47 |
-| [`starnet_s3`](models/classification.md#starnet) | yes | 5.0 (224x224) | 4.2 | 0.7 | 6.9x vs original (224x224) | 47 |
-| [`alexnet`](models/classification.md#alexnet) | yes | 1.2 (224x224) | 1.0 | 0.7 | 1.6x vs original (224x224) | 153 |
-| [`mobilenetv4_conv_medium`](models/classification.md#mobilenetv4) | yes | 5.8 (224x224) | 3.9 | 0.8 | 7.7x vs original (224x224) | 55 |
-| [`efficientformer_l1`](models/classification.md#efficientformer) | yes | 4.9 (224x224) | 3.7 | 0.8 | 6.4x vs original (224x224) | 92 |
-| [`fastvit_t8.apple_dist_in1k`](models/classification.md#fastvit) | yes | – | 3.4 | 0.8 (256x256) | 4.3x vs portable | 45 |
-| [`hgnetv2_b2`](models/classification.md#hgnetv2) | yes | 6.2 (224x224) | 4.6 | 0.9 | 7.3x vs original (224x224) | 57 |
-| [`docling-figure-classifier-v2.5`](models/classification.md#docling-documentfigureclassifier-v25) | yes | 7.0 (224x224) | 4.9 | 0.9 | 8.2x vs original (224x224) | 42 |
-| [`efficientformerv2_s0`](models/classification.md#efficientformerv2) | yes | 8.2 (224x224) | 7.6 | 0.9 | 9.5x vs original (224x224) | 44 |
-| [`repvit_m1_1.dist_450e_in1k`](models/classification.md#repvit) | yes | 8.1 (224x224) | 5.0 | 0.9 | 9.4x vs original (224x224) | 51 |
-| [`repvit_m1_1`](models/classification.md#repvit) | yes | 8.1 (224x224) | 5.0 | 0.9 | 9.4x vs original (224x224) | 51 |
-| [`repvit_m0_9.dist_450e_in1k`](models/classification.md#repvit) | yes | 8.6 (224x224) | 5.4 | 0.9 | 9.8x vs original (224x224) | 45 |
-| [`repvit_m0_9`](models/classification.md#repvit) | yes | 8.4 (224x224) | 5.4 | 0.9 | 9.6x vs original (224x224) | 45 |
-| [`efficientnet_b0`](models/classification.md#efficientnet) | yes | 5.6 (224x224) | 5.0 | 0.9 | 6.4x vs original (224x224) | 46 |
-| [`fastvit_t12.apple_dist_in1k`](models/classification.md#fastvit) | yes | – | 3.4 | 0.9 (256x256) | 3.8x vs portable | 54 |
-| [`shvit_s1`](models/classification.md#shvit) | yes | 8.4 (224x224) | 6.7 | 0.9 | 9.5x vs original (224x224) | 47 |
-| [`repvit_m1_0`](models/classification.md#repvit) | yes | 8.8 (224x224) | 5.3 | 0.9 | 9.8x vs original (224x224) | 48 |
-| [`repvit_m1_0.dist_450e_in1k`](models/classification.md#repvit) | yes | 8.8 (224x224) | 5.4 | 0.9 | 9.8x vs original (224x224) | 48 |
-| [`starnet_s4`](models/classification.md#starnet) | yes | 6.8 (224x224) | 5.6 | 0.9 | 7.5x vs original (224x224) | 51 |
-| [`resnet50`](models/classification.md#resnet) | yes | 4.7 (224x224) | 3.1 | 0.9 | 5.1x vs original (224x224) | 85 |
-| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 5.9 (224x224) | 5.0 | 0.9 | 6.3x vs original (224x224) | 48 |
-| [`hgnetv2_b4`](models/classification.md#hgnetv2) | yes | 7.1 (224x224) | 4.5 | 1.0 | 7.4x vs original (224x224) | 73 |
-| [`shufflenet_v2_x1_0`](models/classification.md#shufflenetv2) | yes | 4.8 (224x224) | 3.7 | 1.0 | 5.0x vs original (224x224) | 54 |
-| [`shvit_s2`](models/classification.md#shvit) | yes | 8.4 (224x224) | 6.8 | 1.0 | 8.6x vs original (224x224) | 57 |
-| [`efficientformerv2_s1`](models/classification.md#efficientformerv2) | yes | 10.1 (224x224) | 8.9 | 1.0 | 10.3x vs original (224x224) | 51 |
-| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 6.0 (224x224) | 4.9 | 1.0 | 6.0x vs original (224x224) | 61 |
-| [`shvit_s3`](models/classification.md#shvit) | yes | 9.4 (224x224) | 8.1 | 1.0 | 9.4x vs original (224x224) | 62 |
-| [`hgnetv2_b3`](models/classification.md#hgnetv2) | yes | 7.2 (224x224) | 5.2 | 1.0 | 7.0x vs original (224x224) | 67 |
-| [`convnext_tiny.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 4.1 (224x224) | 3.3 | 1.1 | 3.6x vs original (224x224) | 92 |
-| [`convnext_tiny.fb_in1k`](models/classification.md#convnext) | yes | 4.0 (224x224) | 3.3 | 1.1 | 3.5x vs original (224x224) | 92 |
-| [`shvit_s4`](models/classification.md#shvit) | yes | – | 9.1 | 1.2 (256x256) | 7.8x vs portable | 68 |
-| [`efficientvit_b2`](models/classification.md#efficientvit-mit) | yes | 10.7 (224x224) | 12.9 | 1.2 | 8.8x vs original (224x224) | 88 |
-| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 6.0 (224x224) | 4.9 | 1.2 | 4.9x vs original (224x224) | 83 |
-| [`efficientformer_l3`](models/classification.md#efficientformer) | yes | 8.4 (224x224) | 6.4 | 1.2 | 6.8x vs original (224x224) | 161 |
-| [`coatnet_nano_rw_224`](models/classification.md#coatnet) | yes | 7.9 (224x224) | 7.2 | 1.3 | 6.3x vs original (224x224) | 72 |
-| [`davit_tiny`](models/classification.md#davit) | yes | 6.9 (224x224) | 6.3 | 1.3 | 5.4x vs original (224x224) | 97 |
-| [`coatnet_rmlp_nano_rw_224`](models/classification.md#coatnet) | yes | 8.9 (224x224) | 8.1 | 1.3 | 7.0x vs original (224x224) | 72 |
-| [`repvit_m1_5`](models/classification.md#repvit) | yes | 13.9 (224x224) | 8.6 | 1.3 | 10.9x vs original (224x224) | 62 |
-| [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | yes | 13.9 (224x224) | 8.7 | 1.3 | 10.8x vs original (224x224) | 62 |
-| [`inception_v3`](models/classification.md#inception-v3) | yes | 7.9 (224x224) | 5.1 | 1.4 | 5.7x vs original (224x224) | 119 |
-| [`hgnetv2_b5`](models/classification.md#hgnetv2) | yes | 11.4 (224x224) | 7.0 | 1.4 | 8.3x vs original (224x224) | 115 |
-| [`efficientformerv2_s2`](models/classification.md#efficientformerv2) | yes | 15.2 (224x224) | 13.9 | 1.4 | 11.0x vs original (224x224) | 66 |
-| [`densenet121`](models/classification.md#densenet) | yes | 10.7 (224x224) | 9.7 | 1.4 | 7.7x vs original (224x224) | 51 |
-| [`coatnet_0_rw_224`](models/classification.md#coatnet) | yes | 7.6 (224x224) | 6.5 | 1.4 | 5.5x vs original (224x224) | 98 |
-| [`falconsai-nsfw-vit`](models/classification.md#falconsai-nsfw-vit) | yes | 5.7 (224x224) | 2.8 | 1.4 | 4.0x vs original (224x224) | 209 |
-| [`deit_base_patch16_224`](models/classification.md#deit) | yes | 5.5 (224x224) | 2.9 | 1.5 | 3.7x vs original (224x224) | 210 |
-| [`vit_base_patch16_224`](models/classification.md#vision-transformer) | yes | 5.5 (224x224) | 3.0 | 1.5 | 3.7x vs original (224x224) | 210 |
-| [`vgg16`](models/classification.md#vgg) | yes | 3.6 (224x224) | 2.0 | 1.5 | 2.4x vs original (224x224) | 332 |
-| [`fastvit_sa24`](models/classification.md#fastvit) | yes | – | 6.4 | 1.5 (256x256) | 4.2x vs portable | 82 |
-| [`convnext_tiny.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 4.6 (224x224) | 3.3 | 1.6 | 2.9x vs original (224x224) | 96 |
-| [`focalnet_tiny_srf`](models/classification.md#focalnet) | yes | 8.4 (224x224) | 7.4 | 1.6 | 5.3x vs original (224x224) | 91 |
-| [`repvit_m2_3`](models/classification.md#repvit) | yes | 17.9 (224x224) | 11.1 | 1.8 | 10.2x vs original (224x224) | 80 |
-| [`repvit_m2_3.dist_450e_in1k`](models/classification.md#repvit) | yes | 18.2 (224x224) | 10.9 | 1.8 | 10.4x vs original (224x224) | 80 |
-| [`focalnet_tiny_lrf`](models/classification.md#focalnet) | yes | 8.9 (224x224) | 8.1 | 1.8 | 4.9x vs original (224x224) | 92 |
-| [`convnext_small.fb_in1k`](models/classification.md#convnext) | yes | 7.4 (224x224) | 6.0 | 1.8 | 4.1x vs original (224x224) | 134 |
-| [`convnext_small.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 7.5 (224x224) | 5.8 | 1.8 | 4.1x vs original (224x224) | 134 |
-| [`davit_small`](models/classification.md#davit) | yes | 13.0 (224x224) | 12.8 | 1.9 | 6.9x vs original (224x224) | 134 |
-| [`efficientformerv2_l`](models/classification.md#efficientformerv2) | yes | 19.9 (224x224) | 17.1 | 1.9 | 10.5x vs original (224x224) | 100 |
-| [`tiny_vit_21m_384`](models/classification.md#tinyvit) | yes | – | 4.6 | 1.9 (384x384) | 2.4x vs portable | 133 |
-| [`efficientnet_v2_s`](models/classification.md#efficientnetv2) | yes | 12.1 (224x224) | 10.2 | 1.9 | 6.3x vs original (224x224) | 81 |
-| [`regnety_160`](models/classification.md#regnet) | yes | 12.1 (224x224) | 8.1 | 1.9 | 6.2x vs original (224x224) | 200 |
-| [`resnet152`](models/classification.md#resnet) | yes | 12.8 (224x224) | 8.5 | 1.9 | 6.6x vs original (224x224) | 153 |
-| [`convnext_base.fb_in1k`](models/classification.md#convnext) | yes | 7.8 (224x224) | 5.8 | 2.0 | 3.9x vs original (224x224) | 208 |
-| [`efficientformer_l7`](models/classification.md#efficientformer) | yes | 12.3 (224x224) | 9.6 | 2.0 | 6.2x vs original (224x224) | 309 |
-| [`convnext_base`](models/classification.md#convnext) | yes | 7.8 (224x224) | 5.8 | 2.0 | 3.9x vs original (224x224) | 208 |
-| [`efficientnet_b4`](models/classification.md#efficientnet) | yes | 11.1 (224x224) | 9.9 | 2.0 | 5.5x vs original (224x224) | 90 |
-| [`coatnet_rmlp_1_rw2_224`](models/classification.md#coatnet) | yes | 13.9 (224x224) | 12.3 | 2.1 | 6.7x vs original (224x224) | 136 |
-| [`coatnet_rmlp_1_rw_224`](models/classification.md#coatnet) | yes | 14.0 (224x224) | 12.4 | 2.1 | 6.7x vs original (224x224) | 136 |
-| [`davit_base`](models/classification.md#davit) | yes | 13.4 (224x224) | 11.7 | 2.1 | 6.4x vs original (224x224) | 209 |
-| [`swin_base_patch4_window7_224`](models/classification.md#swin-transformer) | yes | 15.0 (224x224) | 10.8 | 2.1 | 7.1x vs original (224x224) | 221 |
-| [`coatnet_1_rw_224`](models/classification.md#coatnet) | yes | 12.3 (224x224) | 10.7 | 2.1 | 5.8x vs original (224x224) | 136 |
-| [`hgnetv2_b6`](models/classification.md#hgnetv2) | yes | 16.5 (224x224) | 9.4 | 2.2 | 7.5x vs original (224x224) | 189 |
-| [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 10.6 | 2.4 | 6.4x vs original (224x224) | 219 |
-| [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 8.0 (224x224) | 5.8 | 2.5 | 3.2x vs original (224x224) | 138 |
-| [`focalnet_small_srf`](models/classification.md#focalnet) | yes | 15.9 (224x224) | 14.0 | 2.5 | 6.3x vs original (224x224) | 134 |
-| [`focalnet_base_srf`](models/classification.md#focalnet) | yes | 17.1 (224x224) | 14.2 | 2.8 | 6.1x vs original (224x224) | 217 |
-| [`focalnet_small_lrf`](models/classification.md#focalnet) | yes | 16.8 (224x224) | 15.8 | 3.0 | 5.6x vs original (224x224) | 136 |
-| [`convnext_base.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 11.2 (224x224) | 5.8 | 3.0 | 3.7x vs original (224x224) | 213 |
-| [`convnextv2_base`](models/classification.md#convnext-v2) | no | 10.7 (224x224) | 10.2 | 3.1 | 3.5x vs original (224x224) | 206 |
-| [`convnext_large`](models/classification.md#convnext) | yes | 10.7 (224x224) | 5.9 | 3.3 | 3.2x vs original (224x224) | 419 |
-| [`convnext_large.fb_in1k`](models/classification.md#convnext) | yes | 10.7 (224x224) | 5.8 | 3.3 | 3.2x vs original (224x224) | 419 |
-| [`focalnet_base_lrf`](models/classification.md#focalnet) | yes | 18.0 (224x224) | 15.5 | 3.3 | 5.5x vs original (224x224) | 219 |
-| [`tiny_vit_21m_512`](models/classification.md#tinyvit) | yes | – | 4.6 | 3.3 (512x512) | 1.4x vs portable | 257 |
-| [`coatnet_2_rw_224`](models/classification.md#coatnet) | yes | 14.6 (224x224) | 11.9 | 3.4 | 4.3x vs original (224x224) | 211 |
-| [`coatnet_rmlp_2_rw_224`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 10.5 | 3.4 | 4.5x vs original (224x224) | 219 |
-| [`coatnet_rmlp_2_rw_384`](models/classification.md#coatnet) | yes | – | 14.0 | 4.1 (384x384) | 3.4x vs portable | 392 |
-| [`wd-vit-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 4.1 | 4.2 (448x448) | 1.0x vs portable | 243 |
-| [`wd-convnext-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 6.1 | 4.6 (448x448) | 1.3x vs portable | 241 |
-| [`dinov2_vitl14_lc`](models/classification.md#dinov2-linear) | yes | 10.8 (224x224) | 5.4 | 4.9 | 2.2x vs original (224x224) | 626 |
-| [`convnext_large.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 11.5 (224x224) | 6.1 | 5.2 | 2.2x vs original (224x224) | 426 |
-| [`wd-vit-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 13.0 | 12.8 (448x448) | 1.0x vs portable | 669 |
-| [`vit_so400m_patch14_siglip_378`](models/classification.md#siglip-fine-tuned) | yes | 25.8 (224x224) | 13.6 | 13.1 | 2.0x vs original (224x224) | 889 |
-| [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 32.1 (224x224) | 18.2 | 14.1 | 2.3x vs original (224x224) | 652 |
-| [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 18.3 | 14.1 (448x448) | 1.3x vs portable | 687 |
+- ImageNet top-1 (%): [`hgnetv2_b0`](models/classification.md#hgnetv2) (0.4 ms, 78.6), [`tiny_vit_11m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) (0.7 ms, 84.2), [`tiny_vit_21m_384`](models/classification.md#tinyvit) (1.3 ms, 87.0), [`eva02_base_patch14_448`](models/classification.md#eva-02) (4.3 ms, 89.0), [`eva02_large_patch14_448`](models/classification.md#eva-02) (12.8 ms, 90.5).
+
+Other labels: `wd-*-tagger-v3` (tags of drawings), `falconsai-nsfw-vit`, `pplcnet-doc-ori` (which way up a page is), `docling-figure-classifier-v2.5`.
+
+| model | commercial use | ImageNet top-1 (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`squeezenet1_1`](models/classification.md#squeezenet) | yes | 59.2 | 1.7 (224x224) | 0.5 | 0.4 | 4.5x vs original (224x224) | 7 |
+| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | – | 2.9 (224x224) | 0.5 | 0.4 | 7.3x vs original (224x224) | 38 |
+| [`mobilenetv1_100`](models/classification.md#mobilenetv1) | yes | 76.5 | 2.2 (224x224) | 0.5 | 0.4 | 5.5x vs original (224x224) | 44 |
+| [`hgnetv2_b0`](models/classification.md#hgnetv2) | yes | 78.6 | 4.5 (224x224) | 0.7 | 0.4 | 10.1x vs original (224x224) | 46 |
+| [`resnet18`](models/classification.md#resnet) | yes | 70.7 | 1.9 (224x224) | 0.6 | 0.4 | 4.3x vs original (224x224) | 58 |
+| [`shufflenet_v2_x1_0`](models/classification.md#shufflenetv2) | yes | 71.1 | 4.8 (224x224) | 0.6 | 0.5 | 10.6x vs original (224x224) | 7 |
+| [`mobilenet_v2`](models/classification.md#mobilenetv2) | yes | 73.9 | 3.6 (224x224) | 0.7 | 0.5 | 7.9x vs original (224x224) | 43 |
+| [`hgnetv2_b1`](models/classification.md#hgnetv2) | yes | 80.1 | 4.6 (224x224) | 0.7 | 0.5 | 9.6x vs original (224x224) | 48 |
+| [`fastvit_t8.apple_dist_in1k`](models/classification.md#fastvit) | yes | 78.7 | – | 0.9 | 0.5 (256x256) | 1.7x vs portable | 43 |
+| [`starnet_s2`](models/classification.md#starnet) | yes | 75.9 | 3.6 (224x224) | 0.8 | 0.5 | 7.0x vs original (224x224) | 11 |
+| [`mobilenet_v3_large`](models/classification.md#mobilenetv3) | yes | 76.2 | 4.3 (224x224) | 0.7 | 0.5 | 8.3x vs original (224x224) | 46 |
+| [`mobilenetv4_conv_medium`](models/classification.md#mobilenetv4) | yes | 80.8 | 5.8 (224x224) | 1.1 | 0.5 | 10.6x vs original (224x224) | 23 |
+| [`hgnetv2_b2`](models/classification.md#hgnetv2) | yes | 82.5 | 6.2 (224x224) | 0.9 | 0.5 | 11.4x vs original (224x224) | 57 |
+| [`efficientformer_l1`](models/classification.md#efficientformer) | yes | 81.1 | 4.9 (224x224) | 0.9 | 0.6 | 8.4x vs original (224x224) | 58 |
+| [`fastvit_t12.apple_dist_in1k`](models/classification.md#fastvit) | yes | 81.1 | – | 1.0 | 0.6 (256x256) | 1.7x vs portable | 51 |
+| [`starnet_s1`](models/classification.md#starnet) | yes | 74.5 | 4.6 (224x224) | 0.9 | 0.6 | 7.9x vs original (224x224) | 9 |
+| [`starnet_s3`](models/classification.md#starnet) | yes | 78.1 | 5.0 (224x224) | 0.9 | 0.6 | 8.1x vs original (224x224) | 15 |
+| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 82.2 | 5.9 (224x224) | 1.0 | 0.6 | 9.5x vs original (224x224) | 79 |
+| [`docling-figure-classifier-v2.5`](models/classification.md#docling-documentfigureclassifier-v25) | yes | – | 7.0 (224x224) | 1.1 | 0.6 | 11.2x vs original (224x224) | 46 |
+| [`repvit_m0_9`](models/classification.md#repvit) | yes | 79.4 | 8.4 (224x224) | 0.9 | 0.6 | 13.4x vs original (224x224) | 44 |
+| [`repvit_m0_9.dist_450e_in1k`](models/classification.md#repvit) | yes | 79.5 | 8.6 (224x224) | 0.9 | 0.6 | 13.5x vs original (224x224) | 44 |
+| [`efficientformerv2_s0`](models/classification.md#efficientformerv2) | yes | 77.3 | 8.2 (224x224) | 1.2 | 0.6 | 12.9x vs original (224x224) | 42 |
+| [`repvit_m1_1.dist_450e_in1k`](models/classification.md#repvit) | yes | 82.2 | 8.1 (224x224) | 0.9 | 0.6 | 12.7x vs original (224x224) | 51 |
+| [`repvit_m1_1`](models/classification.md#repvit) | yes | 81.3 | 8.1 (224x224) | 0.9 | 0.6 | 12.8x vs original (224x224) | 51 |
+| [`efficientnet_b0`](models/classification.md#efficientnet) | yes | 78.6 | 5.6 (224x224) | 1.1 | 0.6 | 8.8x vs original (224x224) | 48 |
+| [`hgnetv2_b3`](models/classification.md#hgnetv2) | yes | 83.6 | 7.2 (224x224) | 1.0 | 0.6 | 11.1x vs original (224x224) | 67 |
+| [`repvit_m1_0`](models/classification.md#repvit) | yes | 81.1 | 8.8 (224x224) | 1.0 | 0.7 | 13.4x vs original (224x224) | 48 |
+| [`repvit_m1_0.dist_450e_in1k`](models/classification.md#repvit) | yes | 81.1 | 8.8 (224x224) | 1.0 | 0.7 | 13.4x vs original (224x224) | 48 |
+| [`shvit_s1`](models/classification.md#shvit) | yes | 74.3 | 8.4 (224x224) | 0.9 | 0.7 | 12.7x vs original (224x224) | 46 |
+| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 84.2 | 6.0 (224x224) | 1.0 | 0.7 | 8.9x vs original (224x224) | 92 |
+| [`alexnet`](models/classification.md#alexnet) | yes | 57.8 | 1.2 (224x224) | 0.8 | 0.7 | 1.7x vs original (224x224) | 151 |
+| [`resnet50`](models/classification.md#resnet) | yes | 82.0 | 4.7 (224x224) | 1.0 | 0.7 | 6.7x vs original (224x224) | 86 |
+| [`efficientformerv2_s1`](models/classification.md#efficientformerv2) | yes | 80.8 | 10.1 (224x224) | 1.4 | 0.7 | 14.2x vs original (224x224) | 47 |
+| [`hgnetv2_b4`](models/classification.md#hgnetv2) | yes | 84.0 | 7.1 (224x224) | 1.1 | 0.7 | 9.8x vs original (224x224) | 74 |
+| [`shvit_s2`](models/classification.md#shvit) | yes | 76.8 | 8.4 (224x224) | 1.0 | 0.7 | 11.5x vs original (224x224) | 56 |
+| [`starnet_s4`](models/classification.md#starnet) | yes | 79.9 | 6.8 (224x224) | 1.2 | 0.7 | 9.2x vs original (224x224) | 19 |
+| [`shvit_s3`](models/classification.md#shvit) | yes | 78.0 | 9.4 (224x224) | 1.1 | 0.7 | 12.6x vs original (224x224) | 61 |
+| [`coatnet_nano_rw_224`](models/classification.md#coatnet) | yes | 82.6 | 7.9 (224x224) | 1.4 | 0.9 | 9.1x vs original (224x224) | 74 |
+| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 86.0 | 6.0 (224x224) | 1.3 | 0.9 | 7.0x vs original (224x224) | 113 |
+| [`efficientvit_b2`](models/classification.md#efficientvit-mit) | yes | 84.3 | 10.7 (224x224) | 1.9 | 0.9 | 12.3x vs original (224x224) | 85 |
+| [`coatnet_rmlp_nano_rw_224`](models/classification.md#coatnet) | yes | 82.4 | 8.9 (224x224) | 1.5 | 0.9 | 10.2x vs original (224x224) | 74 |
+| [`repvit_m1_5`](models/classification.md#repvit) | yes | 83.0 | 13.9 (224x224) | 1.4 | 0.9 | 15.8x vs original (224x224) | 62 |
+| [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | yes | 83.2 | 13.9 (224x224) | 1.4 | 0.9 | 15.7x vs original (224x224) | 62 |
+| [`shvit_s4`](models/classification.md#shvit) | yes | 80.4 | – | 1.9 | 0.9 (256x256) | 2.1x vs portable | 67 |
+| [`convnext_tiny.fb_in1k`](models/classification.md#convnext) | yes | 82.3 | 4.0 (224x224) | 1.2 | 0.9 | 4.6x vs original (224x224) | 93 |
+| [`convnext_tiny.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 83.4 | 4.1 (224x224) | 1.2 | 0.9 | 4.6x vs original (224x224) | 93 |
+| [`densenet121`](models/classification.md#densenet) | yes | 75.7 | 10.7 (224x224) | 1.5 | 0.9 | 11.8x vs original (224x224) | 53 |
+| [`inception_v3`](models/classification.md#inception-v3) | yes | 78.0 | 7.9 (224x224) | 1.5 | 0.9 | 8.5x vs original (224x224) | 84 |
+| [`efficientformer_l3`](models/classification.md#efficientformer) | yes | 83.2 | 8.4 (224x224) | 1.4 | 0.9 | 8.9x vs original (224x224) | 95 |
+| [`efficientformerv2_s2`](models/classification.md#efficientformerv2) | yes | 83.3 | 15.2 (224x224) | 2.3 | 1.0 | 16.0x vs original (224x224) | 60 |
+| [`fastvit_sa24`](models/classification.md#fastvit) | yes | 83.8 | – | 1.7 | 1.0 (256x256) | 1.8x vs portable | 78 |
+| [`davit_tiny`](models/classification.md#davit) | yes | 83.9 | 6.9 (224x224) | 1.3 | 1.0 | 7.0x vs original (224x224) | 92 |
+| [`coatnet_0_rw_224`](models/classification.md#coatnet) | yes | 83.4 | 7.6 (224x224) | 1.7 | 1.0 | 7.3x vs original (224x224) | 104 |
+| [`hgnetv2_b5`](models/classification.md#hgnetv2) | yes | 85.6 | 11.4 (224x224) | 1.6 | 1.1 | 10.9x vs original (224x224) | 113 |
+| [`focalnet_tiny_srf`](models/classification.md#focalnet) | yes | 82.8 | 8.4 (224x224) | 2.4 | 1.1 | 7.5x vs original (224x224) | 93 |
+| [`convnext_tiny.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 84.9 | 4.6 (224x224) | 1.8 | 1.1 | 4.0x vs original (224x224) | 101 |
+| [`focalnet_tiny_lrf`](models/classification.md#focalnet) | yes | 82.9 | 8.9 (224x224) | 2.6 | 1.2 | 7.2x vs original (224x224) | 93 |
+| [`repvit_m2_3.dist_450e_in1k`](models/classification.md#repvit) | yes | 84.2 | 18.2 (224x224) | 2.1 | 1.2 | 14.7x vs original (224x224) | 79 |
+| [`repvit_m2_3`](models/classification.md#repvit) | yes | 84.2 | 17.9 (224x224) | 2.1 | 1.3 | 14.3x vs original (224x224) | 79 |
+| [`tiny_vit_21m_384`](models/classification.md#tinyvit) | yes | 87.0 | – | 2.0 | 1.3 (384x384) | 1.6x vs portable | 159 |
+| [`falconsai-nsfw-vit`](models/classification.md#falconsai-nsfw-vit) | yes | – | 5.7 (224x224) | 1.4 | 1.3 | 4.4x vs original (224x224) | 203 |
+| [`vit_base_patch16_224`](models/classification.md#vision-transformer) | yes | 85.9 | 5.5 (224x224) | 1.5 | 1.3 | 4.2x vs original (224x224) | 204 |
+| [`deit_base_patch16_224`](models/classification.md#deit) | yes | 83.2 | 5.5 (224x224) | 1.5 | 1.3 | 4.1x vs original (224x224) | 204 |
+| [`efficientformerv2_l`](models/classification.md#efficientformerv2) | yes | 84.1 | 19.9 (224x224) | 3.2 | 1.3 | 15.1x vs original (224x224) | 86 |
+| [`resnet152`](models/classification.md#resnet) | yes | 82.9 | 12.8 (224x224) | 2.0 | 1.3 | 9.6x vs original (224x224) | 152 |
+| [`efficientnet_v2_s`](models/classification.md#efficientnetv2) | yes | 84.9 | 12.1 (224x224) | 2.6 | 1.4 | 8.9x vs original (224x224) | 81 |
+| [`convnext_small.fb_in1k`](models/classification.md#convnext) | yes | 83.7 | 7.4 (224x224) | 1.9 | 1.4 | 5.5x vs original (224x224) | 134 |
+| [`convnext_small.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 85.0 | 7.5 (224x224) | 1.9 | 1.4 | 5.5x vs original (224x224) | 134 |
+| [`coatnet_rmlp_1_rw2_224`](models/classification.md#coatnet) | yes | 85.3 | 13.9 (224x224) | 2.7 | 1.4 | 9.6x vs original (224x224) | 138 |
+| [`efficientnet_b4`](models/classification.md#efficientnet) | yes | 84.0 | 11.1 (224x224) | 3.1 | 1.5 | 7.6x vs original (224x224) | 90 |
+| [`coatnet_rmlp_1_rw_224`](models/classification.md#coatnet) | yes | 84.5 | 14.0 (224x224) | 2.7 | 1.5 | 9.4x vs original (224x224) | 138 |
+| [`vgg16`](models/classification.md#vgg) | yes | 73.0 | 3.6 (224x224) | 2.0 | 1.5 | 2.4x vs original (224x224) | 309 |
+| [`coatnet_1_rw_224`](models/classification.md#coatnet) | yes | 84.4 | 12.3 (224x224) | 2.7 | 1.5 | 8.2x vs original (224x224) | 138 |
+| [`davit_small`](models/classification.md#davit) | yes | 85.2 | 13.0 (224x224) | 2.0 | 1.5 | 8.4x vs original (224x224) | 133 |
+| [`convnext_base`](models/classification.md#convnext) | yes | 86.3 | 7.8 (224x224) | 2.1 | 1.6 | 5.0x vs original (224x224) | 209 |
+| [`convnext_base.fb_in1k`](models/classification.md#convnext) | yes | 84.5 | 7.8 (224x224) | 2.1 | 1.6 | 5.0x vs original (224x224) | 209 |
+| [`efficientformer_l7`](models/classification.md#efficientformer) | yes | 84.4 | 12.3 (224x224) | 2.8 | 1.6 | 7.6x vs original (224x224) | 193 |
+| [`swin_base_patch4_window7_224`](models/classification.md#swin-transformer) | yes | 86.2 | 15.0 (224x224) | 2.3 | 1.7 | 8.9x vs original (224x224) | 222 |
+| [`regnety_160`](models/classification.md#regnet) | yes | 83.7 | 12.1 (224x224) | 2.6 | 1.7 | 7.1x vs original (224x224) | 201 |
+| [`hgnetv2_b6`](models/classification.md#hgnetv2) | yes | 86.7 | 16.5 (224x224) | 2.8 | 1.7 | 9.5x vs original (224x224) | 185 |
+| [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 86.2 | 8.0 (224x224) | 2.9 | 1.7 | 4.6x vs original (224x224) | 143 |
+| [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | yes | 85.2 | 15.3 (224x224) | 3.4 | 1.7 | 8.8x vs original (224x224) | 207 |
+| [`focalnet_small_srf`](models/classification.md#focalnet) | yes | 84.4 | 15.9 (224x224) | 4.2 | 1.8 | 8.9x vs original (224x224) | 134 |
+| [`davit_base`](models/classification.md#davit) | yes | 85.6 | 13.4 (224x224) | 2.3 | 1.8 | 7.3x vs original (224x224) | 207 |
+| [`coatnet_2_rw_224`](models/classification.md#coatnet) | yes | 87.2 | 14.6 (224x224) | 3.3 | 1.9 | 7.6x vs original (224x224) | 207 |
+| [`tiny_vit_21m_512`](models/classification.md#tinyvit) | yes | 87.1 | – | 3.3 | 2.0 (512x512) | 1.7x vs portable | 266 |
+| [`coatnet_rmlp_2_rw_224`](models/classification.md#coatnet) | yes | 87.0 | 15.3 (224x224) | 3.5 | 2.0 | 7.7x vs original (224x224) | 207 |
+| [`focalnet_small_lrf`](models/classification.md#focalnet) | yes | 84.3 | 16.8 (224x224) | 4.6 | 2.0 | 8.4x vs original (224x224) | 136 |
+| [`convnextv2_base`](models/classification.md#convnext-v2) | no | 87.1 | 10.7 (224x224) | 2.8 | 2.0 | 5.3x vs original (224x224) | 212 |
+| [`focalnet_base_srf`](models/classification.md#focalnet) | yes | 84.2 | 17.1 (224x224) | 5.8 | 2.1 | 8.2x vs original (224x224) | 210 |
+| [`convnext_base.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 87.3 | 11.2 (224x224) | 3.6 | 2.3 | 4.9x vs original (224x224) | 220 |
+| [`focalnet_base_lrf`](models/classification.md#focalnet) | yes | 84.6 | 18.0 (224x224) | 6.2 | 2.3 | 7.9x vs original (224x224) | 212 |
+| [`convnext_large`](models/classification.md#convnext) | yes | 87.4 | 10.7 (224x224) | 3.4 | 2.5 | 4.2x vs original (224x224) | 421 |
+| [`convnext_large.fb_in1k`](models/classification.md#convnext) | yes | 85.6 | 10.7 (224x224) | 3.4 | 2.5 | 4.2x vs original (224x224) | 421 |
+| [`wd-convnext-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | – | 4.8 | 3.1 (448x448) | 1.5x vs portable | 249 |
+| [`wd-vit-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | – | 4.2 | 3.5 (448x448) | 1.2x vs portable | 235 |
+| [`dinov2_vitl14_lc`](models/classification.md#dinov2-linear) | yes | 86.7 | 10.8 (224x224) | 5.0 | 3.9 | 2.8x vs original (224x224) | 624 |
+| [`convnext_large.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 88.1 | 11.5 (224x224) | 6.3 | 4.1 | 2.8x vs original (224x224) | 436 |
+| [`freepik-nsfw-eva02-base`](models/classification.md#eva-02) | yes | – | – | 6.2 | 4.3 | 1.5x vs portable | 227 |
+| [`eva02_base_patch14_448`](models/classification.md#eva-02) | yes | 89.0 | – | 6.2 | 4.3 | 1.5x vs portable | 228 |
+| [`coatnet_rmlp_2_rw_384`](models/classification.md#coatnet) | yes | 87.8 | – | 7.6 | 4.3 (384x384) | 1.8x vs portable | 368 |
+| [`wd-vit-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | – | 13.1 | 11.2 (448x448) | 1.2x vs portable | 667 |
+| [`vit_so400m_patch14_siglip_378`](models/classification.md#siglip-fine-tuned) | yes | 90.0 | 25.8 (224x224) | 13.4 | 11.6 | 2.2x vs original (224x224) | 877 |
+| [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 90.5 | 32.1 (224x224) | 18.4 | 12.8 | 2.5x vs original (224x224) | 654 |
+| [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | – | 18.4 | 12.9 (448x448) | 1.4x vs portable | 675 |
 
 ## Segmentation
 
 25 models; size 1024x2048.
 
-- Fastest: [`bisenet-face-parsing`](models/segmentation.md#bisenet-face-parsing) (2.4 ms).
-- Fastest commercially usable: [`bisenet-face-parsing`](models/segmentation.md#bisenet-face-parsing) (2.4 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`bisenet-face-parsing`](models/segmentation.md#bisenet-face-parsing) | yes | 24.3 (1024x2048) | 3.2 | 2.4 | 10.2x vs original (1024x2048) | 162 |
-| [`segformer-b0-ade20k`](models/segmentation.md#segformer) | no | 17.2 (1024x2048) | 11.8 | 2.9 | 5.9x vs original (1024x2048) | 121 |
-| [`segformer-b2-clothes`](models/segmentation.md#segformer) | no | 14.7 (1024x2048) | 8.8 | 3.8 | 3.8x vs original (1024x2048) | 156 |
-| [`segnext-mscan-t-ade20k`](models/segmentation.md#segnext) | yes | 21.1 (1024x2048) | 16.2 | 5.8 | 3.6x vs original (1024x2048) | 118 |
-| [`segnext-mscan-s-ade20k`](models/segmentation.md#segnext) | yes | 23.3 (1024x2048) | 18.9 | 8.1 | 2.9x vs original (1024x2048) | 167 |
-| [`segformer-b5-face-parsing`](models/segmentation.md#segformer) | no | 37.0 (1024x2048) | 23.4 | 9.5 | 3.9x vs original (1024x2048) | 279 |
-| [`hrnet-w48-fcn-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 48.1 (1024x2048) | 27.6 | 11.2 | 4.3x vs original (1024x2048) | 268 |
-| [`dinov2-s-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 24.7 (1024x2048) | 18.8 | 11.8 | 2.1x vs original (1024x2048) | 496 |
-| [`segnext-mscan-b-ade20k`](models/segmentation.md#segnext) | yes | 33.9 (1024x2048) | 28.6 | 12.4 | 2.7x vs original (1024x2048) | 193 |
-| [`fcn-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 47.0 (1024x2048) | 41.1 | 16.6 | 2.8x vs original (1024x2048) | 292 |
-| [`deeplabv3plus-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 53.4 (1024x2048) | 47.5 | 18.0 | 3.0x vs original (1024x2048) | 359 |
-| [`dinov2-b-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 40.1 (1024x2048) | 33.8 | 19.8 | 2.0x vs original (1024x2048) | 630 |
-| [`deeplabv3-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 54.8 (1024x2048) | 48.2 | 20.2 | 2.7x vs original (1024x2048) | 358 |
-| [`segnext-mscan-l-ade20k`](models/segmentation.md#segnext) | yes | 52.2 (1024x2048) | 43.3 | 20.8 | 2.5x vs original (1024x2048) | 279 |
-| [`pspnet-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 47.2 (1024x2048) | 49.1 | 25.0 | 1.9x vs original (1024x2048) | 338 |
-| [`segformer-b5-ade20k`](models/segmentation.md#segformer) | no | 72.0 (1024x2048) | 39.3 | 25.6 | 2.8x vs original (1024x2048) | 361 |
-| [`eomt-l-dinov2-ade20k`](models/segmentation.md#eomt) | yes | 63.7 (1024x2048) | 51.2 | 34.9 | 1.8x vs original (1024x2048) | 960 |
-| [`eomt-l-dinov3-ade20k`](models/segmentation.md#eomt) | yes | 72.1 (1024x2048) | 55.0 | 38.8 | 1.9x vs original (1024x2048) | 959 |
-| [`mask2former-swinl-ade20k`](models/segmentation.md#mask2former) | no | 144.8 (1024x2048) | 101.0 | 50.2 | 2.9x vs original (1024x2048) | 926 |
-| [`dinov2-l-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 95.7 (1024x2048) | 85.2 | 51.5 | 1.9x vs original (1024x2048) | 1038 |
-| [`sapiens2-seg-0.4b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | 122.7 | 62.5 (2048x1536) | 2.0x vs portable | 1014 |
-| [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | yes | 205.1 (1024x2048) | 136.4 | 70.1 | 2.9x vs original (1024x2048) | 1687 |
-| [`sapiens-seg-0.3b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 173.2 (1024x2048) | 133.1 | 83.3 | 2.1x vs original (1024x2048) | 1281 |
-| [`sapiens2-seg-1b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | 336.1 | 170.1 (2048x1536) | 2.0x vs portable | 3044 |
-| [`sapiens-seg-1b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 354.4 (1024x2048) | 277.4 | 170.3 | 2.1x vs original (1024x2048) | 2883 |
+- ADE20K mIoU (%): [`segnext-mscan-s-ade20k`](models/segmentation.md#segnext) (3.9 ms, 42.8), [`segnext-mscan-b-ade20k`](models/segmentation.md#segnext) (6.7 ms, 47.0), [`segnext-mscan-l-ade20k`](models/segmentation.md#segnext) (11.3 ms, 48.9), [`eomt-l-dinov2-ade20k`](models/segmentation.md#eomt) (28.0 ms, 57.4).
+  - Better at their speed, not for commercial use: [`segformer-b0-ade20k`](models/segmentation.md#segformer) (1.7 ms, 34.7).
+
+Other labels: `bisenet-face-parsing` and `segformer-b5-face-parsing` (parts of a face), `segformer-b2-clothes`, `sapiens*` (body parts).
+
+| model | commercial use | ADE20K mIoU (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`segformer-b0-ade20k`](models/segmentation.md#segformer) | no | 34.7 | 17.2 (1024x2048) | 11.7 | 1.7 | 10.1x vs original (1024x2048) | 137 |
+| [`bisenet-face-parsing`](models/segmentation.md#bisenet-face-parsing) | yes | – | 24.3 (1024x2048) | 3.2 | 2.4 | 10.2x vs original (1024x2048) | 162 |
+| [`segnext-mscan-t-ade20k`](models/segmentation.md#segnext) | yes | 39.9 | 21.1 (1024x2048) | 16.1 | 2.8 | 7.4x vs original (1024x2048) | 110 |
+| [`segformer-b2-clothes`](models/segmentation.md#segformer) | no | – | 14.7 (1024x2048) | 8.8 | 3.8 | 3.8x vs original (1024x2048) | 156 |
+| [`segnext-mscan-s-ade20k`](models/segmentation.md#segnext) | yes | 42.8 | 23.3 (1024x2048) | 18.9 | 3.9 | 6.0x vs original (1024x2048) | 164 |
+| [`segnext-mscan-b-ade20k`](models/segmentation.md#segnext) | yes | 47.0 | 33.9 (1024x2048) | 28.7 | 6.7 | 5.0x vs original (1024x2048) | 190 |
+| [`hrnet-w48-fcn-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 40.1 | 48.1 (1024x2048) | 27.3 | 9.0 | 5.3x vs original (1024x2048) | 268 |
+| [`dinov2-s-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 42.4 | 24.7 (1024x2048) | 17.4 | 9.5 | 2.6x vs original (1024x2048) | 488 |
+| [`segformer-b5-face-parsing`](models/segmentation.md#segformer) | no | – | 37.0 (1024x2048) | 23.4 | 9.5 | 3.9x vs original (1024x2048) | 279 |
+| [`segnext-mscan-l-ade20k`](models/segmentation.md#segnext) | yes | 48.9 | 52.2 (1024x2048) | 43.5 | 11.3 | 4.6x vs original (1024x2048) | 277 |
+| [`pspnet-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 44.4 | 47.2 (1024x2048) | 49.1 | 15.9 | 3.0x vs original (1024x2048) | 335 |
+| [`fcn-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 39.4 | 47.0 (1024x2048) | 41.2 | 16.4 | 2.9x vs original (1024x2048) | 288 |
+| [`deeplabv3plus-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 44.4 | 53.4 (1024x2048) | 47.6 | 17.1 | 3.1x vs original (1024x2048) | 355 |
+| [`segformer-b5-ade20k`](models/segmentation.md#segformer) | no | 48.3 | 72.0 (1024x2048) | 39.2 | 17.3 | 4.2x vs original (1024x2048) | 336 |
+| [`dinov2-b-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 45.1 | 40.1 (1024x2048) | 32.5 | 18.2 | 2.2x vs original (1024x2048) | 608 |
+| [`deeplabv3-r101-d8-ade20k`](models/segmentation.md#mmseg-cnn-classics) | yes | 43.6 | 54.8 (1024x2048) | 48.4 | 19.9 | 2.7x vs original (1024x2048) | 356 |
+| [`eomt-l-dinov2-ade20k`](models/segmentation.md#eomt) | yes | 57.4 | 63.7 (1024x2048) | 49.9 | 28.0 | 2.3x vs original (1024x2048) | 961 |
+| [`eomt-l-dinov3-ade20k`](models/segmentation.md#eomt) | yes | 57.6 | 72.1 (1024x2048) | 53.5 | 28.0 | 2.6x vs original (1024x2048) | 960 |
+| [`mask2former-swinl-ade20k`](models/segmentation.md#mask2former) | no | 53.7 | 144.8 (1024x2048) | 101.2 | 33.6 | 4.3x vs original (1024x2048) | 771 |
+| [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | yes | 54.4 | 205.1 (1024x2048) | 136.5 | 41.2 | 5.0x vs original (1024x2048) | 798 |
+| [`dinov2-l-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 45.1 | 95.7 (1024x2048) | 83.7 | 49.1 | 1.9x vs original (1024x2048) | 1026 |
+| [`sapiens2-seg-0.4b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | – | 123.0 | 61.7 (2048x1536) | 2.0x vs portable | 1016 |
+| [`sapiens-seg-0.3b-goliath`](models/segmentation.md#sapiens-segmentation) | no | – | 173.2 (1024x2048) | 132.9 | 75.9 | 2.3x vs original (1024x2048) | 1259 |
+| [`sapiens-seg-1b-goliath`](models/segmentation.md#sapiens-segmentation) | no | – | 354.4 (1024x2048) | 277.9 | 162.0 | 2.2x vs original (1024x2048) | 2861 |
+| [`sapiens2-seg-1b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | – | 336.6 | 172.9 (2048x1536) | 1.9x vs portable | 3047 |
 
 ## Matting
 
-14 models; size 1080x1920.
+17 models; size 1080x1920.
 
-- Fastest: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
-- Most accurate: [`birefnet`](models/matting.md#birefnet) (81.8 ms, error 0.0325).
-- Best trade-off: [`ben2`](models/matting.md#ben2) (54.2 ms, error 0.0403).
-- Fastest commercially usable: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
-- Most accurate commercially usable: [`birefnet`](models/matting.md#birefnet) (81.8 ms, error 0.0325).
+Best at their speed, fastest first:
 
-| model | commercial use | DIS-VD MAE | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+- DIS-VD MAE: [`u2netp`](models/matting.md#u²-net) (2.0 ms, 0.1531), [`u2net`](models/matting.md#u²-net) (3.2 ms, 0.1485), [`isnet`](models/matting.md#is-net) (6.8 ms, 0.0768), [`birefnet-lite`](models/matting.md#birefnet) (20.3 ms, 0.0446), [`birefnet`](models/matting.md#birefnet) (47.9 ms, 0.0338).
+  - Better at their speed, not for commercial use: [`rmbg-2.0`](models/matting.md#birefnet) (48.0 ms, 0.0205).
+  - Better at their speed, but training data not stated: [`isnet-general-use`](models/matting.md#is-net) (6.8 ms, 0.0157).
+
+`vitmatte-*` refine a rough mask (trimap) and `matanyone` follows a person through a video.
+
+| model | commercial use | DIS-VD MAE ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`u2netp`](models/matting.md#u²-net) | yes | – | 14.8 (1080x1920) | 8.5 | 2.5 | 5.9x vs original (1080x1920) | 72 |
-| [`u2net`](models/matting.md#u²-net) | yes | – | 15.9 (1080x1920) | 8.7 | 4.4 | 3.6x vs original (1080x1920) | 160 |
-| [`u2net-human-seg`](models/matting.md#u²-net) | yes | – | 16.0 (1080x1920) | 8.8 | 4.4 | 3.6x vs original (1080x1920) | 160 |
-| [`isnet`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 17.6 | 8.9 | 4.3x vs original (1080x1920) | 241 |
-| [`isnet-general-use`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 17.6 | 8.9 | 4.3x vs original (1080x1920) | 241 |
-| [`inspyrenet-fast`](models/matting.md#inspyrenet) | yes | – | 71.1 (1080x1920) | 38.5 | 11.0 | 6.5x vs original (1080x1920) | 370 |
-| [`birefnet-lite`](models/matting.md#birefnet) | yes | – | 75.1 (1080x1920) | 51.5 | 35.5 | 2.1x vs original (1080x1920) | 608 |
-| [`inspyrenet`](models/matting.md#inspyrenet) | yes | – | 240.9 (1080x1920) | 107.3 | 47.1 | 5.1x vs original (1080x1920) | 1077 |
-| [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 98.2 | 47.2 | 3.0x vs original (1080x1920) | 595 |
-| [`ben2`](models/matting.md#ben2) | yes | 0.0403 | 200.6 (1080x1920) | 108.8 | 54.2 | 3.7x vs original (1080x1920) | 693 |
-| [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 178.4 | 75.3 | 3.4x vs original (1080x1920) | 731 |
-| [`birefnet`](models/matting.md#birefnet) | yes | 0.0325 | 234.4 (1080x1920) | 119.2 | 81.8 | 2.9x vs original (1080x1920) | 1077 |
-| [`rmbg-2.0`](models/matting.md#birefnet) | no | – | 149.0 (1080x1920) | 119.2 | 82.0 | 1.8x vs original (1080x1920) | 1077 |
-| [`matanyone`](models/matting.md#matanyone) | no | – | 1219.9 (1080x1920) | 845.2 | 459.4 | 2.7x vs original (1080x1920) | 1421 |
+| [`u2netp`](models/matting.md#u²-net) | yes | 0.1531 | 14.8 (1080x1920) | 4.0 | 2.0 | 7.6x vs original (1080x1920) | 69 |
+| [`u2net`](models/matting.md#u²-net) | yes | 0.1485 | 15.9 (1080x1920) | 6.6 | 3.2 | 5.0x vs original (1080x1920) | 153 |
+| [`u2net-human-seg`](models/matting.md#u²-net) | yes | 0.1717 | 16.0 (1080x1920) | 6.6 | 3.2 | 5.0x vs original (1080x1920) | 153 |
+| [`inspyrenet-fast`](models/matting.md#inspyrenet) | yes | 0.0420 † | 71.1 (1080x1920) | 15.5 | 5.4 | 13.2x vs original (1080x1920) | 361 |
+| [`isnet-general-use`](models/matting.md#is-net) | yes | 0.0157 ? | 38.5 (1080x1920) | 17.6 | 6.8 | 5.7x vs original (1080x1920) | 225 |
+| [`isnet`](models/matting.md#is-net) | yes | 0.0768 | 38.5 (1080x1920) | 17.6 | 6.8 | 5.7x vs original (1080x1920) | 225 |
+| [`birefnet-lite`](models/matting.md#birefnet) | yes | 0.0446 | 75.1 (1080x1920) | 51.0 | 20.3 | 3.7x vs original (1080x1920) | 417 |
+| [`inspyrenet`](models/matting.md#inspyrenet) | yes | 0.0129 † | 240.9 (1080x1920) | 107.4 | 33.6 | 7.2x vs original (1080x1920) | 1041 |
+| [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 98.0 | 34.0 | 4.1x vs original (1080x1920) | 544 |
+| [`ben2`](models/matting.md#ben2) | yes | 0.0421 | 200.6 (1080x1920) | 104.7 | 42.1 | 4.8x vs original (1080x1920) | 654 |
+| [`birefnet`](models/matting.md#birefnet) | yes | 0.0338 | 234.4 (1080x1920) | 119.1 | 47.9 | 4.9x vs original (1080x1920) | 839 |
+| [`birefnet-portrait`](models/matting.md#birefnet) | yes | 0.1027 | – | 119.1 | 47.9 | 2.5x vs portable | 839 |
+| [`birefnet-matting`](models/matting.md#birefnet) | yes | 0.0794 | – | 119.0 | 47.9 | 2.5x vs portable | 839 |
+| [`rmbg-2.0`](models/matting.md#birefnet) | no | 0.0205 | 149.0 (1080x1920) | 119.1 | 48.0 | 3.1x vs original (1080x1920) | 839 |
+| [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 178.5 | 63.6 | 4.0x vs original (1080x1920) | 676 |
+| [`birefnet-hr-matting`](models/matting.md#birefnet) | yes | 0.0866 | – | 479.8 | 190.7 | 2.5x vs portable | 1944 |
+| [`matanyone`](models/matting.md#matanyone) | no | – | 1219.9 (1080x1920) | 842.8 | 239.7 | 5.1x vs original (1080x1920) | 1431 |
+
+† trained or fine-tuned on this dataset's public images; not a zero-shot result.
+
+? training data not stated; overlap with this dataset's public images cannot be excluded.
 
 ## Edges
 
 8 models; size 1080x1920.
 
-- Fastest: [`teed`](models/edges.md#teed-edges) (1.3 ms).
-- Fastest commercially usable: [`teed`](models/edges.md#teed-edges) (1.3 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`teed`](models/edges.md#teed-edges) | yes | 29.6 (1080x1920) | 3.9 | 1.3 | 3.1x vs portable | 59 |
-| [`lineart-anime`](models/edges.md#anime-line-art) | no | 25.2 (1080x1920) | 7.1 | 4.7 | 1.5x vs portable | 218 |
-| [`hed`](models/edges.md#hed-soft-edges-controlnet-11) | yes | 38.5 (1080x1920) | 11.0 | 5.2 | 2.1x vs portable | 170 |
-| [`mlsd`](models/edges.md#m-lsd-line-segments) | yes | 35.6 (1080x1920) | 8.5 | 6.7 | 1.3x vs portable | 134 |
-| [`pidinet`](models/edges.md#pidinet-soft-edges) | no | 35.9 (1080x1920) | 13.0 | 8.8 | 1.5x vs portable | 259 |
-| [`lineart`](models/edges.md#line-art-informative-drawings) | no | 29.8 (1080x1920) | 18.3 | 9.2 | 2.0x vs portable | 160 |
-| [`lineart-coarse`](models/edges.md#line-art-informative-drawings) | no | 30.4 (1080x1920) | 18.3 | 9.2 | 2.0x vs portable | 160 |
-| [`anyline`](models/edges.md#anyline-line-art) | yes | 585.1 (1080x1920) | 45.2 | 13.6 | 3.3x vs portable | 252 |
+- BSDS500 ODS (%): [`teed`](models/edges.md#teed-edges) (1.3 ms, 51.6), [`hed`](models/edges.md#hed-soft-edges-controlnet-11) (4.9 ms, 61.6).
+
+BSDS500 measures outlines as people draw them. `lineart*` and `anyline` make line drawings for image generators, `mlsd` straight lines.
+
+| model | commercial use | BSDS500 ODS (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`teed`](models/edges.md#teed-edges) | yes | 51.6 | 29.6 (1080x1920) | 4.0 | 1.3 | 3.1x vs portable | 68 |
+| [`mlsd`](models/edges.md#m-lsd-line-segments) | yes | – | 35.6 (1080x1920) | 8.6 | 3.0 | 2.9x vs portable | 128 |
+| [`lineart-anime`](models/edges.md#anime-line-art) | no | 38.2 | 25.2 (1080x1920) | 7.2 | 3.0 | 2.4x vs portable | 223 |
+| [`hed`](models/edges.md#hed-soft-edges-controlnet-11) | yes | 61.6 | 38.5 (1080x1920) | 11.0 | 4.9 | 2.2x vs portable | 169 |
+| [`lineart`](models/edges.md#line-art-informative-drawings) | no | 49.2 | 29.8 (1080x1920) | 18.3 | 6.8 | 2.7x vs portable | 138 |
+| [`lineart-coarse`](models/edges.md#line-art-informative-drawings) | no | 42.9 | 30.4 (1080x1920) | 18.2 | 6.8 | 2.7x vs portable | 138 |
+| [`pidinet`](models/edges.md#pidinet-soft-edges) | no | 58.8 | 35.9 (1080x1920) | 13.0 | 7.5 | 1.7x vs portable | 258 |
+| [`anyline`](models/edges.md#anyline-line-art) | yes | 46.6 | 585.1 (1080x1920) | 37.3 | 8.9 | 4.2x vs portable | 249 |
 
 ## Promptable segmentation
 
 21 models; size 1024x1024.
 
-- Fastest: [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) (2.8 ms).
-- Fastest commercially usable: [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) (2.8 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) | yes | 15.3 (1024x1024) | 4.6 | 2.8 | 5.4x vs original (1024x1024) | 341 |
-| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 26.3 (1024x1024) | 11.1 | 4.5 | 5.9x vs original (1024x1024) | 168 |
-| [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 29.9 (1024x1024) | 14.4 | 5.2 | 5.8x vs original (1024x1024) | 202 |
-| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) | yes | 34.4 (1024x1024) | 17.8 | 6.0 | 5.7x vs original (1024x1024) | 226 |
-| [`mobile-sam`](models/promptable_segmentation.md#mobilesam) | yes | 23.5 (1024x1024) | 10.5 | 7.1 | 3.3x vs original (1024x1024) | 203 |
-| [`edgetam`](models/promptable_segmentation.md#edgetam) | yes | 22.0 (1024x1024) | 9.4 | 7.2 | 3.0x vs original (1024x1024) | 123 |
-| [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 38.0 (1024x1024) | 15.8 | 9.7 | 3.9x vs original (1024x1024) | 263 |
-| [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 28.2 (1024x1024) | 19.0 | 9.7 | 2.9x vs original (1024x1024) | 401 |
-| [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 41.8 (1024x1024) | 17.9 | 11.0 | 3.8x vs original (1024x1024) | 277 |
-| [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 40.9 (1024x1024) | 28.9 | 15.3 | 2.7x vs original (1024x1024) | 569 |
-| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.1 | 17.1 | 2.8x vs original (1024x1024) | 365 |
-| [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 44.1 | 22.2 | 4.4x vs original (1024x1024) | 343 |
-| [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 46.2 | 24.4 | 4.2x vs original (1024x1024) | 356 |
-| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 67.4 | 38.0 | 2.3x vs original (1024x1024) | 685 |
-| [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 109.5 | 56.9 | 3.5x vs original (1024x1024) | 781 |
-| [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 111.7 | 59.3 | 3.4x vs original (1024x1024) | 794 |
-| [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 259.0 (1024x1024) | 166.5 | 93.7 | 2.8x vs original (1024x1024) | 1796 |
-| [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 253.5 (1024x1024) | 172.1 | 98.7 | 2.6x vs original (1024x1024) | 1896 |
-| [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 206.9 | 122.5 | 2.5x vs original (1024x1024) | 1458 |
-| [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 209.5 | 124.9 | 2.5x vs original (1024x1024) | 1474 |
-| [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | yes | 713.5 (1024x1024) | 254.9 | 140.7 | 5.1x vs original (1024x1024) | 986 |
+- COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) (4.0 ms, 56.5), [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) (8.0 ms, 58.9), [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) (12.3 ms, 59.4), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (35.8 ms, 64.9).
+- Text prompts, COCO mask AP: [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) (86.1 ms, 45.0).
+- Objects in videos, DAVIS 2017 J&F (%): [`edgetam`](models/promptable_segmentation.md#edgetam) (3.3 ms, 83.9), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (35.8 ms, 85.9).
+
+| model | commercial use | COCO mIoU, one point per object (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) | yes | – | 15.3 (1024x1024) | 4.7 | 2.2 | 6.8x vs original (1024x1024) | 336 |
+| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 54.6 | 26.3 (1024x1024) | 11.3 | 2.8 | 9.5x vs original (1024x1024) | 157 |
+| [`edgetam`](models/promptable_segmentation.md#edgetam) | yes | 50.4 | 22.0 (1024x1024) | 9.4 | 3.3 | 6.7x vs original (1024x1024) | 163 |
+| [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 55.4 | 29.9 (1024x1024) | 14.2 | 3.3 | 9.1x vs original (1024x1024) | 182 |
+| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) | yes | 56.5 | 34.4 (1024x1024) | 17.0 | 4.0 | 8.6x vs original (1024x1024) | 208 |
+| [`mobile-sam`](models/promptable_segmentation.md#mobilesam) | yes | 51.5 | 23.5 (1024x1024) | 9.5 | 4.1 | 5.8x vs original (1024x1024) | 167 |
+| [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 58.9 | 28.2 (1024x1024) | 16.8 | 8.0 | 3.5x vs original (1024x1024) | 372 |
+| [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 57.6 | 38.0 (1024x1024) | 15.9 | 8.4 | 4.5x vs original (1024x1024) | 277 |
+| [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 59.4 | 41.8 (1024x1024) | 18.0 | 9.5 | 4.4x vs original (1024x1024) | 290 |
+| [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 59.4 | 40.9 (1024x1024) | 26.7 | 12.3 | 3.3x vs original (1024x1024) | 538 |
+| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 58.8 | 47.2 (1024x1024) | 31.3 | 15.9 | 3.0x vs original (1024x1024) | 380 |
+| [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 52.9 | 98.2 (1024x1024) | 44.0 | 20.7 | 4.8x vs original (1024x1024) | 373 |
+| [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 52.2 | 102.9 (1024x1024) | 46.1 | 22.6 | 4.6x vs original (1024x1024) | 394 |
+| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 64.9 | 86.4 (1024x1024) | 67.5 | 35.8 | 2.4x vs original (1024x1024) | 700 |
+| [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 57.9 | 197.2 (1024x1024) | 109.8 | 53.1 | 3.7x vs original (1024x1024) | 817 |
+| [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 56.1 | 201.9 (1024x1024) | 111.8 | 55.2 | 3.7x vs original (1024x1024) | 838 |
+| [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | – | 259.0 (1024x1024) | 159.3 | 86.1 | 3.0x vs original (1024x1024) | 1952 |
+| [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | – | 253.5 (1024x1024) | 159.8 | 86.2 | 2.9x vs original (1024x1024) | 1952 |
+| [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 58.0 | 306.5 (1024x1024) | 207.1 | 105.3 | 2.9x vs original (1024x1024) | 1494 |
+| [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 56.1 | 311.0 (1024x1024) | 209.4 | 107.5 | 2.9x vs original (1024x1024) | 1518 |
+| [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | yes | – | 713.5 (1024x1024) | 244.2 | 139.4 | 5.1x vs original (1024x1024) | 986 |
 
 ## Detection
 
-66 models; size 800x1344.
+70 models; size 800x1344.
 
-- Fastest: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.4 ms).
-- Fastest commercially usable: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.4 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 12.9 (800x1344) | 7.4 | 1.4 | 9.1x vs original (800x1344) | 9 |
-| [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 9.8 (800x1344) | 5.3 | 1.5 | 6.6x vs original (800x1344) | 25 |
-| [`tatr-detection`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | 23.6 (800x1344) | 2.9 | 1.7 | 1.6x vs portable | 99 |
-| [`dfine-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.3 (800x1344) | 10.6 | 1.8 | 13.7x vs original (800x1344) | 62 |
-| [`deim-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.6 (800x1344) | 10.5 | 1.8 | 13.8x vs original (800x1344) | 62 |
-| [`yolox-s`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 10.4 (800x1344) | 5.4 | 2.0 | 5.3x vs original (800x1344) | 44 |
-| [`rf-detr-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 10.5 (800x1344) | 9.3 | 2.1 | 5.0x vs original (800x1344) | 117 |
-| [`rtmdet-tiny-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 10.7 (800x1344) | 5.9 | 2.1 | 5.0x vs original (800x1344) | 29 |
-| [`lw-detr-tiny-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 16.4 (800x1344) | 7.4 | 2.2 | 7.5x vs original (800x1344) | 100 |
-| [`rtmdet-s-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 12.1 (800x1344) | 6.1 | 2.2 | 5.4x vs original (800x1344) | 39 |
-| [`deim-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 26.4 (800x1344) | 11.5 | 2.4 | 10.8x vs original (800x1344) | 105 |
-| [`dfine-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 25.7 (800x1344) | 11.7 | 2.4 | 10.5x vs original (800x1344) | 105 |
-| [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 21.2 (800x1344) | 11.5 | 2.5 | 8.6x vs original (800x1344) | 105 |
-| [`tatr-structure`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | 33.7 (800x1344) | 4.0 | 2.5 | 1.6x vs portable | 104 |
-| [`tatr-structure-v1.1`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | 26.9 (800x1344) | 4.0 | 2.5 | 1.6x vs portable | 104 |
-| [`rtdetrv2-s-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 14.1 (800x1344) | 8.4 | 2.6 | 5.5x vs original (800x1344) | 128 |
-| [`lw-detr-small-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 19.9 (800x1344) | 8.8 | 2.8 | 7.1x vs original (800x1344) | 104 |
-| [`rf-detr-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.2 (800x1344) | 9.9 | 3.0 | 3.8x vs original (800x1344) | 129 |
-| [`yolox-m`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 12.4 (800x1344) | 6.2 | 3.0 | 4.1x vs original (800x1344) | 79 |
-| [`rtdetrv2-m-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 17.1 (800x1344) | 10.1 | 3.2 | 5.3x vs original (800x1344) | 154 |
-| [`rtmdet-m-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 14.1 (800x1344) | 7.3 | 3.4 | 4.2x vs original (800x1344) | 78 |
-| [`rf-detr-seg-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 11.4 | 3.4 | 3.8x vs original (800x1344) | 126 |
-| [`rf-detr-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.5 | 3.5 | 3.4x vs original (800x1344) | 137 |
-| [`dfine-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 30.8 (800x1344) | 13.9 | 3.5 | 8.9x vs original (800x1344) | 124 |
-| [`deim-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 31.4 (800x1344) | 14.0 | 3.5 | 9.0x vs original (800x1344) | 124 |
-| [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.8 (800x1344) | 14.1 | 3.5 | 7.1x vs original (800x1344) | 124 |
-| [`rtmdet-m-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 14.7 (800x1344) | 7.7 | 3.7 | 3.9x vs original (800x1344) | 78 |
-| [`rtdetrv2-ms-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 22.5 (800x1344) | 10.0 | 3.8 | 6.0x vs original (800x1344) | 162 |
-| [`lw-detr-medium-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 23.3 (800x1344) | 8.9 | 3.8 | 6.1x vs original (800x1344) | 137 |
-| [`rf-detr-seg-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 11.4 | 4.0 | 3.3x vs original (800x1344) | 133 |
-| [`yolox-l`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 15.1 (800x1344) | 7.9 | 4.3 | 3.5x vs original (800x1344) | 142 |
-| [`dfine-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 37.1 (800x1344) | 16.8 | 4.5 | 8.2x vs original (800x1344) | 146 |
-| [`deim-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 36.1 (800x1344) | 16.7 | 4.5 | 7.9x vs original (800x1344) | 146 |
-| [`rtdetrv2-l-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 30.3 (800x1344) | 12.8 | 4.6 | 6.7x vs original (800x1344) | 185 |
-| [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 28.5 (800x1344) | 17.3 | 4.6 | 6.2x vs original (800x1344) | 146 |
-| [`rtmdet-l-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 19.5 (800x1344) | 9.6 | 4.8 | 4.0x vs original (800x1344) | 158 |
-| [`rf-detr-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.3 | 4.8 | 2.4x vs original (800x1344) | 150 |
-| [`rf-detr-seg-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 14.4 (800x1344) | 13.2 | 5.0 | 2.9x vs original (800x1344) | 142 |
-| [`lw-detr-large-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 22.8 (800x1344) | 10.2 | 5.6 | 4.0x vs original (800x1344) | 201 |
-| [`rf-detr-seg-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 15.3 (800x1344) | 13.6 | 6.2 | 2.5x vs original (800x1344) | 151 |
-| [`rtdetrv2-x-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 36.3 (800x1344) | 15.2 | 6.8 | 5.4x vs original (800x1344) | 252 |
-| [`dfine-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 44.9 (800x1344) | 19.0 | 6.8 | 6.6x vs original (800x1344) | 216 |
-| [`deim-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 41.3 (800x1344) | 19.1 | 6.8 | 6.0x vs original (800x1344) | 216 |
-| [`rtdetrv4-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 34.3 (800x1344) | 19.0 | 6.8 | 5.0x vs original (800x1344) | 216 |
-| [`detr-r50-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 55.5 (800x1344) | 12.3 | 7.0 | 7.9x vs original (800x1344) | 214 |
-| [`yolox-x`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 17.2 (800x1344) | 11.3 | 7.2 | 2.4x vs original (800x1344) | 243 |
-| [`rtmdet-x-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 24.2 (800x1344) | 12.8 | 7.9 | 3.1x vs original (800x1344) | 237 |
-| [`detr-r101-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 78.9 (800x1344) | 18.6 | 8.8 | 9.0x vs original (800x1344) | 251 |
-| [`lw-detr-xlarge-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 25.5 (800x1344) | 12.1 | 9.5 | 2.7x vs original (800x1344) | 349 |
-| [`deepforest-bird`](models/detection.md#deepforest-tree-crowns--birds) | yes | 34.7 (800x1344) | 21.7 | 9.8 | 3.6x vs original (800x1344) | 174 |
-| [`rf-detr-seg-xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 18.7 (800x1344) | 16.5 | 9.8 | 1.9x vs original (800x1344) | 178 |
-| [`deepforest-tree`](models/detection.md#deepforest-tree-crowns--birds) | yes | 35.8 (800x1344) | 22.2 | 10.2 | 3.5x vs original (800x1344) | 174 |
-| [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 41.4 (800x1344) | 21.9 | 13.3 | 3.1x vs original (800x1344) | 346 |
-| [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 23.5 | 14.9 | 2.9x vs original (800x1344) | 357 |
-| [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 25.6 (800x1344) | 19.7 | 15.5 | 1.6x vs original (800x1344) | 210 |
-| [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 92.3 (800x1344) | 30.9 | 23.8 | 3.9x vs original (800x1344) | 427 |
-| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 866 |
-| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 865 |
-| [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 199.9 (800x1344) | 103.3 | 80.5 | 2.5x vs original (800x1344) | 994 |
-| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 117.6 | 94.3 | 2.4x vs original (800x1344) | 1009 |
-| [`mm-grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 232.5 (800x1344) | 125.3 | 102.6 | 2.3x vs original (800x1344) | 1113 |
-| [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 228.2 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1113 |
-| [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 155.6 | 109.8 | 1.9x vs original (800x1344) | 1037 |
-| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 851.6 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
-| [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 850.5 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
-| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
+- COCO box AP: [`deim-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) (1.4 ms, 44.4), [`rf-detr-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) (2.1 ms, 52.5), [`rf-detr-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) (3.2 ms, 56.4), [`dfine-x-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) (5.5 ms, 59.4).
+- Instance masks, COCO mask AP: [`rf-detr-seg-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) (2.3 ms, 42.8), [`rf-detr-seg-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) (3.5 ms, 46.0), [`rf-detr-seg-xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) (5.4 ms, 48.1), [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) (8.5 ms, 49.4).
+- People only, COCO box AP: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.1 ms, 36.9), [`rtmdet-m-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (2.5 ms, 60.2).
+
+Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `cellpose-sam`; trees and birds from the air: `deepforest-*`; tables: `tatr-*`. `lw-detr-*` and `yolox-*` were measured on fewer images: their AP (under each model) cannot be compared with this list.
+
+| model | commercial use | COCO box AP ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) | yes | – | 9.8 (800x1344) | 5.2 | 1.1 | 8.9x vs original (800x1344) | 27 |
+| [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | – | 12.9 (800x1344) | 7.5 | 1.1 | 11.2x vs original (800x1344) | 13 |
+| [`dfine-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 43.0 | 24.3 (800x1344) | 9.9 | 1.4 | 17.8x vs original (800x1344) | 61 |
+| [`deim-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 44.4 | 24.6 (800x1344) | 9.8 | 1.4 | 17.9x vs original (800x1344) | 61 |
+| [`rf-detr-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 48.2 | 10.5 (800x1344) | 7.6 | 1.5 | 6.9x vs original (800x1344) | 123 |
+| [`yolox-s`](models/detection.md#yolox-tiny--s--m--l--x) | yes | – | 10.4 (800x1344) | 5.3 | 1.5 | 6.8x vs original (800x1344) | 52 |
+| [`lw-detr-tiny-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | – | 16.4 (800x1344) | 6.9 | 1.5 | 10.7x vs original (800x1344) | 85 |
+| [`rtmdet-tiny-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 40.5 | 10.7 (800x1344) | 5.8 | 1.6 | 6.7x vs original (800x1344) | 33 |
+| [`tatr-detection`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | 23.6 (800x1344) | 2.9 | 1.7 | 13.8x vs original (800x1344) | 110 |
+| [`rtmdet-s-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 45.4 | 12.1 (800x1344) | 6.1 | 1.9 | 6.5x vs original (800x1344) | 43 |
+| [`dfine-s-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 50.8 | – | 10.9 | 1.9 | 5.7x vs portable | 95 |
+| [`dfine-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 49.9 | 25.7 (800x1344) | 10.8 | 1.9 | 13.5x vs original (800x1344) | 95 |
+| [`rf-detr-seg-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 48.4 | 13.0 (800x1344) | 9.5 | 1.9 | 6.8x vs original (800x1344) | 140 |
+| [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 51.5 | 21.2 (800x1344) | 10.8 | 1.9 | 11.1x vs original (800x1344) | 95 |
+| [`lw-detr-small-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | – | 19.9 (800x1344) | 8.4 | 1.9 | 10.4x vs original (800x1344) | 90 |
+| [`deim-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 49.5 | 26.4 (800x1344) | 10.9 | 1.9 | 13.6x vs original (800x1344) | 95 |
+| [`rf-detr-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 52.5 | 11.2 (800x1344) | 8.0 | 2.1 | 5.4x vs original (800x1344) | 128 |
+| [`yolox-m`](models/detection.md#yolox-tiny--s--m--l--x) | yes | – | 12.4 (800x1344) | 6.2 | 2.1 | 5.8x vs original (800x1344) | 90 |
+| [`rtdetrv2-s-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 49.3 | 14.1 (800x1344) | 7.7 | 2.1 | 6.6x vs original (800x1344) | 118 |
+| [`rf-detr-seg-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 51.1 | 13.0 (800x1344) | 9.6 | 2.3 | 5.6x vs original (800x1344) | 147 |
+| [`tatr-structure`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | 33.7 (800x1344) | 4.0 | 2.3 | 14.5x vs original (800x1344) | 121 |
+| [`tatr-structure-v1.1`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | 26.9 (800x1344) | 4.0 | 2.3 | 11.5x vs original (800x1344) | 121 |
+| [`rf-detr-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 54.4 | 11.8 (800x1344) | 8.6 | 2.4 | 5.0x vs original (800x1344) | 132 |
+| [`rtmdet-m-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | – | 14.1 (800x1344) | 7.3 | 2.5 | 5.7x vs original (800x1344) | 81 |
+| [`lw-detr-medium-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | – | 23.3 (800x1344) | 8.6 | 2.6 | 9.1x vs original (800x1344) | 122 |
+| [`dfine-m-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 55.9 | – | 13.3 | 2.7 | 4.9x vs portable | 112 |
+| [`dfine-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 52.0 | 30.8 (800x1344) | 13.3 | 2.7 | 11.4x vs original (800x1344) | 112 |
+| [`deim-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 52.4 | 31.4 (800x1344) | 13.2 | 2.7 | 11.6x vs original (800x1344) | 112 |
+| [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 53.6 | 24.8 (800x1344) | 13.4 | 2.7 | 9.2x vs original (800x1344) | 112 |
+| [`rtdetrv2-m-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 49.8 | 17.1 (800x1344) | 9.6 | 2.7 | 6.2x vs original (800x1344) | 144 |
+| [`rf-detr-seg-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 53.5 | 14.4 (800x1344) | 11.3 | 2.8 | 5.2x vs original (800x1344) | 155 |
+| [`rtmdet-m-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 49.1 | 14.7 (800x1344) | 7.5 | 2.8 | 5.2x vs original (800x1344) | 81 |
+| [`rtdetrv2-ms-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 52.0 | 22.5 (800x1344) | 9.3 | 2.9 | 7.7x vs original (800x1344) | 150 |
+| [`rf-detr-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 56.4 | 11.8 (800x1344) | 8.5 | 3.2 | 3.7x vs original (800x1344) | 135 |
+| [`rf-detr-seg-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 54.8 | 15.3 (800x1344) | 11.7 | 3.5 | 4.4x vs original (800x1344) | 165 |
+| [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 55.3 | 28.5 (800x1344) | 16.0 | 3.6 | 8.0x vs original (800x1344) | 142 |
+| [`dfine-l-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 56.1 | – | 16.0 | 3.6 | 4.5x vs portable | 142 |
+| [`dfine-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 54.2 | 37.1 (800x1344) | 16.1 | 3.6 | 10.4x vs original (800x1344) | 142 |
+| [`deim-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 54.7 | 36.1 (800x1344) | 15.9 | 3.6 | 10.1x vs original (800x1344) | 142 |
+| [`lw-detr-large-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | – | 22.8 (800x1344) | 9.6 | 3.7 | 6.2x vs original (800x1344) | 185 |
+| [`rtdetrv2-l-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 54.5 | 30.3 (800x1344) | 12.1 | 3.7 | 8.2x vs original (800x1344) | 174 |
+| [`yolox-l`](models/detection.md#yolox-tiny--s--m--l--x) | yes | – | 15.1 (800x1344) | 8.0 | 3.7 | 4.0x vs original (800x1344) | 151 |
+| [`rtmdet-l-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 52.4 | 19.5 (800x1344) | 9.5 | 4.2 | 4.7x vs original (800x1344) | 155 |
+| [`detr-r50-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 43.6 | 55.5 (800x1344) | 12.1 | 5.2 | 10.7x vs original (800x1344) | 210 |
+| [`rf-detr-seg-xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 56.9 | 18.7 (800x1344) | 14.5 | 5.4 | 3.5x vs original (800x1344) | 187 |
+| [`dfine-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 56.3 | 44.9 (800x1344) | 18.1 | 5.4 | 8.3x vs original (800x1344) | 212 |
+| [`dfine-x-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 59.4 | – | 18.3 | 5.5 | 3.3x vs portable | 212 |
+| [`deim-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 56.9 | 41.3 (800x1344) | 18.4 | 5.5 | 7.6x vs original (800x1344) | 212 |
+| [`rtdetrv4-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 57.9 | 34.3 (800x1344) | 18.4 | 5.5 | 6.3x vs original (800x1344) | 212 |
+| [`rtdetrv2-x-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 55.5 | 36.3 (800x1344) | 14.4 | 5.6 | 6.4x vs original (800x1344) | 239 |
+| [`yolox-x`](models/detection.md#yolox-tiny--s--m--l--x) | yes | – | 17.2 (800x1344) | 11.3 | 6.0 | 2.9x vs original (800x1344) | 243 |
+| [`rtmdet-x-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 52.9 | 24.2 (800x1344) | 12.9 | 6.3 | 3.8x vs original (800x1344) | 235 |
+| [`lw-detr-xlarge-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | – | 25.5 (800x1344) | 12.1 | 7.0 | 3.6x vs original (800x1344) | 327 |
+| [`detr-r101-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 44.0 | 78.9 (800x1344) | 18.4 | 7.4 | 10.7x vs original (800x1344) | 246 |
+| [`deepforest-bird`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | 34.7 (800x1344) | 21.8 | 8.3 | 4.2x vs original (800x1344) | 179 |
+| [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 57.5 | 25.6 (800x1344) | 19.6 | 8.5 | 3.0x vs original (800x1344) | 216 |
+| [`deepforest-tree`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | 35.8 (800x1344) | 22.3 | 8.8 | 4.0x vs original (800x1344) | 173 |
+| [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 41.6 | 41.4 (800x1344) | 22.0 | 11.1 | 3.7x vs original (800x1344) | 281 |
+| [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 42.1 | 43.5 (800x1344) | 23.4 | 12.3 | 3.5x vs original (800x1344) | 286 |
+| [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 46.1 | 92.3 (800x1344) | 31.1 | 18.0 | 5.1x vs original (800x1344) | 425 |
+| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 51.0 | 198.9 (800x1344) | 94.6 | 26.8 | 7.4x vs original (800x1344) | 562 |
+| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 51.5 | 202.0 (800x1344) | 94.6 | 26.8 | 7.5x vs original (800x1344) | 564 |
+| [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | – | 199.9 (800x1344) | 94.7 | 27.0 | 7.4x vs original (800x1344) | 560 |
+| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 57.1 | 229.8 (800x1344) | 117.3 | 36.7 | 6.3x vs original (800x1344) | 717 |
+| [`mm-grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 53.0 | 232.5 (800x1344) | 116.8 | 36.8 | 6.3x vs original (800x1344) | 719 |
+| [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | – | 228.2 (800x1344) | 117.1 | 37.0 | 6.2x vs original (800x1344) | 719 |
+| [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 47.9 | 211.7 (800x1344) | 155.8 | 87.7 | 2.4x vs original (800x1344) | 1029 |
+| [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | – | 850.5 (800x1344) | 411.4 | 113.0 | 7.5x vs original (800x1344) | 1408 |
+| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | – | 851.6 (800x1344) | 410.1 | 113.0 | 7.5x vs original (800x1344) | 1408 |
+| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | – | 2493.1 | 1244.1 (2048x2048) | 2.0x vs portable | 940 |
 
 ## Ocr
 
 7 models; size 1080x1920.
 
-- Fastest: [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) (1.6 ms).
-- Fastest commercially usable: [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) (1.6 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 7.7 | 1.6 (32x128) | 4.9x vs portable | 46 |
-| [`parseq`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 8.1 | 2.5 (32x128) | 3.2x vs portable | 84 |
-| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 203.3 (1080x1920) | 40.9 | 17.6 | 11.5x vs original (1080x1920) | 129 |
-| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 385.8 (1080x1920) | 78.6 | 32.0 | 12.1x vs original (1080x1920) | 172 |
-| [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 418.3 (1080x1920) | 101.9 | 33.8 | 12.4x vs original (1080x1920) | 233 |
-| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 490.4 (1080x1920) | 215.1 | 70.7 | 6.9x vs original (1080x1920) | 351 |
-| [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 241.3 | 85.2 | 8.9x vs original (1080x1920) | 474 |
+- IIIT5K words read right (%): [`parseq`](models/ocr.md#parseq-scene-text-recognition) (1.6 ms, 98.4).
+
+| model | commercial use | IIIT5K words read right (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) | yes | 97.7 | – | 1.7 | 1.4 (32x128) | 1.2x vs portable | 78 |
+| [`parseq`](models/ocr.md#parseq-scene-text-recognition) | yes | 98.4 | – | 2.6 | 1.6 (32x128) | 1.6x vs portable | 114 |
+| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 89.3 | 203.3 (1080x1920) | 40.5 | 14.4 | 14.1x vs original (1080x1920) | 142 |
+| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 96.4 | 385.8 (1080x1920) | 78.2 | 24.3 | 15.9x vs original (1080x1920) | 184 |
+| [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 89.4 | 418.3 (1080x1920) | 101.1 | 24.6 | 17.0x vs original (1080x1920) | 231 |
+| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 97.1 | 490.4 (1080x1920) | 215.2 | 58.5 | 8.4x vs original (1080x1920) | 351 |
+| [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 94.8 | 762.4 (1080x1920) | 240.8 | 71.8 | 10.6x vs original (1080x1920) | 475 |
 
 ## Vision language
 
-1 models; size 480x640.
-
-- Fastest: [`florence-2-base`](models/vision_language.md#florence-2) (58.1 ms).
-- Fastest commercially usable: [`florence-2-base`](models/vision_language.md#florence-2) (58.1 ms).
+4 models; size 480x640.
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`florence-2-base`](models/vision_language.md#florence-2) | yes | 99.0 (480x640) | 99.5 | 58.1 | 1.7x vs original (480x640) | 787 |
+| [`florence-2-base-ft`](models/vision_language.md#florence-2) | yes | – | 88.0 | 23.6 | 3.7x vs portable | 615 |
+| [`florence-2-base`](models/vision_language.md#florence-2) | yes | 99.0 (480x640) | 93.5 | 24.5 | 4.0x vs original (480x640) | 615 |
+| [`florence-2-large`](models/vision_language.md#florence-2) | yes | – | 163.4 | 59.1 | 2.8x vs portable | 1730 |
+| [`florence-2-large-ft`](models/vision_language.md#florence-2) | yes | – | 177.0 | 62.9 | 2.8x vs portable | 1718 |
 
 ## Pose
 
-54 models; size 1080x1920.
+57 models; size 1080x1920.
 
-- Fastest: [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) (1.0 ms).
-- Fastest commercially usable: [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) (1.0 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) | yes | 7.9 (1080x1920) | 1.0 | – | – | – |
-| [`yunet-s`](models/pose.md#yunet) | yes | 5.5 (1080x1920) | 2.6 | 1.4 | 4.1x vs original (1080x1920) | 80 |
-| [`mediapipe-hand-landmarker`](models/pose.md#mediapipe-hand-landmarker) | yes | 27.8 (1080x1920) | 1.4 | – | – | – |
-| [`yunet-n`](models/pose.md#yunet) | yes | 6.0 (1080x1920) | 2.9 | 1.5 | 3.9x vs original (1080x1920) | 80 |
-| [`rtmpose-t`](models/pose.md#rtmpose) | yes | 150.9 (1080x1920) | 4.5 | 1.7 | 88.2x vs original (1080x1920) | 91 |
-| [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | yes | 171.7 (1080x1920) | 4.5 | 1.7 | 100.3x vs original (1080x1920) | 92 |
-| [`rtmpose-s-halpe26`](models/pose.md#rtmpose) | yes | 171.7 (1080x1920) | 4.8 | 1.8 | 94.0x vs original (1080x1920) | 97 |
-| [`rtmpose-s`](models/pose.md#rtmpose) | yes | 160.8 (1080x1920) | 4.9 | 1.8 | 87.7x vs original (1080x1920) | 96 |
-| [`dwpose-t`](models/pose.md#rtmpose) | yes | 160.1 (1080x1920) | 4.5 | 1.9 | 83.2x vs original (1080x1920) | 107 |
-| [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | yes | 75.9 (1080x1920) | 3.6 | 1.9 | 39.3x vs original (1080x1920) | 106 |
-| [`dwpose-s`](models/pose.md#rtmpose) | yes | 172.8 (1080x1920) | 4.9 | 2.0 | 85.0x vs original (1080x1920) | 112 |
-| [`rtmo-t`](models/pose.md#rtmo) | yes | 11.3 (1080x1920) | 7.8 | 2.2 | 5.2x vs original (1080x1920) | 82 |
-| [`rtmpose-t-face6`](models/pose.md#rtmpose) | yes | 187.9 (1080x1920) | 4.6 | 2.2 | 85.9x vs original (1080x1920) | 113 |
-| [`rtmpose-s-face6`](models/pose.md#rtmpose) | yes | 237.1 (1080x1920) | 4.9 | 2.3 | 104.4x vs original (1080x1920) | 120 |
-| [`rtmo-s`](models/pose.md#rtmo) | yes | 11.4 (1080x1920) | 6.7 | 2.8 | 4.0x vs original (1080x1920) | 106 |
-| [`rtmpose-m`](models/pose.md#rtmpose) | yes | 178.7 (1080x1920) | 5.7 | 3.0 | 60.1x vs original (1080x1920) | 115 |
-| [`rtmpose-m-halpe26`](models/pose.md#rtmpose) | yes | 179.5 (1080x1920) | 5.7 | 3.0 | 59.8x vs original (1080x1920) | 115 |
-| [`dwpose-m`](models/pose.md#rtmpose) | yes | 164.3 (1080x1920) | 5.7 | 3.3 | 49.5x vs original (1080x1920) | 155 |
-| [`rtmpose-m-ap10k`](models/pose.md#rtmpose) | yes | 186.3 (1080x1920) | 6.3 | 3.8 | 49.5x vs original (1080x1920) | 160 |
-| [`rtmpose-m-hand5`](models/pose.md#rtmpose) | yes | 192.1 (1080x1920) | 6.3 | 3.8 | 50.9x vs original (1080x1920) | 160 |
-| [`rtmpose-m-face6`](models/pose.md#rtmpose) | yes | 198.4 (1080x1920) | 6.6 | 4.0 | 49.5x vs original (1080x1920) | 167 |
-| [`rtmpose-l`](models/pose.md#rtmpose) | yes | 161.2 (1080x1920) | 7.2 | 4.1 | 39.3x vs original (1080x1920) | 177 |
-| [`rtmpose-l-halpe26`](models/pose.md#rtmpose) | yes | 164.4 (1080x1920) | 7.2 | 4.1 | 40.0x vs original (1080x1920) | 178 |
-| [`rtmo-m`](models/pose.md#rtmo) | yes | 14.3 (1080x1920) | 7.4 | 4.2 | 3.4x vs original (1080x1920) | 135 |
-| [`dwpose-l`](models/pose.md#rtmpose) | yes | 178.0 (1080x1920) | 7.7 | 4.5 | 39.6x vs original (1080x1920) | 189 |
-| [`rtmw-m`](models/pose.md#rtmpose) | yes | 169.4 (1080x1920) | 10.9 | 5.4 | 31.2x vs original (1080x1920) | 183 |
-| [`vitpose-plus-small`](models/pose.md#vitpose--vitpose) | yes | 104.1 (1080x1920) | 7.4 | 5.5 | 19.0x vs original (1080x1920) | 143 |
-| [`rtmo-l`](models/pose.md#rtmo) | yes | 17.1 (1080x1920) | 10.0 | 5.8 | 3.0x vs original (1080x1920) | 182 |
-| [`rtmpose-m-384`](models/pose.md#rtmpose) | yes | 167.2 (1080x1920) | 10.6 | 6.0 | 27.9x vs original (1080x1920) | 204 |
-| [`rtmpose-m-halpe26-384`](models/pose.md#rtmpose) | yes | 192.0 (1080x1920) | 10.5 | 6.1 | 31.6x vs original (1080x1920) | 204 |
-| [`rtmw-l`](models/pose.md#rtmpose) | yes | 202.7 (1080x1920) | 15.2 | 7.4 | 27.3x vs original (1080x1920) | 234 |
-| [`rf-detr-keypoint-preview`](models/pose.md#rf-detr-keypoint) | yes | 19.3 (1080x1920) | 15.6 | 8.0 | 2.4x vs original (1080x1920) | 177 |
-| [`rtmpose-l-384`](models/pose.md#rtmpose) | yes | 171.2 (1080x1920) | 14.9 | 8.1 | 21.1x vs original (1080x1920) | 253 |
-| [`rtmpose-l-halpe26-384`](models/pose.md#rtmpose) | yes | 206.2 (1080x1920) | 14.9 | 8.1 | 25.4x vs original (1080x1920) | 254 |
-| [`hrnet-w32`](models/pose.md#hrnet) | yes | 176.0 (1080x1920) | 20.3 | 8.4 | 20.8x vs original (1080x1920) | 162 |
-| [`dwpose-l-384`](models/pose.md#rtmpose) | yes | 193.8 (1080x1920) | 16.2 | 9.2 | 21.0x vs original (1080x1920) | 265 |
-| [`retinaface-resnet50`](models/pose.md#retinaface) | yes | 79.4 (1080x1920) | 23.6 | 11.1 | 7.1x vs original (1080x1920) | 386 |
-| [`vitpose-base`](models/pose.md#vitpose--vitpose) | yes | 105.4 (1080x1920) | 17.4 | 11.2 | 9.4x vs original (1080x1920) | 278 |
-| [`vitpose-plus-base`](models/pose.md#vitpose--vitpose) | yes | 113.1 (1080x1920) | 17.4 | 11.2 | 10.1x vs original (1080x1920) | 278 |
-| [`vitpose-base-simple`](models/pose.md#vitpose--vitpose) | yes | 109.1 (1080x1920) | 17.6 | 11.5 | 9.5x vs original (1080x1920) | 300 |
-| [`rtmw-x`](models/pose.md#rtmpose) | yes | 207.0 (1080x1920) | 24.0 | 12.0 | 17.2x vs original (1080x1920) | 308 |
-| [`hrnet-w48`](models/pose.md#hrnet) | yes | 199.9 (1080x1920) | 32.0 | 13.2 | 15.2x vs original (1080x1920) | 227 |
-| [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) | yes | 217.4 (1080x1920) | 26.4 | 15.7 | 13.8x vs original (1080x1920) | 317 |
-| [`hrnet-w32-384`](models/pose.md#hrnet) | yes | 189.8 (1080x1920) | 39.2 | 16.0 | 11.9x vs original (1080x1920) | 262 |
-| [`rtmw-l-384`](models/pose.md#rtmpose) | yes | 274.5 (1080x1920) | 31.6 | 16.3 | 16.8x vs original (1080x1920) | 309 |
-| [`hrnet-w48-384`](models/pose.md#hrnet) | yes | 244.5 (1080x1920) | 70.7 | 27.8 | 8.8x vs original (1080x1920) | 327 |
-| [`vitpose-plus-large`](models/pose.md#vitpose--vitpose) | yes | 165.3 (1080x1920) | 51.5 | 32.6 | 5.1x vs original (1080x1920) | 704 |
-| [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 150.7 | 35.1 | 3.1x vs original (1080x1920) | 412 |
-| [`rtmw-x-384`](models/pose.md#rtmpose) | yes | 290.6 (1080x1920) | 50.3 | 35.6 | 8.2x vs original (1080x1920) | 432 |
-| [`sapiens2-pose-0.4b`](models/pose.md#sapiens2-pose) | unclear | – | 125.7 | 59.5 (335x500) | 2.1x vs portable | 955 |
-| [`vitpose-plus-huge`](models/pose.md#vitpose--vitpose) | yes | 242.4 (1080x1920) | 101.1 | 62.3 | 3.9x vs original (1080x1920) | 1350 |
-| [`gem-x-body`](models/pose.md#gem-x) | yes | – | 867.9 | 120.3 | 7.2x vs portable | 2222 |
-| [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | 891.4 | 163.1 (512x512) | 5.5x vs portable | 2194 |
-| [`sapiens2-pose-1b`](models/pose.md#sapiens2-pose) | unclear | – | 349.8 | 173.1 (335x500) | 2.0x vs portable | 3091 |
+- COCO keypoint AP (person boxes given): [`rtmpose-s`](models/pose.md#rtmpose) (1.4 ms, 69.8), [`rtmpose-m-halpe26`](models/pose.md#rtmpose) (2.2 ms, 76.2), [`rtmpose-l-halpe26`](models/pose.md#rtmpose) (3.3 ms, 78.5), [`rtmpose-l-384`](models/pose.md#rtmpose) (6.6 ms, 79.9), [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) (12.2 ms, 80.4).
+- Poses without a person detector, COCO keypoint AP: [`rtmo-s`](models/pose.md#rtmo) (1.7 ms, 68.5), [`rtmo-l`](models/pose.md#rtmo) (3.6 ms, 74.8).
+- Face detection, WIDER FACE hard AP: [`yunet-n`](models/pose.md#yunet) (1.5 ms, 0.81), [`retinaface-resnet50`](models/pose.md#retinaface) (10.2 ms, 0.84).
+- Face landmarks, LaPa mean error (%): [`rtmpose-s-face6`](models/pose.md#rtmpose) (1.8 ms, 1.69), [`rtmpose-m-face6`](models/pose.md#rtmpose) (2.9 ms, 1.53).
+
+Whole body with hands and face: `dwpose-*`, `rtmw-*`; hands: `rtmpose-m-hand5`, `mediapipe-hand-landmarker`; animals: `rtmpose-m-ap10k`; 3D bodies: `sam-3d-body-dinov3-h`, `nlf-l`, `gem-x-body`.
+
+| model | commercial use | COCO keypoint AP (person boxes given) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) | yes | – | 7.9 (1080x1920) | 0.8 | – | – | – |
+| [`mediapipe-hand-landmarker`](models/pose.md#mediapipe-hand-landmarker) | yes | – | 27.8 (1080x1920) | 1.1 | – | – | – |
+| [`rtmpose-t`](models/pose.md#rtmpose) | yes | 65.2 | 150.9 (1080x1920) | 2.8 | 1.2 | 122.2x vs original (1080x1920) | 100 |
+| [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | yes | 65.3 | 171.7 (1080x1920) | 2.8 | 1.2 | 138.7x vs original (1080x1920) | 101 |
+| [`rtmo-t`](models/pose.md#rtmo) | yes | – | 11.3 (1080x1920) | 6.7 | 1.3 | 8.7x vs original (1080x1920) | 84 |
+| [`yunet-s`](models/pose.md#yunet) | yes | – | 5.5 (1080x1920) | 2.6 | 1.4 | 4.1x vs original (1080x1920) | 103 |
+| [`dwpose-t`](models/pose.md#rtmpose) | yes | 60.1 | 160.1 (1080x1920) | 3.0 | 1.4 | 112.5x vs original (1080x1920) | 104 |
+| [`rtmpose-s`](models/pose.md#rtmpose) | yes | 69.8 | 160.8 (1080x1920) | 3.2 | 1.4 | 112.4x vs original (1080x1920) | 112 |
+| [`rtmpose-s-halpe26`](models/pose.md#rtmpose) | yes | 70.0 | 171.7 (1080x1920) | 3.2 | 1.5 | 118.2x vs original (1080x1920) | 112 |
+| [`yunet-n`](models/pose.md#yunet) | yes | – | 6.0 (1080x1920) | 2.9 | 1.5 | 4.1x vs original (1080x1920) | 103 |
+| [`rtmpose-t-face6`](models/pose.md#rtmpose) | yes | – | 187.9 (1080x1920) | 3.4 | 1.6 | 119.3x vs original (1080x1920) | 116 |
+| [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | yes | – | 75.9 (1080x1920) | 3.7 | 1.6 | 46.4x vs original (1080x1920) | 127 |
+| [`dwpose-s`](models/pose.md#rtmpose) | yes | 65.5 | 172.8 (1080x1920) | 3.4 | 1.6 | 105.0x vs original (1080x1920) | 117 |
+| [`rtmo-s`](models/pose.md#rtmo) | yes | – | 11.4 (1080x1920) | 6.4 | 1.7 | 6.9x vs original (1080x1920) | 103 |
+| [`rtmpose-s-face6`](models/pose.md#rtmpose) | yes | – | 237.1 (1080x1920) | 3.9 | 1.8 | 131.9x vs original (1080x1920) | 126 |
+| [`gnm-landmarks-s`](models/pose.md#gnm-landmarks) | yes | – | – | 6.7 | 2.1 (512x512) | 3.2x vs portable | 95 |
+| [`rtmpose-m-halpe26`](models/pose.md#rtmpose) | yes | 76.2 | 179.5 (1080x1920) | 4.9 | 2.2 | 82.3x vs original (1080x1920) | 133 |
+| [`rtmpose-m`](models/pose.md#rtmpose) | yes | 75.6 | 178.7 (1080x1920) | 4.9 | 2.2 | 80.8x vs original (1080x1920) | 133 |
+| [`rtmo-m`](models/pose.md#rtmo) | yes | – | 14.3 (1080x1920) | 7.5 | 2.4 | 5.9x vs original (1080x1920) | 133 |
+| [`dwpose-m`](models/pose.md#rtmpose) | yes | 71.8 | 164.3 (1080x1920) | 5.3 | 2.5 | 66.4x vs original (1080x1920) | 141 |
+| [`rtmpose-m-ap10k`](models/pose.md#rtmpose) | yes | – | 186.3 (1080x1920) | 6.3 | 2.7 | 70.0x vs original (1080x1920) | 141 |
+| [`rtmpose-m-hand5`](models/pose.md#rtmpose) | yes | – | 192.1 (1080x1920) | 6.3 | 2.7 | 71.9x vs original (1080x1920) | 141 |
+| [`rtmpose-m-face6`](models/pose.md#rtmpose) | yes | – | 198.4 (1080x1920) | 6.6 | 2.9 | 68.5x vs original (1080x1920) | 148 |
+| [`rtmpose-l-halpe26`](models/pose.md#rtmpose) | yes | 78.5 | 164.4 (1080x1920) | 7.1 | 3.3 | 49.6x vs original (1080x1920) | 165 |
+| [`rtmpose-l`](models/pose.md#rtmpose) | yes | 78.0 | 161.2 (1080x1920) | 7.1 | 3.3 | 48.4x vs original (1080x1920) | 165 |
+| [`rtmo-l`](models/pose.md#rtmo) | yes | – | 17.1 (1080x1920) | 9.8 | 3.6 | 4.7x vs original (1080x1920) | 179 |
+| [`dwpose-l`](models/pose.md#rtmpose) | yes | 74.0 | 178.0 (1080x1920) | 7.6 | 3.7 | 48.5x vs original (1080x1920) | 175 |
+| [`vitpose-plus-small`](models/pose.md#vitpose--vitpose) | yes | 76.8 | 104.1 (1080x1920) | 7.4 | 3.8 | 27.7x vs original (1080x1920) | 120 |
+| [`rtmw-m`](models/pose.md#rtmpose) | yes | 74.6 | 169.4 (1080x1920) | 10.8 | 3.9 | 43.0x vs original (1080x1920) | 168 |
+| [`rtmpose-m-halpe26-384`](models/pose.md#rtmpose) | yes | 78.3 | 192.0 (1080x1920) | 10.4 | 4.2 | 45.9x vs original (1080x1920) | 178 |
+| [`rtmpose-m-384`](models/pose.md#rtmpose) | yes | 78.0 | 167.2 (1080x1920) | 10.4 | 4.2 | 39.8x vs original (1080x1920) | 177 |
+| [`rf-detr-keypoint-preview`](models/pose.md#rf-detr-keypoint) | yes | – | 19.3 (1080x1920) | 12.9 | 4.6 | 4.2x vs original (1080x1920) | 175 |
+| [`rtmw-l`](models/pose.md#rtmpose) | yes | 76.9 | 202.7 (1080x1920) | 15.2 | 6.0 | 33.6x vs original (1080x1920) | 221 |
+| [`hrnet-w32`](models/pose.md#hrnet) | yes | 75.5 | 176.0 (1080x1920) | 13.6 | 6.1 | 29.0x vs original (1080x1920) | 154 |
+| [`rtmpose-l-384`](models/pose.md#rtmpose) | yes | 79.9 | 171.2 (1080x1920) | 14.9 | 6.6 | 26.0x vs original (1080x1920) | 223 |
+| [`rtmpose-l-halpe26-384`](models/pose.md#rtmpose) | yes | 80.0 | 206.2 (1080x1920) | 14.9 | 6.6 | 31.2x vs original (1080x1920) | 224 |
+| [`dwpose-l-384`](models/pose.md#rtmpose) | yes | 75.6 | 193.8 (1080x1920) | 16.1 | 7.2 | 26.9x vs original (1080x1920) | 234 |
+| [`gnm-head`](models/pose.md#gnm-head) | yes | – | – | 12.3 | 8.0 (512x512) | 1.5x vs portable | 1040 |
+| [`vitpose-base-simple`](models/pose.md#vitpose--vitpose) | yes | 76.3 | 109.1 (1080x1920) | 17.6 | 8.6 | 12.7x vs original (1080x1920) | 281 |
+| [`vitpose-plus-base`](models/pose.md#vitpose--vitpose) | yes | 78.6 | 113.1 (1080x1920) | 17.4 | 9.1 | 12.4x vs original (1080x1920) | 265 |
+| [`vitpose-base`](models/pose.md#vitpose--vitpose) | yes | 76.4 | 105.4 (1080x1920) | 17.4 | 9.2 | 11.5x vs original (1080x1920) | 256 |
+| [`rtmw-x`](models/pose.md#rtmpose) | yes | 77.4 | 207.0 (1080x1920) | 24.1 | 9.4 | 22.1x vs original (1080x1920) | 291 |
+| [`hrnet-w48`](models/pose.md#hrnet) | yes | 76.6 | 199.9 (1080x1920) | 25.7 | 9.9 | 20.2x vs original (1080x1920) | 221 |
+| [`retinaface-resnet50`](models/pose.md#retinaface) | yes | – | 79.4 (1080x1920) | 22.6 | 10.2 | 7.8x vs original (1080x1920) | 274 |
+| [`rtmw-l-384`](models/pose.md#rtmpose) | yes | 79.5 | 274.5 (1080x1920) | 31.5 | 11.4 | 24.1x vs original (1080x1920) | 280 |
+| [`hrnet-w32-384`](models/pose.md#hrnet) | yes | 76.6 | 189.8 (1080x1920) | 29.5 | 11.7 | 16.2x vs original (1080x1920) | 249 |
+| [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) | yes | 80.4 | 217.4 (1080x1920) | 26.3 | 12.2 | 17.8x vs original (1080x1920) | 285 |
+| [`gnm-landmarks-l`](models/pose.md#gnm-landmarks) | yes | – | – | 24.0 | 14.8 (512x512) | 1.6x vs portable | 859 |
+| [`rtmw-x-384`](models/pose.md#rtmpose) | yes | 79.6 | 290.6 (1080x1920) | 50.5 | 19.5 | 14.9x vs original (1080x1920) | 366 |
+| [`hrnet-w48-384`](models/pose.md#hrnet) | yes | 77.0 | 244.5 (1080x1920) | 58.1 | 20.1 | 12.2x vs original (1080x1920) | 297 |
+| [`vitpose-plus-large`](models/pose.md#vitpose--vitpose) | yes | 80.5 | 165.3 (1080x1920) | 52.3 | 28.1 | 5.9x vs original (1080x1920) | 691 |
+| [`nlf-l`](models/pose.md#nlf) | no | – | 107.2 (1080x1920) | 58.9 | 28.6 | 3.7x vs original (1080x1920) | 448 |
+| [`vitpose-plus-huge`](models/pose.md#vitpose--vitpose) | yes | 80.9 | 242.4 (1080x1920) | 102.3 | 55.7 | 4.3x vs original (1080x1920) | 1335 |
+| [`sapiens2-pose-0.4b`](models/pose.md#sapiens2-pose) | unclear | – | – | 126.1 | 59.9 (335x500) | 2.1x vs portable | 957 |
+| [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | – | 285.1 | 110.0 (512x512) | 2.6x vs portable | 2106 |
+| [`gem-x-body`](models/pose.md#gem-x) | yes | – | – | 221.7 | 110.0 | 2.0x vs portable | 1951 |
+| [`sapiens2-pose-1b`](models/pose.md#sapiens2-pose) | unclear | – | – | 350.9 | 176.6 (335x500) | 2.0x vs portable | 3094 |
 
 ## Features
 
 62 models; size 224x224.
 
-- Fastest: [`pe-spatial-t16-512`](models/features.md#perception-encoder) (0.8 ms).
-- Fastest commercially usable: [`pe-spatial-t16-512`](models/features.md#perception-encoder) (0.8 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`pe-spatial-t16-512`](models/features.md#perception-encoder) | yes | 6.6 (224x224) | 4.5 | 0.8 | 8.5x vs original (224x224) | 46 |
-| [`pe-core-t16-384`](models/features.md#perception-encoder) | yes | 6.7 (224x224) | 4.7 | 0.8 | 8.6x vs original (224x224) | 47 |
-| [`dinov3-vits16`](models/features.md#dinov3-vit) | yes | 6.5 (224x224) | 5.2 | 0.9 | 7.5x vs original (224x224) | 45 |
-| [`dinov2-vits14`](models/features.md#dinov2) | yes | 3.3 (224x224) | 3.0 | 0.9 | 3.5x vs original (224x224) | 81 |
-| [`dinov2-vits14-reg`](models/features.md#dinov2) | yes | 4.1 (224x224) | 3.0 | 0.9 | 4.4x vs original (224x224) | 81 |
-| [`pe-spatial-s16-512`](models/features.md#perception-encoder) | yes | 6.7 (224x224) | 4.5 | 1.0 | 6.6x vs original (224x224) | 79 |
-| [`pe-core-s16-384`](models/features.md#perception-encoder) | yes | 7.0 (224x224) | 4.8 | 1.1 | 6.7x vs original (224x224) | 83 |
-| [`convnext_tiny.fb_in22k`](models/features.md#convnext) | yes | 3.9 (224x224) | 3.3 | 1.1 | 3.5x vs original (224x224) | 88 |
-| [`dinov3-convnext-tiny`](models/features.md#dinov3-convnext) | yes | 3.0 (224x224) | 3.0 | 1.2 | 2.5x vs portable | 59 |
-| [`dinov3-vitb16`](models/features.md#dinov3-vit) | yes | 6.7 (224x224) | 4.8 | 1.4 | 5.0x vs original (224x224) | 167 |
-| [`clip-b16-laion2b`](models/features.md#clip) | yes | 5.3 (224x224) | 3.1 | 1.4 | 3.9x vs original (224x224) | 203 |
-| [`clip-b16-openai`](models/features.md#clip) | yes | 5.7 (224x224) | 3.4 | 1.4 | 4.2x vs original (224x224) | 203 |
-| [`c-radio-v3-b`](models/features.md#c-radiov3--v4) | yes | 5.8 (224x224) | 3.0 | 1.4 | 4.2x vs original (224x224) | 214 |
-| [`pe-spatial-b16-512`](models/features.md#perception-encoder) | yes | 7.0 (224x224) | 4.7 | 1.4 | 5.0x vs original (224x224) | 204 |
-| [`bioclip`](models/features.md#bioclip) | yes | 5.2 (224x224) | 3.2 | 1.4 | 3.7x vs original (224x224) | 210 |
-| [`siglip2-b16-256`](models/features.md#siglip-2) | yes | 6.1 (224x224) | 3.3 | 1.4 | 4.3x vs original (224x224) | 216 |
-| [`siglip2-b16-512`](models/features.md#siglip-2) | yes | 6.0 (224x224) | 3.3 | 1.4 | 4.2x vs original (224x224) | 217 |
-| [`pe-core-b16-224`](models/features.md#perception-encoder) | yes | 7.1 (224x224) | 5.0 | 1.5 | 4.9x vs original (224x224) | 218 |
-| [`tipsv2-b14`](models/features.md#tipsv2) | yes | 7.0 (224x224) | 2.9 | 1.6 | 4.5x vs original (224x224) | 212 |
-| [`dinov2-vitb14`](models/features.md#dinov2) | yes | 4.5 (224x224) | 2.9 | 1.6 | 2.8x vs original (224x224) | 215 |
-| [`dinov2-vitb14-reg`](models/features.md#dinov2) | yes | 4.3 (224x224) | 2.9 | 1.6 | 2.6x vs original (224x224) | 215 |
-| [`convnext_small.fb_in22k`](models/features.md#convnext) | yes | 7.5 (224x224) | 5.9 | 1.8 | 4.2x vs original (224x224) | 130 |
-| [`convnext_base.fb_in22k`](models/features.md#convnext) | yes | 7.7 (224x224) | 5.8 | 2.0 | 3.9x vs original (224x224) | 204 |
-| [`dinov3-convnext-small`](models/features.md#dinov3-convnext) | yes | 6.0 (224x224) | 5.4 | 2.0 | 2.7x vs portable | 100 |
-| [`dinov3-convnext-base`](models/features.md#dinov3-convnext) | yes | 6.6 (224x224) | 5.7 | 2.2 | 3.0x vs original (224x224) | 174 |
-| [`dinov3-vitl16`](models/features.md#dinov3-vit) | yes | 11.2 (224x224) | 10.2 | 3.1 | 3.6x vs original (224x224) | 615 |
-| [`convnext_large.fb_in22k`](models/features.md#convnext) | yes | 10.5 (224x224) | 5.8 | 3.2 | 3.3x vs original (224x224) | 413 |
-| [`c-radio-v3-l`](models/features.md#c-radiov3--v4) | yes | 10.7 (224x224) | 5.5 | 3.3 | 3.3x vs original (224x224) | 645 |
-| [`siglip2-l16-512`](models/features.md#siglip-2) | yes | 11.1 (224x224) | 5.7 | 3.4 | 3.3x vs original (224x224) | 644 |
-| [`siglip2-l16-256`](models/features.md#siglip-2) | yes | 11.1 (224x224) | 5.7 | 3.4 | 3.3x vs original (224x224) | 643 |
-| [`dinov3-convnext-large`](models/features.md#dinov3-convnext) | yes | 6.7 (224x224) | 5.4 | 3.6 | 1.9x vs original (224x224) | 409 |
-| [`c-radio-v4-so400m`](models/features.md#c-radiov3--v4) | yes | 11.5 (224x224) | 6.2 | 4.1 | 2.8x vs original (224x224) | 861 |
-| [`siglip2-so400m16-256`](models/features.md#siglip-2) | yes | 12.6 (224x224) | 6.4 | 4.2 | 3.0x vs original (224x224) | 857 |
-| [`siglip2-so400m16-512`](models/features.md#siglip-2) | yes | 12.4 (224x224) | 6.4 | 4.2 | 2.9x vs original (224x224) | 858 |
-| [`siglip2-so400m14-224`](models/features.md#siglip-2) | yes | 12.4 (224x224) | 6.4 | 4.3 | 2.9x vs original (224x224) | 858 |
-| [`siglip2-so400m14-378`](models/features.md#siglip-2) | yes | 12.5 (224x224) | 6.4 | 4.3 | 2.9x vs original (224x224) | 860 |
-| [`dinov2-vitl14-reg`](models/features.md#dinov2) | yes | 10.7 (224x224) | 6.4 | 4.7 | 2.3x vs original (224x224) | 629 |
-| [`dinov2-vitl14`](models/features.md#dinov2) | yes | 9.8 (224x224) | 6.1 | 4.7 | 2.1x vs original (224x224) | 629 |
-| [`clip-l14-336-openai`](models/features.md#clip) | yes | 10.8 (224x224) | 6.2 | 4.8 | 2.3x vs original (224x224) | 622 |
-| [`clip-l14-openai`](models/features.md#clip) | yes | 10.8 (224x224) | 6.2 | 4.8 | 2.3x vs original (224x224) | 622 |
-| [`clip-l14-datacompxl`](models/features.md#clip) | yes | 10.1 (224x224) | 6.0 | 4.8 | 2.1x vs original (224x224) | 622 |
-| [`clip-l14-dfn2b`](models/features.md#clip) | no | 10.6 (224x224) | 6.2 | 4.8 | 2.2x vs original (224x224) | 622 |
-| [`clip-l14-laion2b`](models/features.md#clip) | yes | 10.1 (224x224) | 6.0 | 4.8 | 2.1x vs original (224x224) | 622 |
-| [`pe-spatial-l14-448`](models/features.md#perception-encoder) | yes | 17.2 (224x224) | 8.8 | 4.9 | 3.5x vs original (224x224) | 623 |
-| [`pe-core-l14-336`](models/features.md#perception-encoder) | yes | 17.7 (224x224) | 9.1 | 5.0 | 3.6x vs original (224x224) | 648 |
-| [`vjepa2-vitl-fpc64-256`](models/features.md#v-jepa-2) | yes | 64.6 (224x224) | 9.6 | 5.3 | 12.2x vs original (224x224) | 618 |
-| [`tipsv2-l14`](models/features.md#tipsv2) | yes | 14.2 (224x224) | 6.2 | 5.3 | 2.7x vs original (224x224) | 625 |
-| [`bioclip-2`](models/features.md#bioclip) | yes | 10.2 (224x224) | 6.0 | 6.1 | 1.7x vs original (224x224) | 623 |
-| [`c-radio-v4-h`](models/features.md#c-radiov3--v4) | yes | 17.1 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
-| [`c-radio-v3-h`](models/features.md#c-radiov3--v4) | yes | 17.0 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
-| [`dinov3-vith16plus`](models/features.md#dinov3-vit) | yes | 16.0 (224x224) | 14.1 | 7.8 | 2.0x vs original (224x224) | 1643 |
-| [`clip-h14-378-dfn5b`](models/features.md#clip) | no | 19.5 (224x224) | 11.4 | 8.2 | 2.4x vs original (224x224) | 1251 |
-| [`clip-h14-laion2b`](models/features.md#clip) | yes | 19.3 (224x224) | 11.2 | 8.3 | 2.3x vs original (224x224) | 1250 |
-| [`clip-h14-dfn5b`](models/features.md#clip) | no | 19.4 (224x224) | 11.4 | 8.5 | 2.3x vs original (224x224) | 1250 |
-| [`c-radio-v3-g`](models/features.md#c-radiov3--v4) | yes | 29.5 (224x224) | 14.6 | 10.7 | 2.8x vs original (224x224) | 2263 |
-| [`siglip2-g16-384`](models/features.md#siglip-2) | yes | 31.0 (224x224) | 14.7 | 10.7 | 2.9x vs original (224x224) | 2263 |
-| [`siglip2-g16-256`](models/features.md#siglip-2) | yes | 30.9 (224x224) | 14.7 | 10.7 | 2.9x vs original (224x224) | 2262 |
-| [`dinov2-vitg14`](models/features.md#dinov2) | yes | 33.9 (224x224) | 18.9 | 12.5 | 2.7x vs original (224x224) | 2237 |
-| [`dinov2-vitg14-reg`](models/features.md#dinov2) | yes | 34.2 (224x224) | 18.7 | 12.6 | 2.7x vs original (224x224) | 2237 |
-| [`vjepa2-vitg-fpc64-256`](models/features.md#v-jepa-2) | yes | 103.8 (224x224) | 15.2 | 14.2 | 7.3x vs original (224x224) | 1983 |
-| [`pe-spatial-g14-448`](models/features.md#perception-encoder) | yes | 52.7 (224x224) | 25.7 | 16.9 | 3.1x vs original (224x224) | 3583 |
-| [`pe-core-g14-448`](models/features.md#perception-encoder) | yes | 52.4 (224x224) | 25.7 | 17.0 | 3.1x vs original (224x224) | 3640 |
+- ImageNet 20-nearest-neighbour top-1 (%): [`convnext_tiny.fb_in22k`](models/features.md#convnext) (0.9 ms, 66.8), [`convnext_base.fb_in22k`](models/features.md#convnext) (1.5 ms, 73.0), [`dinov3-vitl16`](models/features.md#dinov3-vit) (3.2 ms, 75.9), [`dinov3-vith16plus`](models/features.md#dinov3-vit) (8.4 ms, 79.5).
+
+The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense tasks (matching, depth, segmentation) take `dinov3-*` or `dinov2-*`. Animals and plants: `bioclip*`.
+
+| model | commercial use | ImageNet 20-nearest-neighbour top-1 (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`pe-spatial-t16-512`](models/features.md#perception-encoder) | yes | 5.5 | 6.6 (224x224) | 0.9 | 0.6 | 10.7x vs original (224x224) | 15 |
+| [`pe-core-t16-384`](models/features.md#perception-encoder) | yes | 33.2 | 6.7 (224x224) | 0.9 | 0.6 | 10.7x vs original (224x224) | 47 |
+| [`dinov3-vits16`](models/features.md#dinov3-vit) | yes | 55.4 | 6.5 (224x224) | 1.2 | 0.8 | 7.9x vs original (224x224) | 44 |
+| [`pe-spatial-s16-512`](models/features.md#perception-encoder) | yes | 8.0 | 6.7 (224x224) | 1.2 | 0.8 | 8.1x vs original (224x224) | 48 |
+| [`dinov2-vits14-reg`](models/features.md#dinov2) | yes | 60.0 | 4.1 (224x224) | 1.4 | 0.8 | 4.9x vs original (224x224) | 49 |
+| [`dinov2-vits14`](models/features.md#dinov2) | yes | 59.3 | 3.3 (224x224) | 1.3 | 0.8 | 3.9x vs original (224x224) | 48 |
+| [`pe-core-s16-384`](models/features.md#perception-encoder) | yes | 45.4 | 7.0 (224x224) | 1.3 | 0.9 | 8.2x vs original (224x224) | 82 |
+| [`dinov3-convnext-tiny`](models/features.md#dinov3-convnext) | yes | 62.4 | 3.0 (224x224) | 3.2 | 0.9 | 3.6x vs portable | 59 |
+| [`convnext_tiny.fb_in22k`](models/features.md#convnext) | yes | 66.8 | 3.9 (224x224) | 3.4 | 0.9 | 4.4x vs original (224x224) | 59 |
+| [`c-radio-v3-b`](models/features.md#c-radiov3--v4) | yes | 57.7 | 5.8 (224x224) | 2.3 | 1.3 | 4.4x vs original (224x224) | 216 |
+| [`clip-b16-openai`](models/features.md#clip) | yes | 52.0 | 5.7 (224x224) | 2.3 | 1.3 | 4.3x vs original (224x224) | 172 |
+| [`clip-b16-laion2b`](models/features.md#clip) | yes | 54.2 | 5.3 (224x224) | 2.3 | 1.3 | 4.0x vs original (224x224) | 172 |
+| [`bioclip`](models/features.md#bioclip) | yes | 33.3 | 5.2 (224x224) | 2.3 | 1.3 | 3.9x vs original (224x224) | 172 |
+| [`pe-spatial-b16-512`](models/features.md#perception-encoder) | yes | 13.6 | 7.0 (224x224) | 2.5 | 1.3 | 5.2x vs original (224x224) | 176 |
+| [`convnext_small.fb_in22k`](models/features.md#convnext) | yes | 71.7 | 7.5 (224x224) | 6.2 | 1.4 | 5.6x vs original (224x224) | 100 |
+| [`dinov3-convnext-small`](models/features.md#dinov3-convnext) | yes | 67.2 | 6.0 (224x224) | 5.5 | 1.4 | 4.1x vs portable | 101 |
+| [`dinov3-vitb16`](models/features.md#dinov3-vit) | yes | 66.5 | 6.7 (224x224) | 2.5 | 1.4 | 5.0x vs original (224x224) | 167 |
+| [`siglip2-b16-512`](models/features.md#siglip-2) | yes | 26.5 | 6.0 (224x224) | 2.3 | 1.4 | 4.4x vs original (224x224) | 218 |
+| [`siglip2-b16-256`](models/features.md#siglip-2) | yes | 53.8 | 6.1 (224x224) | 2.3 | 1.4 | 4.4x vs original (224x224) | 217 |
+| [`tipsv2-b14`](models/features.md#tipsv2) | yes | 59.2 | 7.0 (224x224) | 2.2 | 1.4 | 5.0x vs original (224x224) | 175 |
+| [`pe-core-b16-224`](models/features.md#perception-encoder) | yes | 58.5 | 7.1 (224x224) | 2.6 | 1.4 | 5.1x vs original (224x224) | 218 |
+| [`dinov2-vitb14`](models/features.md#dinov2) | yes | 67.8 | 4.5 (224x224) | 2.3 | 1.4 | 3.1x vs original (224x224) | 175 |
+| [`dinov2-vitb14-reg`](models/features.md#dinov2) | yes | 69.2 | 4.3 (224x224) | 2.3 | 1.5 | 2.9x vs original (224x224) | 178 |
+| [`convnext_base.fb_in22k`](models/features.md#convnext) | yes | 73.0 | 7.7 (224x224) | 5.9 | 1.5 | 5.0x vs original (224x224) | 174 |
+| [`dinov3-convnext-base`](models/features.md#dinov3-convnext) | yes | 69.9 | 6.6 (224x224) | 5.5 | 1.6 | 4.3x vs original (224x224) | 175 |
+| [`convnext_large.fb_in22k`](models/features.md#convnext) | yes | 75.2 | 10.5 (224x224) | 6.0 | 2.5 | 4.2x vs original (224x224) | 383 |
+| [`dinov3-convnext-large`](models/features.md#dinov3-convnext) | yes | 73.3 | 6.7 (224x224) | 5.6 | 2.5 | 2.7x vs original (224x224) | 385 |
+| [`c-radio-v3-l`](models/features.md#c-radiov3--v4) | yes | 67.1 | 10.7 (224x224) | 4.8 | 3.1 | 3.5x vs original (224x224) | 647 |
+| [`vjepa2-vitl-fpc64-256`](models/features.md#v-jepa-2) | yes | 33.3 | 64.6 (224x224) | 5.3 | 3.1 | 20.5x vs original (224x224) | 649 |
+| [`siglip2-l16-256`](models/features.md#siglip-2) | yes | 64.6 | 11.1 (224x224) | 4.8 | 3.2 | 3.5x vs original (224x224) | 644 |
+| [`siglip2-l16-512`](models/features.md#siglip-2) | yes | 65.1 | 11.1 (224x224) | 4.8 | 3.2 | 3.5x vs original (224x224) | 645 |
+| [`dinov3-vitl16`](models/features.md#dinov3-vit) | yes | 75.9 | 11.2 (224x224) | 5.2 | 3.2 | 3.5x vs original (224x224) | 583 |
+| [`bioclip-2`](models/features.md#bioclip) | yes | 56.6 | 10.2 (224x224) | 6.1 | 3.9 | 2.6x vs original (224x224) | 591 |
+| [`tipsv2-l14`](models/features.md#tipsv2) | yes | 63.4 | 14.2 (224x224) | 6.2 | 3.9 | 3.7x vs original (224x224) | 593 |
+| [`dinov2-vitl14`](models/features.md#dinov2) | yes | 72.1 | 9.8 (224x224) | 6.2 | 3.9 | 2.5x vs original (224x224) | 594 |
+| [`clip-l14-laion2b`](models/features.md#clip) | yes | 59.3 | 10.1 (224x224) | 6.1 | 3.9 | 2.6x vs original (224x224) | 591 |
+| [`dinov2-vitl14-reg`](models/features.md#dinov2) | yes | 73.1 | 10.7 (224x224) | 6.3 | 3.9 | 2.8x vs original (224x224) | 597 |
+| [`clip-l14-datacompxl`](models/features.md#clip) | yes | 62.4 | 10.1 (224x224) | 6.1 | 3.9 | 2.6x vs original (224x224) | 591 |
+| [`clip-l14-openai`](models/features.md#clip) | yes | 58.6 | 10.8 (224x224) | 6.3 | 3.9 | 2.8x vs original (224x224) | 591 |
+| [`clip-l14-336-openai`](models/features.md#clip) | yes | 58.9 | 10.8 (224x224) | 6.3 | 3.9 | 2.8x vs original (224x224) | 591 |
+| [`clip-l14-dfn2b`](models/features.md#clip) | no | 66.8 | 10.6 (224x224) | 6.3 | 3.9 | 2.7x vs original (224x224) | 591 |
+| [`c-radio-v4-so400m`](models/features.md#c-radiov3--v4) | yes | 70.0 | 11.5 (224x224) | 6.3 | 4.0 | 2.9x vs original (224x224) | 864 |
+| [`pe-spatial-l14-448`](models/features.md#perception-encoder) | yes | 17.1 | 17.2 (224x224) | 6.7 | 4.0 | 4.3x vs original (224x224) | 594 |
+| [`pe-core-l14-336`](models/features.md#perception-encoder) | yes | 66.3 | 17.7 (224x224) | 6.8 | 4.1 | 4.3x vs original (224x224) | 648 |
+| [`siglip2-so400m16-256`](models/features.md#siglip-2) | yes | 59.5 | 12.6 (224x224) | 6.4 | 4.1 | 3.1x vs original (224x224) | 858 |
+| [`siglip2-so400m16-512`](models/features.md#siglip-2) | yes | 67.2 | 12.4 (224x224) | 6.4 | 4.1 | 3.0x vs original (224x224) | 860 |
+| [`siglip2-so400m14-224`](models/features.md#siglip-2) | yes | 66.1 | 12.4 (224x224) | 6.5 | 4.1 | 3.0x vs original (224x224) | 859 |
+| [`siglip2-so400m14-378`](models/features.md#siglip-2) | yes | 59.9 | 12.5 (224x224) | 6.5 | 4.2 | 3.0x vs original (224x224) | 860 |
+| [`c-radio-v4-h`](models/features.md#c-radiov3--v4) | yes | 71.4 | 17.1 (224x224) | 9.1 | 6.7 | 2.5x vs original (224x224) | 1289 |
+| [`c-radio-v3-h`](models/features.md#c-radiov3--v4) | yes | 69.6 | 17.0 (224x224) | 9.1 | 6.7 | 2.5x vs original (224x224) | 1289 |
+| [`clip-h14-dfn5b`](models/features.md#clip) | no | 68.9 | 19.4 (224x224) | 11.6 | 7.9 | 2.5x vs original (224x224) | 1219 |
+| [`clip-h14-378-dfn5b`](models/features.md#clip) | no | 65.0 | 19.5 (224x224) | 11.6 | 7.9 | 2.5x vs original (224x224) | 1221 |
+| [`clip-h14-laion2b`](models/features.md#clip) | yes | 62.6 | 19.3 (224x224) | 11.4 | 7.9 | 2.4x vs original (224x224) | 1219 |
+| [`dinov3-vith16plus`](models/features.md#dinov3-vit) | yes | 79.5 | 16.0 (224x224) | 12.6 | 8.4 | 1.9x vs original (224x224) | 1609 |
+| [`vjepa2-vitg-fpc64-256`](models/features.md#v-jepa-2) | yes | 45.4 | 103.8 (224x224) | 15.3 | 9.7 | 10.7x vs original (224x224) | 2001 |
+| [`c-radio-v3-g`](models/features.md#c-radiov3--v4) | yes | 71.0 | 29.5 (224x224) | 14.8 | 10.5 | 2.8x vs original (224x224) | 2267 |
+| [`siglip2-g16-384`](models/features.md#siglip-2) | yes | 69.1 | 31.0 (224x224) | 14.8 | 10.7 | 2.9x vs original (224x224) | 2265 |
+| [`siglip2-g16-256`](models/features.md#siglip-2) | yes | 68.0 | 30.9 (224x224) | 14.8 | 10.7 | 2.9x vs original (224x224) | 2264 |
+| [`dinov2-vitg14`](models/features.md#dinov2) | yes | 70.7 | 33.9 (224x224) | 18.9 | 12.3 | 2.8x vs original (224x224) | 2186 |
+| [`dinov2-vitg14-reg`](models/features.md#dinov2) | yes | 72.6 | 34.2 (224x224) | 18.9 | 12.3 | 2.8x vs original (224x224) | 2191 |
+| [`pe-spatial-g14-448`](models/features.md#perception-encoder) | yes | 16.3 | 52.7 (224x224) | 26.3 | 17.0 | 3.1x vs original (224x224) | 3552 |
+| [`pe-core-g14-448`](models/features.md#perception-encoder) | yes | 60.5 | 52.4 (224x224) | 26.3 | 17.2 | 3.0x vs original (224x224) | 3639 |
 
 ## Retrieval
 
 13 models; size 480x640.
 
-- Fastest: [`lvface-t`](models/retrieval.md#lvface) (0.7 ms).
-- Fastest commercially usable: [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) (1.6 ms).
+Best at their speed, fastest first:
+
+- Places, St Lucia recall@1 (%): [`boq-dinov2`](models/retrieval.md#boq) (2.5 ms, 99.9).
+- Images by text, COCO recall@1 (%): [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) (1.5 ms, 70.1).
+
+Faces: `lvface-*`. Animals and plants: `bioclip*`.
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.5 | 0.7 | 12.1x vs original (480x640) | 73 |
-| [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 3.5 | 1.1 | 7.7x vs original (480x640) | 183 |
-| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 6.3 (480x640) | 4.4 | 1.6 | 3.9x vs original (480x640) | 338 |
-| [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.4 | 1.7 | 9.8x vs original (480x640) | 256 |
-| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.1 (480x640) | 4.4 | 1.9 | 2.7x vs original (480x640) | 331 |
-| [`bioclip-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 7.0 (480x640) | 4.1 | 1.9 | 2.2x vs portable | 331 |
-| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 1.9 | 3.0x vs original (480x640) | 772 |
-| [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 7.0 | 2.6 | 6.8x vs original (480x640) | 541 |
-| [`boq-dinov2`](models/retrieval.md#boq) | yes | 7.4 (480x640) | 5.7 | 2.9 | 2.5x vs original (480x640) | 233 |
-| [`megaloc`](models/retrieval.md#megaloc) | yes | 9.7 (480x640) | 5.3 | 3.4 | 2.9x vs original (480x640) | 488 |
-| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 9.0 (480x640) | 8.5 | 3.8 | 2.4x vs original (480x640) | 1726 |
-| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 8.8 (480x640) | 9.4 | 5.3 | 1.7x vs original (480x640) | 868 |
-| [`bioclip-2-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 10.4 (480x640) | 7.4 | 5.7 | 1.3x vs portable | 868 |
+| [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.5 | 0.7 | 12.9x vs original (480x640) | 41 |
+| [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 3.6 | 1.0 | 8.5x vs original (480x640) | 151 |
+| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 6.3 (480x640) | 4.5 | 1.1 | 5.7x vs original (480x640) | 339 |
+| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.1 (480x640) | 4.5 | 1.4 | 3.6x vs original (480x640) | 298 |
+| [`bioclip-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 7.0 (480x640) | 4.2 | 1.4 | 4.9x vs original (480x640) | 330 |
+| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 1.5 | 3.7x vs original (480x640) | 386 |
+| [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.6 | 1.5 | 11.2x vs original (480x640) | 223 |
+| [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 7.0 | 2.3 | 7.5x vs original (480x640) | 495 |
+| [`boq-dinov2`](models/retrieval.md#boq) | yes | 7.4 (480x640) | 4.7 | 2.5 | 3.0x vs original (480x640) | 259 |
+| [`megaloc`](models/retrieval.md#megaloc) | yes | 9.7 (480x640) | 5.4 | 3.1 | 3.1x vs original (480x640) | 514 |
+| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 9.0 (480x640) | 8.4 | 3.3 | 2.7x vs original (480x640) | 1227 |
+| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 8.8 (480x640) | 7.9 | 4.0 | 2.2x vs original (480x640) | 828 |
+| [`bioclip-2-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 10.4 (480x640) | 7.4 | 4.0 | 2.6x vs original (480x640) | 860 |
 
 ## Calibration
 
 2 models; size 1080x1920.
 
-- Fastest: [`anycalib-pinhole`](models/calibration.md#anycalib) (13.7 ms).
-- Fastest commercially usable: [`anycalib-pinhole`](models/calibration.md#anycalib) (13.7 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`anycalib-pinhole`](models/calibration.md#anycalib) | yes | 38.4 (1080x1920) | 29.4 | 13.7 | 2.8x vs original (1080x1920) | 710 |
-| [`geocalib-pinhole`](models/calibration.md#geocalib) | yes | 106.2 (1080x1920) | 53.4 | 29.0 | 3.7x vs original (1080x1920) | 282 |
+- LaMAR field of view AUC@5 deg (%): [`anycalib-pinhole`](models/calibration.md#anycalib) (6.8 ms, 51.5).
+
+| model | commercial use | LaMAR field of view AUC@5 deg (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`anycalib-pinhole`](models/calibration.md#anycalib) | yes | 51.5 | 38.4 (1080x1920) | 41.1 | 6.8 | 5.7x vs original (1080x1920) | 674 |
+| [`geocalib-pinhole`](models/calibration.md#geocalib) | yes | 41.6 | 106.2 (1080x1920) | 53.9 | 8.9 | 11.9x vs original (1080x1920) | 235 |
 
 ## Multiview
 
-15 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
+20 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
 
-- Fastest: [`patchmatchnet`](models/multiview.md#patchmatchnet) (9.5 ms).
-- Fastest commercially usable: [`patchmatchnet`](models/multiview.md#patchmatchnet) (9.5 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
-| [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
-| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 144.3 | 88.6 | 4.2x vs original (8x512x640) | 1169 |
-| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 906.4 | 303.2 | 1.8x vs original (8x512x640) | 1180 |
-| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
-| [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |
-| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
-| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 790.2 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
-| [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
-| [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
-| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
-| [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1334.1 | – | – | – |
-| [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2560.5 | – | – | – |
+- Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%): [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) (22.9 ms, 19.6), [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) (55.8 ms, 33.0), [`lingbot-map`](models/multiview.md#lingbot-map) (419.4 ms, 45.1).
+  - Better at their speed, not for commercial use: [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) (155.7 ms, 58.8), [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) (432.7 ms, 76.0), [`loopmap`](models/multiview.md#loopmap) (1202.5 ms, 87.1).
+- DTU depth AbsRel: [`patchmatchnet`](models/multiview.md#patchmatchnet) (7.3 ms, 0.0087).
+  - Better at their speed, not for commercial use: [`mvsanywhere`](models/multiview.md#mvsanywhere) (33.9 ms, 0.0077), [`vggt-1b`](models/multiview.md#vggt) (452.1 ms, 0.0026).
+
+`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo. Time and memory for 8 to 96 photos: [many photos](../benchmarks.md#many-photos-of-one-scene).
+
+| model | commercial use | Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%) ↑ | DTU depth AbsRel ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|---|
+| [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | – | 0.0087 | 67.2 (8x512x640) | 45.6 | 7.3 | 9.2x vs original (8x512x640) | 212 |
+| [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 19.6 | 0.0186 | – | 47.2 | 22.9 | 2.1x vs portable | 405 |
+| [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | – | 0.0077 | 231.9 (8x512x640) | 114.1 | 33.9 | 6.8x vs original (8x512x640) | 654 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | – | 0.0292 | 175.4 (8x512x640) | 116.3 | 39.1 | 4.5x vs original (8x512x640) | 723 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | – | 0.0438 | 370.6 (8x512x640) | 143.5 | 54.7 | 6.8x vs original (8x512x640) | 692 |
+| [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 33.0 | 0.0146 | – | 108.3 | 55.8 | 1.9x vs portable | 666 |
+| [`triposr`](models/multiview.md#triposr) | yes | – | – | 1628.1 (512x512) | 359.8 | 74.6 (512x512) | 4.8x vs portable | 1025 |
+| [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 58.8 | 0.0114 | – | 298.5 | 155.7 | 1.9x vs portable | 1280 |
+| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | – | 0.0298 | 557.0 (8x512x640) | 881.9 | 183.5 | 3.0x vs original (8x512x640) | 1053 |
+| [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | – | 0.0304 | – | 906.3 | 255.4 | 3.5x vs portable | 2754 |
+| [`anysplat`](models/multiview.md#anysplat) | no | 19.6 | 0.0109 | 947.9 (8x512x640) | 629.0 | 343.4 | 2.8x vs original (8x512x640) | 3955 |
+| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 69.5 | 0.0050 | 913.5 (8x512x640) | 699.7 | 368.7 | 2.5x vs original (8x512x640) | 2591 |
+| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 45.1 | 0.0304 | 1076.3 (8x512x640) | 782.3 | 419.4 | 2.6x vs original (8x512x640) | 3477 |
+| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 10.7 | 0.0875 | 2202.6 (8x512x640) | 738.1 | 423.5 | 5.2x vs original (8x512x640) | 3366 |
+| [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 76.0 | 0.0071 | – | 796.4 | 432.7 | 1.8x vs portable | 2982 |
+| [`pi3`](models/multiview.md#pi3) | no | 62.2 | 0.0070 | 1019.0 (8x512x640) | 824.5 | 445.2 | 2.3x vs original (8x512x640) | 2177 |
+| [`vggt-1b`](models/multiview.md#vggt) | no | 61.6 | 0.0026 | 1253.6 (8x512x640) | 838.8 | 452.1 | 2.8x vs original (8x512x640) | 3299 |
+| [`pi3x`](models/multiview.md#pi3x) | no | 60.7 | 0.0113 | 1389.3 (8x512x640) | 1334.8 | 541.8 | 2.6x vs original (8x512x640) | 3183 |
+| [`resplat-base-re10k`](models/multiview.md#resplat) | no | – | 0.0254 | 2834.0 (8x512x640) | 2449.0 | 718.8 | 3.9x vs original (8x512x640) | 3004 |
+| [`loopmap`](models/multiview.md#loopmap) | no | 87.1 | 0.0052 | 2878.0 (8x512x640) | 2561.6 | 1202.5 | 2.4x vs original (8x512x640) | 2585 |
 
 ## Flow
 
 43 models; size 1080x1920.
 
-- Fastest: [`sea-raft-s-spring`](models/flow.md#sea-raft) (14.5 ms).
-- Most accurate: [`waft-a1`](models/flow.md#waft) (357.6 ms, error 2.621).
-- Fastest commercially usable: [`sea-raft-s-spring`](models/flow.md#sea-raft) (14.5 ms).
-- Most accurate commercially usable: [`waft-a1`](models/flow.md#waft) (357.6 ms, error 2.621).
+Best at their speed, fastest first:
 
-| model | commercial use | KITTI 2015 train EPE (px) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+- KITTI 2015 train EPE (px): [`neuflow-v2-things`](models/flow.md#neuflow-v2) (30.5 ms, 4.095), [`flowseek-t-things-notartan`](models/flow.md#flowseek) (86.7 ms, 3.937), [`waft-a1`](models/flow.md#waft) (323.5 ms, 2.621).
+  - Better at their speed, but training data not stated: [`gmflow-scale1-mixdata`](models/flow.md#gmflow) (94.8 ms, 3.697), [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) (291.7 ms, 1.315).
+
+| model | commercial use | KITTI 2015 train EPE (px) ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`sea-raft-s-spring`](models/flow.md#sea-raft) | yes | 7.757 † | 42.4 (1080x1920) | 29.3 | 14.5 | 2.9x vs original (1080x1920) | 128 |
-| [`sea-raft-m-spring`](models/flow.md#sea-raft) | yes | 6.783 † | 56.7 (1080x1920) | 41.3 | 21.7 | 2.6x vs original (1080x1920) | 149 |
-| [`recover-mn`](models/flow.md#recover) | yes | 1.681 † | 102.7 (1080x1920) | 44.4 | 22.5 | 4.6x vs original (1080x1920) | 284 |
-| [`recover-rn`](models/flow.md#recover) | yes | 1.292 † | 130.3 (1080x1920) | 62.8 | 30.7 | 4.2x vs original (1080x1920) | 398 |
-| [`raft-small`](models/flow.md#raft) | yes | 7.834 | 196.1 (1080x1920) | 137.3 | 36.5 | 5.4x vs original (1080x1920) | 208 |
-| [`sea-raft-s-kitti`](models/flow.md#sea-raft) | yes | 0.935 † | 299.0 (1080x1920) | 195.2 | 43.9 | 6.8x vs original (1080x1920) | 314 |
-| [`sea-raft-s`](models/flow.md#sea-raft) | yes | 1.054 † | 299.6 (1080x1920) | 195.2 | 44.0 | 6.8x vs original (1080x1920) | 314 |
-| [`recover-cx`](models/flow.md#recover) | yes | 1.043 † | 178.6 (1080x1920) | 103.3 | 52.4 | 3.4x vs original (1080x1920) | 566 |
-| [`neuflow-v2-sintel`](models/flow.md#neuflow-v2) | yes | 1.566 † | 75.7 (1080x1920) | 71.3 | 56.5 | 1.3x vs original (1080x1920) | 491 |
-| [`neuflow-v2-things`](models/flow.md#neuflow-v2) | yes | 4.095 | 75.8 (1080x1920) | 71.4 | 56.8 | 1.3x vs original (1080x1920) | 491 |
-| [`neuflow-v2`](models/flow.md#neuflow-v2) | yes | 1.577 † | 75.6 (1080x1920) | 72.0 | 56.9 | 1.3x vs original (1080x1920) | 491 |
-| [`raft-large-kitti`](models/flow.md#raft) | yes | 0.614 † | 479.6 (1080x1920) | 277.6 | 63.2 | 7.6x vs original (1080x1920) | 330 |
-| [`raft-large-things`](models/flow.md#raft) | yes | 4.834 | 480.5 (1080x1920) | 277.3 | 63.4 | 7.6x vs original (1080x1920) | 330 |
-| [`raft-large`](models/flow.md#raft) | yes | 1.526 † | 479.5 (1080x1920) | 277.4 | 63.5 | 7.6x vs original (1080x1920) | 330 |
-| [`sea-raft-m-kitti`](models/flow.md#sea-raft) | yes | 0.808 † | 367.3 (1080x1920) | 247.2 | 67.1 | 5.5x vs original (1080x1920) | 336 |
-| [`sea-raft-m-things`](models/flow.md#sea-raft) | yes | 4.307 | 367.3 (1080x1920) | 247.1 | 67.2 | 5.5x vs original (1080x1920) | 336 |
-| [`sea-raft-m`](models/flow.md#sea-raft) | yes | 0.880 † | 366.9 (1080x1920) | 247.2 | 67.3 | 5.5x vs original (1080x1920) | 336 |
-| [`flowseek-t`](models/flow.md#flowseek) | yes | 1.348 † | 457.0 (1080x1920) | 390.7 | 143.0 | 3.2x vs original (1080x1920) | 770 |
-| [`flowseek-t-things`](models/flow.md#flowseek) | yes | 4.141 | 457.7 (1080x1920) | 390.7 | 143.0 | 3.2x vs original (1080x1920) | 770 |
-| [`flowseek-t-things-notartan`](models/flow.md#flowseek) | yes | 3.937 | 457.6 (1080x1920) | 390.9 | 143.1 | 3.2x vs original (1080x1920) | 770 |
-| [`gmflow-scale1-things`](models/flow.md#gmflow) | yes | 10.346 | 750.3 (1080x1920) | 441.9 | 160.4 | 4.7x vs original (1080x1920) | 545 |
-| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | yes | 3.697 ? | 750.1 (1080x1920) | 441.9 | 160.4 | 4.7x vs original (1080x1920) | 545 |
-| [`memfof-spring`](models/flow.md#memfof) | yes | 10.780 † | 1034.8 (1080x1920) | 365.3 | 208.1 | 5.0x vs original (1080x1920) | 621 |
-| [`memfof`](models/flow.md#memfof) | yes | 10.891 † | 530.7 (1080x1920) | 365.3 | 208.2 | 2.5x vs original (1080x1920) | 621 |
-| [`waft-a1-sintel`](models/flow.md#waft) | yes | 0.993 † | 1532.7 (1080x1920) | 741.4 | 357.1 | 4.3x vs original (1080x1920) | 1155 |
-| [`waft-a1-kitti`](models/flow.md#waft) | yes | 0.696 † | 1533.3 (1080x1920) | 741.1 | 357.1 | 4.3x vs original (1080x1920) | 1155 |
-| [`waft-a1`](models/flow.md#waft) | yes | 2.621 | 1533.1 (1080x1920) | 741.5 | 357.6 | 4.3x vs original (1080x1920) | 1155 |
-| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | yes | 2.390 ? | 1607.7 (1080x1920) | 888.0 | 389.5 | 4.1x vs original (1080x1920) | 1249 |
-| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | yes | 1.975 † | 1606.7 (1080x1920) | 887.8 | 389.6 | 4.1x vs original (1080x1920) | 1249 |
-| [`gmflow-scale2-things`](models/flow.md#gmflow) | yes | 6.746 | 1598.6 (1080x1920) | 886.8 | 389.6 | 4.1x vs original (1080x1920) | 1249 |
-| [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 954.9 | 504.1 | 6.4x vs original (1080x1920) | 1779 |
-| [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 954.7 | 504.4 | 6.2x vs original (1080x1920) | 1779 |
-| [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 954.7 | 504.4 | 6.4x vs original (1080x1920) | 1779 |
-| [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1022.3 | 609.9 | 2.6x vs original (1080x1920) | 2642 |
-| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | yes | 4.915 | 2175.1 (1080x1920) | 1359.9 | 692.6 | 3.1x vs original (1080x1920) | 1252 |
-| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | yes | 1.315 ? | 2187.5 (1080x1920) | 1359.8 | 692.8 | 3.2x vs original (1080x1920) | 1254 |
-| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | yes | 1.153 † | 2184.0 (1080x1920) | 1359.7 | 692.8 | 3.2x vs original (1080x1920) | 1254 |
-| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | yes | 0.570 † | 2187.8 (1080x1920) | 1359.3 | 692.9 | 3.2x vs original (1080x1920) | 1254 |
-| [`memfof-kitti`](models/flow.md#memfof) | yes | 15.577 † | OOM (1080x1920) | 2223.0 | 938.8 | 2.4x vs portable | 3309 |
-| [`memfof-sintel`](models/flow.md#memfof) | yes | 2.978 † | OOM (1080x1920) | 2223.3 | 938.9 | 2.4x vs portable | 3309 |
-| [`flowformer-small-chairs`](models/flow.md#flowformer-small) | yes | 11.031 | OOM (1080x1920) | 4006.5 | 1361.1 | 2.9x vs portable | 1213 |
-| [`flowformer-small-sintel`](models/flow.md#flowformer-small) | yes | 3.978 † | OOM (1080x1920) | 4003.3 | 1361.3 | 2.9x vs portable | 1213 |
-| [`flowformer-small-things`](models/flow.md#flowformer-small) | yes | 7.005 | OOM (1080x1920) | 4002.9 | 1361.5 | 2.9x vs portable | 1213 |
+| [`sea-raft-s-spring`](models/flow.md#sea-raft) | yes | 7.757 † | 42.4 (1080x1920) | 29.3 | 9.9 | 4.3x vs original (1080x1920) | 132 |
+| [`sea-raft-m-spring`](models/flow.md#sea-raft) | yes | 6.783 † | 56.7 (1080x1920) | 41.4 | 15.6 | 3.6x vs original (1080x1920) | 153 |
+| [`recover-mn`](models/flow.md#recover) | yes | 1.681 † | 102.7 (1080x1920) | 44.6 | 18.2 | 5.7x vs original (1080x1920) | 282 |
+| [`raft-small`](models/flow.md#raft) | yes | 7.834 | 196.1 (1080x1920) | 137.8 | 22.7 | 8.6x vs original (1080x1920) | 208 |
+| [`recover-rn`](models/flow.md#recover) | yes | 1.292 † | 130.3 (1080x1920) | 63.0 | 27.6 | 4.7x vs original (1080x1920) | 394 |
+| [`neuflow-v2-sintel`](models/flow.md#neuflow-v2) | yes | 1.566 † | 75.7 (1080x1920) | 63.1 | 30.2 | 2.5x vs original (1080x1920) | 350 |
+| [`neuflow-v2-things`](models/flow.md#neuflow-v2) | yes | 4.095 | 75.8 (1080x1920) | 63.1 | 30.5 | 2.5x vs original (1080x1920) | 350 |
+| [`neuflow-v2`](models/flow.md#neuflow-v2) | yes | 1.577 † | 75.6 (1080x1920) | 63.2 | 30.8 | 2.5x vs original (1080x1920) | 350 |
+| [`sea-raft-s-kitti`](models/flow.md#sea-raft) | yes | 0.935 † | 299.0 (1080x1920) | 195.4 | 36.8 | 8.1x vs original (1080x1920) | 335 |
+| [`sea-raft-s`](models/flow.md#sea-raft) | yes | 1.054 † | 299.6 (1080x1920) | 195.4 | 36.9 | 8.1x vs original (1080x1920) | 335 |
+| [`recover-cx`](models/flow.md#recover) | yes | 1.043 † | 178.6 (1080x1920) | 103.4 | 47.4 | 3.8x vs original (1080x1920) | 560 |
+| [`raft-large-kitti`](models/flow.md#raft) | yes | 0.614 † | 479.6 (1080x1920) | 277.6 | 56.2 | 8.5x vs original (1080x1920) | 328 |
+| [`raft-large-things`](models/flow.md#raft) | yes | 4.834 | 480.5 (1080x1920) | 277.3 | 56.3 | 8.5x vs original (1080x1920) | 328 |
+| [`raft-large`](models/flow.md#raft) | yes | 1.526 † | 479.5 (1080x1920) | 277.6 | 56.3 | 8.5x vs original (1080x1920) | 328 |
+| [`sea-raft-m-things`](models/flow.md#sea-raft) | yes | 4.307 | 367.3 (1080x1920) | 247.3 | 58.7 | 6.3x vs original (1080x1920) | 355 |
+| [`sea-raft-m-kitti`](models/flow.md#sea-raft) | yes | 0.808 † | 367.3 (1080x1920) | 247.4 | 58.8 | 6.3x vs original (1080x1920) | 355 |
+| [`sea-raft-m`](models/flow.md#sea-raft) | yes | 0.880 † | 366.9 (1080x1920) | 247.4 | 58.8 | 6.2x vs original (1080x1920) | 355 |
+| [`flowseek-t-things`](models/flow.md#flowseek) | yes | 4.141 | 457.7 (1080x1920) | 376.1 | 86.6 | 5.3x vs original (1080x1920) | 734 |
+| [`flowseek-t-things-notartan`](models/flow.md#flowseek) | yes | 3.937 | 457.6 (1080x1920) | 376.3 | 86.7 | 5.3x vs original (1080x1920) | 734 |
+| [`flowseek-t`](models/flow.md#flowseek) | yes | 1.348 † | 457.0 (1080x1920) | 376.2 | 86.7 | 5.3x vs original (1080x1920) | 734 |
+| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | yes | 3.697 ? | 750.1 (1080x1920) | 454.8 | 94.8 | 7.9x vs original (1080x1920) | 545 |
+| [`gmflow-scale1-things`](models/flow.md#gmflow) | yes | 10.346 | 750.3 (1080x1920) | 454.9 | 94.9 | 7.9x vs original (1080x1920) | 545 |
+| [`memfof`](models/flow.md#memfof) | yes | 10.891 † | 530.7 (1080x1920) | 355.9 | 171.0 | 3.1x vs original (1080x1920) | 613 |
+| [`memfof-spring`](models/flow.md#memfof) | yes | 10.780 † | 1034.8 (1080x1920) | 356.0 | 171.8 | 6.0x vs original (1080x1920) | 613 |
+| [`gmflow-scale2-things`](models/flow.md#gmflow) | yes | 6.746 | 1598.6 (1080x1920) | 895.3 | 227.2 | 7.0x vs original (1080x1920) | 1135 |
+| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | yes | 1.975 † | 1606.7 (1080x1920) | 895.4 | 227.2 | 7.1x vs original (1080x1920) | 1135 |
+| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | yes | 2.390 ? | 1607.7 (1080x1920) | 895.2 | 227.2 | 7.1x vs original (1080x1920) | 1135 |
+| [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 955.0 | 274.5 | 11.8x vs original (1080x1920) | 1607 |
+| [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 955.1 | 274.6 | 11.3x vs original (1080x1920) | 1607 |
+| [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 955.1 | 274.9 | 11.7x vs original (1080x1920) | 1607 |
+| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | yes | 1.153 † | 2184.0 (1080x1920) | 1363.1 | 291.6 | 7.5x vs original (1080x1920) | 1140 |
+| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | yes | 4.915 | 2175.1 (1080x1920) | 1363.4 | 291.7 | 7.5x vs original (1080x1920) | 1139 |
+| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | yes | 1.315 ? | 2187.5 (1080x1920) | 1363.2 | 291.7 | 7.5x vs original (1080x1920) | 1140 |
+| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | yes | 0.570 † | 2187.8 (1080x1920) | 1363.1 | 291.8 | 7.5x vs original (1080x1920) | 1140 |
+| [`waft-a1`](models/flow.md#waft) | yes | 2.621 | 1533.1 (1080x1920) | 742.4 | 323.5 | 4.7x vs original (1080x1920) | 1144 |
+| [`waft-a1-kitti`](models/flow.md#waft) | yes | 0.696 † | 1533.3 (1080x1920) | 742.3 | 323.8 | 4.7x vs original (1080x1920) | 1144 |
+| [`waft-a1-sintel`](models/flow.md#waft) | yes | 0.993 † | 1532.7 (1080x1920) | 742.7 | 324.2 | 4.7x vs original (1080x1920) | 1144 |
+| [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1003.1 | 373.4 | 4.3x vs original (1080x1920) | 2603 |
+| [`flowformer-small-things`](models/flow.md#flowformer-small) | yes | 4.697 | OOM (1080x1920) | 2301.0 | 492.6 | 4.7x vs portable | 347 |
+| [`flowformer-small-sintel`](models/flow.md#flowformer-small) | yes | 1.468 † | OOM (1080x1920) | 2300.5 | 492.6 | 4.7x vs portable | 347 |
+| [`flowformer-small-chairs`](models/flow.md#flowformer-small) | yes | 10.536 | OOM (1080x1920) | 2301.1 | 493.1 | 4.7x vs portable | 347 |
+| [`memfof-kitti`](models/flow.md#memfof) | yes | 15.577 † | OOM (1080x1920) | 2205.4 | 850.8 | 2.6x vs portable | 3277 |
+| [`memfof-sintel`](models/flow.md#memfof) | yes | 2.978 † | OOM (1080x1920) | 2205.6 | 851.7 | 2.6x vs portable | 3277 |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
 
@@ -749,132 +824,141 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 
 17 models; size 768x1024.
 
-- Fastest: [`xfeat`](models/matching.md#xfeat) (6.6 ms).
-- Fastest commercially usable: [`xfeat`](models/matching.md#xfeat) (6.6 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`xfeat`](models/matching.md#xfeat) | yes | 8.9 (768x1024) | 8.1 | 6.6 | 1.3x vs original (768x1024) | 132 |
-| [`xfeat-lighterglue`](models/matching.md#xfeat) | yes | 23.6 (768x1024) | 21.8 | 19.8 | 1.2x vs original (768x1024) | 445 |
-| [`aliked-lightglue`](models/matching.md#lightglue) | yes | 41.8 (768x1024) | 40.6 | 35.1 | 1.2x vs original (768x1024) | 1238 |
-| [`disk-lightglue`](models/matching.md#lightglue) | yes | 116.7 (768x1024) | 116.3 | 49.2 | 2.4x vs original (768x1024) | 736 |
-| [`loftr-outdoor`](models/matching.md#loftr) | yes | 241.5 (768x1024) | 109.7 | 61.2 | 3.9x vs original (768x1024) | 645 |
-| [`loftr-indoor`](models/matching.md#loftr) | yes | 241.6 (768x1024) | 110.0 | 61.3 | 3.9x vs original (768x1024) | 651 |
-| [`loma-b64`](models/matching.md#loma) | yes | 196.0 (768x1024) | 129.1 | 84.8 | 2.3x vs original (768x1024) | 472 |
-| [`loma-b128`](models/matching.md#loma) | yes | 222.0 (768x1024) | 149.7 | 93.8 | 2.4x vs original (768x1024) | 484 |
-| [`aliked-flexglue`](models/matching.md#flexglue) | yes | 347.6 (768x1024) | 121.1 | 111.5 | 3.1x vs original (768x1024) | 549 |
-| [`loma-b`](models/matching.md#loma) | yes | 382.6 (768x1024) | 308.4 | 182.7 | 2.1x vs original (768x1024) | 1139 |
-| [`loma-r`](models/matching.md#loma) | yes | 382.8 (768x1024) | 307.7 | 182.8 | 2.1x vs original (768x1024) | 1139 |
-| [`dedode-v2-b`](models/matching.md#dedode-v2) | yes | 318.5 (768x1024) | 236.1 | 189.4 | 1.7x vs original (768x1024) | 1197 |
-| [`loma-l`](models/matching.md#loma) | yes | 393.4 (768x1024) | 318.1 | 193.4 | 2.0x vs original (768x1024) | 1207 |
-| [`romav1`](models/matching.md#roma) | yes | 385.8 (768x1024) | 377.2 | 200.9 | 1.9x vs original (768x1024) | 1601 |
-| [`loma-g`](models/matching.md#loma) | yes | 432.7 (768x1024) | 357.4 | 229.4 | 1.9x vs original (768x1024) | 1477 |
-| [`romav2`](models/matching.md#roma-v2) | yes | 740.9 (768x1024) | 550.2 | 327.2 | 2.3x vs original (768x1024) | 1582 |
-| [`dedode-v2-g`](models/matching.md#dedode-v2) | yes | 665.5 (768x1024) | 379.2 | 331.9 | 2.0x vs original (768x1024) | 1787 |
+- MegaDepth-1500 pose AUC@5 deg (%): [`xfeat`](models/matching.md#xfeat) (4.5 ms, 26.2), [`aliked-lightglue`](models/matching.md#lightglue) (6.8 ms, 50.7), [`loma-b64`](models/matching.md#loma) (47.8 ms, 55.1), [`romav1`](models/matching.md#roma) (110.5 ms, 62.4), [`romav2`](models/matching.md#roma-v2) (167.6 ms, 62.9).
+
+| model | commercial use | MegaDepth-1500 pose AUC@5 deg (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`xfeat`](models/matching.md#xfeat) | yes | 26.2 | 8.9 (768x1024) | 15.9 | 4.5 | 2.0x vs original (768x1024) | 107 |
+| [`aliked-lightglue`](models/matching.md#lightglue) | yes | 50.7 | 41.8 (768x1024) | 39.6 | 6.8 | 6.1x vs original (768x1024) | 233 |
+| [`xfeat-lighterglue`](models/matching.md#xfeat) | yes | 39.1 | 23.6 (768x1024) | 28.9 | 13.4 | 1.8x vs original (768x1024) | 153 |
+| [`disk-lightglue`](models/matching.md#lightglue) | yes | – | 116.7 (768x1024) | 116.0 | 27.6 | 4.2x vs original (768x1024) | 542 |
+| [`loftr-outdoor`](models/matching.md#loftr) | yes | 50.6 | 241.5 (768x1024) | 109.9 | 42.6 | 5.7x vs original (768x1024) | 557 |
+| [`loftr-indoor`](models/matching.md#loftr) | yes | – | 241.6 (768x1024) | 110.3 | 42.9 | 5.6x vs original (768x1024) | 561 |
+| [`loma-b64`](models/matching.md#loma) | yes | 55.1 | 196.0 (768x1024) | 129.1 | 47.8 | 4.1x vs original (768x1024) | 361 |
+| [`aliked-flexglue`](models/matching.md#flexglue) | yes | – | 347.6 (768x1024) | 121.1 | 52.1 | 6.7x vs original (768x1024) | 465 |
+| [`loma-b128`](models/matching.md#loma) | yes | 55.3 | 222.0 (768x1024) | 149.8 | 55.3 | 4.0x vs original (768x1024) | 382 |
+| [`dedode-v2-b`](models/matching.md#dedode-v2) | yes | – | 318.5 (768x1024) | 236.4 | 79.1 | 4.0x vs original (768x1024) | 531 |
+| [`romav1`](models/matching.md#roma) | yes | 62.4 | 385.8 (768x1024) | 377.8 | 110.5 | 3.5x vs original (768x1024) | 1266 |
+| [`loma-b`](models/matching.md#loma) | yes | 54.0 | 382.6 (768x1024) | 308.7 | 141.3 | 2.7x vs original (768x1024) | 1041 |
+| [`loma-r`](models/matching.md#loma) | yes | 53.2 | 382.8 (768x1024) | 308.3 | 141.4 | 2.7x vs original (768x1024) | 1041 |
+| [`loma-l`](models/matching.md#loma) | yes | 55.0 | 393.4 (768x1024) | 319.3 | 148.9 | 2.6x vs original (768x1024) | 1109 |
+| [`dedode-v2-g`](models/matching.md#dedode-v2) | yes | – | 665.5 (768x1024) | 380.5 | 164.3 | 4.1x vs original (768x1024) | 1121 |
+| [`romav2`](models/matching.md#roma-v2) | yes | 62.9 | 740.9 (768x1024) | 532.0 | 167.6 | 4.4x vs original (768x1024) | 1455 |
+| [`loma-g`](models/matching.md#loma) | yes | 54.3 | 432.7 (768x1024) | 358.1 | 173.9 | 2.5x vs original (768x1024) | 1379 |
 
 ## Tracking
 
 12 models; size 480x854.
 
-- Fastest: [`locotrack-s`](models/tracking.md#locotrack) (49.8 ms).
-- Fastest commercially usable: [`locotrack-s`](models/tracking.md#locotrack) (49.8 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`locotrack-s`](models/tracking.md#locotrack) | yes | 192.8 (480x854) | 141.9 | 49.8 | 3.9x vs original (480x854) | 393 |
-| [`locotrack-b`](models/tracking.md#locotrack) | yes | 203.3 (480x854) | 167.1 | 67.0 | 3.0x vs original (480x854) | 412 |
-| [`tapir`](models/tracking.md#tapir) | yes | 186.9 (480x854) | 174.5 | 87.7 | 2.1x vs original (480x854) | 457 |
-| [`bootstapir`](models/tracking.md#tapir) | yes | 242.5 (480x854) | 226.1 | 118.0 | 2.1x vs original (480x854) | 508 |
-| [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 243.5 (480x854) | 159.0 | 131.5 | 1.9x vs original (480x854) | 666 |
-| [`cotracker3-online`](models/tracking.md#cotracker3) | no | 327.7 (480x854) | 179.9 | 150.2 | 2.2x vs original (480x854) | 666 |
-| [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 424.2 (480x854) | 329.9 | 186.4 | 2.3x vs original (480x854) | 841 |
-| [`alltracker`](models/tracking.md#alltracker) | yes | 485.3 (480x854) | 384.9 | 190.6 | 2.5x vs original (480x854) | 842 |
-| [`tapnext`](models/tracking.md#tapnext) | yes | 908.8 (480x854) | 528.4 | 324.4 | 2.8x vs original (480x854) | 804 |
-| [`tapnext-pp`](models/tracking.md#tapnext) | yes | 1492.8 (480x854) | 529.3 | 381.6 | 3.9x vs original (480x854) | 1013 |
-| [`track-on-r`](models/tracking.md#track-on2) | yes | 2021.8 (480x854) | 1149.5 | 618.4 | 3.3x vs original (480x854) | 872 |
-| [`track-on2`](models/tracking.md#track-on2) | yes | 1952.8 (480x854) | 1158.6 | 633.3 | 3.1x vs original (480x854) | 872 |
+- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](models/tracking.md#locotrack) (48.0 ms, 67.2), [`track-on-r`](models/tracking.md#track-on2) (202.8 ms, 71.2).
+  - Better at their speed, not for commercial use: [`cotracker3-online`](models/tracking.md#cotracker3) (82.8 ms, 70.2).
+
+| model | commercial use | TAP-Vid DAVIS average Jaccard (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`locotrack-s`](models/tracking.md#locotrack) | yes | 64.7 | 192.8 (480x854) | 140.4 | 35.9 | 5.4x vs original (480x854) | 386 |
+| [`locotrack-b`](models/tracking.md#locotrack) | yes | 67.2 | 203.3 (480x854) | 164.7 | 48.0 | 4.2x vs original (480x854) | 398 |
+| [`tapir`](models/tracking.md#tapir) | yes | 62.6 | 186.9 (480x854) | 174.6 | 48.7 | 3.8x vs original (480x854) | 390 |
+| [`bootstapir`](models/tracking.md#tapir) | yes | 65.5 | 242.5 (480x854) | 226.5 | 69.6 | 3.5x vs original (480x854) | 435 |
+| [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 67.8 | 243.5 (480x854) | 159.5 | 72.9 | 3.3x vs original (480x854) | 578 |
+| [`cotracker3-online`](models/tracking.md#cotracker3) | no | 70.2 | 327.7 (480x854) | 179.2 | 82.8 | 4.0x vs original (480x854) | 577 |
+| [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 65.4 | 424.2 (480x854) | 338.4 | 96.9 | 4.4x vs original (480x854) | 733 |
+| [`alltracker`](models/tracking.md#alltracker) | yes | 67.5 | 485.3 (480x854) | 399.5 | 115.4 | 4.2x vs original (480x854) | 770 |
+| [`track-on2`](models/tracking.md#track-on2) | yes | 69.6 | 1952.8 (480x854) | 1102.0 | 200.2 | 9.8x vs original (480x854) | 499 |
+| [`track-on-r`](models/tracking.md#track-on2) | yes | 71.2 | 2021.8 (480x854) | 1094.5 | 202.8 | 10.0x vs original (480x854) | 499 |
+| [`tapnext-pp`](models/tracking.md#tapnext) | yes | 71.5 | 1492.8 (480x854) | 519.4 | 242.0 | 6.2x vs original (480x854) | 772 |
+| [`tapnext`](models/tracking.md#tapnext) | yes | 71.0 | 908.8 (480x854) | 519.1 | 242.2 | 3.8x vs original (480x854) | 772 |
 
 ## Interpolation
 
 10 models; size 1080x1920.
 
-- Fastest: [`rife-4.25-lite`](models/interpolation.md#rife) (14.6 ms).
-- Fastest commercially usable: [`rife-4.25-lite`](models/interpolation.md#rife) (14.6 ms).
+Best at their speed, fastest first:
 
-| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|
-| [`rife-4.25-lite`](models/interpolation.md#rife) | yes | 21.3 (1080x1920) | 19.0 | 14.6 | 1.5x vs original (1080x1920) | 564 |
-| [`rife-4.25`](models/interpolation.md#rife) | yes | 24.5 (1080x1920) | 23.4 | 18.3 | 1.3x vs original (1080x1920) | 581 |
-| [`rife-4.26`](models/interpolation.md#rife) | yes | 24.2 (1080x1920) | 23.4 | 18.3 | 1.3x vs original (1080x1920) | 581 |
-| [`ema-vfi-small`](models/interpolation.md#ema-vfi) | yes | 121.4 (1080x1920) | 85.8 | 47.5 | 2.6x vs original (1080x1920) | 1010 |
-| [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 113.9 (1080x1920) | 85.7 | 47.5 | 2.4x vs original (1080x1920) | 1010 |
-| [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 296.2 (1080x1920) | 224.6 | 125.4 | 2.4x vs original (1080x1920) | 1610 |
-| [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 286.9 (1080x1920) | 224.6 | 125.5 | 2.3x vs original (1080x1920) | 1610 |
-| [`film`](models/interpolation.md#film) | yes | 463.8 (1080x1920) | 411.6 | 181.3 | 2.6x vs original (1080x1920) | 1961 |
-| [`gimm-vfi-r`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2509.3 | 849.5 | 3.0x vs portable | 3330 |
-| [`gimm-vfi-r-p`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2509.6 | 850.6 | 3.0x vs portable | 3330 |
+- DAVIS PSNR (dB): [`rife-4.26`](models/interpolation.md#rife) (6.2 ms, 27.24), [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) (45.6 ms, 28.65), [`ema-vfi-t`](models/interpolation.md#ema-vfi) (121.7 ms, 29.07).
+
+| model | commercial use | DAVIS PSNR (dB) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|
+| [`rife-4.25-lite`](models/interpolation.md#rife) | yes | 26.81 | 21.3 (1080x1920) | 18.6 | 5.1 | 4.2x vs original (1080x1920) | 385 |
+| [`rife-4.25`](models/interpolation.md#rife) | yes | 27.13 | 24.5 (1080x1920) | 23.0 | 6.2 | 3.9x vs original (1080x1920) | 386 |
+| [`rife-4.26`](models/interpolation.md#rife) | yes | 27.24 | 24.2 (1080x1920) | 23.0 | 6.2 | 3.9x vs original (1080x1920) | 386 |
+| [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 28.65 | 113.9 (1080x1920) | 85.8 | 45.6 | 2.5x vs original (1080x1920) | 994 |
+| [`ema-vfi-small`](models/interpolation.md#ema-vfi) | yes | 27.44 | 121.4 (1080x1920) | 85.9 | 45.7 | 2.7x vs original (1080x1920) | 994 |
+| [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 27.67 | 296.2 (1080x1920) | 225.0 | 121.7 | 2.4x vs original (1080x1920) | 1559 |
+| [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 29.07 | 286.9 (1080x1920) | 224.8 | 121.7 | 2.4x vs original (1080x1920) | 1559 |
+| [`film`](models/interpolation.md#film) | yes | 27.63 | 463.8 (1080x1920) | 381.2 | 159.5 | 2.9x vs original (1080x1920) | 1826 |
+| [`gimm-vfi-r`](models/interpolation.md#gimm-vfi) | no | 28.94 | OOM (1080x1920) | 2512.1 | 747.0 | 3.4x vs portable | 3195 |
+| [`gimm-vfi-r-p`](models/interpolation.md#gimm-vfi) | no | 28.81 | OOM (1080x1920) | 2512.2 | 748.6 | 3.4x vs portable | 3195 |
 
 ## Restoration
 
-33 models; size 512x512.
+35 models; size 512x512.
 
-- Fastest: [`uvdoc`](models/restoration.md#uvdoc) (1.3 ms).
-- Fastest commercially usable: [`uvdoc`](models/restoration.md#uvdoc) (1.3 ms).
+Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), `swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), `dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. `drct-x4`, `swin2sr-x4` and `dat-x4` are slower than an equally good one of these. Blur, noise, rain: `nafnet-*`, `restormer-*`. Faces: `gfpgan-v1.4`, `codeformer`. Removing objects: `big-lama`. Curved pages: `uvdoc`.
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 1.3 | 7.2x vs original (512x512) | 35 |
-| [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 17.0 | 7.1 | 3.5x vs original (512x512) | 173 |
-| [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 17.6 | 7.6 | 3.6x vs original (512x512) | 173 |
-| [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 20.5 | 11.4 | 1.9x vs original (512x512) | 335 |
-| [`realesr-general-x4v3`](models/restoration.md#real-esrgan-compact) | yes | 42.1 (512x512) | 29.7 | 11.7 | 3.6x vs original (512x512) | 77 |
-| [`codeformer`](models/restoration.md#codeformer) | no | 85.7 (512x512) | 48.0 | 17.9 | 4.8x vs original (512x512) | 420 |
-| [`big-lama`](models/restoration.md#lama-big-lama-inpainting) | yes | 38.0 (512x512) | 26.0 | 19.7 | 1.9x vs original (512x512) | 219 |
-| [`nafnet-sidd`](models/restoration.md#nafnet) | yes | 71.6 (512x512) | 60.1 | 22.1 | 3.2x vs original (512x512) | 438 |
-| [`nafnet-gopro`](models/restoration.md#nafnet) | yes | 63.7 (512x512) | 59.9 | 28.3 | 2.2x vs original (512x512) | 312 |
-| [`realesrgan-x2plus`](models/restoration.md#real-esrgan) | yes | 128.2 (512x512) | 97.8 | 52.8 | 2.4x vs original (512x512) | 184 |
-| [`realesrgan-x4plus-anime-6b`](models/restoration.md#real-esrgan) | yes | 205.1 (512x512) | 156.6 | 68.0 | 3.0x vs original (512x512) | 269 |
-| [`restormer-sidd`](models/restoration.md#restormer) | yes | 217.9 (512x512) | 180.7 | 97.3 | 2.2x vs original (512x512) | 719 |
-| [`restormer-derain`](models/restoration.md#restormer) | yes | 233.8 (512x512) | 181.7 | 97.3 | 2.4x vs original (512x512) | 719 |
-| [`restormer-deblur`](models/restoration.md#restormer) | yes | 233.9 (512x512) | 181.7 | 97.3 | 2.4x vs original (512x512) | 719 |
-| [`dat-light-x4`](models/restoration.md#dat) | yes | 2203.5 (512x512) | 216.9 | 104.5 | 21.1x vs original (512x512) | 361 |
-| [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | yes | 267.3 (512x512) | 182.1 | 108.8 | 2.5x vs original (512x512) | 179 |
-| [`realesrgan-x4plus`](models/restoration.md#real-esrgan) | yes | 631.1 (512x512) | 472.6 | 211.2 | 3.0x vs original (512x512) | 293 |
-| [`swinir-m-x2`](models/restoration.md#swinir) | yes | 3252.1 (512x512) | 651.5 | 341.8 | 9.5x vs original (512x512) | 947 |
-| [`swinir-m-x4`](models/restoration.md#swinir) | yes | 3497.4 (512x512) | 679.1 | 360.1 | 9.7x vs original (512x512) | 947 |
-| [`swinir-m-x4-real`](models/restoration.md#swinir) | yes | 2461.6 (512x512) | 691.8 | 374.5 | 6.6x vs original (512x512) | 947 |
-| [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 843.8 | 400.9 | 6.4x vs original (512x512) | 1178 |
-| [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 868.8 | 425.2 | 6.9x vs original (512x512) | 1234 |
-| [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 881.8 | 432.7 | 5.8x vs original (512x512) | 1178 |
-| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 516.8 | 4.6x vs original (512x512) | 825 |
-| [`drct-x4`](models/restoration.md#drct) | yes | 7491.7 (512x512) | 797.0 | 559.9 | 13.4x vs original (512x512) | 1537 |
-| [`swinir-l-x4-real`](models/restoration.md#swinir) | yes | 3709.3 (512x512) | 1071.6 | 667.3 | 5.6x vs original (512x512) | 1286 |
-| [`dat-2-x4`](models/restoration.md#dat) | yes | 4880.3 (512x512) | 1018.2 | 706.9 | 6.9x vs original (512x512) | 1008 |
-| [`hat-x4`](models/restoration.md#hat) | yes | 3038.2 (512x512) | 1183.0 | 732.9 | 4.1x vs original (512x512) | 1055 |
-| [`real-hat-gan-x4`](models/restoration.md#hat) | yes | 3038.1 (512x512) | 1183.9 | 745.3 | 4.1x vs original (512x512) | 1053 |
-| [`dat-x4`](models/restoration.md#dat) | yes | 9563.6 (512x512) | 1184.0 | 867.0 | 11.0x vs original (512x512) | 1015 |
-| [`drct-l-x4`](models/restoration.md#drct) | yes | 14651.1 (512x512) | 1553.1 | 1088.4 | 13.5x vs original (512x512) | 1591 |
-| [`seedvr2-3b`](models/restoration.md#seedvr2) | yes | 13150.0 (512x512) | 2177.7 | 1348.5 | 9.8x vs original (512x512) | 2890 |
-| [`seedvr2-7b`](models/restoration.md#seedvr2) | yes | OOM (512x512) | 2645.9 | 1809.6 | 1.5x vs portable | 3153 |
+| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 1.3 | 7.6x vs original (512x512) | 37 |
+| [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 17.0 | 5.2 | 4.7x vs original (512x512) | 173 |
+| [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 17.6 | 5.6 | 4.8x vs original (512x512) | 173 |
+| [`realesr-animevideov3`](models/restoration.md#real-esrgan-compact) | yes | – | 16.0 | 6.3 | 2.5x vs portable | 76 |
+| [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 20.4 | 8.9 | 2.5x vs original (512x512) | 336 |
+| [`big-lama`](models/restoration.md#lama-big-lama-inpainting) | yes | 38.0 (512x512) | 26.1 | 10.8 | 3.5x vs original (512x512) | 217 |
+| [`realesr-general-wdn-x4v3`](models/restoration.md#real-esrgan-compact) | yes | – | 29.9 | 11.8 | 2.5x vs portable | 77 |
+| [`realesr-general-x4v3`](models/restoration.md#real-esrgan-compact) | yes | 42.1 (512x512) | 29.9 | 11.8 | 3.6x vs original (512x512) | 77 |
+| [`nafnet-gopro`](models/restoration.md#nafnet) | yes | 63.7 (512x512) | 60.0 | 15.5 | 4.1x vs original (512x512) | 281 |
+| [`codeformer`](models/restoration.md#codeformer) | no | 85.7 (512x512) | 48.9 | 16.1 | 5.3x vs original (512x512) | 418 |
+| [`nafnet-sidd`](models/restoration.md#nafnet) | yes | 71.6 (512x512) | 60.3 | 17.7 | 4.0x vs original (512x512) | 405 |
+| [`realesrgan-x2plus`](models/restoration.md#real-esrgan) | yes | 128.2 (512x512) | 97.3 | 44.4 | 2.9x vs original (512x512) | 172 |
+| [`realesrgan-x4plus-anime-6b`](models/restoration.md#real-esrgan) | yes | 205.1 (512x512) | 156.6 | 56.2 | 3.6x vs original (512x512) | 269 |
+| [`dat-light-x4`](models/restoration.md#dat) | yes | 2203.5 (512x512) | 217.4 | 60.6 | 36.4x vs original (512x512) | 336 |
+| [`restormer-deblur`](models/restoration.md#restormer) | yes | 233.9 (512x512) | 181.9 | 76.2 | 3.1x vs original (512x512) | 607 |
+| [`restormer-sidd`](models/restoration.md#restormer) | yes | 217.9 (512x512) | 180.7 | 76.2 | 2.9x vs original (512x512) | 607 |
+| [`restormer-derain`](models/restoration.md#restormer) | yes | 233.8 (512x512) | 181.9 | 76.4 | 3.1x vs original (512x512) | 607 |
+| [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | yes | 267.3 (512x512) | 182.7 | 85.0 | 3.1x vs original (512x512) | 147 |
+| [`realesrgan-x4plus`](models/restoration.md#real-esrgan) | yes | 631.1 (512x512) | 472.4 | 176.6 | 3.6x vs original (512x512) | 293 |
+| [`swinir-m-x2`](models/restoration.md#swinir) | yes | 3252.1 (512x512) | 654.5 | 225.9 | 14.4x vs original (512x512) | 530 |
+| [`swinir-m-x4`](models/restoration.md#swinir) | yes | 3497.4 (512x512) | 678.8 | 236.1 | 14.8x vs original (512x512) | 531 |
+| [`swinir-m-x4-real`](models/restoration.md#swinir) | yes | 2461.6 (512x512) | 690.9 | 237.0 | 10.4x vs original (512x512) | 531 |
+| [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 843.5 | 239.4 | 10.7x vs original (512x512) | 547 |
+| [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 873.7 | 248.7 | 11.7x vs original (512x512) | 1166 |
+| [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 882.1 | 250.2 | 10.1x vs original (512x512) | 547 |
+| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.0 | 277.0 | 8.7x vs original (512x512) | 717 |
+| [`drct-x4`](models/restoration.md#drct) | yes | 7491.7 (512x512) | 797.1 | 377.2 | 19.9x vs original (512x512) | 642 |
+| [`dat-2-x4`](models/restoration.md#dat) | yes | 4880.3 (512x512) | 1017.0 | 387.1 | 12.6x vs original (512x512) | 971 |
+| [`real-hat-gan-x4`](models/restoration.md#hat) | yes | 3038.1 (512x512) | 1185.3 | 397.9 | 7.6x vs original (512x512) | 949 |
+| [`hat-x4`](models/restoration.md#hat) | yes | 3038.2 (512x512) | 1185.0 | 398.2 | 7.6x vs original (512x512) | 949 |
+| [`dat-x4`](models/restoration.md#dat) | yes | 9563.6 (512x512) | 1184.0 | 443.4 | 21.6x vs original (512x512) | 997 |
+| [`swinir-l-x4-real`](models/restoration.md#swinir) | yes | 3709.3 (512x512) | 1072.0 | 477.9 | 7.8x vs original (512x512) | 716 |
+| [`drct-l-x4`](models/restoration.md#drct) | yes | 14651.1 (512x512) | 1554.0 | 735.4 | 19.9x vs original (512x512) | 758 |
+| [`seedvr2-3b`](models/restoration.md#seedvr2) | yes | 13150.0 (512x512) | 2180.0 | 939.3 | 14.0x vs original (512x512) | 1895 |
+| [`seedvr2-7b`](models/restoration.md#seedvr2) | yes | OOM (512x512) | 2644.5 | 1403.8 | 1.9x vs portable | 2157 |
 
 ## Volume
 
 12 models; size 200x200.
 
-- Fastest: [`totalsegmentator-total-6mm`](models/volume.md#totalsegmentator) (11.4 ms).
-- Fastest commercially usable: [`totalsegmentator-total-6mm`](models/volume.md#totalsegmentator) (11.4 ms).
+Best at their speed, fastest first:
+
+- CT organs at 3 mm, Dice: [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) (18.6 ms, 0.828), [`totalsegmentator-v3-total-3mm`](models/volume.md#totalsegmentator) (40.1 ms, 0.877).
+- CT organs at 1.5 mm, Dice: [`totalsegmentator-v3-total-single`](models/volume.md#totalsegmentator) (1567.5 ms, 0.954).
+
+Any part you point at: `nninteractive`. Your own nnU-Net: `volume.load(folder)`.
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`totalsegmentator-total-6mm`](models/volume.md#totalsegmentator) | yes | 102.5 (200x200) | 16.0 | 11.4 | 1.4x vs portable | 200 |
 | [`totalsegmentator-v3-total-6mm`](models/volume.md#totalsegmentator) | yes | 102.8 (200x200) | 16.9 | 12.7 | 1.3x vs portable | 200 |
-| [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) | yes | 148.8 (200x200) | 80.3 | 27.7 | 5.4x vs original (200x200) | 900 |
+| [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) | yes | 148.8 (200x200) | 49.8 | 18.6 | 8.0x vs original (200x200) | 528 |
 | [`totalsegmentator-v3-total-small-3mm`](models/volume.md#totalsegmentator) | yes | 126.9 (200x200) | 91.4 | 30.2 | 3.0x vs portable | 1050 |
 | [`totalsegmentator-v3-total-3mm`](models/volume.md#totalsegmentator) | yes | 149.8 (200x200) | 87.2 | 40.1 | 2.2x vs portable | 900 |
-| [`nninteractive`](models/volume.md#nninteractive) | no | 459.7 (200x200) | 196.1 | 115.5 | 4.0x vs original (200x200) | 1997 |
-| [`nnfoundation-cnn`](models/volume.md#nnfoundation) | yes | 273.6 (200x200) | 219.5 | 167.8 | 1.6x vs original (200x200) | 2099 |
-| [`nnfoundation-vit`](models/volume.md#nnfoundation) | yes | – | 1725.2 | 941.6 (192x192) | 1.8x vs portable | 1448 |
-| [`totalsegmentator-total`](models/volume.md#totalsegmentator) | yes | 2614.3 (200x200) | 1971.9 | 981.2 | 2.7x vs original (200x200) | 1194 |
+| [`nninteractive`](models/volume.md#nninteractive) | no | 459.7 (200x200) | 196.3 | 100.1 | 4.6x vs original (200x200) | 1518 |
+| [`nnfoundation-cnn`](models/volume.md#nnfoundation) | yes | 273.6 (200x200) | 220.0 | 159.1 | 1.7x vs original (200x200) | 2092 |
+| [`totalsegmentator-total`](models/volume.md#totalsegmentator) | yes | 2614.3 (200x200) | 1794.9 | 772.5 | 3.4x vs original (200x200) | 1064 |
+| [`nnfoundation-vit`](models/volume.md#nnfoundation) | yes | – | 1730.4 | 939.8 (192x192) | 1.8x vs portable | 1387 |
 | [`totalsegmentator-v3-total`](models/volume.md#totalsegmentator) | yes | 2673.1 (200x200) | 2054.4 | 1434.2 | 1.9x vs original (200x200) | 1194 |
 | [`totalsegmentator-v3-total-single`](models/volume.md#totalsegmentator) | yes | 2260.8 (200x200) | 2350.8 | 1567.5 | 1.5x vs portable | 3213 |
 | [`totalsegmentator-v3-total-small`](models/volume.md#totalsegmentator) | yes | 3369.8 (200x200) | 3398.1 | 1634.1 | 2.1x vs original (200x200) | 1093 |

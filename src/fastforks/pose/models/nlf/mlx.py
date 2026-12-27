@@ -244,6 +244,7 @@ class MlxPortable(Pose3DRunner):
     """Apple MLX. float16: the network's weights and activations; the crops are float16, the decode float32."""
 
     dtypes = ("float32", "float16")
+    takes_intrinsics = True
     arrays = "numpy"
 
     def __init__(self, ctx: Context) -> None:
@@ -262,12 +263,13 @@ class MlxPortable(Pose3DRunner):
         self.extra_shapes = host.extra_shapes()
 
     def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self, image: np.ndarray, boxes: np.ndarray | None
+        self, image: np.ndarray, boxes: np.ndarray | None, intrinsics: np.ndarray | None = None
     ) -> dict[str, np.ndarray]:
         """2D and 3D joints of the people in `boxes` `[P, 4]` `(x0, y0, x1, y1)`."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
         height, width = image.shape[-2:]
-        cameras = host.crop_cameras(boxes.astype(np.float32), width, height)
+        camera = host.default_intrinsics(width, height) if intrinsics is None else np.asarray(intrinsics, np.float32)
+        cameras = host.crop_cameras(boxes.astype(np.float32), camera, width, height)
         levels = pyramid(image)
         chunk_size = CHUNKS[self.ctx.dtype]
         parts = []
@@ -277,7 +279,7 @@ class MlxPortable(Pose3DRunner):
             mx.eval(got)
             parts.append(np.array(got))
         got = np.concatenate(parts)
-        return host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, width, height)
+        return host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, camera)
 
 
 RUNNERS = {"portable_mlx": MlxPortable}

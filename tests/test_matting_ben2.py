@@ -18,9 +18,6 @@ def test_card() -> None:
     assert variant.outputs == ("alpha",)
     assert card.licence.code == card.licence.weights == "MIT"
     assert "ben2" in matting.list_models()
-    assert "attn128" in card.cuda_kernel_libs((12, 0), platform="linux")
-    assert "attn128" not in card.cuda_kernel_libs((8, 7), platform="linux")
-    assert "attn128" not in card.cuda_kernel_libs((12, 0), platform="win32")
 
 
 def test_patches() -> None:
@@ -57,6 +54,19 @@ def test_up_deconv_is_nearest_2x_then_the_conv() -> None:
     torch.testing.assert_close(d(x), want, rtol=1e-12, atol=1e-12)
     with pytest.raises(ValueError, match="3x3 stride-1"):
         up_deconv(nn.Conv2d(6, 5, 3, padding=1, stride=2))
+
+
+def test_folded_shallow_maps() -> None:
+    """The 3 x 3 conv and its bilinear reductions to 1 / 2 and 1 / 4 as one strided conv each."""
+    torch.manual_seed(0)
+    net = nn.Module()
+    conv = nn.Conv2d(3, 5, 3, padding=1).double()
+    net.shallow = nn.Sequential(conv)
+    ben2.fold_shallow(net)
+    x = torch.randn(2, 3, 16, 24, dtype=torch.float64)
+    for name, size in (("shallow_mid", (8, 12)), ("shallow_low", (4, 6))):
+        want = F.interpolate(conv(x), size=size, mode="bilinear")
+        torch.testing.assert_close(net.get_submodule(name)(x), want, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize("normalize", [False, True])

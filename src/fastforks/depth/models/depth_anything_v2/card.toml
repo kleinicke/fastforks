@@ -48,7 +48,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "torch_ln"]
+kernels = ["flash_hacc", "dpt_fused", "torch_ln", "torch_resize"]
 # CUDA graphs (kernels): the ~120-launch pass is launch-bound on Windows at the default short side; batch x network
 # H x W <= 640k (and batch x image H x W <= 2048 x 2048) replays a CUDA graph, captured on a shape's 2nd call, at most 2
 # shapes per model (Windows RTX 5060 Ti, ViT-S, ms: 512x512 5.3 -> 3.1, 994x1482 5.4 -> 4.8; ViT-B / L are GPU-bound,
@@ -127,7 +127,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vits", max_depth = 80.0 }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Small on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small (model card: license apache-2.0)" }
+licence = { weights = "Apache-2.0", training_data = ["vkitti2", "unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Small on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_vkitti_vits.pth", size = 99221808, sha256 = "9203e538d35255c90dda4b7fedb47ff33fe725497bcca3b1e53b3a65ee63f0cb", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small/resolve/c725b8589bdf6ab04072cab74c0467830db80d6d/depth_anything_v2_metric_vkitti_vits.pth", fp16 = { name = "depth-anything-v2-metric-vkitti-s-fp16.safetensors", size = 68489564, sha256 = "ac9d3f0c46ee886eed93c3b164e099b75682badff320919dd1f4d1f9e8331de2", url = "https://huggingface.co/fastforks/depth-anything-v2-metric-vkitti-s-fp16/resolve/c03217a2241a59e887d99e779703e4f683495b9f/depth-anything-v2-metric-vkitti-s-fp16.safetensors" } }]
 
 [[variants]]
@@ -136,7 +136,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vitb", max_depth = 80.0 }
-licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base (model card: license apache-2.0)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["vkitti2", "unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_vkitti_vitb.pth", size = 389964656, sha256 = "4dad67a7cc10b462bca48e6b8569c762b8eb3c1adada170a3851a6d3ba37bb3e", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base/resolve/e96fd0c8cedf1825a55b9c61309f754982948df0/depth_anything_v2_metric_vkitti_vitb.pth" }]
 
 [[variants]]
@@ -145,7 +145,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vitl", max_depth = 80.0 }
-licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large (model card: license apache-2.0)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["vkitti2", "unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_vkitti_vitl.pth", size = 1341401064, sha256 = "239b1054a369e66da2576e9a118d6d7c12d90dc8ebe609579a9a09cd8e05fe38", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large/resolve/070e97e4b80e317ec1d03c19927304f4091a180b/depth_anything_v2_metric_vkitti_vitl.pth" }]
 
 [[variants]]

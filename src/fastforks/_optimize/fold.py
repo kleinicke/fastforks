@@ -5,22 +5,28 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dis
 import functools
+import inspect
 import itertools
 import logging
+import sys
 import threading
 import warnings
+import weakref
 from collections import Counter
 from typing import TYPE_CHECKING, cast
 
 import torch
 from torch import fx, nn
 
-from fastforks._core.patch import base_type, is_base, override
+from fastforks._core.patch import base_type, is_base
 from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
+from .graph import graph_module, separate_writes
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterator
     from typing import TypeGuard
 
 log = logging.getLogger(__name__)
@@ -60,20 +66,40 @@ def hooked(m: nn.Module) -> bool:
     return any(getattr(f, "__module__", None) != _RECORDER for h in _HOOKS for f in getattr(m, h, {}).values())
 
 
-def _trace(tracer: fx.Tracer, model: nn.Module) -> fx.Graph:
-    """`tracer.trace(model)` that leaves no fx Proxy behind in a module's dict.
+def _iter_proxy(proxy: fx.Proxy) -> Iterator[fx.Proxy]:
+    """`fx.Proxy.__iter__` (`a, b = proxy`) without torch's reference to its own frame.
+
+    That cycle keeps the whole call stack until the garbage collector runs: the traced network and the runner.
+    """
+    caller = sys._getframe(1)
+    inst = next(i for i in dis.get_instructions(caller.f_code) if i.offset >= caller.f_lasti)
+    if inst.opname == "UNPACK_SEQUENCE":
+        return (proxy[k] for k in range(inst.argval))  # ty: ignore[not-subscriptable]
+    return proxy.tracer.iter(proxy)
+
+
+_FOLD_LOCK = threading.RLock()  # fx tracing patches `nn.Module.__call__` process-wide: loads trace one at a time
+
+
+def trace(tracer: fx.Tracer, model: nn.Module) -> fx.Graph:
+    """`tracer.trace(model)` that leaves no fx Proxy behind in a module's dict, and no reference cycle.
 
     A forward that caches a derived tensor per device (timm's attention bias tables: EfficientFormer, LeViT) stores a
     Proxy of this graph there; the next trace would read it back as a node of another graph.
     """
-    try:
-        return tracer.trace(model)
-    finally:
-        for m in model.modules():
-            for d in vars(m).values():
-                if isinstance(d, dict):
-                    for k in [k for k, v in d.items() if isinstance(v, fx.Proxy)]:
-                        del d[k]
+    with _FOLD_LOCK:
+        torchs = fx.Proxy.__iter__
+        fx.Proxy.__iter__ = _iter_proxy  # ty: ignore[invalid-assignment]
+        try:
+            return tracer.trace(model)
+        finally:
+            fx.Proxy.__iter__ = torchs
+            for m in model.modules():
+                for d in vars(m).values():
+                    if isinstance(d, dict):
+                        for k in [k for k, v in d.items() if isinstance(v, fx.Proxy)]:
+                            del d[k]
+            vars(tracer).clear()  # `trace` leaves closures that refer to themselves and hold the tracer, thus the model
 
 
 def _reparam_tree(module: nn.Module) -> None:
@@ -197,7 +223,7 @@ _CONV_BN = (nn.Conv2d, nn.BatchNorm2d)
 
 def _pair_graph(m: nn.Module, leaves: set[int]) -> fx.Graph | None:
     try:
-        return _trace(_PairTracer(leaves), m)
+        return trace(_PairTracer(leaves), m)
     except Exception as e:  # noqa: BLE001 - untraceable (e.g. input-shape dependent control flow)
         log.debug("BN fold: fx trace of %s failed (%s)", type(m).__name__, type(e).__name__)
         return None
@@ -257,16 +283,16 @@ def fold_bn_hooks(model: nn.Module, size: int = 64) -> int:  # noqa: C901, PLR09
     """
     if not any(isinstance(m, nn.BatchNorm2d) for m in model.modules()):
         return 0  # nothing to fold: no probe forward (a load-time cost, e.g. a network whose BN the card folded)
-    convs: dict[int, tuple[nn.Module, torch.Tensor]] = {}
+    convs: dict[int, tuple[nn.Module, weakref.ref[torch.Tensor]]] = {}  # weak: the outputs of all convs are large
     pairs: list[tuple[nn.Conv2d, nn.BatchNorm2d]] = []
     hooks = []
 
     def conv_hook(m: nn.Module, _inp: object, out: torch.Tensor) -> None:
-        convs[id(out)] = (m, out)
+        convs[id(out)] = (m, weakref.ref(out))
 
     def bn_hook(m: nn.Module, inp: tuple[torch.Tensor, ...], _out: object) -> None:
         c = convs.get(id(inp[0]))
-        if c is not None and c[1] is inp[0]:
+        if c is not None and c[1]() is inp[0]:
             pairs.append((c[0], m))  # ty: ignore[invalid-argument-type] - registered on Conv2d / BatchNorm2d only
 
     for m in model.modules():
@@ -395,8 +421,8 @@ def flatten(model: nn.Module) -> fx.GraphModule | None:
     if hooked(model):
         return None
     try:
-        graph = _trace(_Tracer(), model)
-        gm = fx.GraphModule(model, graph)
+        graph = trace(_Tracer(), model)
+        gm = graph_module(model, graph)
     except Exception as e:  # noqa: BLE001 - any trace failure keeps the eager module
         log.debug("fx trace failed (%s: %s), eager modules kept", type(e).__name__, str(e)[:80])
         return None
@@ -433,13 +459,37 @@ def _no_tf32() -> Generator[None]:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = old
 
 
-_FOLD_LOCK = threading.Lock()  # fx tracing patches `nn.Module.__call__` process-wide: loads fold one at a time
+def fold_bn(model: nn.Module, *, unknown: bool = False) -> tuple[nn.Module, dict[str, int]]:
+    """Re-parameterize, fold BatchNorms, flatten and fuse via FX.
 
-
-def fold_bn(model: nn.Module, *, probe: bool = True) -> tuple[nn.Module, dict[str, int]]:
-    """Fold BatchNorms, optionally skipping the hook probe; still re-parameterize, flatten and fuse via FX."""
+    `unknown`: a network that nobody has compared with its graph, which is made only where it `repeats`.
+    """
     with _FOLD_LOCK:
-        return _fold_bn(model, probe=probe)
+        return _fold_bn(model, unknown=unknown)
+
+
+def repeats(model: nn.Module) -> bool:
+    """Whether a graph of `model` computes what its forward does, as far as one can tell without an input.
+
+    A trace runs the Python code once. It takes the branch of a given argument for an optional one, and keeps random
+    numbers, counters and caches as constants.
+    """
+    parameters = inspect.signature(model.forward).parameters.values()
+    if any(p.default is not p.empty or p.kind not in {p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD} for p in parameters):
+        return False
+    from .calls import _shared_copy, _State  # noqa: PLC0415 - it imports this module
+
+    def random_states() -> list[torch.Tensor]:
+        return [torch.get_rng_state(), *(torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else ())]
+
+    try:
+        copied = _shared_copy(model)  # a forward may leave proxies in its modules
+        state, before = _State(copied), random_states()
+        trace(_Tracer(), copied)
+        return state.same(values=True) and all(map(torch.equal, before, random_states()))
+    except Exception as e:  # noqa: BLE001 - any failure keeps the eager module
+        log.debug("no graph of %s (%s: %s)", type(model).__name__, type(e).__name__, str(e)[:80])
+        return False
 
 
 def module_uses(graph: fx.Graph) -> Counter[str]:
@@ -472,7 +522,7 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
 
     if any(hooked(m) for m in model.modules()):
         return model  # the retrace below would inline modules with hooks
-    gm = fx.GraphModule(model, _trace(_BnLeafTracer(), model))  # as torch's fuse: the same graph, so the same fusions
+    gm = graph_module(model, trace(_BnLeafTracer(), model))  # as torch's fuse: the same graph, so the same fusions
     modules = dict(gm.named_modules())
     for n in list(gm.graph.nodes):  # plain BN subclasses ==> nn.BatchNorm2d [-> act] so the exact-type pattern matches
         if n.op == "call_module" and _plain_bn(modules[str(n.target)]):
@@ -504,13 +554,15 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
             replace_node_module(src, modules, fused)
             node.replace_all_uses_with(src)
             graph.erase_node(node)
-    return fx.GraphModule(gm, graph)
+    return graph_module(gm, graph)
 
 
-def _fold_bn(model: nn.Module, *, probe: bool) -> tuple[nn.Module, dict[str, int]]:
+def _fold_bn(model: nn.Module, *, unknown: bool) -> tuple[nn.Module, dict[str, int]]:
     with _no_tf32():
-        rep = {"reparam": int(reparam(model)), "bn_folded": fold_bn_hooks(model) if probe else 0}
-    gm = flatten(model)
+        rep = {"reparam": int(reparam(model)), "bn_folded": fold_bn_hooks(model)}
+    gm = flatten(model) if not unknown or repeats(model) else None
+    if unknown and gm is not None and not separate_writes(gm):
+        gm = None
     rep["fx"] = int(gm is not None)
     if gm is None:
         return model, rep
@@ -519,37 +571,3 @@ def _fold_bn(model: nn.Module, *, probe: bool) -> tuple[nn.Module, dict[str, int
     except Exception as e:  # noqa: BLE001 - optional extra fold
         log.debug("fx conv/bn fuse skipped (%s)", type(e).__name__)
     return gm, rep
-
-
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    from fastforks.kernels.cudnn_hacc import conv_half_acc  # noqa: PLC0415 - optional cuDNN frontend
-
-    return conv_half_acc(x, self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore[invalid-argument-type]
-
-
-def hacc_copy(model: nn.Module) -> nn.Module:
-    """Shallow copy of the module tree whose dense fp16 convs (groups 1) run as fp16-accumulate cuDNN convs.
-
-    Parameters are shared with `model` (no extra memory).
-    """
-    memo: dict[int, nn.Module] = {}
-
-    def clone(mod: nn.Module) -> nn.Module:
-        if id(mod) in memo:
-            return memo[id(mod)]
-        c = copy.copy(mod)
-        c._modules = {k: (clone(v) if v is not None else None) for k, v in mod._modules.items()}
-        memo[id(mod)] = c
-        if (
-            is_base(mod, nn.Conv2d)
-            and mod.groups == 1
-            and mod.dilation == (1, 1)
-            and mod.padding_mode == "zeros"
-            and not isinstance(mod.padding, str)
-            and mod.weight.dtype == torch.half
-        ):
-            mod.weight.data = mod.weight.data.contiguous(memory_format=torch.channels_last)
-            override(c, _hacc_forward)
-        return c
-
-    return clone(model)

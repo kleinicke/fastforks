@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 # measured: portable 0.0021 max (1 pixel, mean 3e-6); upstream float32 itself is 0.0029 max off a float64 run (GoPro)
@@ -25,39 +24,3 @@ gpu_p99 = 0.88
 sha256 = "14678a2d8ff428bb364d778ef3a3c3ec7ffced50455fecc2de98b8481a7a0ad6"
 upstream = "https://github.com/megvii-research/NAFNet@2b4af71ebe098a92a75910c233a3965a3e93ede4"
 settings = "CPU float32, NAFNet, net_g(lq), clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
-
-[validated."nafnet-gopro@1"]
-kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2dd983796ead:sm_120", "nafnet_gate@95f8dd127200:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "9786ad4dd2c50c3a", "dpt_conv" = "1eaa89ac6e8ecbd8", "dpt_gemm" = "269e7a28b1842f7a", "dpt_head_dot" = "4e805d2d94429581", "dpt_patches" = "bc1381b541894c55"}, "nafnet_gate" = {"channel_norm" = "65874b99cf5e1834", "depthwise_gate" = "a5accb8d43d185a4", "depthwise_gate_rows" = "f73afee74c72664c", "depthwise_gate_rows_tile" = "725e0a3b64e01b4e", "depthwise_gate_tile" = "95c22ebee61dd853", "scale_replicate" = "1950cc16d322179a"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.01006
-p99_px = 0.4662
-
-[validated."nafnet-gopro@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2d01fadafb47:sm_120", "nafnet_gate@95f8dd127200:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "002b566d86232c23", "dpt_conv" = "9ab96917f55ef94f", "dpt_gemm" = "5dc50cf17f0f1c83", "dpt_head_dot" = "b8da75530ebd7d20", "dpt_patches" = "28aba0fa764b44f6"}, "nafnet_gate" = {"channel_norm" = "65874b99cf5e1834", "depthwise_gate" = "a5accb8d43d185a4", "depthwise_gate_rows" = "f73afee74c72664c", "depthwise_gate_rows_tile" = "725e0a3b64e01b4e", "depthwise_gate_tile" = "95c22ebee61dd853", "scale_replicate" = "1950cc16d322179a"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-01"
-mean_px = 0.01257
-p99_px = 0.67507
-
-[validated."nafnet-sidd@1"]
-kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2dd983796ead:sm_120", "nafnet_gate@95f8dd127200:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "9786ad4dd2c50c3a", "dpt_conv" = "1eaa89ac6e8ecbd8", "dpt_gemm" = "269e7a28b1842f7a", "dpt_head_dot" = "4e805d2d94429581", "dpt_patches" = "bc1381b541894c55"}, "nafnet_gate" = {"channel_norm" = "65874b99cf5e1834", "depthwise_gate" = "a5accb8d43d185a4", "depthwise_gate_rows" = "f73afee74c72664c", "depthwise_gate_rows_tile" = "725e0a3b64e01b4e", "depthwise_gate_tile" = "95c22ebee61dd853", "scale_replicate" = "1950cc16d322179a"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00028
-p99_px = 0.00103
-
-[validated."nafnet-sidd@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2d01fadafb47:sm_120", "nafnet_gate@95f8dd127200:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "002b566d86232c23", "dpt_conv" = "9ab96917f55ef94f", "dpt_gemm" = "5dc50cf17f0f1c83", "dpt_head_dot" = "b8da75530ebd7d20", "dpt_patches" = "28aba0fa764b44f6"}, "nafnet_gate" = {"channel_norm" = "65874b99cf5e1834", "depthwise_gate" = "a5accb8d43d185a4", "depthwise_gate_rows" = "f73afee74c72664c", "depthwise_gate_rows_tile" = "725e0a3b64e01b4e", "depthwise_gate_tile" = "95c22ebee61dd853", "scale_replicate" = "1950cc16d322179a"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-01"
-mean_px = 0.0003
-p99_px = 0.00108

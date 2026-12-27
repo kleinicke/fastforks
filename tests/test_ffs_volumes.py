@@ -1,11 +1,43 @@
-"""The traced (ONNX / TensorRT) cost volumes of (Fast-)FoundationStereo match the per-disparity loops they replace."""
+"""(Fast-)FoundationStereo against upstream: traced (ONNX / TensorRT) cost volumes, the kernels variant's attention."""
 
 from unittest import mock
 
 import pytest
 import torch
+import torch.nn.functional as F
 
+from fastforks._core.errors import OptionsError
+from fastforks._core.model import check_options, make_params
+from fastforks.stereo import model_card
+from fastforks.stereo.models.c_foundationstereo.kernels.ffs import _Attention
 from fastforks.stereo.models.c_foundationstereo.net.foundation_stereo import utils
+from fastforks.stereo.models.c_foundationstereo.net.foundation_stereo.submodule import CostVolumeDisparityAttention
+from fastforks.stereo.models.c_foundationstereo.params import Params, max_disp
+
+
+@pytest.mark.parametrize(
+    ("ref", "options", "want"),
+    [
+        ("fast-foundationstereo", {}, 192),
+        ("fast-foundationstereo", {"max_disp": 416}, 416),
+        ("c-foundationstereo-s", {}, 416),
+    ],
+)
+def test_max_disp_option(ref, options, want) -> None:
+    card = model_card(ref)
+    variant = next(v for v in card.variants if v.id == ref)
+    assert max_disp(make_params(Params, card, variant, check_options(card, options))) == want
+    with pytest.raises(OptionsError, match="one of 0, 192"):
+        check_options(card, {"max_disp": 200})
+
+
+def test_attention_over_heads_matches_upstream() -> None:
+    torch.manual_seed(0)
+    net = CostVolumeDisparityAttention(28, 4, 56, num_transformer=2, qkv_layout="upstream_compat").eval()
+    x = torch.randn(1, 28, 6, 3, 5)
+    want = net(x)
+    got = _Attention(net, 28)(F.pad(x, (0, 0) * 3 + (0, 4)))  # the kernels pad the volume to 32 channels
+    torch.testing.assert_close(got, F.pad(want, (0, 0) * 3 + (0, 4)), atol=1e-5, rtol=1e-5)
 
 
 def _loops(a: torch.Tensor, b: torch.Tensor, d: int, groups: int, *, normalize: bool) -> tuple[torch.Tensor, ...]:

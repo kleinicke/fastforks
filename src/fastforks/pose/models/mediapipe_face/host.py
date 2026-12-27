@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 __all__ = ["anchor_centres", "decode", "letterbox", "project", "rois", "warp", "weighted_nms"]
 
@@ -29,26 +33,28 @@ def anchor_centres(size: int) -> np.ndarray:
     return np.concatenate(out).astype(np.float32)
 
 
-def decode(
-    reg: np.ndarray, cls: np.ndarray, anchors: np.ndarray, size: int, keypoints: int
+def decode(  # noqa: PLR0913, PLR0917
+    reg: np.ndarray, cls: np.ndarray, anchors: np.ndarray, size: int, keypoints: int, threshold: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Scores `[B, N]`, boxes `[B, N, 4]` (x0, y0, x1, y1) and keypoints `[B, N, K, 2]`, 0..1 in the network input."""
-    reg = reg.astype(np.float32) / size
-    logit = np.clip(cls.astype(np.float64)[..., 0], -MAX_LOGIT, MAX_LOGIT)
+    """The detections at or above `threshold` in one image's `reg` `[A, C]` and `cls` `[A, 1]` (A anchors).
+
+    Scores `[N]`, boxes `[N, 4]` (x0, y0, x1, y1) and keypoints `[N, K, 2]`, 0..1 in the network input.
+    """
+    logit = np.clip(cls[:, 0].astype(np.float64), -MAX_LOGIT, MAX_LOGIT)
     score = (1 / (1 + np.exp(-logit))).astype(np.float32)
-    centre = reg[..., :2] + anchors
-    half = reg[..., 2:4] / 2
-    kp = reg[..., 4 : 4 + 2 * keypoints].reshape(*reg.shape[:-1], keypoints, 2) + anchors[:, None]
-    return score, np.concatenate([centre - half, centre + half], -1), kp
+    rows = np.flatnonzero(score >= threshold)  # a handful of the ~1000 anchors
+    reg, anchors = reg[rows].astype(np.float32) / size, anchors[rows]
+    centre, half = reg[:, :2] + anchors, reg[:, 2:4] / 2
+    kp = reg[:, 4 : 4 + 2 * keypoints].reshape(-1, keypoints, 2) + anchors[:, None]
+    return score[rows], np.concatenate([centre - half, centre + half], -1), kp
 
 
 def weighted_nms(
-    score: np.ndarray, boxes: np.ndarray, kp: np.ndarray, threshold: float, iou: float
+    score: np.ndarray, boxes: np.ndarray, kp: np.ndarray, iou: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """MediaPipe's WEIGHTED suppression of one image's detections at or above `threshold` (best first)."""
-    idx = np.flatnonzero(score >= threshold)
-    idx = idx[np.argsort(-score[idx], kind="stable")]
-    s, b, k = score[idx], boxes[idx], kp[idx]
+    """MediaPipe's WEIGHTED suppression of one image's detections (best first)."""
+    order = np.argsort(-score, kind="stable")
+    s, b, k = score[order], boxes[order], kp[order]
     area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
     lt, rb = np.maximum(b[:, None, :2], b[None, :, :2]), np.minimum(b[:, None, 2:], b[None, :, 2:])
     inter = np.prod(np.maximum(rb - lt, 0), -1)
@@ -168,3 +174,34 @@ def project(lm: np.ndarray, centre: np.ndarray, side: np.ndarray, rot: np.ndarra
     x = centre[:, None, 0] + c * d[..., 0] - s * d[..., 1]
     y = centre[:, None, 1] + s * d[..., 0] + c * d[..., 1]
     return np.stack([x, y], -1).astype(np.float32)
+
+
+def people(  # noqa: PLR0913 - the last step of both runners
+    score: np.ndarray,
+    lm: np.ndarray,
+    presence: np.ndarray,
+    extras: dict[str, np.ndarray],
+    *,
+    centre: np.ndarray,
+    side: np.ndarray,
+    rot: np.ndarray,
+    size: int,
+    threshold: float,
+) -> dict[str, np.ndarray]:
+    """The runner's outputs: the crops with a hand / face in them, by falling detector score; `extras` per crop."""
+    keep = np.flatnonzero(presence >= threshold)
+    keep = keep[np.argsort(-score[keep], kind="stable")]
+    pts = project(lm[keep], centre[keep], side[keep], rot[keep], size)
+    return {
+        "keypoints": pts,
+        "keypoint_scores": np.repeat(presence[keep, None], pts.shape[1], 1),
+        "scores": score[keep],
+        "boxes": np.concatenate([pts.min(1), pts.max(1)], -1),
+        **{name: v[keep] for name, v in extras.items()},
+    }
+
+
+def nobody(points: int, extra_shapes: Mapping[str, tuple[int, ...]]) -> dict[str, np.ndarray]:
+    """`people` without any."""
+    shapes = {"keypoints": (points, 2), "keypoint_scores": (points,), "scores": (), "boxes": (4,), **extra_shapes}
+    return {name: np.zeros((0, *shape), np.float32) for name, shape in shapes.items()}

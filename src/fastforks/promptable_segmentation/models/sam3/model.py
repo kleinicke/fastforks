@@ -17,18 +17,17 @@ post-processing:
 
 Portable runs the trunk, neck, text encoder, DETR encoder, mask decoder and every attention block in float16 on CUDA;
 the residual streams, norms and MLPs of the geometry encoder and DETR decoder, and the scoring, in
-float32. Kernels (`fast.py`) replaces the trunk and neck by fp16-accumulate
-kernels and runs the heads with fp16 accumulation.
+float32. Kernels (`fast.py`) replaces the trunk and neck by fp16 kernels and
+runs the heads' float16 linear layers on the fused GEMM.
 
 `video` (frame-0 points / boxes / masks) loads the tracker on its first call: the frames go through the same
-trunk (kernels: the fp16-accumulate trunk) and the tracker's own neck (kernels: the neck kernels), the tracker heads
+trunk (kernels: the fused trunk) and the tracker's own neck (kernels: the neck kernels), the tracker heads
 in float32 and its memory modules in the compute dtype.
 """
 
 from __future__ import annotations
 
 import bisect
-import sys
 import threading
 from functools import partial
 from itertools import islice
@@ -55,11 +54,11 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import linear_relu
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
-from fastforks.shared.frame_prefetch import prefetch_tensors
+from fastforks.shared.frame_prefetch import prefetch_tensors, stepped
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.host_copies import HostCopies, store_frames
+from fastforks.shared.host_copies import store_frames
 from fastforks.shared.pil_resize import pil_bilinear
-from fastforks.shared.spatial_rope import spatial_attention
+from fastforks.shared.spatial_rope import fold_values, spatial_attention
 from fastforks.shared.text_cache import TextCache
 
 from .decoder import prepare_decoder
@@ -84,7 +83,7 @@ from .net.sam3 import (
     rope_tables,
 )
 from .net.tracker import TrackerModel
-from .params import BOX_BUCKET, CONTEXT, GRID, MASK, ROI, SIZE, VISUAL, WINDOW, Params
+from .params import BOX_BUCKET, CONTEXT, GRID, LOGIT_CLAMP, MASK, ROI, SIZE, VISUAL, WINDOW, Params
 from .session31 import concept_video
 from .session_masks import MemoryMasks, SessionMasks
 from .session_nms import score_order_nms
@@ -103,6 +102,7 @@ PATCH = 14  # fixed: ViT patch size
 GLOBAL_LAYERS = (7, 15, 23, 31)  # fixed: ViT layers with global attention
 VOCAB = 49408  # fixed: CLIP vocabulary
 QUERIES = 200  # fixed: DETR queries
+_BITS = tuple(1 << i for i in range(7, -1, -1))  # as `np.packbits`: the first pixel is the highest bit
 _MASK_RESIZE_PIXELS = 8 << 20  # at most 32 MiB of fp32 resize output per group, except for one oversized mask
 BUCKETS = (8, 16, CONTEXT)  # fixed: kernels pads the tokens to one of these counts (one CUDA graph each)
 PREFIX = "detector_model."  # fixed: the image detector's keys in model.safetensors (the rest is the video tracker)
@@ -118,15 +118,8 @@ def build() -> Sam3:
 
 
 def _mapped_detector(ctx: Context) -> bool:
-    """Consider independent checkpoint mappings only for the verified Linux CUDA detector."""
-    return (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref == "sam3@1"
-        and not ctx.params.stream
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
+    """Read the detector through independent file mappings (safetensors only: SAM 3.1 is a pickle)."""
+    return ctx.assigns and not ctx.params.stream and ctx.variant.weights[0].name.endswith(".safetensors")
 
 
 def _detector_state(path: Path, expected: set[str]) -> dict[str, torch.Tensor]:
@@ -177,6 +170,12 @@ def load_net(ctx: Context) -> Sam3:
     if ctx.device.type == "cuda":
         _detector_relu(net)
     return net.eval()
+
+
+def _stream_text(net: Sam3, device: torch.device) -> None:
+    """Keep the 24 text layers (600 MB in float16) in host memory: they run once per new prompt."""
+    encoder = net.text_encoder.text_model.encoder
+    encoder.layers = StreamedModuleList(encoder.layers, device)  # ty: ignore[invalid-assignment]
 
 
 def load_tracker(ctx: Context) -> tuple[TrackerModel, Neck]:
@@ -296,10 +295,12 @@ class _Sam3(Runner):
 
     Params = Params
     uint8_input = True
-    prompts = frozenset({"text", "boxes"})
+    prompts = frozenset({"text", "boxes", "points", "masks"})  # boxes: exemplars of the concept
     mask_size = (MASK, MASK)
+    low_res_clamp = LOGIT_CLAMP
+    min_iou = 0.8  # fixed: as SAM 2, whose decoder it is
     compiled_methods = ("embed", "detect")  # text features are cached outside the compiled detector
-    video = True
+    video = streams_video = True
     video_prompts = frozenset({"points", "boxes", "masks"})  # the tracker's prompts (frame 0)
     _supplied_logits = staticmethod(supplied_mask_logits)
     net: Sam3
@@ -313,7 +314,7 @@ class _Sam3(Runner):
             msg = "SAM 3 stream=True requires CUDA for image encoder transfers"
             raise OptionsError(msg)
         files = ctx.weights()
-        self.text_video = ctx.variant.ref == "sam3.1@1"
+        self.multiplex = self.text_video = ctx.variant.id == "sam3.1"
         self.video_embeddings = True
         self.tokenizer = ClipTokenizer(files[1], files[2], CONTEXT)
         self._text = TextCache[str, torch.Tensor](ctx.device, 32)
@@ -460,14 +461,36 @@ class _Sam3(Runner):
         masks: torch.Tensor | None,
         multimask: bool,
     ) -> dict[str, torch.Tensor]:
-        """Not used: SAM 3 takes concept prompts (the core sends text and boxes to `segment_concept`).
+        """The object under the clicks and / or in a previous mask, from the tracker's frame-0 decoder.
+
+        Transformers `Sam3TrackerModel` (3.1: the interactive half of its multiplex tracker, in bfloat16 as `video`).
+        `boxes` is never given: the boxes of a SAM 3 image call are exemplars (`segment_concept`).
 
         Raises:
-            InputError: Always.
+            InputError: Embeddings saved by a version without clicks.
         """
-        del features, size, points, labels, boxes, masks, multimask
-        msg = "SAM 3 takes concept prompts (text=... and / or exemplar input_boxes=...)"
-        raise InputError(msg)
+        del boxes
+        mux = self.multiplex
+        engine, neck = self._multiplex_tracker()[:2] if mux else self._tracker()
+        bf16 = mux and self.multiplex_bf16
+        if "click2" not in features:  # kept in the call's features for its next group of prompts
+            if "trunk" not in features:
+                msg = "these embeddings are from a fastforks version without clicks for SAM 3: embed the image again"
+                raise InputError(msg)
+            levels = self._track_levels(features["trunk"], neck)
+            with torch.autocast(self.ctx.device.type, dtype=torch.bfloat16, enabled=bf16):
+                levels = engine.click_levels(levels if bf16 else [x.float() for x in levels])
+            features |= {f"click{i}": x for i, x in enumerate(levels)}
+        coords = None if points is None else self._to_input(points, size)
+        labs = None if labels is None else labels.int()
+        fine = [features["click0"], features["click1"]]
+        with torch.autocast(self.ctx.device.type, dtype=torch.bfloat16, enabled=bf16):
+            low, iou, _, _ = engine.decode(features["click2"], fine, coords, labs, masks, multimask)
+        return {"pred_masks": low, "iou_scores": iou}
+
+    def _to_input(self, points: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+        """`[P, N, 2]` points in pixels of the image -> pixels of the network input."""
+        return points.float() / device_tensor([size[1], size[0]], device=self.ctx.device, dtype=torch.float32) * SIZE
 
     def upsample(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Mask logits `[P, M, 288, 288]` -> `[P, M, H, W]` (bilinear, as upstream post-processing)."""
@@ -596,13 +619,18 @@ class _Sam3(Runner):
 
     @staticmethod
     def session_masks(logits: torch.Tensor, size: tuple[int, int]) -> np.ndarray:
-        """Pack thresholded masks on the host without allocating full-frame logits for every track."""
+        """The thresholded masks as packed bits on the host, without full-frame logits of every track at once."""
         h, w = size
         group = max(1, _MASK_RESIZE_PIXELS // (h * w))
 
         def pack(low: torch.Tensor) -> np.ndarray:
-            resized = F.interpolate(low.float(), size, mode="bilinear", align_corners=False)
-            return np.packbits((resized[:, 0] > 0).cpu().numpy(), axis=-1)
+            on = F.interpolate(low.float(), size, mode="bilinear", align_corners=False)[:, 0] > 0
+            if not on.is_cuda:
+                return np.packbits(on.cpu().numpy(), axis=-1)
+            # Packed on the device: an eighth of the copy, and no host pass over the pixels.
+            bits = F.pad(on, (0, -w % 8)).unflatten(-1, (-1, 8))
+            packed = (bits * device_tensor(_BITS, device=on.device, dtype=torch.uint8)).sum(-1, dtype=torch.uint8)
+            return packed.cpu().numpy()
 
         if len(logits) <= group:
             return pack(logits)
@@ -670,25 +698,19 @@ class _Sam3(Runner):
                 levels = [x.float() for x in levels]
             yield initial, levels
 
-    def _frame_sink(
-        self, n_frames: int, p: int, size: tuple[int, int], *, mux: bool
-    ) -> tuple[HostCopies, Callable[[int, torch.Tensor, torch.Tensor], None]]:
-        out = {
-            "masks": torch.empty(n_frames, p, *size, dtype=torch.bool),
-            "pred_masks": torch.empty(n_frames, p, *self.mask_size),
-            "object_score_logits": torch.empty(n_frames, p),
-        }
-        host = HostCopies(out)
-        put = host.put_owned if mux and n_frames > 1 else host.put
+    @property
+    def owned_video_frames(self) -> bool:
+        """SAM 3.1's are."""
+        return self.multiplex
 
-        def emit(t: int, low: torch.Tensor, obj: torch.Tensor) -> None:
-            binary = self._exclusive_masks(low, size) if mux and len(low) > 1 else self.binary_masks(low, size)
-            put(t, masks=binary[:, 0], pred_masks=low[:, 0], object_score_logits=obj[:, 0])
-
-        return host, emit
+    def _frame_out(
+        self, low: torch.Tensor, obj: torch.Tensor, size: tuple[int, int], *, mux: bool
+    ) -> dict[str, torch.Tensor]:
+        binary = self._exclusive_masks(low, size) if mux and len(low) > 1 else self.binary_masks(low, size)
+        return {"masks": binary[:, 0], "pred_masks": low[:, 0], "object_score_logits": obj[:, 0]}
 
     @host
-    def track(  # noqa: PLR0913 - one argument per prompt kind
+    def track_frames(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Callable[[int], torch.Tensor],
         n_frames: int,
@@ -698,9 +720,9 @@ class _Sam3(Runner):
         labels: torch.Tensor | None,
         boxes: torch.Tensor | None,
         masks: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
+    ) -> Iterator[dict[str, torch.Tensor]]:
         """Transformers `Sam3TrackerVideoModel`: frame 0 prompts, then forward propagation (`video.py`)."""
-        mux = self.ctx.variant.ref == "sam3.1@1"
+        mux = self.multiplex
         dev = self.ctx.device
         coords = labs = mask = None
         if masks is not None:
@@ -708,37 +730,24 @@ class _Sam3(Runner):
             if not mux and mask.shape[-2:] != (SIZE, SIZE):
                 mask = F.interpolate(mask, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
                 mask = (mask >= 0.5).float()  # noqa: PLR2004 - upstream processor
-            p = mask.shape[0]
         else:
-            (h, w) = size
-            wh = device_tensor([w, h], device=dev, dtype=torch.float32)
             cs, ls = [], []
             if boxes is not None:
-                cs.append(boxes.float().view(-1, 2, 2) / wh * SIZE)
+                cs.append(self._to_input(boxes.view(-1, 2, 2), size))
                 ls.append(device_tensor([[2, 3]], device=dev).expand(boxes.shape[0], 2))
             if points is not None and labels is not None:
-                cs.append(points.float() / wh * SIZE)
+                cs.append(self._to_input(points, size))
                 ls.append(labels)
             coords, labs = torch.cat(cs, 1), torch.cat(ls, 1).int()
-            p = coords.shape[0]
         if mux and n_frames == 1 and mask is not None:
             # Supplied masks determine the first output. Pointers and memory are only read by later frames.
             low = self._supplied_logits(mask, size)
             if mask.device.type == "cpu":
-                # Newly allocated tensors can directly back a single CPU frame.
-                binary = self._exclusive_masks(low, size) if p > 1 else self.binary_masks(low, size)
-                present = torch.from_numpy(mask.detach().numpy().any(axis=(1, 2, 3)))
-                return {
-                    "masks": binary[:, 0].unsqueeze(0),
-                    "pred_masks": low[:, 0].unsqueeze(0),
-                    "object_score_logits": (present.float() * 20 - 10).unsqueeze(0),
-                }
-            host, emit = self._frame_sink(1, p, size, mux=True)
-            scores = mask.flatten(1).any(1, keepdim=True).float() * 20 - 10
-            emit(0, low, scores)
-            host.flush()
-            return host.out
-        host, emit = self._frame_sink(n_frames, p, size, mux=mux)
+                present = torch.from_numpy(mask.detach().numpy().any(axis=(1, 2, 3)))[:, None]
+            else:
+                present = mask.flatten(1).any(1, keepdim=True)
+            yield self._frame_out(low, present.float() * 20 - 10, size, mux=True)
+            return
         if mux:
             multiplex, interactive, propagation = self._multiplex_tracker()
 
@@ -750,10 +759,12 @@ class _Sam3(Runner):
                 bf16=use_bf16,
                 mask_prompt=mask is not None,
             )
-            with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=use_bf16):
-                multiplex.run(features, n_frames, coords=coords, labels=labs, mask=mask, size=size, emit=emit)
-            host.flush()
-            return host.out
+            steps = multiplex.run(features, n_frames, coords=coords, labels=labs, mask=mask, size=size)
+            yield from stepped(
+                (self._frame_out(low, obj, size, mux=True) for low, obj in steps),
+                lambda: torch.autocast(dev.type, dtype=torch.bfloat16, enabled=use_bf16),
+            )
+            return
         tracker, neck = self._tracker()
         md = tracker.m.mask_decoder
 
@@ -762,16 +773,9 @@ class _Sam3(Runner):
             # Cast each feature just before projection so the two full-resolution fp32 maps never overlap.
             return {"feat_s0": md.conv_s0(l0.float()), "feat_s1": md.conv_s1(l1.float()), "raw": l2.float()}
 
-        tracker.run(
-            (feats(x) for x in self._video_trunks(frames, n_frames, text=False)),
-            n_frames,
-            coords=coords,
-            labels=labs,
-            mask=mask,
-            emit=emit,
-        )
-        host.flush()
-        return host.out
+        levels = (feats(x) for x in self._video_trunks(frames, n_frames, text=False))
+        for low, obj in tracker.run(levels, n_frames, coords=coords, labels=labs, mask=mask):
+            yield self._frame_out(low, obj, size, mux=False)
 
 
 class Portable(_Sam3):
@@ -795,6 +799,7 @@ class Portable(_Sam3):
         if ctx.params.stream:
             trunk = net.vision_encoder.backbone
             trunk.layers = StreamedModuleList(trunk.layers, ctx.device)  # ty: ignore[invalid-assignment]
+            _stream_text(net, ctx.device)
         self.net = net.to(ctx.device)
         prepare_decoder(self.net.detr_decoder)
         dt = ctx.torch_dtype
@@ -809,9 +814,13 @@ class Portable(_Sam3):
         return self.net.vision_encoder.neck(self._image_trunk(image, exact=exact))
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Neck levels `fpn0 [1, 256, 288, 288]`, `fpn1 [.., 144, 144]`, `fpn2 [.., 72, 72]` (compute dtype)."""
-        fpn = self._encode(image, exact=image.device.type == "cpu")
-        return {f"fpn{i}": f for i, f in enumerate(fpn)}
+        """Neck levels `fpn0 [1, 256, 288, 288]`, `fpn1 [.., 144, 144]`, `fpn2 [.., 72, 72]` (compute dtype).
+
+        And `trunk [1, 1024, 72, 72]`, from which clicks (`predict`) compute the tracker's own levels.
+        """
+        trunk = self._image_trunk(image, exact=image.device.type == "cpu")
+        fpn = self.net.vision_encoder.neck(trunk)
+        return {f"fpn{i}": f for i, f in enumerate(fpn)} | {"trunk": trunk}
 
     @host
     def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -864,8 +873,7 @@ class Portable(_Sam3):
         else:
             x = prepare(image, self.ctx, exact=image.device.type == "cpu")
         # Legacy SAM 3 propagation needs the original FP32 accumulation order for its object scores.
-        multiplex = self.ctx.variant.ref == "sam3.1@1"
-        return self.net.vision_encoder.backbone(x, self.ropes, allow_fused_mlp=multiplex).permute(0, 3, 1, 2)
+        return self.net.vision_encoder.backbone(x, self.ropes, allow_fused_mlp=self.multiplex).permute(0, 3, 1, 2)
 
     def _track_levels(self, trunk: torch.Tensor, neck: object, *, coarse_only: bool = False) -> list[torch.Tensor]:
         layers = cast("Neck", neck).fpn_layers
@@ -873,27 +881,24 @@ class Portable(_Sam3):
 
 
 class Kernels(_Sam3):
-    """fp16-accumulate trunk and neck (see `fast.py`), the other parts as `Portable`, GEMMs with fp16 accumulation.
+    """Fused fp16 trunk and neck (see `fast.py`), the other parts as `Portable` with fused GEMMs.
 
-    The text encoder and the heads run as one CUDA graph per token bucket (`BUCKETS`: the tokens are padded after
-    `eot` and the padding is masked out) and box bucket (none, or 1-16 exemplar boxes padded to `BOX_BUCKET` and
+    The heads run as one CUDA graph per token bucket (`BUCKETS`: the text features, computed once per prompt, are padded
+    and the padding is masked out) and box bucket (none, or 1-16 exemplar boxes padded to `BOX_BUCKET` and
     masked out), so at most six graphs and their outputs stay allocated; more than 16 boxes run without a graph. Calls
     of one model from several threads are serialised (the graphs share static buffers), and a call on another stream
     first waits for the previous call's work on them.
     """
 
-    # The long image grids benefit. Patching the short prompt layers costs ~0.65 ms per cached call.
-    auto_patch_layer_norm = False
-
     def __init__(self, ctx: Context) -> None:
         """Check the kernel libraries, build on the CPU, convert the trunk and neck, move the rest to the device."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - optional kernel libraries
+        from fastforks.kernels import cudnn_hacc, flash_hacc  # noqa: PLC0415 - optional kernel libraries
         from fastforks.kernels.sam3_resize import normalized_rgb  # noqa: PLC0415
 
-        from .fast import FastEncoder, fp16_accumulate, pixel_decode  # noqa: PLC0415 - needs the kernel libraries
+        from .fast import FastEncoder, pixel_decode  # noqa: PLC0415 - needs the kernel libraries
 
-        fastbb.load(ctx.device)  # BackendUnavailableError before the 3.4 GB checkpoint is read
+        flash_hacc.load(ctx.device)  # BackendUnavailableError before the 3.4 GB checkpoint is read
         cudnn_hacc.load(ctx.device)
         net = load_net(ctx)
         self.encoder = FastEncoder(
@@ -901,25 +906,16 @@ class Kernels(_Sam3):
             ctx.device,
             stream=ctx.params.stream,
             consume=_mapped_detector(ctx),
-            fast_ln="torch_ln" in ctx.card.kernel_libs_on(ctx.device),
         )
         override(net.mask_decoder.pixel_decoder, pixel_decode)
-        if "flash32" in ctx.card.kernel_libs_on(ctx.device):
-            from fastforks.kernels import flash32  # noqa: PLC0415 - optional kernel library
-
-            from .fast import detr_self_attention  # noqa: PLC0415
-
-            flash32.load(ctx.device)
-            for layer in net.detr_encoder.layers:
-                attention = cast("Attention", layer.self_attn)
-                vars(attention)["flash"] = flash32.Flash32("hh")
-                override(attention, detr_self_attention)
         self.prepare = normalized_rgb
-        self.fp16_accumulate = fp16_accumulate
         # one graph per token bucket, with / without boxes
         self.cache = GraphCache(self._graph_forward, graphs=2 * len(BUCKETS), share_inputs=(2, 3, 4))
         self.lock = threading.Lock()
         del net.vision_encoder
+        if ctx.params.stream:
+            net.text_encoder.half()
+            _stream_text(net, ctx.device)
         for mod in (net.text_encoder, *half_parts(net)):
             mod.to(ctx.device, torch.float16)  # cast per tensor on the way: no float16 host copy
         self.net = net.to(ctx.device)
@@ -944,22 +940,30 @@ class Kernels(_Sam3):
         """Keep graph requests on their static pyramid inputs and probe eager attention for overflow."""
         from fastforks._core.kernels import checked  # noqa: PLC0415 - kernels only
 
-        if self.ctx.params.cuda_graphs and graph_replay_allowed():
-            return self.selected_concepts(self.embed(image), text, boxes, labels, threshold=threshold)
-        with self.lock, self.fp16_accumulate():
+        n = 0 if boxes is None else len(boxes)
+        if (
+            self.ctx.params.cuda_graphs
+            and n <= BOX_BUCKET
+            and graph_replay_allowed()
+            and not self.cache.rejected(self._prompt(text, n)[1])  # else: skip the finest levels without a match
+        ):
+            features = self.embed(image)
+            del features["trunk"]
+            return self.selected_concepts(features, text, boxes, labels, threshold=threshold)
+        with self.lock:
             return checked(super().image_concepts, image, text, boxes, labels, threshold=threshold)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """As `Portable.embed` (float16, channels-last)."""
-        fpn = self.encoder(self.prepare(image, SIZE))
-        return {f"fpn{i}": f for i, f in enumerate(fpn)}
+        trunk = self._image_trunk(image)
+        fpn = self._track_levels(trunk, self.encoder.neck)
+        return {f"fpn{i}": f for i, f in enumerate(fpn)} | {"trunk": trunk}
 
     @host
     def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Use the same accumulation precision as the subsequent prompt calls."""
+        """`embed` and the image-only work of the first prompt."""
         features = self.embed(image)
-        with self.fp16_accumulate():
-            self._prompt_features(features)
+        self._prompt_features(features)
         return features
 
     def binary_masks(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -972,12 +976,14 @@ class Kernels(_Sam3):
         first_call = self._video is None
         tracker, neck = super()._tracker()
         if first_call:
-            from .fast import tracker_attention  # noqa: PLC0415 - kernels backend only
+            from .fast import memory_attention, tracker_attention  # noqa: PLC0415 - kernels backend only
             from .net.tracker import RoPEAttention  # noqa: PLC0415
 
             for mod in tracker.m.memory_attention.modules():
                 if isinstance(mod, RoPEAttention):
                     override(mod, tracker_attention)
+                    fold_values(mod, "o_proj")
+            override(tracker.m.memory_attention, memory_attention)
         return tracker, neck
 
     def _track_neck(self, neck: Neck) -> object:
@@ -987,36 +993,29 @@ class Kernels(_Sam3):
     def _detection_level(self, trunk: torch.Tensor, index: int) -> torch.Tensor:
         return self.encoder._level(self.encoder.neck[index], trunk)  # noqa: SLF001 - packed pyramid kernel
 
-    def session_detect(self, trunk: torch.Tensor, text: str) -> dict[str, torch.Tensor]:
-        """Use the configured accumulation for both scoring and selected mask projection."""
-        with self.fp16_accumulate():
-            return super().session_detect(trunk, text)
-
     def _encode_track_frames(self, frames: tuple[torch.Tensor, ...], *, session: bool) -> torch.Tensor:
         if session:
             images = [_session_image(x, self.ctx.torch_dtype) for x in frames]
-        elif self.ctx.variant.ref == "sam3.1@1":
+        elif self.multiplex:
             images = [prepare(x, self.ctx, exact=False) for x in frames]
         else:
             images = [self.prepare(x, SIZE) for x in frames]
         return self.encoder.trunk(images[0] if len(images) == 1 else torch.cat(images)).permute(0, 3, 1, 2)
 
     def _track_trunk(self, image: torch.Tensor, *, session: bool = False) -> torch.Tensor:
-        with self.fp16_accumulate():
-            return self._encode_track_frames((image,), session=session)
+        return self._encode_track_frames((image,), session=session)
 
     def _track_trunks(self, frames: Iterable[torch.Tensor], *, session: bool = False) -> Iterator[torch.Tensor]:
         # Two images reuse streamed block weights while bounding activation memory.
         iterator = iter(frames)
         while group := tuple(islice(iterator, 2)):
-            with torch.autocast(self.ctx.device.type, enabled=False), self.fp16_accumulate():
+            with torch.autocast(self.ctx.device.type, enabled=False):
                 trunks = self._encode_track_frames(group, session=session)
             yield from trunks.split(1)
 
     def _track_levels(self, trunk: torch.Tensor, neck: object, *, coarse_only: bool = False) -> list[torch.Tensor]:
         ops = cast("list[list[tuple[str, torch.Tensor, torch.Tensor]]]", neck)
-        with self.fp16_accumulate():
-            return [self.encoder._level(o, trunk) for o in (ops[-1:] if coarse_only else ops)]  # noqa: SLF001 - the encoder's neck kernels
+        return [self.encoder._level(o, trunk) for o in (ops[-1:] if coarse_only else ops)]  # noqa: SLF001 - the encoder's neck kernels
 
     def selected_concepts(
         self,
@@ -1039,33 +1038,27 @@ class Kernels(_Sam3):
         *,
         threshold: float | None = None,
     ) -> dict[str, torch.Tensor]:
-        """As `_Sam3.segment_concept`, as one CUDA graph per token and box bucket, GEMMs with fp16 accumulation.
-
-        The text encoder and the heads are launch-bound.
-        """
+        """As `_Sam3.segment_concept`, as one CUDA graph per token and box bucket."""
         fpn = [features["fpn0"], features["fpn1"], features["fpn2"]]
         n = 0 if boxes is None else len(boxes)
         post = None if threshold is None else partial(self.select_concepts, threshold=threshold)
 
         def eager() -> dict[str, torch.Tensor]:
-            with self.fp16_accumulate():
-                raw = self._segment_concept(features, text, boxes, labels, skip_masks_below=threshold or None)
+            raw = self._segment_concept(features, text, boxes, labels, skip_masks_below=threshold or None)
             return raw if post is None or not raw["scores"].numel() else post(raw)
 
         if not self.ctx.params.cuda_graphs or n > BOX_BUCKET or not graph_replay_allowed():
-            # fp16 accumulation is process-wide
             with self.lock:
                 return eager()
-        ids = self.tokenizer(VISUAL if text is None else text)
-        bucket = BUCKETS[bisect.bisect_left(BUCKETS, len(ids))]
-        padded = torch.tensor([[*ids, *[self.tokenizer.eot] * (bucket - len(ids))]])
+        ids, key = self._prompt(text, n)
+        bucket = key[0]
         valid = (torch.arange(bucket) < len(ids)).float()[None]
         ex = None if boxes is None or not n else exemplars(boxes, labels, self.ctx.device, BOX_BUCKET)
-        key = (bucket, BOX_BUCKET if n else 0)
         with self.lock:
+            encoded = self._text.get(VISUAL if text is None else text, self._encode_text)
             out = self.cache.run(
                 key,
-                to_device(padded, self.ctx.device),
+                F.pad(encoded, (0, 0, 0, bucket - len(ids))),
                 to_device(valid, self.ctx.device),
                 *fpn,
                 *(f for f in ex or () if f is not None),
@@ -1073,14 +1066,14 @@ class Kernels(_Sam3):
             )
             return eager() if out is None else out
 
-    def release_graphs(self) -> None:
-        """Release the detector's prompt-bucket graphs and their device memory."""
-        self.cache.release()
+    def _prompt(self, text: str | None, boxes: int) -> tuple[list[int], tuple[int, int]]:
+        """The prompt's token ids and its graph's key: the token and box buckets."""
+        ids = self.tokenizer(VISUAL if text is None else text)
+        return ids, (BUCKETS[bisect.bisect_left(BUCKETS, len(ids))], BOX_BUCKET if boxes else 0)
 
-    def _graph_forward(self, ids: torch.Tensor, valid: torch.Tensor, *rest: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`concept` on the cache's static inputs: token ids, padding mask, the three neck levels, exemplar fields."""
-        with self.fp16_accumulate():
-            return self.concept(ids, list(rest[:3]), valid, Exemplars(*rest[3:]) if rest[3:] else None)
+    def _graph_forward(self, text: torch.Tensor, valid: torch.Tensor, *rest: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`detect` on the cache's static inputs: text features, padding mask, three neck levels, exemplar fields."""
+        return self.detect(text, list(rest[:3]), valid, Exemplars(*rest[3:]) if rest[3:] else None)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # `device="mlx"`: `mlx.py` (imports no torch)

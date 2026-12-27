@@ -14,7 +14,8 @@ frame, `batch = 1`). Both runners follow upstream `infer_video_depth`:
 
 The DINOv2 encoder runs per frame, so its features of frames already seen in the previous window (the keyframes, the
 padding copies) are reused instead of recomputed: the same values, about a third less encoder work per window. The
-aligned depth is written into one `[L, H, W]` float32 tensor on the device.
+aligned depth is one `[L, H, W]` float32 tensor on the device, or on the host when the results are NumPy arrays: then
+the device holds one window of it, whatever the length of the video.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core import arrays
 from fastforks._core.half import pure_half
 from fastforks._core.runner import host
 from fastforks._core.tracing import in_onnx_export
@@ -187,31 +189,32 @@ def _cpu_net(ctx: Context) -> Net:
 def _scale_shift(p: torch.Tensor, t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Upstream `compute_scale_and_shift_full` (all-ones mask): least squares `t ~ s * p + b`; `(1, 0)` if singular."""
     p, t = p.flatten().float(), t.flatten().float()
-    a00, a01, a11 = (p * p).sum().double(), p.sum().double(), float(p.numel())
-    b0, b1 = (p * t).sum().double(), t.sum().double()
+    host = "cpu" if p.device.type == "mps" else p.device  # MPS has no float64
+    a00, a01, b0, b1 = torch.stack(((p * p).sum(), p.sum(), (p * t).sum(), t.sum())).to(host).double()
+    a11 = float(p.numel())
     det = a00 * a11 - a01 * a01
     ok = det != 0
     safe = torch.where(ok, det, torch.ones_like(det))
     s = torch.where(ok, (a11 * b0 - a01 * b1) / safe, torch.ones_like(det))
     b = torch.where(ok, (-a01 * b0 + a00 * b1) / safe, torch.zeros_like(det))
-    return s.float(), b.float()
+    return s.float().to(p.device), b.float().to(p.device)
 
 
 def _blend(
-    out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, metric: bool
+    out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], *, metric: bool
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Align the window and blend the overlap in the upstream operation order."""
+    """Align the window and blend its overlap with the previous one (in `out`) in the upstream operation order."""
     if metric:
         factor = torch.ones((), device=depth.device)
         shift = torch.zeros((), device=depth.device)
     else:
         factor, shift = _scale_shift(depth[:ALIGN], torch.stack(reference))
     for i in range(min(INTERP_LEN, depth.shape[0] - ALIGN)):
-        frame = start + ALIGN + i
+        frame = ALIGN + i
         weight = i / (INTERP_LEN - 1)
-        out[frame] = out[frame] * (1 - weight) + (depth[ALIGN + i] * factor + shift).clamp_min(0) * weight
+        out[frame] = out[frame] * (1 - weight) + (depth[frame] * factor + shift).clamp_min(0) * weight
     if depth.shape[0] > OVERLAP:
-        out[start + OVERLAP : start + depth.shape[0]] = (depth[OVERLAP:] * factor + shift).clamp_min(0)
+        out[OVERLAP : depth.shape[0]] = (depth[OVERLAP:] * factor + shift).clamp_min(0)
     return factor, shift
 
 
@@ -241,11 +244,12 @@ class _Video(Runner):
         return self._encode(scale(frames, self.ctx.io))
 
     def _write_window(
-        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, more: bool
+        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], *, more: bool
     ) -> None:
+        """The window's frames into `out` (from its first frame on), aligned to the window before it."""
         depth = F.interpolate(depth[:, None], out.shape[-2:], mode="bilinear", align_corners=True)[:, 0]
         if reference:
-            factor, shift = _blend(out, depth, reference, start, metric=self.ctx.params.metric)
+            factor, shift = _blend(out, depth, reference, metric=self.ctx.params.metric)
             if more:
                 reference[1] = (depth[KEYFRAMES[1]] * factor + shift).clamp_min(0)
         else:
@@ -260,7 +264,10 @@ class _Video(Runner):
         """
         n, _, hh, ww = image.shape
         h, w = network_size(hh, ww, self.ctx.params.short_side)
-        out = torch.empty((n, hh, ww), device=image.device, dtype=torch.float32)
+        # NumPy results: the device holds one window (`part`), its finished frames go to the host
+        split = not isinstance(image, torch.Tensor) and arrays.get_outputs() == "numpy" and image.device.type != "cpu"
+        out = torch.empty((n, hh, ww), device="cpu" if split else image.device, dtype=torch.float32)
+        part = torch.empty((min(n, INFER_LEN) if split else 0, hh, ww), device=image.device, dtype=torch.float32)
         cache_ids: list[int] = []
         cache: list[torch.Tensor] = []
         ids: list[int] = []
@@ -294,7 +301,14 @@ class _Video(Runner):
             del pool
             d = self._window(window, h, w, valid)
             del window
-            self._write_window(out, d, ref, start, more=more)
+            if split:
+                self._write_window(part, d, ref, more=more)
+                stop = STEP if more else valid  # the next window still blends the frames after `STEP`
+                out[start : start + stop] = part[:stop]
+                if more:
+                    part[:OVERLAP] = part[STEP : STEP + OVERLAP]
+            else:
+                self._write_window(out[start:], d, ref, more=more)
             del d
         return out
 
@@ -348,12 +362,12 @@ class _FrameMotion:
     `[rows, 8 C]` workspace); proj_out with the module input added in its epilogue.
     """
 
-    def __init__(self, module: nn.Module, k: DptFused, acc32: bool) -> None:  # noqa: FBT001 - one flag
+    def __init__(self, module: nn.Module, k: DptFused) -> None:
         from fastforks.kernels import frame_attn  # noqa: PLC0415 - gated lib
 
         tt = cast("TemporalModule", module).temporal_transformer
         (blk,) = cast("list[TemporalTransformerBlock]", list(tt.transformer_blocks))
-        self.k, self.fa, self.acc32 = k, frame_attn, acc32
+        self.k, self.fa = k, frame_attn
         self.gn = (tt.norm.num_groups, tt.norm.weight, tt.norm.bias, tt.norm.eps)
         self.proj_in, self.proj_out = (tt.proj_in.weight, tt.proj_in.bias), (tt.proj_out.weight, tt.proj_out.bias)
         attention = cast("list[TemporalAttention]", list(blk.attention_blocks))
@@ -373,7 +387,7 @@ class _FrameMotion:
         self.ff1 = (ff1.weight, ff1.bias)
         self.ff2 = (ff2.weight, ff2.bias)
         # GEGLU projection chunks of half the L2 (>= 16 MB): the fa_geglu and ff2 reads mostly hit L2
-        # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window, results/kgap_trt/vda3)
+        # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window)
         l2 = torch.cuda.get_device_properties(tt.proj_in.weight.device).L2_cache_size
         self.ff_chunk = min(_TEMPORAL_CHUNK_BYTES, max(16 << 20, l2 // 2))
 
@@ -396,26 +410,23 @@ class _FrameMotion:
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """Refined NHWC maps of one clip's `[F, gh, gw, C]` (F <= 32)."""
-        k, fa, a32 = self.k, self.fa, self.acc32
+        k, fa = self.k, self.fa
         f, gh, gw, c = x.shape
         p, m = gh * gw, x.numel() // c
         groups, gw_, gb, eps = self.gn
-        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in, acc32=a32)
+        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in)
         for ln, pe, wqkv, (wo, bo), heads, sc in self.attn:
-            qkv = k.gemm(fa.layer_norm(h, *ln, pe=pe[:f], positions=p), wqkv, acc32=a32)
-            k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h, acc32=a32)
+            qkv = k.gemm(fa.layer_norm(h, *ln, pe=pe[:f], positions=p), wqkv)
+            k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h)
             del qkv
         n = fa.layer_norm(h, *self.ff_norm)
         rows = max(1, self.ff_chunk // (16 * c))  # the [rows, 8 C] fp16 GEGLU projection
         for i in range(0, m, rows):
-            u = k.gemm(n[i : i + rows], *self.ff1, acc32=a32)
-            k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows], acc32=a32)
+            u = k.gemm(n[i : i + rows], *self.ff1)
+            k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows])
             del u
         del n
-        return k.gemm(h, *self.proj_out, res=x.view(m, c), acc32=a32).view(f, gh, gw, c)
-
-
-_FRAME_ACC32 = True  # fixed: fp32-accumulate GEMMs in the frame_attn motion modules (results/kgap_trt/vda2)
+        return k.gemm(h, *self.proj_out, res=x.view(m, c)).view(f, gh, gw, c)
 
 
 class _TemporalHead(FusedHead):
@@ -433,9 +444,7 @@ class _TemporalHead(FusedHead):
 
     def use_frame_attn(self) -> None:
         """Run the motion modules on `frame_attn` (after the head's fp16 conversion)."""
-        self.frame = [
-            _FrameMotion(mm, self.k, _FRAME_ACC32) if _FrameMotion.supported(mm) else None for mm in self.motion
-        ]
+        self.frame = [_FrameMotion(mm, self.k) if _FrameMotion.supported(mm) else None for mm in self.motion]
 
     def _temporal(self, i: int, x: torch.Tensor) -> torch.Tensor:
         fast = self.frame[i] if self.frame else None
@@ -495,11 +504,13 @@ class _TemporalHead(FusedHead):
 
 
 class Kernels(_Video):
-    """fp16 network: the `fastbb` DINOv2 (`use_fast_vit`, `dpt_fused` epilogues) and the `dpt_fused` head.
+    """fp16 network: the fast DINOv2 (`use_fast_vit`, `dpt_fused` epilogues) and the `dpt_fused` head.
 
-    `use_fast_vit`: fp16-accumulate GEMMs and flash attention; the head: `_TemporalHead` (the 1-channel output conv in
+    `use_fast_vit`: fused GEMMs and flash attention; the head: `_TemporalHead` (the 1-channel output conv in
     fp32), SDPA temporal attention in its motion modules.
     """
+
+    replays = False  # no CUDA graphs
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert the encoder and the head."""
@@ -534,14 +545,14 @@ class Kernels(_Video):
         return output
 
     def _write_window(
-        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, more: bool
+        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], *, more: bool
     ) -> None:
         size = out.shape[-2:]
         frames = depth.shape[0]
         if frames * math.prod(size) * out.element_size() < _DIRECT_OUTPUT_BYTES or not _eager_gpu(out):
-            super()._write_window(out, depth, reference, start, more=more)
+            super()._write_window(out, depth, reference, more=more)
             return
-        target = out[start : start + frames]
+        target = out[:frames]
         if not reference:
             torch.ops.aten.upsample_bilinear2d.out(depth[:, None], size, align_corners=True, out=target[:, None])
             if more:
@@ -551,7 +562,7 @@ class Kernels(_Video):
         # Alignment and overlap blending still consume the original resized values. Only the unblended tail writes
         # directly into the result.
         overlap = F.interpolate(depth[:OVERLAP, None], size, mode="bilinear", align_corners=True)[:, 0]
-        factor, shift = _blend(out, overlap, reference, start, metric=self.ctx.params.metric)
+        factor, shift = _blend(out, overlap, reference, metric=self.ctx.params.metric)
         if frames > OVERLAP:
             tail = target[OVERLAP:]
             torch.ops.aten.upsample_bilinear2d.out(depth[OVERLAP:, None], size, align_corners=True, out=tail[:, None])

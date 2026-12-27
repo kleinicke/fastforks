@@ -2,6 +2,8 @@
 
 `prepare` pads and lays out the weights once (`Prepared`); `mlp_` runs `x += fc2(gelu(fc1(norm(x))))` (pre-norm) or
 `x += norm(fc2(gelu(fc1(x))))` (post-norm) on contiguous fp16 rows. Widths with a kernel: `WIDTHS` (C, padded K).
+With `add` (and `add2`, `gate`) the residual is `x + add + scale2 * add2 * gate` (the attention half's projection,
+HAT's convolution and its channel attention), summed by the kernel and written into `add`.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from typing import NamedTuple
 
 import torch
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import cubin_library, shared_memory
 
 # C -> padded fc1 K / fc2 rows
 WIDTHS = {144: 144, 180: 192, 212: 224, 240: 240, 244: 256, 276: 288, 308: 320}
@@ -23,7 +25,7 @@ CONFIGS = {
 }  # fmt: skip
 _NAMES = list(CONFIGS)
 # p: pointer, l: int64, i: int32, f: float (the extern "C" kernels in swin_mlp.cu)
-SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppf")
+SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppfppifpl")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -43,9 +45,15 @@ class Prepared(NamedTuple):
     eps: float
 
 
-def supported(channels: int, *, post: bool = False) -> bool:
-    """Whether a kernel covers C = `channels` (any hidden width, padded to the chunk)."""
-    return f"swin_mlp_{'post' if post else 'pre'}_{WIDTHS.get(channels)}" in CONFIGS
+def _smem(warps: int, cp: int) -> int:
+    return 2 * (16 * warps * (cp + 8) + 2 * _HC * (cp + 8) + 2 * cp * (_HC + 8))
+
+
+def supported(channels: int, device: torch.device, *, post: bool = False) -> bool:
+    """Whether a kernel covers C = `channels` (any hidden width, padded to the chunk) and fits `device` (not Turing)."""
+    cp = WIDTHS.get(channels, 0)
+    warps = CONFIGS.get(f"swin_mlp_{'post' if post else 'pre'}_{cp}")
+    return warps is not None and _smem(warps, cp) <= shared_memory(device)
 
 
 def prepare(fc1: torch.nn.Linear, fc2: torch.nn.Linear, norm: torch.nn.LayerNorm, *, post: bool = False) -> Prepared:
@@ -65,20 +73,52 @@ def prepare(fc1: torch.nn.Linear, fc2: torch.nn.Linear, norm: torch.nn.LayerNorm
     w2[:c, :h] = fc2.weight.detach()
     w2 = w2.view(cp, hp // hc, hc).transpose(0, 1).contiguous()
     b2 = fc2.bias.detach().float().contiguous() if fc2.bias is not None else torch.zeros(c, device=dev)
-    smem = 2 * (16 * warps * (cp + 8) + 2 * hc * (cp + 8) + 2 * cp * (hc + 8))
     return Prepared(
-        kernel, 16 * warps, smem, hp, w1, b1, w2, b2,
+        kernel, 16 * warps, _smem(warps, cp), hp, w1, b1, w2, b2,
         norm.weight.detach().float().contiguous(), norm.bias.detach().float().contiguous(), float(norm.eps),
     )  # fmt: skip
 
 
-def mlp_(x: torch.Tensor, p: Prepared) -> torch.Tensor:
-    """`x += mlp` in place on contiguous fp16 CUDA rows [..., C] (8-byte aligned); returns `x`."""
+def mlp_(  # noqa: PLR0913 - the rows, the weights and the optional residual terms
+    x: torch.Tensor,
+    p: Prepared,
+    *,
+    add: torch.Tensor | None = None,
+    add2: torch.Tensor | None = None,
+    scale2: float = 1.0,
+    gate: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """`x += mlp` in place on contiguous fp16 CUDA rows [..., C] (8-byte aligned); returns `x`.
+
+    `add` (like `x`, not overlapping it) and `add2` (only with `add`; `x`'s shape, rows evenly strided by a multiple of
+    4 halves, dense, 8-byte aligned: `row_stride`): the residual is `x + add + scale2 * add2` in the unfused adds'
+    rounding; `r + mlp(r)` goes into `add` (returned), `x` is only read. `gate` (only with `add2`; contiguous fp16
+    `[B, C]`, `x` `[B, ..., C]`): `add2` times its batch's row of `gate` first (rounded, as `add2 * gate`).
+    """
+    if (add2 is not None and add is None) or (gate is not None and add2 is None):
+        msg = "`add2` needs `add`, `gate` needs `add2`"
+        raise ValueError(msg)
+    out = x if add is None else add
     c = x.shape[-1]
     m = x.numel() // c if c else 0
     if m:
+        lda = row_stride(add2) if add2 is not None else 0
+        hw = m // gate.shape[0] if gate is not None else 0
         load(x.device).launch(
             p.kernel, (-(-m // p.rows), 1, 1), (2 * p.rows, 1, 1),
-            x, x, m, c, p.hidden, p.w1, p.b1, p.w2, p.b2, p.gamma, p.beta, p.eps, smem=p.smem,
+            x, out, m, c, p.hidden, p.w1, p.b1, p.w2, p.b2, p.gamma, p.beta, p.eps, add, add2, lda, scale2, gate, hw,
+            smem=p.smem,
         )  # fmt: skip
-    return x
+    return out
+
+
+def row_stride(t: torch.Tensor) -> int | None:
+    """The stride between the rows of `t` [..., C] if they are evenly strided with dense rows, else None."""
+    if t.dim() < 2 or t.stride(-1) != 1:  # noqa: PLR2004 - rows
+        return None
+    expected = t.stride(-2)
+    for size, stride in zip(reversed(t.shape[:-1]), reversed(t.stride()[:-1]), strict=True):
+        if size != 1 and stride != expected:
+            return None
+        expected *= size
+    return t.stride(-2)

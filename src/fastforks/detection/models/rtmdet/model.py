@@ -34,12 +34,14 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, numeric_scalar
 from fastforks._core.errors import InputError
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.detection._cv2_resize import cv2_linear
-from fastforks.detection._ops import cuda_nms
-from fastforks.detection._runner import Forward, Runner
+from fastforks.detection._ops import classwise_nms
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes
+from fastforks.kernels import ocr_levels
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cspnext import Attention
 from fastforks.shared.cuda_graphs import GraphCache
@@ -48,42 +50,18 @@ from .net import RTMDet, convert, decode, points
 from .params import MEAN, PAD, STD, STRIDES, Params, fit
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.detection._runner import Context
 
-SPLIT = 10000  # fixed: mmcv `batched_nms` `split_thr`: from this many boxes on, NMS runs in several calls
 
-
-def classwise_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tensor, iou: float) -> torch.Tensor:
-    """Indices that class-wise NMS keeps, best score first (mmcv `batched_nms`: boxes shifted by their class).
-
-    Below `SPLIT` boxes one NMS call; from there on one call per run of whole classes with at most `SPLIT` boxes (a
-    larger class alone): the same boxes survive, and the operator's memory and time, which grow with the square of
-    the box count, stay bounded. Measured on COCO at the reference's score threshold 0.001 (about 90 000 candidates
-    an image, RTX 5060 Ti): the whole call 95 ms and 5 to 7 GB reserved with one NMS call, 20 ms and under 1.2 GB so.
-    """
-    shifted = boxes + (labels.to(boxes) * (boxes.max() + 1))[:, None]
-    if boxes.shape[0] < SPLIT:
-        return cuda_nms(shifted, scores, iou)
-    counts = torch.bincount(labels).tolist()
-    keep, lo, n = [], 0, 0
-    for c in range(len(counts) + 1):
-        k = counts[c] if c < len(counts) else SPLIT + 1  # past the last class: flush
-        if n and n + k > SPLIT:
-            m = ((labels >= lo) & (labels < c)).nonzero()[:, 0]
-            keep.append(m[cuda_nms(shifted[m], scores[m], iou)])
-            lo, n = c, 0
-        n += k
-    kept = torch.cat(keep).sort().values
-    return kept[scores[kept].argsort(descending=True, stable=True)]
-
-
-def canvas(image: torch.Tensor, size: int) -> tuple[torch.Tensor, tuple[float, float]]:
-    """`[B, 3, H, W]` RGB in [0, 1] or uint8 -> the padded uint8 `[B, 3, size, size]` canvas, (x, y) factors."""
+def canvas(image: torch.Tensor, size: int, resize: Callable[..., torch.Tensor] = cv2_linear) -> torch.Tensor:
+    """`[B, 3, H, W]` RGB in [0, 1] or uint8 -> the padded uint8 `[B, 3, size, size]` canvas."""
     h, w = image.shape[-2:]
     nh, nw = fit(h, w, size)
     x = image.new_full((image.shape[0], 3, size, size), int(PAD), dtype=torch.uint8)  # exact: the levels are integers
-    x[..., :nh, :nw] = cv2_linear(image, nh, nw, 1.0 if image.dtype == torch.uint8 else 255.0)
-    return x, (nw / w, nh / h)
+    x[..., :nh, :nw] = resize(image, nh, nw, 1.0 if image.dtype == torch.uint8 else 255.0)
+    return x
 
 
 class Portable(Runner):
@@ -93,12 +71,13 @@ class Portable(Runner):
     Params = Params
     uint8_input = True
     batch = None  # `detect_batch`: a batch of images in one network call (candidates and NMS per image)
+    lists = True
     compiled_methods = ("__call__", "detect_batch")
 
     def __init__(self, ctx: Context) -> None:
         """Build the network with the checkpoint (BatchNorm folded) on the device."""
         super().__init__(ctx)
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.net = _network(ctx).to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
         self._tables(ctx)
         if ctx.device.type == "mps":  # MPS reduces over two axes ~30x slower than over one (same result)
@@ -137,14 +116,19 @@ class Portable(Runner):
         """The reference's test pipeline and box postprocessing on one image."""
         return self.detect_batch(image, score_threshold)[0]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """`__call__` on each image of `[B, 3, H, W]`, the network run once on the batch."""
-        x, factors = self.fit_canvas(images)
-        logits, boxes = self._forward(x)
-        return [self._finish(logits[i], boxes[i], factors, score_threshold) for i in range(len(boxes))]
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` on each image of `[B, 3, H, W]` or of a list, the network run once on all."""
+        logits, boxes = self._forward(joined(images, self.fit_canvas))
+        out = []
+        for i, (h, w) in enumerate(sizes(images)):
+            nh, nw = fit(h, w, self.ctx.params.size)
+            out.append(self._finish(logits[i], boxes[i], (nw / w, nh / h), score_threshold))
+        return out
 
-    def fit_canvas(self, images: torch.Tensor) -> tuple[torch.Tensor, tuple[float, float]]:
-        """The padded canvases of `[B, 3, H, W]` images and the (x, y) resize factors (see `canvas`)."""
+    def fit_canvas(self, images: torch.Tensor) -> torch.Tensor:
+        """The padded canvases of `[B, 3, H, W]` images (see `canvas`)."""
         return canvas(images, self.ctx.params.size)
 
     def _finish(
@@ -166,7 +150,7 @@ class Portable(Runner):
         ok = ((out[:, 2] > out[:, 0]) & (out[:, 3] > out[:, 1])).nonzero()[:, 0]
         out, label, score = out[ok], label[ok], score[ok]
         if out.numel():
-            keep = classwise_nms(out, label, score, p.nms_iou)[: p.max_detections]
+            keep = classwise_nms(out, score, label, p.nms_iou)[: p.max_detections]
             out, label, score = out[keep], label[keep], score[keep]
         return {"boxes": out, "scores": score, "labels": label}
 
@@ -198,27 +182,24 @@ class Kernels(Portable):
         """The portable network, then its optimized copy and the graph cache."""
         super().__init__(ctx)
         self.net = optimize(self.net.float(), mode="kernels", device=ctx.device, family="cnn")
-        self.graphs = GraphCache(self._eager, graphs=2) if ctx.params.cuda_graphs else None  # one image + one batch
-        # the resize to the canvas, a graph of its own per input shape: about 40 small launches; images of varying
-        # sizes still replay the network graph, which only depends on the batch size
+        self.graphs = list_graphs(GraphCache)(self._eager) if ctx.params.cuda_graphs else None
+        # the canvas, a graph of its own per input shape (RTX 5060 Ti: 0.04 ms less per call than its three launches);
+        # images of varying sizes still replay the network graph, which only depends on the batch size
         self.canvases = GraphCache(self._canvas, graphs=2) if ctx.params.cuda_graphs else None
 
     def run(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """The head maps of a normalised float32 input (the optimized network converts dtype and layout itself)."""
         return self.net(x)
 
-    def _canvas(self, images: torch.Tensor) -> torch.Tensor:
-        return canvas(images, self.ctx.params.size)[0]
-
-    def fit_canvas(self, images: torch.Tensor) -> tuple[torch.Tensor, tuple[float, float]]:
-        """The canvases from the input shape's graph once it is captured, else eagerly (and the factors)."""
+    def fit_canvas(self, images: torch.Tensor) -> torch.Tensor:
+        """The canvases from the input shape's graph once it is captured, else eagerly."""
         key = (images.device, images.dtype, tuple(images.shape))
         x = self.canvases.run(key, images) if self.canvases is not None else None
-        if x is None:
-            return canvas(images, self.ctx.params.size)
-        (h, w), size = images.shape[-2:], self.ctx.params.size
-        nh, nw = fit(h, w, size)
-        return x, (nw / w, nh / h)
+        return self._canvas(images) if x is None else x
+
+    def _canvas(self, images: torch.Tensor) -> torch.Tensor:
+        """The padded canvases, each image resized in one launch."""
+        return canvas(images, self.ctx.params.size, ocr_levels.cv2_linear)
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
         """Logits and boxes of the canvases as one float32 `[B, N, classes + 4]` tensor (one graph output)."""
@@ -230,12 +211,6 @@ class Kernels(Portable):
         if out is None:
             out = self._eager(x)
         return out[..., :-4], out[..., -4:]
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pools."""
-        for cache in (self.graphs, self.canvases):
-            if cache is not None:
-                cache.release()
 
 
 def _network(ctx: Context) -> RTMDet:

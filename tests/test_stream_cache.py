@@ -176,6 +176,20 @@ def test_cached_block_views_follow_the_upload_buffers() -> None:
         group.keep(sum(sizes))
 
 
+def test_interleave_frees_the_weights_after_an_error() -> None:
+    """The caller may keep the exception (a notebook does) and call again: the lock must not wait for it."""
+    group = _group([1, 1], 2)
+    group._run = lambda _device: iter(({}, {}))
+
+    def step(*_args: object) -> None:
+        raise MemoryError
+
+    with pytest.raises(MemoryError) as error:
+        interleave([torch.zeros(1)], group.run(torch.device("cpu")), enter=id, step=step, leave=id, decode=id)
+    assert error.value.__traceback__ is not None
+    assert not group._lock.locked()
+
+
 def test_interleave_consumes_views_before_next_upload() -> None:
     """A later upload overwrites the same slot. Every image must finish using it first."""
     images = torch.arange(5).reshape(5, 1)

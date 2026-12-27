@@ -1,4 +1,0 @@
-{"side": "before", "ref": "loftr-indoor", "input": "768x1024", "ms": 85.912, "rounds": [86.008, 85.887, 85.912], "first_call_s": 0.417, "load_s": 0.84, "resident_mib": 40, "peak_over_resident_mib": 699.8}
-{"side": "after", "ref": "loftr-indoor", "input": "768x1024", "ms": 61.131, "rounds": [61.135, 61.069, 61.131], "first_call_s": 0.38, "load_s": 0.52, "resident_mib": 40, "peak_over_resident_mib": 609.5}
-{"side": "before", "ref": "loftr-indoor", "input": "768x1024", "ms": 85.894, "rounds": [85.858, 85.902, 85.894], "first_call_s": 0.414, "load_s": 0.84, "resident_mib": 40, "peak_over_resident_mib": 699.8}
-{"side": "after", "ref": "loftr-indoor", "input": "768x1024", "ms": 61.202, "rounds": [61.202, 61.146, 61.223], "first_call_s": 0.379, "load_s": 0.51, "resident_mib": 40, "peak_over_resident_mib": 609.5}

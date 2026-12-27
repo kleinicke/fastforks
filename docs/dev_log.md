@@ -138,7 +138,8 @@ graph runtime, 2 rounds, batch 1 224 px): deit / vit_base augreg2 / falconsai 1.
 -> 2.10 (-6 %), dinov2_vitl14_lc 5.03 -> 4.89 (-3 %), CNN / hybrid classifiers unchanged (+-0.8 %, efficientvit_b2
 1.175 -> 1.184 within its floor); peak alloc +3-5 MB, reserved and first call unchanged. A threshold change for the
 eager path (fused vs cuBLAS by rows x width) gained 0.35 % in the fit and was not made. Goldens pass in the default and
-the graph runtime. `results/kopt_2026-12-09/vit/`.
+the graph runtime. `results/kopt_2026-12-09/vit/`. Superseded in v0.5.1: the narrower tiles of `_gemm.tile` fill the
+GPU at those sizes, so `graph_sized` and `LIN_GRAPH_ROWS` are gone.
 
 ## IGEV kernels blocks shared (2026-12-09)
 

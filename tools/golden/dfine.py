@@ -8,9 +8,9 @@ size). Detections with a score of at least the variant's `THRESHOLDS` entry are 
 `options` in golden.toml, which the test loads with). The threshold sits mid-gap, clear of the score gaps so fp16 GPU
 runs keep the same set. Stored: the input image (`input`, RGB), boxes (input pixels), scores and labels (`coco-80`).
 
-    FASTFORKS_GOLDEN_PATH=... python tools/golden/dfine.py WEIGHTS_DIR COFFEE_PNG [n s m l x]
+    FASTFORKS_GOLDEN_PATH=... python tools/golden/dfine.py WEIGHTS_DIR COFFEE_PNG [n-coco s-coco ... x-obj2coco]
 
-WEIGHTS_DIR holds one directory per size (`nano` ... `xlarge`) with the Hub files of `ustc-community/dfine-<size>-coco`.
+WEIGHTS_DIR holds one directory per checkpoint (`SIZES`) with the Hub files of `ustc-community/dfine-<name>`.
 """
 
 from __future__ import annotations
@@ -28,8 +28,28 @@ from PIL import Image
 UPSTREAM = "https://github.com/huggingface/transformers"
 REF_VERSION = transformers.__version__
 IMAGE_SHA256 = "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7"  # skimage 0.26 data/coffee.png
-THRESHOLDS = {"n": 0.45, "s": 0.42, "m": 0.58, "l": 0.4, "x": 0.5}  # per variant: mid-gap of the scores around the cut
-SIZES = {"n": "nano", "s": "small", "m": "medium", "l": "large", "x": "xlarge"}
+SIZES = {  # variant -> checkpoint
+    "n-coco": "nano-coco",
+    "s-coco": "small-coco",
+    "m-coco": "medium-coco",
+    "l-coco": "large-coco",
+    "x-coco": "xlarge-coco",
+    "s-obj2coco": "small-obj2coco",
+    "m-obj2coco": "medium-obj2coco",
+    "l-obj2coco": "large-obj2coco-e25",
+    "x-obj2coco": "xlarge-obj2coco",
+}
+THRESHOLDS = {  # per variant: mid-gap of the scores around the cut
+    "n-coco": 0.45,
+    "s-coco": 0.42,
+    "m-coco": 0.58,
+    "l-coco": 0.4,
+    "x-coco": 0.5,
+    "s-obj2coco": 0.52,
+    "m-obj2coco": 0.69,
+    "l-obj2coco": 0.66,
+    "x-obj2coco": 0.52,
+}
 
 
 def main() -> None:
@@ -40,7 +60,7 @@ def main() -> None:
     img = Image.open(png).convert("RGB")
     x = torch.from_numpy(np.asarray(img.resize((640, 640), Image.Resampling.BILINEAR)).copy()).permute(2, 0, 1)[None]
     for key in sys.argv[3:] or SIZES:
-        ref = f"dfine-{key}-coco"
+        ref = f"dfine-{key}"
         model = transformers.DFineForObjectDetection.from_pretrained(weights / SIZES[key], dtype=torch.float32).eval()
         with torch.inference_mode():
             out = model(pixel_values=x / 255)

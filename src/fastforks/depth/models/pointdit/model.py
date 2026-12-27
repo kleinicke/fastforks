@@ -22,12 +22,14 @@ from fastforks._core.errors import OptionsError
 from fastforks._core.model import load_variant
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.features._api import TASK, FeaturesModel
-from fastforks.kernels.dpt_fused import DEEP_K, DptFused
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.dpt_fused import DptFused
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.kernels.pointdit_norm import normalize_rope
+from fastforks.kernels.vit_gemm import load as load_vit_gemm
+from fastforks.kernels.vit_gemm import swiglu_rows
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.depth_anything_v2.fast_vit import _flash, _fp16_accumulate
+from fastforks.shared.depth_anything_v2.fast_vit import _flash
 from fastforks.shared.host_blocks import StreamedModuleList
 
 from .net import (
@@ -54,8 +56,11 @@ _GRAPH_WORK = 2**22  # fixed: largest token stream (B x N x C) sampled through a
 _ALIGN = 64  # fixed: the FFN width is zero-padded to this multiple for the `dpt_fused` tiles (PointDiT-L: 2730)
 
 
-def _pad_ffn(blk: Block) -> None:
-    """Zero-pad the SwiGLU width to `_ALIGN`: padded gates are silu(0) * 0 = 0 and meet zero `w3` columns."""
+def _pack_ffn(blk: Block) -> None:
+    """`w12` in the order of the SwiGLU epilogue, its width zero-padded to `_ALIGN`.
+
+    Padded gates are silu(0) * 0 = 0 and meet zero `w3` columns.
+    """
     f = blk.w3.shape[1]
     pad = -f % _ALIGN
     if pad:
@@ -63,6 +68,7 @@ def _pad_ffn(blk: Block) -> None:
         blk.w12 = torch.cat([F.pad(u, (0, 0, 0, pad)) for u in w.chunk(2, 0)]).contiguous()
         blk.b12 = torch.cat([F.pad(u, (0, pad)) for u in b.chunk(2, -1)], -1).contiguous()
         blk.w3 = F.pad(blk.w3, (0, pad)).contiguous()
+    blk.w12, blk.b12 = swiglu_rows(blk.w12), swiglu_rows(blk.b12.t()).t().contiguous()
 
 
 class Portable(Runner):
@@ -110,7 +116,7 @@ class Portable(Runner):
         del sd
         if self.encoder_mode == "kernels":
             for blk in self.net.layers:
-                _pad_ffn(blk)
+                _pack_ffn(blk)
         if p.stream:
             self.net.blocks = StreamedModuleList(self.net.layers, ctx.device)  # ty: ignore[invalid-assignment] - callable blocks
 
@@ -155,8 +161,8 @@ class Kernels(Portable):
 
     fp16 weights and stream. The GEMM epilogues take the folded biases, the per-step gates (`scale`) and the
     residual; RoPE runs in place on the packed q / k (q also takes the softmax scale 2^-3) alongside their RMSNorm
-    (float32 statistics); SwiGLU's gate in place. The whole sampler (`steps` x blocks) replays one CUDA graph per input
-    shape, captured on the shape's second call.
+    (float32 statistics); the SwiGLU runs in its product's epilogue. The whole sampler (`steps` x blocks) replays one
+    CUDA graph per input shape, captured on the shape's second call.
     """
 
     encoder_mode = "kernels"
@@ -164,8 +170,8 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """The portable setup in fp16 + the kernels."""
         super().__init__(ctx)
-        self.k = DptFused(ctx.device)
-        self.attn = Flash64("fh")
+        self.k, self.glu = DptFused(ctx.device), load_vit_gemm(ctx.device)
+        self.attn = Flash64(fp16_scores=False)
         self._cs: dict[tuple[int, int], torch.Tensor] = {}
         self._cache = GraphCache(self._sample_k, graphs=_GRAPHS, capture_warmup=self._sample_warmup)
         self._lock = threading.Lock()
@@ -193,10 +199,7 @@ class Kernels(Portable):
         normalize_rope(qkv, blk.qk_norm, cs)
         x = k.gemm(_flash(qkv, 1.0, self.attn), blk.proj_w, blk.proj_b, scale=blk.g1[s], res=x)
         del qkv
-        g, u = k.gemm(rms(x, blk.a2[s]), blk.w12, blk.b12[s]).chunk(2, -1)
-        hid = F.silu(g, inplace=True).mul_(u)
-        if blk.w3.shape[1] >= DEEP_K:  # deep down GEMMs: cuBLAS (fp32 accumulate)
-            return x.addcmul_(F.linear(hid, blk.w3, blk.b3), blk.g2h[s])
+        hid = self.glu.gemm(rms(x, blk.a2[s]), blk.w12, blk.b12[s], swiglu=True)
         return k.gemm(hid, blk.w3, blk.b3, scale=blk.g2[s], res=x, out=x)
 
     def _sample_k(self, cond: torch.Tensor, cs: torch.Tensor) -> torch.Tensor:
@@ -205,10 +208,10 @@ class Kernels(Portable):
         c16 = cond.half()
         z = None
         for s, (step, one_minus_t) in enumerate(net.schedule):
-            x = c16 if z is None else k.gemm(z.half(), net.wp, res=c16, acc32=True)
+            x = c16 if z is None else k.gemm(z.half(), net.wp, res=c16)
             for blk in net.blocks:
                 x = blk(x, self._block, s, cs)
-            out = k.gemm(rms(x, 1.0), net.final_w[s], net.final_b[s], acc32=True).float()
+            out = k.gemm(rms(x), net.final_w[s], net.final_b[s]).float()
             z = out.mul_(step / one_minus_t) if z is None else z.add_(out.sub_(z), alpha=step / one_minus_t)
         if z is None:  # steps >= 1 (the card's sampler)
             msg = "no sampling steps"
@@ -222,10 +225,9 @@ class Kernels(Portable):
         self.encoder.release_graphs()
 
     def _sample(self, cond: torch.Tensor, h: int, w: int) -> torch.Tensor:
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate(), self._lock:
-            if (
-                not self.ctx.params.stream and cond.numel() <= _GRAPH_WORK
-            ):  # larger calls: launches are cheap next to the GEMMs, no graph memory
+        with torch.autocast("cuda", enabled=False), self._lock:
+            small = cond.numel() <= _GRAPH_WORK  # larger calls: launches are cheap next to the GEMMs, no graph memory
+            if not self.ctx.params.stream and (small or self._cache.measures()):
                 key = (tuple(cond.shape), h, w)
                 static = self._cache.static_inputs(key)
                 # Capture owns an immutable RoPE input. Replays pass it back without a copy and do not depend on

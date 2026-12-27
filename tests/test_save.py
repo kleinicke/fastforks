@@ -147,6 +147,26 @@ def test_depth_save_picks_depth_then_inverse_depth(tmp_path):
         depth_result().save(tmp_path / "c.tif")
 
 
+def test_relative_depth_png_uses_the_full_range(tmp_path):
+    x = torch.rand(8, 8) * 4000 - 5
+    x[0, 0] = torch.inf
+    for name, kind in (("depth", "affine_invariant"), ("inverse_depth", "affine_invariant_inverse")):
+        depth_result(**{name: x, "kind": kind}).save(tmp_path / "a.png")
+        png = read(tmp_path / "a.png").astype(np.float64)
+        ok = x.isfinite().numpy()  # the smallest value may be in the first row
+        valid = x.numpy()[ok]
+        assert png[0, 0] == 0
+        assert (png[ok].min(), png.max()) == (1, 65535)
+        np.testing.assert_allclose((png[ok] - 1) / 65534, (valid - valid.min()) / np.ptp(valid), atol=1e-4)
+    z = torch.tensor([[1.0, 2.0], [4.0, -1.0]])  # ratios stay ratios up to scale
+    depth_result(depth=z, kind="scale_invariant").save(tmp_path / "b.png")
+    np.testing.assert_allclose(read(tmp_path / "b.png"), [[16385, 32768], [65535, 0]], atol=1)
+    depth_result(depth=z).save(tmp_path / "c.png")
+    np.testing.assert_array_equal(read(tmp_path / "c.png"), [[256, 512], [1024, 0]])
+    depth_result(depth=z, mask=torch.tensor([[True, True], [False, True]])).save(tmp_path / "d.png")
+    np.testing.assert_array_equal(read(tmp_path / "d.png"), [[256, 512], [0, 0]])
+
+
 def test_multiview_save(tmp_path):
     fields = dict.fromkeys(("world_points", "confidence", "mask", "intrinsics", "cam_to_world"), None)
     kw = {"extras": {}, "views": (0,), "kind": "metric", "model": "m", "backend": "portable"}

@@ -17,9 +17,9 @@ import pytest
 import torch
 
 from fastforks._core import files
+from fastforks._core.bench import WARMUP
 from fastforks._core.files import FileSpec, locate
 from fastforks._core.tasks import spec
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared import cuda_graphs
 from synth import image, pair
 from test_files import SYMLINKS
@@ -147,7 +147,7 @@ def test_processes_download_the_same_file(tmp_path, monkeypatch):
     sha = hashlib.sha256(data).hexdigest()
     procs = [
         subprocess.Popen(
-            [sys.executable, "-I", "-c", _CHILD, sha, str(len(data)), src.as_uri(), str(tmp_path / f"out{i}")],
+            [sys.executable, "-c", _CHILD, sha, str(len(data)), src.as_uri(), str(tmp_path / f"out{i}")],
             env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
         )
         for i in range(2)
@@ -179,10 +179,11 @@ def _gpu_call(model: Any, ref: str, size: tuple[int, int]) -> torch.Tensor:
 def leak_check(ref: str, mode: str, same: int = 100, alternating: int = 50) -> dict[str, Any]:
     """Memory and output stability of repeated calls on a CUDA model.
 
-    `same` calls at one size, then `alternating` calls over two sizes twice ("alternating", "settled"), after a warm-up
-    of both sizes. Returns the `memory_allocated` / `memory_reserved` after warm-up and after each phase (bytes), the
-    peak allocation, and, per size, the largest absolute difference of any call to the first warm call (`max_diff`,
-    0.0 = bitwise equal) and of the very first (cold) call to it (`cold_diff`).
+    `same` calls at one size, then `alternating` calls over two sizes, each after enough calls of the same pattern to
+    settle the CUDA graphs: a runner may keep a graph while one size repeats and none while sizes alternate. Returns the
+    `memory_allocated` / `memory_reserved` (bytes) before and after the first ("warm", "same") and the second pattern
+    ("alternating", "settled"), the peak allocation, and, per size, the largest absolute difference of any call to the
+    first warm call (`max_diff`, 0.0 = bitwise equal) and of the very first (cold) call to it (`cold_diff`).
     """
     gc.collect()
     torch.cuda.empty_cache()
@@ -196,21 +197,22 @@ def leak_check(ref: str, mode: str, same: int = 100, alternating: int = 50) -> d
     cold_diff = {s: float((cold[s].float() - base[s].float()).abs().max()) for s in LEAK_SIZES}
     del cold
     gc.collect()
-    mem = {"warm": (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())}
+    mem = {}
     diff = dict.fromkeys(LEAK_SIZES, 0.0)
 
-    def run(sizes: list[tuple[int, int]]) -> None:
+    def run(phase: str, sizes: list[tuple[int, int]]) -> None:
         for s in sizes:
             out = _gpu_call(model, ref, s)
             diff[s] = max(diff[s], float((out.float() - base[s].float()).abs().max()))
-
-    run([LEAK_SIZES[0]] * same)
-    torch.cuda.synchronize()
-    mem["same"] = (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())
-    for phase in ("alternating", "settled"):
-        run([LEAK_SIZES[i % 2] for i in range(alternating)])
+        del out
         torch.cuda.synchronize()
         mem[phase] = (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())
+
+    run("warm", [LEAK_SIZES[0]] * WARMUP)
+    run("same", [LEAK_SIZES[0]] * same)
+    # twice as many: a rejected graph frees the other size's too, which is then captured again
+    run("alternating", [*LEAK_SIZES] * (2 * WARMUP))
+    run("settled", [LEAK_SIZES[i % 2] for i in range(alternating)])
     peak = torch.cuda.max_memory_allocated()
     return {
         "mem": mem,
@@ -228,18 +230,16 @@ def test_repeated_calls_are_flat_and_repeatable(ref, mode):
     """Memory is flat after warm-up (allocated exactly; reserved within one allocator block) and outputs repeat.
 
     Reserved may grow once when the sizes first alternate (a pool fragmented by earlier tests in the process: +80 MiB
-    for HITNet portable after other tests, flat alone), so it is checked against the phase before: a leak keeps growing.
+    for HITNet portable after other tests, flat alone), and a graph's memory depends on the pattern of sizes, so each
+    pattern is compared with its own warm-up: a leak keeps growing.
     """
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
     r = leak_check(ref, mode, same=20, alternating=10)
-    warm_a = r["mem"]["warm"][0]
-    for phase, before in (("same", "warm"), ("alternating", None), ("settled", "alternating")):
-        a, res = r["mem"][phase]
-        assert a == warm_a, f"{ref} {mode}: allocated grew in '{phase}': {warm_a} -> {a}"
-        if before is not None:
-            ref_r = r["mem"][before][1]
-            assert res <= ref_r + RESERVED_SLACK, f"{ref} {mode}: reserved grew in '{phase}': {ref_r} -> {res}"
+    for phase, before in (("same", "warm"), ("settled", "alternating")):
+        (a, res), (ref_a, ref_r) = r["mem"][phase], r["mem"][before]
+        assert a == ref_a, f"{ref} {mode}: allocated changed in '{phase}': {ref_a} -> {a}"
+        assert res <= ref_r + RESERVED_SLACK, f"{ref} {mode}: reserved grew in '{phase}': {ref_r} -> {res}"
     assert not any(r["max_diff"].values()), r["max_diff"]  # bitwise equal to the first warm call, both backends
 
 
@@ -247,7 +247,7 @@ def test_repeated_calls_are_flat_and_repeatable(ref, mode):
 # ----------------------------
 
 # one per family kind of kernels runner: cudnn_hacc plans (all), CUDA graphs (the four graph families: separate capture
-# code), CUTLASS + ViT (FoundationStereo), a depth ViT + DPT head, a classifier CNN
+# code), fused convs + ViT (FoundationStereo), a depth ViT + DPT head, a classifier CNN
 GRAPH_REFS = [
     "fast-acvnet-plus-generalization@1",
     "las2-s@1",
@@ -262,11 +262,10 @@ FIRST_REFS = [
     "depth-anything-v2-s@1",
     "resnet50.tv2_in1k@1",
     "dinov3-convnext-tiny@1",  # fvm_conv max, CUDA graph from the second call
-    "raft-small@1",  # the flow engines: raw raft_flow launches around CUTLASS and cudnn_hacc convs
+    "raft-small@1",  # the flow engines: raw raft_flow launches around fused convs
     "sea-raft-s@1",
 ]
 FIRST_SIZE = (328, 584)  # used by no other test: the call below is the first at this size in the process
-OPT_IN_SIZE = (264, 488)  # used by no other test either (BUILD_AFTER = 3 opt-in)
 
 
 def _calls_with_captures(model: Any, ref: str, size: tuple[int, int], n: int, monkeypatch: Any) -> tuple[list, list]:
@@ -294,8 +293,7 @@ def test_kernels_first_call_equals_warm_call(ref, monkeypatch):
     """Calls 1-6 at a new size are bitwise equal (cuDNN plans are built on a geometry's first call).
 
     The graph families capture their CUDA graph on call 4 (`cudnn_hacc.capture_after()`) and replay it on calls 5-6:
-    the graph runs the eager plans. With `cudnn_hacc.BUILD_AFTER = 3` (the old default) calls 1-3 ran torch
-    convolutions and differed (S2M2-S: mean 0.012 px, max 2.3 px).
+    the graph runs the eager plans.
     """
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
@@ -307,29 +305,6 @@ def test_kernels_first_call_equals_warm_call(ref, monkeypatch):
         assert captured == [4], f"{ref}: CUDA graph captured on calls {captured}, expected [4]"
     elif ref == "dinov3-convnext-tiny@1":  # `SmallShapeGraphs`: captured on the size's second call, replayed after
         assert captured == [2], f"{ref}: CUDA graph captured on calls {captured}, expected [2]"
-
-
-@pytest.mark.gpu
-@pytest.mark.model
-@pytest.mark.usefixtures("graph_lifecycle")
-def test_kernels_build_after_opt_in_on_a_graph_model(monkeypatch):
-    """`BUILD_AFTER = 3` (set before loading): calls 1-3 run torch convs, call 4 builds the plans and captures.
-
-    Calls 4-6 (capture, two replays) are bitwise equal; calls 1-3 differ slightly from them.
-    """
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
-    ref = "fast-acvnet-plus-generalization@1"
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 3)
-    model = API[TASK[ref]].load(ref, device="cuda", mode="kernels")
-    outs, captured = _calls_with_captures(model, ref, OPT_IN_SIZE, 6, monkeypatch)
-    assert captured == [4]
-    assert torch.equal(outs[3], outs[5])
-    assert torch.equal(outs[4], outs[5])
-    for i in range(3):
-        diff = (outs[i] - outs[5]).abs()
-        assert not torch.equal(outs[i], outs[5]), f"call {i + 1}: expected torch convs, got the plans' output"
-        assert diff.mean() < 0.05, f"call {i + 1}: mean diff {diff.mean()} px"
 
 
 @pytest.mark.gpu

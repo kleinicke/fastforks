@@ -17,9 +17,8 @@ from fastforks._core import arrays
 from fastforks._core.errors import FastforksError
 from fastforks._core.lazy import lazy
 
-WARMUP = (
-    4  # calls before timing: `kernels` builds a new size's cudnn_hacc plans on its 1st call, CUDA graphs on its 4th
-)
+WARMUP = 15  # calls before timing: a new size's CUDA graph is captured and kept or dropped by then
+SLOW_S = 5.0  # a model that has warmed up for this long is launched far faster than it runs: 4 calls are enough
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -93,15 +92,25 @@ def synthetic_image(height: int, width: int, device: torch.device) -> torch.Tens
     return synthetic_pair(height, width, device)[0]
 
 
+def warm_up(fn: Any, sync: Any = lambda: None, calls: int = WARMUP) -> None:  # noqa: ANN401 - any callables
+    """Call `fn()` (and `sync()`) until it is at its final speed: `calls` times, or 4 to `SLOW_S` seconds."""
+    begin = time.perf_counter()
+    for i in range(calls):
+        if i >= 4 and time.perf_counter() - begin > SLOW_S:  # noqa: PLR2004 - see SLOW_S
+            break
+        fn()
+        sync()
+
+
 def median_ms(fn: Any, *, device: str | None, runs: int = 10, warmup: int = WARMUP) -> float:  # noqa: ANN401 - any callable
     """Median wall time of `fn()` in ms after `warmup` calls (on a GPU `device`, synchronised before and after each)."""
     sync = {"cuda": torch.cuda.synchronize, "mps": torch.mps.synchronize}.get(device or "", lambda: None)
     times = []
-    for i in range(warmup + runs):
+    warm_up(fn, sync, warmup)
+    for _ in range(runs):
         sync()
         start = time.perf_counter()
         fn()
         sync()
-        if i >= warmup:
-            times.append((time.perf_counter() - start) * 1e3)
+        times.append((time.perf_counter() - start) * 1e3)
     return statistics.median(times)

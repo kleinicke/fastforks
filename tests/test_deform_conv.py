@@ -1,5 +1,7 @@
 """The `deform_conv` kernel library: weight packing, fit rules and argument checks (CPU), parity (GPU)."""
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -36,6 +38,35 @@ def test_fit_reason(c, dg, fits):
     assert (dk.fit_reason(c, dg) is None) == fits
 
 
+@pytest.mark.parametrize(
+    ("h", "w", "stride", "dil", "dg", "modulated"),
+    [
+        (1, 12, 1, 1, 1, False),
+        (5, 1, 1, 2, 2, True),
+        (1, 1, 1, 1, 1, True),
+        (2, 7, 2, 1, 1, False),
+        (6, 9, 1, 1, 2, True),
+    ],
+)
+def test_plain_op_matches_torchvision(h, w, stride, dil, dg, modulated):  # noqa: PLR0913, PLR0917 - geometry
+    """`fastforks.shared.deform_conv` (the plain-PyTorch op of AANet, ALIKED and BiRefNet) is torchvision's
+    `deform_conv2d`, also on one-pixel axes (zeros around the pixel, not the pixel itself)."""
+    ops = pytest.importorskip("torchvision.ops")
+    from fastforks.shared.deform_conv import modulated_deform_conv  # noqa: PLC0415
+
+    g = torch.Generator().manual_seed(h * w)
+    c, o, k = 8, 6, 9
+    ho, wo = (h - 1) // stride + 1, (w - 1) // stride + 1
+    shapes = [(2, c, h, w), (2, dg * 2 * k, ho, wo), (2, dg * k, ho, wo), (o, c, 3, 3), (o,)]
+    x, off, mask, wt, bias = (torch.randn(n, generator=g, dtype=torch.float64) for n in shapes)
+    off, mask = off * 2, mask.sigmoid() if modulated else None
+    args = (x, off, mask, wt, bias)
+    got = modulated_deform_conv(*(None if t is None else t.float() for t in args), stride, dil, dil, 1, dg)
+    want = ops.deform_conv2d(x, off, wt, bias, stride, dil, dil, mask)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.double(), want, atol=1e-4, rtol=1e-4)
+
+
 def _args(c=32, o=32, h=12, w=14, dg=2, om_channels=None):  # noqa: PLR0913, PLR0917 - geometry
     x = torch.zeros(1, c, h, w, dtype=torch.float16).contiguous(memory_format=CL)
     om = torch.zeros(1, om_channels or dg * 27, h, w, dtype=torch.float16).contiguous(memory_format=CL)
@@ -70,6 +101,8 @@ def test_rejects_nchw_input():
         (1, 16, 16, 15, 21, 1, 2, 2, True),
         (2, 48, 40, 17, 23, 1, 1, 1, False),
         (1, 64, 200, 13, 19, 1, 2, 4, True),
+        (1, 32, 32, 1, 12, 1, 1, 1, False),  # ALIKED's block4 on a 32-pixel-high image
+        (1, 16, 16, 9, 1, 1, 1, 2, True),
     ],
 )
 def test_matches_reference(b, c, o, h, w, stride, dil, dg, modulated):  # noqa: PLR0913, PLR0917 - geometry
@@ -99,30 +132,67 @@ def test_matches_reference(b, c, o, h, w, stride, dil, dg, modulated):  # noqa: 
     torch.testing.assert_close(got.float(), ref, atol=2e-2, rtol=1e-2)
 
 
+@pytest.mark.parametrize(
+    ("op", "pixels", "kernel"),
+    [
+        (64, 96 * 128, "deform_conv_fwd_m64n64"),  # ALIKED block3 at 768x1024: 2 waves of 128 x 128, 2 of 64 x 64
+        (64, 72 * 128, "deform_conv_fwd_m64n64"),  # ... at 1080x1920: one wave of either, the 64 x 64 one shorter
+        (128, 24 * 32, "deform_conv_fwd_m32"),  # ALIKED block4 at 768x1024: 6 blocks of 128 x 128 on 36 SMs
+        (128, 144 * 128, "deform_conv_fwd"),  # 2 waves of 128 x 128, 4 of 32 x 128
+        (16, 30 * 128, "deform_conv_fwd"),
+        (256, 24 * 32, "deform_conv_fwd_n256p"),
+    ],
+)
+def test_variant_counts_waves(monkeypatch, op, pixels, kernel):
+    """On a discrete GPU (36 SMs here) the tile with the fewest weighted waves of resident blocks runs."""
+    monkeypatch.setattr(dk, "_integrated", lambda _device: False)
+    monkeypatch.setattr(dk, "_sms", lambda _device: 36)
+    lib = SimpleNamespace(symbols=set(dk.SIGNATURES))
+    assert dk._variant(lib, torch.device("cpu"), op, op, pixels)[0] == kernel
+
+
+def test_integrated_gpus_keep_the_unpipelined_n256(monkeypatch):
+    monkeypatch.setattr(dk, "_integrated", lambda _device: True)
+    lib = SimpleNamespace(symbols=set(dk.SIGNATURES))
+    assert dk._variant(lib, torch.device("cpu"), 256, 64, 24 * 32)[0] == "deform_conv_fwd_n256"
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize(
     ("c", "o", "h", "w", "dg"),
-    [(32, 32, 37, 53, 2), (16, 16, 15, 21, 2), (64, 24, 21, 29, 2), (64, 64, 33, 41, 2), (48, 40, 17, 23, 1)],
+    [
+        (32, 32, 37, 53, 2),
+        (16, 16, 15, 21, 2),
+        (64, 24, 21, 29, 2),
+        (64, 64, 33, 41, 2),
+        (48, 40, 17, 23, 1),
+        (128, 128, 13, 19, 1),
+        (96, 96, 12, 20, 2),
+        (64, 256, 19, 27, 1),
+    ],
 )
 def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
-    """`_n32ft` / `_n64` (the narrow-layer tiles) equal the 128 x 128 kernel bit for bit."""
+    """The narrow, small and pipelined tiles (`_n32ft` / `_n64` / `_m64n64` / `_m32` / `_n256` / `_n256p`) equal the
+    128 x 128 kernel bit for bit."""
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA")
     dev = torch.device("cuda")
     lib = dk.load(dev)
-    if "deform_conv_fwd_n64" not in lib.symbols:
-        pytest.skip("a deform_conv build without the narrow tiles")
     g = torch.Generator(device="cpu").manual_seed(0)
     x = torch.randn(1, c, h, w, generator=g).half().to(dev).contiguous(memory_format=CL)
     om = (torch.randn(1, dg * 27, h, w, generator=g) * 3).half().to(dev).contiguous(memory_format=CL)
     wt = dk.pack_weight((torch.randn(o, c, 3, 3, generator=g) / (c * 9) ** 0.5).to(dev))
     op = wt.shape[1]
     outs = []
-    for name, tn in (("deform_conv_fwd", dk.TN), ("deform_conv_fwd_n64", 64), ("deform_conv_fwd_n32ft", 32)):
-        if op > tn:
+    tiles = [("deform_conv_fwd", 128, 128), ("deform_conv_fwd_n64", 128, 64), ("deform_conv_fwd_n32ft", 128, 32)]
+    if "deform_conv_fwd_m32" in lib.symbols:
+        tiles += [("deform_conv_fwd_m64n64", 64, 64), ("deform_conv_fwd_m32", 32, 128)]
+    tiles += [(n, 64, 256) for n in ("deform_conv_fwd_n256", "deform_conv_fwd_n256p") if n in lib.symbols]
+    for name, tm, tn in tiles:
+        if op > tn and name != "deform_conv_fwd":  # the base kernel takes any width in blocks of 128 channels
             continue
         y = torch.zeros((1, o, h, w), device=dev, dtype=torch.float16).contiguous(memory_format=CL)
-        grid = (-(-h * w // dk.TM), -(-op // tn), 1)
+        grid = (-(-h * w // tm), -(-op // tn), 1)
         lib.launch(
             name, grid, (256, 1, 1),
             x, om, wt, None, None, y, 1, h, w, c, c, h, w, om.shape[1], o, op, o,

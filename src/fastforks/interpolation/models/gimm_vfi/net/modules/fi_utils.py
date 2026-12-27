@@ -1,5 +1,5 @@
 # Ported from GSeanCDAT/GIMM-VFI src/models/generalizable_INR/modules/fi_utils.py (S-Lab License 1.0, see ../../LICENSE).
-# fastforks patches: grids on the input's device (no module-level device, no host-to-device copy).
+# fastforks patches: grids on the input's device (no module-level device, no host-to-device copy), not cached.
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # All rights reserved.
 
@@ -14,40 +14,18 @@
 import torch
 import torch.nn.functional as F
 
-# device = torch.device("cuda" if torch.cuda.is_available() else "cpu")  # fastforks: the flow's device
-backwarp_tenGrid = {}
-
 
 def warp(tenInput, tenFlow):
-    k = (str(tenFlow.device), str(tenFlow.size()))
-    device = tenFlow.device  # fastforks
-    exporting = torch.compiler.is_exporting()  # fastforks: no cache then (its fake tensors would be lifted as constants)
-    if exporting or k not in backwarp_tenGrid:
-        tenHorizontal = (
-            torch.linspace(-1.0, 1.0, tenFlow.shape[3], device=device)
-            .view(1, 1, 1, tenFlow.shape[3])
-            .expand(tenFlow.shape[0], -1, tenFlow.shape[2], -1)
-        )
-        tenVertical = (
-            torch.linspace(-1.0, 1.0, tenFlow.shape[2], device=device)
-            .view(1, 1, tenFlow.shape[2], 1)
-            .expand(tenFlow.shape[0], -1, -1, tenFlow.shape[3])
-        )
-        grid = torch.cat([tenHorizontal, tenVertical], 1).to(device)
-        if not exporting:
-            backwarp_tenGrid[k] = grid
-    else:
-        grid = backwarp_tenGrid[k]
-
-    tenFlow = torch.cat(
+    # fastforks: the two axes added to the flow by broadcasting (no grid kept for every size seen), on the flow's device
+    x = torch.linspace(-1.0, 1.0, tenFlow.shape[3], device=tenFlow.device).view(1, 1, 1, -1)
+    y = torch.linspace(-1.0, 1.0, tenFlow.shape[2], device=tenFlow.device).view(1, 1, -1, 1)
+    g = torch.cat(
         [
-            tenFlow[:, 0:1, :, :] / ((tenInput.shape[3] - 1.0) / 2.0),
-            tenFlow[:, 1:2, :, :] / ((tenInput.shape[2] - 1.0) / 2.0),
+            x + tenFlow[:, 0:1, :, :] / ((tenInput.shape[3] - 1.0) / 2.0),
+            y + tenFlow[:, 1:2, :, :] / ((tenInput.shape[2] - 1.0) / 2.0),
         ],
         1,
-    )
-
-    g = (grid + tenFlow).permute(0, 2, 3, 1)
+    ).permute(0, 2, 3, 1)
     return torch.nn.functional.grid_sample(
         input=tenInput,
         grid=g,

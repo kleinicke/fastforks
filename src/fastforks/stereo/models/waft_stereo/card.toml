@@ -23,8 +23,8 @@ commit = "c534320860f4bbb2c0df896e3ccb95de49284aec"
 code = "BSD-3-Clause"
 weights = "BSD-3-Clause"  # Hugging Face model card of MemorySlices/WAFT-Stereo: license bsd-3-clause
 files = ["LICENSE"]
-training_data = ["sceneflow", "unstated"]
-training_note = "SceneFlow, TartanAir, CREStereo, Falling Things, Sintel, Virtual KITTI 2, UnrealStereo4K, WMGStereo, CARLA, Spring, TartanGround, FSD (configs/SynLarge/*.yaml); only SceneFlow is in datasets.toml"
+training_data = ["sceneflow", "tartanair", "crestereo", "falling_things", "sintel", "vkitti2", "unrealstereo4k", "wmgstereo", "hr_vs", "spring", "tartanground", "fsd"]
+training_note = "all twelve synthetic sets of upstream's configs/SynLarge/*.yaml; none holds ETH3D, Middlebury or KITTI images"
 evidence = "https://github.com/princeton-vl/WAFT-Stereo/blob/c534320860f4bbb2c0df896e3ccb95de49284aec/LICENSE; vendored files (net/*.py) checked against c534320: none carries an NVIDIA or FoundationStereo header, original only credits FoundationStereo in its README, so BSD-3-Clause holds"  # code; the weights' licence is from https://huggingface.co/MemorySlices/WAFT-Stereo (README front matter)
 
 [io]
@@ -44,9 +44,9 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "fastbb", "dpt_fused", "stereo_warp", "group_silu", "norm_act"]
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "flash_hacc", "dpt_fused", "stereo_warp", "group_silu", "norm_act", "torch_ln", "torch_resize"]
 # CUDA graphs (kernels): the kernels forward is launch-bound on small inputs; batch x H x W <= 600k (up to KITTI
-# 375x1242 and 544x960) replays a CUDA graph, captured on a shape's 4th call (after its `cudnn_hacc` plans), at most 2
+# 375x1242 and 544x960) replays a CUDA graph, captured on a shape's 4th call, at most 2
 # shapes per model (Windows WAFT-Stereo-S KITTI 114 -> 64 ms, 544x960 76 -> 66 ms). The graph pool stays reserved (KITTI
 # 1.7 vs 0.7 GB eager) until `model.release_graphs()`; `cuda_graphs=False` turns it off. Larger inputs are GPU-bound and
 # run eagerly (720x1280 153 vs 146 ms with a graph, for 3.0 vs 1.1 GB reserved). The kernels path normalises and warps

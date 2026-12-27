@@ -1,9 +1,8 @@
-"""HITNet kernels path: fp16-accumulate fused convolutions and fused cost kernels (any size, nothing compiled per size).
+"""HITNet kernels path: fused convolutions and fused cost kernels (any size, nothing compiled per size).
 
 The same network and weights as `net/hitnet.py`; what changes:
-  - convolutions with 8 | C: `hitnet_conv` (CUTLASS implicit GEMM, fp16 accumulation, dilation supported) with
-    bias, residual and LeakyReLU(0.2) in the epilogue; output channels are zero-padded to a multiple of 8 (sliced off
-    afterwards). The 13-channel hypothesis convolution stays on cuDNN under autocast.
+  - convolutions with 8 | C are one kernel with bias, residual and LeakyReLU(0.2) (`conv_ops.FusedConv`). The
+    13-channel hypothesis convolution stays on cuDNN under autocast.
   - the full-resolution head: the first feature convolution reads the raw images and does the padding, gray
     conversion and scaling itself (`img_conv3`); the 2x2 transposed convolutions + LeakyReLU write their cropped
     output straight into the skip concatenation (`deconv2x2`).
@@ -20,10 +19,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks.kernels import hitnet, hitnet_conv
-from fastforks.kernels.hitnet_conv import FusedConv
+from fastforks._optimize.conv_ops import FusedConv
+from fastforks.kernels import fvm_conv, hitnet
 
-from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet, upsample_hyp
+from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -82,15 +81,15 @@ def _grid(total: int) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
 class KernelsHITNet:
     """The network of a `HITNet` on the fused kernels."""
 
-    def __init__(self, net: HITNet, device: torch.device, *, acc32: bool = False) -> None:
-        """Load the kernel libraries for `device`; `acc32`: the fused convolutions accumulate in fp32.
+    def __init__(self, net: HITNet, device: torch.device, *, exact: bool = False) -> None:
+        """Load the kernel libraries for `device`; `exact`: see `conv_ops.conv_fused`.
 
-        Raises `KernelUnavailableError` when there is no binary.
+        Raises:
+            KernelUnavailableError: There is no binary for it.
         """
-        self.net = net
-        self.acc32 = acc32
+        self.net, self.exact = net, exact
         self.k: CubinModule = hitnet.load(device)
-        self.lib = hitnet_conv.load(device)
+        fvm_conv.load(device)
         self._conv: dict[int, FusedConv] = {}
         self._first: dict[int, FusedConv] = {}
         fe = net.fe
@@ -124,14 +123,14 @@ class KernelsHITNet:
         conv = cast("nn.Conv2d", conv)
         f = self._conv.get(id(conv))
         if f is None:
-            f = self._conv[id(conv)] = FusedConv(conv, self.lib, acc32=self.acc32)
+            f = self._conv[id(conv)] = FusedConv(conv, exact=self.exact)
         return f
 
     def fc_first(self, conv: nn.Module) -> FusedConv:
         """The fused wrapper of `conv` cut to its first output channel (built once)."""
         f = self._first.get(id(conv))
         if f is None:
-            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), self.lib, out=1, acc32=self.acc32)
+            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), out=1, exact=self.exact)
         return f
 
     def resnet(self, net: nn.Module, x: torch.Tensor, *, first: bool = False) -> torch.Tensor:
@@ -141,7 +140,7 @@ class KernelsHITNet:
         for r in net.res:
             block = cast("ResBlock", r)
             x = self.fc(block.conv2)(self.fc(block.conv1)(x), res=x)
-        return (self.fc_first if first else self.fc)(net.convn)(x, act=hitnet_conv.ACT_NONE)
+        return (self.fc_first if first else self.fc)(net.convn)(x, act=0)
 
     def deconv_into(self, i: int, x: torch.Tensor, out: torch.Tensor, skip: torch.Tensor | None = None) -> None:
         """`out[:, :K] = lrelu(conv_upsample[i](x))` cropped to `out`, `out[:, K:] = skip` (channels-last buffers)."""
@@ -211,9 +210,6 @@ class KernelsHITNet:
         _need(rt_, torch.float16, "init_cost", HYP)
         d = torch.empty(n, 1, h, w, device=lt.device, dtype=torch.float32)
         c = torch.empty_like(d)
-        if "init_cost_smem_f16" not in self.k.symbols:
-            self.k.launch("init_cost_f16", *_grid(n * h * w), lt_, rt_, n, h, w, rt.shape[3], max_disp, d, c)
-            return d, c
         bx = INIT_BLOCK  # one row segment of the right embedding in shared memory, bank-padded (hitnet_kernels.cu)
         seg = 4 * (bx - 1) + max_disp
         self.k.launch(
@@ -228,7 +224,7 @@ class KernelsHITNet:
         hyp = hyp.contiguous()
         _need(hyp, torch.float32, "tile_sad")
         _need(fl_, torch.float16, "tile_sad", fr_.shape[3])
-        if fl_.shape != fr_.shape or fl_.shape[1:3] != (4 * h, 4 * w):
+        if fl_.shape != fr_.shape or fl_.shape[1:3] != (4 * h, 4 * w) or fl_.shape[3] % 8:
             msg = f"hitnet tile_sad: features {tuple(fl_.shape)} / {tuple(fr_.shape)} for hypotheses {(h, w)}"
             raise RuntimeError(msg)
         out = torch.empty(n, 64, h, w, device=hyp.device, dtype=torch.float32)
@@ -244,7 +240,7 @@ class KernelsHITNet:
         d = d.contiguous()
         _need(d, torch.float32, "ref_sad")
         _need(fl_, torch.float16, "ref_sad", fr_.shape[3])
-        if fl_.shape != fr_.shape or d.shape[2:] != (h, w):
+        if fl_.shape != fr_.shape or d.shape[2:] != (h, w) or c % 8:
             msg = f"hitnet ref_sad: features {tuple(fl_.shape)} / {tuple(fr_.shape)}, disparity {tuple(d.shape)}"
             raise RuntimeError(msg)
         out = torch.empty(n, 3, h, w, device=d.device, dtype=torch.float32)
@@ -289,8 +285,6 @@ class KernelsHITNet:
         if hyp.dtype != torch.float32 or not hyp.is_contiguous() or hyp.shape[1] < 3:  # noqa: PLR2004 - d, dx, dy
             msg = f"hitnet upsample_hyp: {tuple(hyp.shape)} {hyp.dtype} contiguous={hyp.is_contiguous()}"
             raise RuntimeError(msg)
-        if "upsample_hyp" not in self.k.symbols:
-            return upsample_hyp(hyp, dmul, coef)
         n, c, h, w = hyp.shape
         out = torch.empty(n, c, 2 * h, 2 * w, device=hyp.device, dtype=torch.float32)
         self.k.launch("upsample_hyp", *_grid(n * 4 * h * w), hyp, out, n, c, h, w, dmul, coef)

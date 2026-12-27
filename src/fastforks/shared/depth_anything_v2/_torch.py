@@ -10,7 +10,7 @@ from torch import nn
 
 from fastforks._core.patch import base_type, override
 
-from .fast_vit import FastViT, flash_attention, fp16_accumulate, use_fast_vit
+from .fast_vit import FastViT, flash_attention, use_fast_vit
 from .net.dinov2 import DINOv2, vit_base, vit_giant2, vit_large, vit_small
 from .net.dinov2_layers.attention import Attention
 from .net.dinov2_layers.block import Block
@@ -34,7 +34,6 @@ __all__ = [
     "_make_scratch",
     "flash_attention",
     "fold_layer_scale",
-    "fp16_accumulate",
     "sdpa_attention",
     "use_fast_vit",
     "use_fused_bilinear",

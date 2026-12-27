@@ -49,6 +49,21 @@ def test_fit_score_save_load(tmp_path: Path) -> None:
     assert torch.equal(again.features, bank.features)
 
 
+def test_threshold_with_a_coreset_needs_few_selections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At most five selections for the threshold, however many images; every image is scored without its own patches."""
+    imgs = [_normal(i) for i in range(12)]
+    full = anomaly.fit(imgs, model=_Net(), size=32, device="cpu")
+    sizes = []
+    select = anomaly._coreset
+    monkeypatch.setattr(anomaly, "_coreset", lambda bank, *a: sizes.append(len(bank)) or select(bank, *a))
+    bank = anomaly.fit(imgs, model=_Net(), size=32, coreset=0.25, device="cpu")
+    patches = 8 * 12
+    assert sorted(sizes) == [9 * patches, 9 * patches, 10 * patches, 10 * patches, 10 * patches, 12 * patches]
+    assert full.threshold is not None
+    assert bank.threshold is not None
+    assert full.threshold <= bank.threshold < 3 * full.threshold
+
+
 def test_coreset_methods_and_errors(tmp_path: Path) -> None:
     imgs = [_normal(i) for i in range(2)]
     for method in ("greedy", "random"):

@@ -6,28 +6,28 @@ comes from the MHR body model (`mhr`).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+import weakref
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host
-from fastforks.features.models.dinov3.model import _KERNELS_ATTN, epilogue_rows
+from fastforks._optimize.conv_ops import half_linears
+from fastforks.features.models.dinov3.model import _FP16_SCORES, epilogue_rows
 from fastforks.features.models.dinov3.model import Kernels as DinoKernels
 from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
 from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT, rope_table
-from fastforks.kernels import vit_gemm
+from fastforks.kernels import flash_hacc, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused
-from fastforks.kernels.fastbb import Flash64
-from fastforks.kernels.fastbb import load as load_kernels
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.pose._runner import Forward, MeshRunner
 from fastforks.shared.arena import upload
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
 
 from . import net
 from .mhr import MHR
-from .params import KEYPOINTS, mesh_shapes
+from .params import CHUNK, KEYPOINTS, mesh_shapes
 from .pipeline import Estimator
 from .rig_kernels import FastMHR
 
@@ -64,6 +64,8 @@ def _backbone(
 class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the decoders and the body model stay float32."""
 
+    batch = None
+    group = CHUNK
     takes_intrinsics = True
 
     dtypes = ("float32", "float16")
@@ -83,8 +85,8 @@ class Portable(MeshRunner):
         mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
         self.backbone = backbone
         self.nets = (heads, backbone if isinstance(backbone, torch.nn.Module) else backbone.net)
-        encode = lambda x: self._encode(x)  # noqa: E731, PLW0108 - late bound: compile() swaps in a compiled `_encode`
-        self.estimator = Estimator(heads, encode, mhr, ctx.device, ctx.torch_dtype)
+        me = weakref.proxy(self)  # no reference cycle; late bound: compile() swaps in a compiled `_encode`
+        self.estimator = Estimator(heads, lambda x: me._encode(x), mhr, ctx.device, ctx.torch_dtype)  # noqa: PLW0108, SLF001
         self.faces = mhr.faces
         self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
@@ -122,15 +124,24 @@ class Portable(MeshRunner):
     ) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        out = self.estimator(image, boxes.float(), intrinsics)
-        people = boxes.shape[0]
-        out["keypoint_scores"] = boxes.new_ones(people, KEYPOINTS, dtype=torch.float32)
-        out["scores"] = boxes.new_ones(people, dtype=torch.float32)
-        return out
+        return self.estimate_batch(image, [boxes], intrinsics)[0]
+
+    @host
+    def estimate_batch(
+        self, images: torch.Tensor, boxes: list[torch.Tensor], intrinsics: torch.Tensor | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` on every image `[B, 3, H, W]` with its boxes: the people of all of them in one network call."""
+        counts = [len(b) for b in boxes]
+        every = torch.cat(boxes).float()
+        out = self.estimator(images, every, intrinsics, counts)
+        out["keypoint_scores"] = every.new_ones(len(every), KEYPOINTS)
+        out["scores"] = every.new_ones(len(every))
+        split = {name: v.split(counts) for name, v in out.items()}
+        return [{name: v[i] for name, v in split.items()} for i in range(len(boxes))]
 
 
 class _FastBackbone(DinoKernels):
-    """The `features` DINOv3 ViT-H+ kernels network (fastbb flash attention, fused GEMMs) on this checkpoint."""
+    """The `features` DINOv3 ViT-H+ kernels network (flash attention, fused GEMMs) on this checkpoint."""
 
     def __init__(self, sd: dict[str, torch.Tensor], what: str, device: torch.device) -> None:
         """Fold the checkpoint's backbone (scale 8, float16) and pack it; no Runner context (no graphs, no options)."""
@@ -146,8 +157,8 @@ class _FastBackbone(DinoKernels):
         self.net = _backbone(sd, what, device, torch.float16, epilogues=True)
         assert self.net.periods is not None  # noqa: S101 - _backbone installs the checkpoint periods
         self.periods = self.net.periods.to(device)
-        self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
-        self.kernels = load_kernels(device)
+        self.cfg, self.attn = cfg, Flash64(fp16_scores=ARCH in _FP16_SCORES)
+        flash_hacc.load(device)
         self.k = DptFused(device)
         self.vit = vit_gemm.load(device)
         self._rope: dict[tuple[int, int], torch.Tensor] = {}
@@ -164,28 +175,34 @@ class _FastBackbone(DinoKernels):
 
     def __call__(self, image: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-method-override]
         """Final-norm tokens `[B, 5 + h w, C]` (float16) of a normalised float16 batch."""
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             return self._forward(image, ())[0]
 
 
 class Kernels(Portable):
-    """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
+    """float16 on CUDA: the backbone on the DINOv3 kernels (flash_hacc, dpt_fused, vit_gemm) and the MHR rig kernels.
 
-    The decoders stay float32 PyTorch as in portable, except the cross-attention key / value projections of the 1024
-    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); in admitted calls each decoder pass replays
-    a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a third).
+    The decoder layers' products and attention run in float16, their norms, sums and the heads in float32; each decoder
+    pass replays a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a
+    third).
     """
 
+    replays = False  # the backbone, most of a call, runs without graphs
+
     def __init__(self, ctx: Context) -> None:
-        """Portable's build with the kernels; float16 image key / values; CUDA graphs of the decoder passes."""
+        """Portable's build with the kernels; float16 decoder products; CUDA graphs of the decoder passes."""
         super().__init__(ctx)
         if ctx.device.type == "cuda":
             est = self.estimator
             for hand in (False, True):
-                for layer in cast("net.Decoder", est.net.branch("decoder", hand=hand)).layers:
-                    cast("net.DecoderLayer", layer).cross_attn.half_context_()
-            # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
+                half_linears(est.net.branch("decoder", hand=hand))
+            # body: the first pass and the prompted one (1-4 prompts for one person); hand: two crops per person
             est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
+
+    def release_graphs(self) -> None:
+        """Drop the decoder passes' CUDA graphs."""
+        for cache in (self.estimator.graphs or {}).values():
+            cache.release()
 
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
         return FastMHR(sd, device)

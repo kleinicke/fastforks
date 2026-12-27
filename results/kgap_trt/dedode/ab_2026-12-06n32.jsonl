@@ -1,2 +1,0 @@
-{"side": "before", "ref": "dedode-v2-b", "input": "768x1024", "ms": 159.408, "rounds": [159.408, 159.417, 159.401], "first_call_s": 0.519, "load_s": 0.98, "resident_mib": 74, "peak_over_resident_mib": 900.9}
-{"side": "after", "ref": "dedode-v2-b", "input": "768x1024", "ms": 150.396, "rounds": [150.334, 150.396, 150.409], "first_call_s": 0.511, "load_s": 0.79, "resident_mib": 74, "peak_over_resident_mib": 900.9}

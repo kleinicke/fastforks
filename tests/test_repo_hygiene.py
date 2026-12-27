@@ -9,12 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PATTERN = re.compile(r"/home/florian|/mnt/hdd|gpulock|cpuslot|\bexp(?:eriment)? 0\d\d\b|\bresults/20\d\d-")
 SKIP = {"uv.lock", "tests/test_repo_hygiene.py"}
-SKIP_SUFFIXES = (
+ROW_SUFFIXES = (
     ".cu",
     ".jsonl",
-)  # .cu comments are hashed into the kernel manifests; rows are cleaned by the release script
-# results/ (maintainers' measurement log, archived outside the repo; gitignored) never ships.
-SKIP_DIRS = ("results/", "review/")  # review/: the maintainers' Linux run scripts and notes (they call the GPU queue)
+)  # .cu comments are hashed into the kernel manifests; rows name their results file
+HOME = re.compile(r"/home/florian|/mnt/hdd")  # these also not in the rows and kernel sources
 
 
 def _tracked() -> list[str]:
@@ -26,15 +25,17 @@ def test_no_machine_specific_strings():
     hits = []
     for name in _tracked():
         path = ROOT / name
-        if name in SKIP or name.endswith(SKIP_SUFFIXES) or name.startswith(SKIP_DIRS) or not path.is_file():
+        if name in SKIP or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        hits += [f"{name}: {m.group(0)}" for m in PATTERN.finditer(text)][:1]
+        found = (HOME if name.endswith(ROW_SUFFIXES) else PATTERN).search(text)
+        hits += [f"{name}: {found[0]}"] if found else []
     assert not hits, hits
 
 
-def test_no_run_scripts_tracked():
-    assert not [n for n in _tracked() if n.startswith("runs/")]
+def test_no_run_scripts_or_raw_results_tracked():
+    """`results/` is the maintainers' measurement log: gitignored, kept outside the repository."""
+    assert not [n for n in _tracked() if n.startswith(("runs/", "results/", "review/"))]

@@ -1,2 +1,0 @@
-{"side": "before", "ref": "vitpose-base", "input": "1080x1920", "ms": 11.801, "rounds": [11.775, 11.801, 11.801], "first_call_s": 0.298, "load_s": 1.45, "resident_mib": 202, "peak_over_resident_mib": 79.5}
-{"side": "after", "ref": "vitpose-base", "input": "1080x1920", "ms": 11.323, "rounds": [11.237, 11.323, 11.357], "first_call_s": 0.313, "load_s": 0.69, "resident_mib": 202, "peak_over_resident_mib": 79.5}

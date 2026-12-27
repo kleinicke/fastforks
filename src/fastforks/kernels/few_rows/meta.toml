@@ -1,0 +1,2 @@
+licence = "Apache-2.0"
+derived_from = "FastForks (linear layers on a few float32 rows with fp16 weights)"

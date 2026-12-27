@@ -30,7 +30,6 @@ from fastforks._core.runner import Context, NoParams
 if TYPE_CHECKING:
     import torch
 
-    from fastforks._core.linux_graph_defaults import CachedMatch
     from fastforks._core.runner import Forward
     from fastforks.matching._pairs import PairCache
 
@@ -59,9 +58,6 @@ class Runner(core.Runner):
             families (card outputs `pairs`) get `B = 1` and return `{"keypoints1": [N, 2], "keypoints2": [M, 2],
             "pairs": [K, 2] (integer indices into the two keypoint sets), "scores": [K]}`, keypoints in input pixels.
         """
-
-    cached_graph_input: CachedMatch | None = None
-    """Workload identifier for long runs of pairs with both features already cached."""
 
     match_reads_images = True
     """Whether `match` reads the images; if not, `match_pairs` decodes only images whose `describe` is not kept."""

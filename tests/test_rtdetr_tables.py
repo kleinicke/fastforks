@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
+from fastforks._core.upload import capture_uploads
 from fastforks.detection import _rtdetr as rt
 
 
@@ -68,6 +69,10 @@ def test_detector_tables_skip_capture_and_oversized_grids(monkeypatch: pytest.Mo
         mp.setattr(torch.cuda, "is_current_stream_capturing", lambda: True)
         assert position(x) is not pos
         assert grid(shapes, x) is not pair
+        with capture_uploads() as held:  # our captures: the graph reads the eager call's tables and keeps them
+            assert position(x) is pos
+            assert grid(shapes, x) is pair
+        assert [t is u for t, u in zip(held, (pos, *pair), strict=True)] == [True] * 3
     monkeypatch.setattr(rt, "_TABLE_BYTES", 1)
     position(x[..., :7])
     grid([(8, 7)], x)

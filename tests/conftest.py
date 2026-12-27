@@ -90,17 +90,25 @@ def _no_network(*_a, **_k):
 
 
 @pytest.fixture
-def graph_lifecycle(monkeypatch):
-    """Exercise graph mechanics on purpose, independent of production workload admission."""
-    from fastforks._core import linux_graph_defaults  # noqa: PLC0415
+def block_memory():
+    """`block_memory(n)`: skip where a block cannot have the `n` bytes of shared memory it needs (Turing: 64 KB)."""
+    from fastforks._core.kernels import shared_memory  # noqa: PLC0415
+
+    def need(n: int) -> None:
+        if n > (has := shared_memory(0)):
+            pytest.skip(f"a block needs {n} bytes of shared memory, this GPU has {has}")
+
+    return need
+
+
+@pytest.fixture
+def graph_lifecycle():
+    """Capture every repeated shape: graph mechanics without the measurement that decides in production."""
     from fastforks.shared import cuda_graphs  # noqa: PLC0415
 
     # Standalone caches have no API scope. Public model tests still enter one per request, so
     # first-request deferral and nested denial exercise the real request context.
     token = cuda_graphs._GRAPH_ADMISSION.set(True)
-    monkeypatch.setattr(
-        linux_graph_defaults, "allows", lambda model, _call: model.options.get("cuda_graphs") is not False
-    )
     try:
         yield
     finally:
@@ -125,7 +133,7 @@ def pytest_addoption(parser):
     parser.addoption(
         "--record",
         action="store_true",
-        help="GPU goldens: record the kernel builds of passing kernels runs as [validated] in the family golden.toml",
+        help="GPU goldens: record the kernel builds of passing kernels runs in tools/golden/validated.json",
     )
     parser.addoption(
         "--slow", action="store_true", help="also run the tests marked `slow` (> 1 s; release suite, changed code)"

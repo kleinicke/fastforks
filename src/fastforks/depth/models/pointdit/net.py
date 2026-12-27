@@ -130,8 +130,8 @@ class Block(nn.Module):
         self.register_buffer("g2", g2.contiguous())
 
     def cast(self, dtype: torch.dtype) -> None:
-        """Keep the norm scales and kernel gates in fp32, and cast the GEMM operands."""
-        for name in ("qkv_w", "qkv_b", "proj_w", "proj_b", "w12", "b12", "w3", "b3"):
+        """Keep the q / k norm scales and the kernel gates in fp32, and cast the GEMM operands and the norm scales."""
+        for name in ("a1", "a2", "qkv_w", "qkv_b", "proj_w", "proj_b", "w12", "b12", "w3", "b3"):
             setattr(self, name, getattr(self, name).to(dtype))
         self.register_buffer("g1h", self.g1.to(dtype))
         self.register_buffer("g2h", self.g2.to(dtype))
@@ -278,10 +278,9 @@ class PointDiT(nn.Module):
         return F.linear(y.to(self.wy.dtype), self.wy).float() + self.position(h, w)
 
 
-def rms(x: torch.Tensor, a: torch.Tensor | float) -> torch.Tensor:
-    """RMSNorm times `a` over the last dim with float32 statistics, in the dtype of `x`."""
-    xf = x.float()
-    return (xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + EPS) * a).to(x.dtype)
+def rms(x: torch.Tensor, a: torch.Tensor | None = None) -> torch.Tensor:
+    """RMSNorm times `a` `[C]` over the last dim with float32 statistics, in the dtype of `x`."""
+    return F.rms_norm(x, x.shape[-1:], a, EPS)
 
 
 def rotate_half(x: torch.Tensor) -> torch.Tensor:
@@ -314,7 +313,7 @@ def sample(net: PointDiT, cond: torch.Tensor, h: int, w: int) -> torch.Tensor:
         x = x.to(dt)
         for blk in net.blocks:
             x = blk(x, block, s, net.cfg.heads, rope)
-        out = F.linear(rms(x, 1.0), net.final_w[s], net.final_b[s]).float()
+        out = F.linear(rms(x), net.final_w[s], net.final_b[s]).float()
         z = step * (out / one_minus_t) if z is None else z + step * ((out - z) / one_minus_t)
     if z is None:  # steps >= 1 (the card's sampler)
         msg = "no sampling steps"

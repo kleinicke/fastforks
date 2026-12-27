@@ -1,9 +1,9 @@
 schema = 2
 name = "MediaPipe Face Landmarker"
-summary = "MediaPipe Face Landmarker (Google, `face_landmarker.task`): the two-stage face mesh of the MediaPipe Tasks API. BlazeFace (short range, 128 x 128 input, SSD anchors on the stride 8 / 16 maps, weighted NMS) finds the faces with six keypoints; each face is cropped 1.5x its longer side and rotated so the eyes are level; the face-mesh network (256 x 256 crop) returns 468 face landmarks, 10 iris landmarks and a face-presence score. The portable runner reads the bundle's two TFLite graphs and runs them as plain torch operators (no TFLite runtime, ONNX-exportable `module()`); detection, rotated crops and projection follow the Tasks graphs. Landmarks are returned in input pixels (x, y; the network's relative depth is dropped, blendshapes and the facial transform matrix are not part of this port)."
+summary = "MediaPipe Face Landmarker (Google, `face_landmarker.task`): the two-stage face mesh of the MediaPipe Tasks API. BlazeFace (short range, 128 x 128 input, SSD anchors on the stride 8 / 16 maps, weighted NMS) finds the faces with six keypoints; each face is cropped 1.5x its longer side and rotated so the eyes are level; the face-mesh network (256 x 256 crop) returns 468 face landmarks, 10 iris landmarks and a face-presence score. The portable runner reads the bundle's two main TFLite graphs and runs them as plain torch operators (no TFLite runtime, ONNX-exportable `module()`); detection, rotated crops and projection follow the Tasks graphs. Landmarks are returned in input pixels with their relative depth in the same scale. `blendshapes=True` also runs the bundle's third graph: 52 expression scores per face."
 tier = "stable"
-limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "x, y only: the relative z, the 52 blendshape scores and the facial transformation matrix of the Tasks API are not returned.", "Short-range detector: faces smaller than about 1/10 of the image side are missed, and the input is one image per call (batch 1)."]
-outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
+limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "The facial transformation matrix of the Tasks API is not returned.", "Short-range detector: faces smaller than about 1/10 of the image side are missed, and the input is one image per call (batch 1)."]
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoint_depths", "blendshapes"]
 uses = ["mlx_tflite", "mlx_wrap", "tflite", "tflite_parse"]  # fastforks.shared modules this family imports
 
 [upstream]
@@ -29,6 +29,7 @@ input = "0-1"  # the runner letterboxes and crops the RGB image itself
 [options]
 score_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum detector score (Tasks `min_face_detection_confidence`)
 presence_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum face-presence score (Tasks `min_face_presence_confidence`)
+blendshapes = { default = false }  # true: also the 52 expression scores (Tasks `output_face_blendshapes`)
 
 [params]
 
@@ -39,7 +40,7 @@ cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
 
 [modes.kernels]
 status = "none"
-reason = "Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each."
+reason = "Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 2.4 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its convolutions already take 1 to 3 us each."
 
 [output]
 label_set = "face-478"

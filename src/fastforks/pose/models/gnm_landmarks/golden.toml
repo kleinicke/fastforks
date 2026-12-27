@@ -1,0 +1,27 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+# Against Google's TFLite files on the CPU, about two to three times the largest value measured (RTX 5060 Ti, float32,
+# float16 and kernels). The crop is resampled by our own code, so a few of its pixels differ by one 8-bit level; points
+# outside the crop, where the network's scale is steep, move most. gpu_extra is relative to the reference's median.
+cpu_extra = [["keypoints", 0.4]]
+gpu_mean = 0.035
+gpu_p99 = 0.25
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 0.0001, 0.001], ["scores", 0.0001, 0.0001]]
+
+[refs."gnm-landmarks-l@1"]
+sha256 = "64ba842c9372c9db410245d593e317f463eaf05948cb699cd434283fef7a39eb"
+upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
+settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"
+
+[refs."gnm-landmarks-s@1"]
+sha256 = "8bfa31f9927cfebe91c88244b3f2f9c31dadd5370367ae6739e0d0f9d728a153"
+upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
+settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"
+cpu_extra = [["keypoints", 5.0]]
+gpu_mean = 0.18
+gpu_p99 = 2.0

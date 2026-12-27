@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from fastforks.volume._nnunet import Plan, Predictor
-    from fastforks.volume._runner import Context
 
 __all__ = ["RUNNERS", "Params", "weight_names", "zoom_linear", "zoom_nearest"]
 
@@ -101,12 +100,7 @@ class Portable(nn_runner.Portable):
 class Kernels(Portable, nn_runner.Kernels):
     """`fastforks.volume._nnunet_runner.Kernels` with TotalSegmentator's spacing change and class list."""
 
-    def __init__(self, ctx: Context) -> None:
-        """Limit the workspace alongside the resident networks of the multi-part CT model."""
-        super().__init__(ctx)
-        windows = 1 if len(self.parts) > 1 else self.ctx.params.cuda_windows
-        for part in self.parts:
-            part.batch = windows
+    replays = False  # no CUDA graphs
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`, which falls back to `MLX_FALLBACK`

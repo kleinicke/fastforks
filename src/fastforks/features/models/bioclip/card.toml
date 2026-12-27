@@ -8,8 +8,6 @@ limitations = [
   "For zero-shot classification and text search, load the matching `bioclip-text` or `bioclip-2-text` retrieval variant. These feature variants expose the unprojected tokens.",
   "Set stream=True on CUDA to keep transformer blocks in pinned host RAM. The embeddings, pooling layer and output features stay on the GPU. Export and CUDA graph replay require resident weights.",
   "kernels replays a CUDA graph per small input shape without hidden states (up to about 1M activations: ViT-B ~460 px, ViT-L ~300 px), captured on the shape's second call, at most 4 per model; `model.release_graphs()` frees them.",
-  "BioCLIP 2 uses FP32 accumulation in kernels mode up to the native 16×16 patch count to limit feature drift.",
-  "`fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce).",
 ]
 
 [upstream]
@@ -46,7 +44,6 @@ pad = { multiple = 16, mode = "none" }
 [options]
 stream = { default = false, effect = "speed" }  # stage transformer weights from pinned host RAM on CUDA
 fp16_accumulate = { default = false, effect = "precision" }  # true: cuBLAS fp16 accumulation in the GEMMs (portable, fp16; faster on Ampere and newer, larger error vs fp32)
-fp32_accumulate = { default = false, effect = "precision" }  # true: kernels run every GEMM through cuBLAS with fp32 accumulation (the portable precision, with the CUDA graphs)
 
 [params]
 library = "timm"
@@ -57,8 +54,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "flash_hacc", "torch_resize"]
-kernel_targets = { flash_hacc = ["linux:sm_120"], torch_resize = ["linux:sm_120"] }
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "flash_hacc", "torch_resize", "dw_conv"]
 
 [[papers]]
 title = "BioCLIP: A Vision Foundation Model for the Tree of Life"
@@ -77,13 +73,13 @@ variants = ["bioclip-2"]
 [[variants]]
 id = "bioclip"
 revision = 1
-params = { arch = "vit_base_patch16_clip_224.openai" }  # the OpenAI-initialised ViT-B/16 with GELU (timm's config of that tag: OpenAI mean / std, 512-d projection head)
+params = { arch = "vit_base_patch16_clip_224.openai", input_size = 224 }  # the OpenAI-initialised ViT-B/16 with GELU (timm's config of that tag: OpenAI mean / std, 512-d projection head)
 weights = [{ name = "bioclip_open_clip_pytorch_model.bin", size = 598599013, sha256 = "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4", url = "https://huggingface.co/imageomics/bioclip/resolve/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/open_clip_pytorch_model.bin" }]
 
 [[variants]]
 id = "bioclip-2"
 revision = 1
-params = { arch = "vit_large_patch14_clip_224.openai" }  # ViT-L/14 with GELU, 768-d projection head
+params = { arch = "vit_large_patch14_clip_224.openai", input_size = 224 }  # ViT-L/14 with GELU, 768-d projection head
 io = { pad = { multiple = 14 } }
 licence = { training_data = ["tree-of-life-200m"], evidence = "https://huggingface.co/imageomics/bioclip-2/blob/2957b322090f9cb17ae72c71981c7218a28d81e0/README.md" }
 weights = [{ name = "bioclip_2_open_clip_model.safetensors", size = 1710517724, sha256 = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef", url = "https://huggingface.co/imageomics/bioclip-2/resolve/2957b322090f9cb17ae72c71981c7218a28d81e0/open_clip_model.safetensors" }]

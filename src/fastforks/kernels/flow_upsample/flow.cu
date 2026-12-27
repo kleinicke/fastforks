@@ -96,44 +96,6 @@ extern "C" __global__ void __launch_bounds__(256) broad_attn_h8i4d4(const __half
     if (!half_id) out[(long long)n * 128 + i * 32 + ch] = __float2half(acc);
 }
 
-// FlowFormer's SepConvGRU with a float32 state, channels last. `gru_gate`: from the gate conv's fp16 output g
-// [P, 2 hd] (z then r), z = sigmoid(g[:hd]) to `z` (fp32 [P, hd]) and fp16(r h) into the [h | x] buffer `hx`
-// (row stride `ld`). `gru_blend`: h' = lerp(h, tanh(q), z) to `out`, and fp16(h') into `hx` unless it is null.
-// The arithmetic is torch's (`sigmoid_`, `tanh_`, `lerp`) in fp32; the convs' fp16 biases (null: none) are added
-// first, rounded to fp16 as cuDNN's separate bias pass.
-__device__ __forceinline__ float gru_sigmoid(float x) { return 1.f / (1.f + expf(-x)); }
-
-__device__ __forceinline__ float gru_in(const __half* x, const __half* bias, long long i, int c) {
-    // the conv's fp16 output plus its bias, rounded to fp16 as the separate add
-    return bias ? __half2float(__float2half(__half2float(x[i]) + __half2float(bias[c]))) : __half2float(x[i]);
-}
-
-extern "C" __global__ void gru_gate(const __half* __restrict__ g, const __half* __restrict__ bias,
-                                    const float* __restrict__ h, __half* __restrict__ hx, float* __restrict__ z,
-                                    long long count, int hd, int ld) {
-    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < count; i += (long long)gridDim.x * blockDim.x) {
-        long long p = i / hd;
-        int c = (int)(i - p * hd);
-        z[i] = gru_sigmoid(gru_in(g, bias, p * 2 * hd + c, c));
-        float r = gru_sigmoid(gru_in(g, bias, p * 2 * hd + hd + c, hd + c));
-        hx[p * ld + c] = __float2half(r * h[i]);
-    }
-}
-
-extern "C" __global__ void gru_blend(const __half* __restrict__ q, const __half* __restrict__ bias,
-                                     const float* __restrict__ z, const float* __restrict__ h, float* __restrict__ out,
-                                     __half* __restrict__ hx, long long count, int hd, int ld) {
-    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < count; i += (long long)gridDim.x * blockDim.x) {
-        float self = h[i], end = tanhf(gru_in(q, bias, i, (int)(i % hd))), w = z[i];
-        float v = fabsf(w) < 0.5f ? self + w * (end - self) : end - (end - self) * (1.f - w);
-        out[i] = v;
-        if (hx) {
-            long long p = i / hd;
-            hx[p * ld + (i - p * hd)] = __float2half(v);
-        }
-    }
-}
-
 // Inference BatchNorm and LeakyReLU in place over a channels-last fp16 map (NeuFlow v2's backbone ConvBlocks): one
 // pass instead of cuDNN's batch norm and torch's activation. The BatchNorm output is rounded to fp16 as cuDNN writes
 // it, then the activation `x > 0 ? x : x * slope` in float, rounded again, as torch's leaky_relu.

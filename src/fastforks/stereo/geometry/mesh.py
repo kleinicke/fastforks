@@ -427,7 +427,11 @@ def _stl(path: Path, v: np.ndarray, f: np.ndarray, c: np.ndarray | None) -> None
 def _glb(path: Path, v: np.ndarray, f: np.ndarray, c: np.ndarray | None) -> None:
     parts = [v, _normals(v, f).astype(np.float32)]
     if c is not None:
-        parts.append(np.concatenate([c, np.full((len(c), 1), 255, np.uint8)], axis=1))  # VEC4: 4-byte aligned
+        # glTF reads vertex colours as linear light; 16 bits, as 8 would show bands in the dark. VEC4: 4-byte aligned
+        s = np.arange(256) / 255
+        linear = np.where(s <= 0.04045, s / 12.92, ((s + 0.055) / 1.055) ** 2.4)  # noqa: PLR2004 - sRGB (IEC 61966-2-1)
+        rgb = np.round(linear * 65535).astype(np.uint16)[c]
+        parts.append(np.concatenate([rgb, np.full((len(c), 1), 65535, np.uint16)], axis=1))
     parts.append(f.astype(np.uint32))
     blobs, views, offset = [], [], 0
     for i, a in enumerate(parts):
@@ -443,14 +447,15 @@ def _glb(path: Path, v: np.ndarray, f: np.ndarray, c: np.ndarray | None) -> None
         {"bufferView": 1, "componentType": 5126, "count": len(v), "type": "VEC3"},
     ]  # fmt: skip
     if c is not None:
-        accessors.append({"bufferView": 2, "componentType": 5121, "normalized": True, "count": len(v), "type": "VEC4"})
+        accessors.append({"bufferView": 2, "componentType": 5123, "normalized": True, "count": len(v), "type": "VEC4"})
     accessors.append({"bufferView": len(parts) - 1, "componentType": 5125, "count": f.size, "type": "SCALAR"})
     gltf = {
         "asset": {"version": "2.0", "generator": _version()},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"mesh": 0}],
-        "meshes": [{"primitives": [{"attributes": attributes, "indices": len(parts) - 1, "mode": 4}]}],
+        "meshes": [{"primitives": [{"attributes": attributes, "indices": len(parts) - 1, "mode": 4, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 1}}],  # the default is metal
         "buffers": [{"byteLength": offset}],
         "bufferViews": views,
         "accessors": accessors,

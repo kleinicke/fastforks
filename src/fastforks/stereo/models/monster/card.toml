@@ -5,6 +5,8 @@ tier = "stable"
 outputs = ["disparity"]
 uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "depth_anything_v2", "mlx_monster", "mlx_port", "mlx_wrap", "monster_fit"]  # fastforks.shared modules this family imports
 limitations = [
+  "`monster-plusplus-mix-all` is as fast and more accurate: 3.8 instead of 7.9 % bad pixels on Middlebury-H.",
+  "Fewer `iters` cost accuracy: 16 takes 391 instead of 482 ms on Middlebury-H and raises the bad pixels of `monster-mix-all` from 7.9 to 8.2 %; 8 takes 344 ms and gives 9.8 %.",
   "ONNX Runtime differs from PyTorch at a few pixels: monster-mix-all differs at 7 of 12288 pixels by up to 0.3 px on the test pair.",
 ]
 
@@ -25,9 +27,9 @@ pad = { multiple = 32, mode = "centre", fill = "replicate" }
 
 [params]
 encoder = "vitl"  # DINOv2 encoder of the Depth Anything V2 branch
-max_disp = 192  # cost-volume depth at full resolution
 
 [options]
+max_disp = { default = 192, choices = [192, 224, 256, 288, 320, 352, 384, 416] }  # cost-volume depth in pixels of the input: closer objects come out wrong. The networks were trained on 192
 iters = { default = 32, min = 1 }  # update iterations; the last 7 are mixed stereo / mono updates after the mono scale / shift fit (fewer than 8: mixed only, no fit, as original)
 
 [modes.portable]
@@ -36,7 +38,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "fastbb", "dpt_fused", "stereo_warp", "stereo_ops"]
+kernels = ["igev", "igevpp", "cudnn_hacc", "fvm_conv", "flash_hacc", "dpt_fused", "stereo_warp", "stereo_ops", "gru_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
 
 # Upstream also publishes KITTI / Middlebury / ETH3D fine-tunes (same Hugging Face repo); not added yet (not local).

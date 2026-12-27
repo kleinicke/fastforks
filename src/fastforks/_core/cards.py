@@ -80,8 +80,6 @@ _CODE_REQUIRES: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType(
         ("detection", "rcnn"): ("torchvision",),
         ("detection", "rtmdet"): ("torchvision",),
         ("detection", "yolox"): ("torchvision",),
-        ("detection", "rfdetr"): ("torchvision", "transformers"),  # vendored `shared.rfdetr.net` (DINOv2 backbone)
-        ("pose", "rfdetr_keypoint"): ("torchvision", "transformers"),
     }
 )
 
@@ -267,11 +265,11 @@ _JETSON_ORIN = (8, 7)
 
 
 def _desktop_arch(arch: tuple[int, int]) -> bool:
-    return arch >= (8, 0) and arch != _JETSON_ORIN
+    return arch >= (7, 5) and arch != _JETSON_ORIN
 
 
 def _covers(targets: tuple[str, ...], platform: str, arch: tuple[int, int]) -> bool:
-    """Whether `platform` and `arch` match a target; a desktop target covers every desktop GPU from sm_80."""
+    """Whether `platform` and `arch` match a target; a desktop target covers every desktop GPU from sm_75."""
     for target in targets:
         where, sm = target.split(":sm_")
         want = (int(sm[:-1]), int(sm[-1]))
@@ -301,8 +299,7 @@ class ModelCard:
         option_choices: Allowed values of options with a fixed set (card `choices = [...]`); checked at load.
         option_aliases: Accepted alternative names of options (card `aliases = [...]`, e.g. the upstream name), mapped
             to the canonical name; giving both is an error.
-        option_renamed: The aliases that are old names (card `renamed = [...]`): they still work, with a
-            `FutureWarning` until the removal date of renamed names.
+        option_zero: What the value 0 means where it is not a number (card `zero = "the input size"`).
         option_effect: What an option changes if not the results (card `effect`): `"speed"` (the same
             computation; results equal up to floating-point rounding) or `"precision"` (lower-precision arithmetic:
             faster, larger rounding error); options not listed change the outputs.
@@ -314,7 +311,7 @@ class ModelCard:
         kernels_dtype: Main compute dtype of the kernels backend (on Apple MPS: `mps_kernels_dtype` if set).
         kernel_libs: All CUDA libraries used by the kernels backend (empty if kernels is unsupported).
         kernel_targets: Optional per-library restrictions to platforms and CUDA compute capabilities. A desktop
-            target (sm_80 or newer, not the Jetson Orin's sm_87) stands for every desktop GPU from sm_80 on that
+            target (sm_75 or newer, not the Jetson Orin's sm_87) stands for every desktop GPU from sm_75 on that
             platform: the x86 builds carry the same kernels for all of them.
         mps_kernel_libs: Metal kernel libraries of the kernels backend on Apple MPS (card `[modes.kernels]
             mps_kernels`); empty if kernels does not run there.
@@ -385,12 +382,12 @@ class ModelCard:
     official: tuple[Official, ...] = ()
     no_original_reason: str = ""
     option_aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
-    option_renamed: frozenset[str] = frozenset()
     variant_ref: str | None = None
     kernel_targets: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: MappingProxyType({}))
+    option_zero: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     def option_bounds(self, name: str) -> str:
-        """The allowed values of option `name` in words, e.g. `"0 to 9"`, `">= 1"`, `"one of 1, 2"`.
+        """The allowed values of option `name` in words, e.g. `"0 to 9"`, `">= 0; 0 = the input size"`, `"one of 1, 2"`.
 
         Args:
             name: An option of `options`.
@@ -399,12 +396,13 @@ class ModelCard:
             The bounds or choices; empty if any value of the default's type is accepted.
         """
         low, high = self.option_min.get(name), self.option_max.get(name)
+        zero = f"; 0 = {self.option_zero[name]}" if name in self.option_zero else ""
         if name in self.option_choices:
-            return "one of " + ", ".join(repr(c) for c in self.option_choices[name])
+            return "one of " + ", ".join(repr(c) for c in self.option_choices[name]) + zero
         if low is not None and high is not None:
             return f"{low} to {high}"
         if low is not None:
-            return f">= {low}"
+            return f">= {low}{zero}"
         return "" if high is None else f"<= {high}"
 
     def contract(self) -> Contract:
@@ -916,7 +914,7 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         option_choices=_freeze({k: v.choices for k, v in options.items() if v.choices}),
         option_effect=_freeze({k: v.effect for k, v in options.items() if v.effect != "output"}),
         option_aliases=_aliases(options, where),
-        option_renamed=frozenset(a for o in options.values() for a in o.renamed),
+        option_zero=_freeze({k: v.zero for k, v in options.items() if v.zero}),
         uses=_str_tuple(data.get("uses", []), f"{where} uses"),
         modes=modes,
         portable_cuda_dtype=cuda_dtype,
@@ -1130,7 +1128,7 @@ class _Opt(NamedTuple):
     choices: tuple[Any, ...] = ()
     effect: str = "output"
     aliases: tuple[str, ...] = ()
-    renamed: tuple[str, ...] = ()
+    zero: str = ""
 
 
 def _number(x: object) -> bool:
@@ -1140,7 +1138,7 @@ def _number(x: object) -> bool:
 # Keywords of the task loaders (`load(model, *, mode=..., **options)`): no option or alias may use one.
 LOAD_ARGUMENTS = frozenset(
     (
-        *("model", "mode", "device", "dtype", "weights", "options", "labels", "class_names"),
+        *("model", "mode", "device", "dtype", "weights", "class_names"),
         *("folds", "step", "mirror", "checkpoint"),
     )
 )
@@ -1150,10 +1148,10 @@ def _aliases(options: Mapping[str, _Opt], where: str) -> Mapping[str, str]:
     """`alias -> option` of all options; an alias must not be an option name or belong to two options."""
     out: dict[str, str] = {}
     for name, opt in options.items():
-        if clash := {name, *opt.aliases, *opt.renamed} & LOAD_ARGUMENTS:
+        if clash := {name, *opt.aliases} & LOAD_ARGUMENTS:
             msg = f"{where} [options] {name}: {sorted(clash)} is a load() argument (options are load keywords)"
             raise CardError(msg)
-        for a in (*opt.aliases, *opt.renamed):
+        for a in opt.aliases:
             if a in options or a in out:
                 msg = f"{where} [options] {name}: alias {a!r} is already an option name or alias"
                 raise CardError(msg)
@@ -1164,12 +1162,12 @@ def _aliases(options: Mapping[str, _Opt], where: str) -> Mapping[str, str]:
 def _option(value: object, where: str) -> _Opt:
     """An option as a plain value or `{ default = ..., min = ..., max = ..., choices = [...], effect = ... }`.
 
-    `aliases = ["upstream_name"]` lists accepted alternative names; `renamed = ["old_name"]` names this option had in
-    an earlier release (accepted with a `FutureWarning`).
+    `aliases = ["upstream_name"]` lists accepted alternative names; `zero = "the input size"` says what 0 stands for
+    (with `min = 0`).
     """
     if not isinstance(value, dict):
         return _Opt(value)
-    _unknown_keys(value, {"default", "min", "max", "choices", "effect", "aliases", "renamed"}, where)
+    _unknown_keys(value, {"default", "min", "max", "choices", "effect", "aliases", "zero"}, where)
     if "default" not in value:
         msg = f"{where}: needs a `default`"
         raise CardError(msg)
@@ -1196,8 +1194,11 @@ def _option(value: object, where: str) -> _Opt:
         msg = f"{where}: `effect` must be output (the default), speed or precision, got {effect!r}"
         raise CardError(msg)
     aliases = _str_tuple(value.get("aliases", []), f"{where} aliases")
-    renamed = _str_tuple(value.get("renamed", []), f"{where} renamed")
-    return _Opt(default, low, high, tuple(choices), effect, aliases, renamed)
+    zero = _get(value, "zero", str, where) if "zero" in value else ""
+    if zero and 0 not in choices and (low != 0 or high is not None):
+        msg = f"{where}: `zero` needs `min = 0` and no `max`, or 0 among the `choices`"
+        raise CardError(msg)
+    return _Opt(default, low, high, tuple(choices), effect, aliases, zero)
 
 
 def read_card(path: Path, *, task: str) -> ModelCard:

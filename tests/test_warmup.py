@@ -83,6 +83,7 @@ def test_prime_creates_the_context_of_the_load_device_only(monkeypatch: pytest.M
     monkeypatch.setattr(warmup, "_retain", lambda index, out: (retained.append(index), out.append(index)))
     driver = type("Driver", (), {"cuDevicePrimaryCtxRelease_v2": staticmethod(released.append)})
     monkeypatch.setattr(warmup, "_driver", driver)
+    monkeypatch.setattr(sys, "platform", "linux")  # `prime` does nothing on macOS
     warmup.prime("cuda:1")  # torch is imported here: a torch set up first may have created contexts itself
     assert not retained
     monkeypatch.delitem(sys.modules, "torch")

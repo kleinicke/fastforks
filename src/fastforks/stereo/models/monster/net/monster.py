@@ -323,13 +323,6 @@ class Monster(nn.Module):
 
         return depth_mono, [features_left_4x, features_left_8x, features_left_16x, features_left_32x], [features_right_4x, features_right_8x, features_right_16x, features_right_32x]
 
-    def freeze_bn(self):
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.eval()
-            if isinstance(m, nn.SyncBatchNorm):
-                m.eval()
-
     def upsample_disp(self, disp, mask_feat_4, stem_2x):
 
         # with autocast(enabled=self.args.mixed_precision):

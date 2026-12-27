@@ -22,14 +22,13 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import base_type, override
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._optimize import ops as fvm
 from fastforks.interpolation._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, ema_warp, sr_ops
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import plan_graphs
 from fastforks.shared.swin_sr import roll
-from fastforks.shared.up_deconv import parity_weight
 
 from .net import MotionFormer, MultiScaleFlow
 from .net.feature_extractor import Mlp, window_partition, window_reverse
@@ -44,6 +43,20 @@ if TYPE_CHECKING:
     from .net.feature_extractor import InterFrameAttention, MotionFormerBlock
 
 Cache = dict[tuple[Any, ...], Any]
+_TABLES = 32  # fixed: not an architecture number; tables kept, oldest out first (about four sizes)
+
+
+def _cached(cache: Cache | None, key: tuple[Any, ...], build: Callable[[], tuple]) -> tuple:
+    """The tables of `key`; a CUDA graph that reads them keeps them after they left the cache."""
+    out = None if cache is None else cache.get(key)
+    if out is None:
+        out = build()
+        if cache is not None and type(out[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
+            while len(cache) >= _TABLES:
+                del cache[next(iter(cache))]
+            cache[key] = out
+    retain_for_cuda_graph(*(t for t in out if t is not None))
+    return out
 
 
 def _config(p: Params) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -176,12 +189,9 @@ def _gathers(blk: MotionFormerBlock, h: int, w: int, x: torch.Tensor, cache: Cac
     """`_window_index` on `x`'s device, per `(H, W)` and block geometry."""
     win, shift = _sizes(blk)
     key = ("gather", h, w, win, shift, x.device)
-    if cache is not None and key in cache:
-        return cache[key]
-    out = tuple(None if t is None else t.to(x.device) for t in _window_index(h, w, win, shift))
-    if cache is not None:
-        cache[key] = out
-    return out
+    return _cached(
+        cache, key, lambda: tuple(None if t is None else t.to(x.device) for t in _window_index(h, w, win, shift))
+    )
 
 
 def _former_block(  # noqa: PLR0913, PLR0917 - upstream's arguments + the per-shape constants
@@ -232,16 +242,15 @@ def _constants(blk: MotionFormerBlock, shape: tuple[int, int, int], x: torch.Ten
     b2, h, w = shape
     win, shift = _sizes(blk)
     key = (b2, h, w, win, shift, x.device, x.dtype)
-    if cache is not None and key in cache:
-        return cache[key]
-    gx = torch.linspace(-1.0, 1.0, w, device=x.device).view(1, 1, w).expand(b2, h, w)
-    gy = torch.linspace(-1.0, 1.0, h, device=x.device).view(1, h, 1).expand(b2, h, w)
-    cor = _rolled(_padded(torch.stack((gx, gy), -1), win), shift, -1)
-    mask = _mask(h, w, win, shift)
-    out = (window_partition(cor, win).to(x.dtype), None if mask is None else mask.to(x.device))
-    if cache is not None and type(out[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
-        cache[key] = out
-    return out
+
+    def build() -> tuple:
+        gx = torch.linspace(-1.0, 1.0, w, device=x.device).view(1, 1, w).expand(b2, h, w)
+        gy = torch.linspace(-1.0, 1.0, h, device=x.device).view(1, h, 1).expand(b2, h, w)
+        cor = _rolled(_padded(torch.stack((gx, gy), -1), win), shift, -1)
+        mask = _mask(h, w, win, shift)
+        return window_partition(cor, win).to(x.dtype), None if mask is None else mask.to(x.device)
+
+    return _cached(cache, key, build)
 
 
 def _backbone(
@@ -354,6 +363,10 @@ def _staged_inputs(
     return ins
 
 
+# `_encode`'s result: both frames, their appearance and motion features, the layout of the convolutions' inputs
+_Encoded = tuple[torch.Tensor, torch.Tensor, list[torch.Tensor], list[torch.Tensor | None], torch.memory_format]
+
+
 def _interpolate(  # noqa: PLR0913
     net: MultiScaleFlow,
     img0: torch.Tensor,
@@ -363,14 +376,24 @@ def _interpolate(  # noqa: PLR0913
     *,
     fused: bool = False,
     stream_warps: bool = False,
+    flow_scale: float = 1.0,
 ) -> torch.Tensor:
     """`MultiScaleFlow.forward(cat(img0, img1), t)[3]` for float32 `[B, 3, H, W]` frames, `t` `[B, 1, 1, 1]`."""
-    return _decode(net, *_encode(net, img0, img1, cache), t, fused=fused, stream_warps=stream_warps)
+    small = _small(net, img0, img1, cache, flow_scale)
+    return _decode(net, *_encode(net, img0, img1, cache), t, fused=fused, stream_warps=stream_warps, small=small)
 
 
-def _encode(
-    net: MultiScaleFlow, img0: torch.Tensor, img1: torch.Tensor, cache: Cache | None
-) -> tuple[torch.Tensor, torch.Tensor, list[torch.Tensor], list[torch.Tensor | None], torch.memory_format]:
+def _small(
+    net: MultiScaleFlow, img0: torch.Tensor, img1: torch.Tensor, cache: Cache | None, flow_scale: float
+) -> _Encoded | None:
+    """The frames and features the flow is estimated from when that is not at full size (upstream `hr_inference`)."""
+    if flow_scale == 1:
+        return None
+    small = (F.interpolate(x, scale_factor=flow_scale, mode="bilinear", align_corners=False) for x in (img0, img1))
+    return _encode(net, *small, cache)
+
+
+def _encode(net: MultiScaleFlow, img0: torch.Tensor, img1: torch.Tensor, cache: Cache | None) -> _Encoded:
     """Prepare both input images and their shared motion and appearance features."""
     dtype = next(net.parameters()).dtype
     cl = net.unet.conv.weight.is_contiguous(memory_format=torch.channels_last) and img0.is_cuda
@@ -391,29 +414,16 @@ def _decode(  # noqa: PLR0913, PLR0917
     *,
     fused: bool,
     stream_warps: bool,
+    small: _Encoded | None = None,
 ) -> torch.Tensor:
     b = img0.shape[0]
     dtype = next(net.parameters()).dtype
-    flow = mask = warped0 = warped1 = None
-    for i in range(net.flow_num_stage):
-        m = mf[-1 - i]
-        if m is None:
-            msg = "EMA-VFI's heads read attention stages"
-            raise ValueError(msg)
-        tt = t.to(m.dtype)
-        feat = torch.cat((tt * m[:b], (1 - tt) * m[b:], af[-1 - i][:b], af[-1 - i][b:]), 1)
-        hd = cast("Head", net.block[i])
-        if flow is None or mask is None or warped0 is None or warped1 is None:
-            flow, mask = _head(hd, feat, (img0, img1), None, fmt)
-        else:
-            flow_, mask_ = _head(hd, feat, (img0, img1, warped0, warped1, mask), flow, fmt)
-            flow, mask = flow + flow_, mask + mask_
-            del flow_, mask_
-        del m, feat
+    flow, mask, warped0, warped1 = _flow(net, *(small or (img0, img1, af, mf, fmt)), t, fused=fused)
+    if small is not None:
+        up = img0.shape[-1] / small[0].shape[-1]
+        flow = F.interpolate(flow, scale_factor=up, mode="bilinear", align_corners=False).mul_(up)
+        mask = F.interpolate(mask, scale_factor=up, mode="bilinear", align_corners=False)
         warped0, warped1 = (ema_warp.pair if fused else _warp_pair)(img0, img1, flow)
-    if flow is None or mask is None or warped0 is None or warped1 is None:
-        msg = "EMA-VFI needs at least one head"
-        raise ValueError(msg)
     parts = (img0, img1, warped0, warped1, mask, flow)
     if fused:
         del mf
@@ -441,6 +451,42 @@ def _decode(  # noqa: PLR0913, PLR0917
     return torch.clamp(merged + res, 0, 1)
 
 
+def _flow(  # noqa: PLR0913, PLR0917
+    net: MultiScaleFlow,
+    img0: torch.Tensor,
+    img1: torch.Tensor,
+    af: list[torch.Tensor],
+    mf: list[torch.Tensor | None],
+    fmt: torch.memory_format,
+    t: torch.Tensor,
+    *,
+    fused: bool,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """The flow to both frames, the fusion mask and both warped frames."""
+    b = img0.shape[0]
+    flow = mask = warped0 = warped1 = None
+    for i in range(net.flow_num_stage):
+        m = mf[-1 - i]
+        if m is None:
+            msg = "EMA-VFI's heads read attention stages"
+            raise ValueError(msg)
+        tt = t.to(m.dtype)
+        feat = torch.cat((tt * m[:b], (1 - tt) * m[b:], af[-1 - i][:b], af[-1 - i][b:]), 1)
+        hd = cast("Head", net.block[i])
+        if flow is None or mask is None or warped0 is None or warped1 is None:
+            flow, mask = _head(hd, feat, (img0, img1), None, fmt)
+        else:
+            flow_, mask_ = _head(hd, feat, (img0, img1, warped0, warped1, mask), flow, fmt)
+            flow, mask = flow + flow_, mask + mask_
+            del flow_, mask_
+        del m, feat
+        warped0, warped1 = (ema_warp.pair if fused else _warp_pair)(img0, img1, flow)
+    if flow is None or mask is None or warped0 is None or warped1 is None:
+        msg = "EMA-VFI needs at least one head"
+        raise ValueError(msg)
+    return flow, mask, warped0, warped1
+
+
 def _frame(  # noqa: PLR0913
     net: MultiScaleFlow,
     pair: tuple[torch.Tensor, torch.Tensor],
@@ -450,11 +496,12 @@ def _frame(  # noqa: PLR0913
     tta: bool,
     fused: bool = False,
     stream_warps: bool = False,
+    flow_scale: float = 1.0,
 ) -> torch.Tensor:
     """`Model.inference` on RGB frames: BGR in and out; `tta` = `fast_TTA` (the pair turned by 180 degrees, mean)."""
     i0, i1 = _input_pair(pair, tta=tta)
     time = t.repeat(2, 1, 1, 1) if tta else t
-    pred = _interpolate(net, i0, i1, time, cache, fused=fused, stream_warps=stream_warps)
+    pred = _interpolate(net, i0, i1, time, cache, fused=fused, stream_warps=stream_warps, flow_scale=flow_scale)
     return _rgb(pred, tta=tta)
 
 
@@ -508,9 +555,9 @@ class Portable(Runner):
         return {"frame": self._run(image1, image2, t)}
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-        return _frame(
-            self.net, (image1, image2), t, self.cache, tta=self.ctx.params.tta, stream_warps=_eager_cuda(image1)
-        )
+        p, stream = self.ctx.params, _eager_cuda(image1)
+        pair = image1, image2
+        return _frame(self.net, pair, t, self.cache, tta=p.tta, stream_warps=stream, flow_scale=p.flow_scale)
 
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
         """Reuse the MotionFormer output for the whole sequence."""
@@ -520,67 +567,47 @@ class Portable(Runner):
         self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...], *, fused: bool
     ) -> list[torch.Tensor]:
         tta = self.ctx.params.tta
-        i0, i1, af, mf, fmt = _encode(self.net, *_input_pair((image1, image2), tta=tta), self.cache)
+        pair = _input_pair((image1, image2), tta=tta)
+        small = _small(self.net, *pair, self.cache, self.ctx.params.flow_scale)
+        i0, i1, af, mf, fmt = _encode(self.net, *pair, self.cache)
         out = []
         for i, time in enumerate(timesteps):
             t = torch.full((i0.shape[0], 1, 1, 1), time, device=i0.device)
             # Refinement consumes the appearance list. Let it free each level on the final pass.
             features = af if i == len(timesteps) - 1 else af.copy()
-            pred = _decode(self.net, i0, i1, features, mf, fmt, t, fused=fused, stream_warps=_eager_cuda(i0))
+            pred = _decode(
+                self.net, i0, i1, features, mf, fmt, t, fused=fused, stream_warps=_eager_cuda(i0), small=small
+            )
             out.append(_rgb(pred, tta=tta))
             del pred
         return out
 
     def module(self) -> torch.nn.Module:
         """The network; returns the middle frame (time 0.5)."""
-        tta = self.ctx.params.tta
+        p = self.ctx.params
 
         def run(net: MultiScaleFlow, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
             t = torch.full((image1.shape[0], 1, 1, 1), 0.5, device=image1.device)
-            return _frame(net, (image1, image2), t, None, tta=tta)
+            return _frame(net, (image1, image2), t, None, tta=p.tta, flow_scale=p.flow_scale)
 
         return Forward(self.net, run)
 
 
-_GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the MLP activation
-
-
-def _conv_prelu(conv: torch.nn.Conv2d, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:
-    """`prelu(conv(x) + bias)`: the fp16-accumulate conv, then bias + PReLU in one in-place pass (`sr_ops`)."""
-
-    def epilogue(y: torch.Tensor, bias: torch.Tensor | None) -> None:
-        if bias is None:  # no cuDNN plan: the torch conv added the bias
-            y.copy_(F.prelu(y, act.weight))
-        else:
-            sr_ops.bias_activation(y, bias, act.weight)
-
-    return cudnn_hacc.conv_half_acc(
-        x, conv.weight, conv.bias, cast("tuple[int, int]", conv.padding), conv.stride, conv.dilation, epilogue=epilogue
-    )
-
-
-def _deconv_prelu(deconv: torch.nn.ConvTranspose2d, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:
-    """`prelu(deconv(x) + bias)` of the 4x4 stride-2 transposed conv: a 2x2 parity conv, then gather + bias + PReLU."""
-    z = cudnn_hacc.conv_half_acc(x, deconv.parity, None, (1, 1), (1, 1))  # ty: ignore[invalid-argument-type]
-    return sr_ops.deconv_gather(z, deconv.bias, act.weight)
+def _conv_prelu(conv: Any, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - see `_fusable`
+    """`prelu(conv(x) + bias)`: the conv, then bias + PReLU in one in-place pass (`sr_ops`)."""
+    if isinstance(conv, torch.nn.ConvTranspose2d):
+        y = conv._deconv(x)  # noqa: SLF001 - `cudnn_hacc.fuse_deconv`
+    else:
+        y = cudnn_hacc.conv_half_acc(x, conv.weight, None, conv.padding, conv.stride, conv.dilation)
+    return sr_ops.bias_activation(y, conv.bias, act.weight)
 
 
 def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
-    """`m` then `act` is a dense conv or the Unet's 4x4 stride-2 transposed conv, then a per-channel PReLU."""
+    """`m` then `act` is a dense conv or transposed conv with a bias, then a per-channel PReLU."""
     if not (isinstance(act, torch.nn.PReLU) and act.weight.numel() == getattr(m, "out_channels", 0) > 1):
         return False
-    if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d:
-        return m.groups == 1 and m.bias is not None
-    return (
-        isinstance(m, torch.nn.ConvTranspose2d)
-        and base_type(m) is torch.nn.ConvTranspose2d
-        and m.kernel_size == (4, 4)
-        and m.stride == (2, 2)
-        and m.padding == (1, 1)
-        and m.groups == 1
-        and m.bias is not None
-        and m.out_channels % 8 == 0
-    )
+    conv = base_type(m) in (torch.nn.Conv2d, torch.nn.ConvTranspose2d)
+    return conv and getattr(m, "groups", 0) == 1 and getattr(m, "bias", None) is not None
 
 
 _UNET_ZEROS_AT = 13  # fixed: after img0, img1, warped0, warped1 (3 channels each) and mask, before the flow (4)
@@ -589,7 +616,7 @@ _UNET_ZEROS_AT = 13  # fixed: after img0, img1, warped0, warped1 (3 channels eac
 def _pad_input(conv: torch.nn.Conv2d, at: int) -> int:
     """Insert zero input channels at `at` so the conv has a multiple of 8 inputs; returns how many.
 
-    cuDNN otherwise pads the 49/70-channel NHWC input itself on every call (a full extra copy at the input's size).
+    `cudnn_hacc` otherwise pads the 49/70-channel input on every call (a full extra copy).
     The caller feeds zero channels at the same place.
     """
     pad = -conv.in_channels % 8
@@ -609,11 +636,7 @@ def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     while i < len(mods):
         m = mods[i]
         if i + 1 < len(mods) and _fusable(m, mods[i + 1]):
-            act = cast("torch.nn.PReLU", mods[i + 1])
-            if isinstance(m, torch.nn.Conv2d):
-                x = _conv_prelu(m, act, x)
-            else:
-                x = _deconv_prelu(cast("torch.nn.ConvTranspose2d", m), act, x)
+            x = _conv_prelu(m, cast("torch.nn.PReLU", mods[i + 1]), x)
             i += 2
         else:
             x = m(x)
@@ -622,20 +645,17 @@ def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
 
 
 def _mlp(mlp: Mlp, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    """fc1, then the depthwise 3x3 with its bias and GELU as one `fvm_conv` kernel on the token map (no transposes)."""
+    """fc1, then the depthwise 3x3 with its bias and GELU as one kernel on the token map (no transposes)."""
     y = mlp.fc1(x)
     b, n, c = y.shape
-    dw = mlp.dwconv.dwconv
-    z = fvm.dwconv(
-        y.view(b, h, w, c).permute(0, 3, 1, 2), cast("torch.Tensor", dw.w_rsc), dw.bias, [1, 1], [1, 1], _GELU
-    )
+    z = cudnn_hacc.module_depthwise(mlp.dwconv.dwconv, y.view(b, h, w, c).permute(0, 3, 1, 2), act=fvm.GELU)
     return mlp.fc2(z.permute(0, 2, 3, 1).reshape(b, n, c))
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
+    """float16, channels-last, fused convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route the dense convolutions through `cudnn_hacc`."""
@@ -644,21 +664,15 @@ class Kernels(Portable):
         ema_warp.load(ctx.device)
         sr_ops.load(ctx.device)
         fvm.libraries(ctx.device)
+        cudnn_hacc.route_convs(self.net.modules())
         for m in self.net.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
-                override(m, cudnn_hacc.module_conv_fused_bias)
-            elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
-                override(m, cudnn_hacc.module_deconv)  # Unet's up blocks: kernel 4, stride 2, padding 1, groups 1
-                m.register_buffer("parity", parity_weight(m.weight.detach()), persistent=False)
-            elif (
+            if (
                 isinstance(m, torch.nn.Sequential)
                 and base_type(m) is torch.nn.Sequential
                 and any(_fusable(a, b) for a, b in itertools.pairwise(m))
             ):
                 override(m, _sequential)
-            elif isinstance(m, Mlp) and base_type(m) is Mlp and m.fc1.out_features % 8 == 0:
-                dw = m.dwconv.dwconv
-                dw.register_buffer("w_rsc", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
+            elif isinstance(m, Mlp) and base_type(m) is Mlp and cudnn_hacc.fuse_depthwise(m.dwconv.dwconv):
                 override(m, _mlp)
         for hd in self.net.modules():
             if isinstance(hd, Head) and base_type(hd) is Head:
@@ -666,16 +680,11 @@ class Kernels(Portable):
                 conv = cast("torch.nn.Conv2d", stem[0])
                 hd.pad_in = _pad_input(conv, conv.in_channels)  # ty: ignore[invalid-assignment] - extra channel count
         self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], _UNET_ZEROS_AT)  # ty: ignore[invalid-assignment] - extra channel count
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return _frame(self.net, (image1, image2), t, self.cache, tta=self.ctx.params.tta, fused=True)
+        p = self.ctx.params
+        return _frame(self.net, (image1, image2), t, self.cache, tta=p.tta, fused=True, flow_scale=p.flow_scale)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""
@@ -685,14 +694,8 @@ class Kernels(Portable):
         return {"frame": self._eager(image1, image2, t) if out is None else out}
 
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
-        """Use the fused warps with the same accumulation policy throughout the sequence."""
-        with fp16_accumulate():
-            return self._frames(image1, image2, timesteps, fused=True)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
+        """Use the fused warps throughout the sequence."""
+        return self._frames(image1, image2, timesteps, fused=True)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

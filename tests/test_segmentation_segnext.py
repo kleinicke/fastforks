@@ -9,7 +9,8 @@ import torch
 
 from fastforks import segmentation
 from fastforks._core.errors import WeightsError
-from fastforks.segmentation.models.segnext.net import build, fold
+from fastforks.segmentation.models.segnext.net import build
+from fastforks.shared.mscan import fold
 
 
 def test_fold_leaves_no_buffer_that_requires_grad() -> None:

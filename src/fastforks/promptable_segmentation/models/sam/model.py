@@ -7,16 +7,14 @@ and `predict_torch` (prompt coordinates scaled like the image, prompt encoder + 
 
 from __future__ import annotations
 
-from contextlib import nullcontext
-from functools import partial
+from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.checkpoint import load_strict
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.sam_prompt import decode, postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
@@ -36,28 +34,26 @@ PATCH = 16  # fixed: SAM's ViT patch size (all released checkpoints)
 PROMPT_DIM = 256  # fixed: SAM's prompt / mask-decoder embedding width (all released checkpoints)
 GRAPH_PROMPTS = 4  # fixed: as Mobile-SAM (same prompt side: a graph pays off up to 4 prompts)
 GRAPHS = 4  # fixed: prompt layouts with a graph at a time (points, a box, both, with a mask)
-_MAPPED_CHECKPOINTS = frozenset(("sam-vit-l@1", "sam-vit-h@1"))
 
 
-def build(p: Params, *, meta_encoder: bool = False) -> Sam:
-    """Upstream `build_sam._build_sam` for `p`, optionally deferring encoder weight storage."""
+def build(p: Params) -> Sam:
+    """Upstream `build_sam._build_sam` for `p`."""
     tokens = p.image_size // PATCH
     every = p.depth // p.global_attn
-    with torch.device("meta") if meta_encoder else nullcontext():
-        encoder = ImageEncoderViT(
-            depth=p.depth,
-            embed_dim=p.embed_dim,
-            img_size=p.image_size,
-            mlp_ratio=4,
-            norm_layer=partial(torch.nn.LayerNorm, eps=1e-6),  # ty: ignore[invalid-argument-type] - upstream annotates a class, calls it
-            num_heads=p.num_heads,
-            patch_size=PATCH,
-            qkv_bias=True,
-            use_rel_pos=True,
-            global_attn_indexes=tuple(range(every - 1, p.depth, every)),
-            window_size=p.window_size,
-            out_chans=PROMPT_DIM,
-        )
+    encoder = ImageEncoderViT(
+        depth=p.depth,
+        embed_dim=p.embed_dim,
+        img_size=p.image_size,
+        mlp_ratio=4,
+        norm_layer=partial(torch.nn.LayerNorm, eps=1e-6),  # ty: ignore[invalid-argument-type] - upstream annotates a class, calls it
+        num_heads=p.num_heads,
+        patch_size=PATCH,
+        qkv_bias=True,
+        use_rel_pos=True,
+        global_attn_indexes=tuple(range(every - 1, p.depth, every)),
+        window_size=p.window_size,
+        out_chans=PROMPT_DIM,
+    )
     return Sam(
         image_encoder=encoder,
         prompt_encoder=PromptEncoder(
@@ -78,27 +74,13 @@ def build(p: Params, *, meta_encoder: bool = False) -> Sam:
     )
 
 
-def _mapped_checkpoint(ctx: Context) -> bool:
-    return (
-        ctx.device.type == "cuda"
-        and ctx.variant.ref in _MAPPED_CHECKPOINTS
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-
-
 def _sam(ctx: Context) -> Sam:
-    assign = _mapped_checkpoint(ctx)
-    sam = build(ctx.params, meta_encoder=assign)
-    sd = ctx.state_dict()
-    if assign:
-        # The checkpoint stores positions in channel-major order; the original copy produces NHWC strides.
-        key = "image_encoder.pos_embed"
-        if key in sd:
-            sd[key] = sd[key].contiguous()
-        load_strict(sam, sd, f"{ctx.variant.ref} checkpoint", assign=True)
-    else:
-        sam.load_state_dict(sd)
+    state, key = ctx.state_dict(), "image_encoder.pos_embed"
+    if key in state:
+        state[key] = state[key].contiguous()  # stored channel-major
+    with ctx.checkpoint_build() as apply_state:
+        sam = build(ctx.params)
+        apply_state(sam, state)
     return sam.eval()
 
 
@@ -160,7 +142,7 @@ class Portable(_Sam):
         super().__init__(ctx)
         self.sam = _sam(ctx)
         enc = self.sam.image_encoder
-        if ctx.torch_dtype == torch.float16 and _mapped_checkpoint(ctx):
+        if ctx.torch_dtype == torch.float16 and ctx.assigns:
             # Only the encoder runs in FP16. Cast it as it moves, before placing the FP32 prompt side.
             enc.to(device=ctx.device, dtype=ctx.torch_dtype)
             self.sam.to(ctx.device)
@@ -199,12 +181,12 @@ class Portable(_Sam):
 
 
 class Kernels(_Sam):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation) and the neck conv; SDPA flash attention.
+    """dpt_fused kernels: fused-epilogue GEMMs and the neck conv; SDPA flash attention.
 
     The prompt encoder and mask decoder are launch-bound (~200 small kernels: 6 ms per call for 1.3 ms of GPU work on
     an RTX 5060 Ti under Windows), so up to `GRAPH_PROMPTS` prompts of a repeated prompt layout replay a CUDA graph
     (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool). The graph runs `sam_prompt.decode`: the same
-    values as upstream's forward without its host read-backs.
+    values as upstream's forward without its host read-backs. More prompts run on kernels (`_many`).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -223,6 +205,11 @@ class Kernels(_Sam):
         x = prepare(image, self.ctx.io, self.ctx.params.image_size, exact=False)
         return {"image_embeddings": self.encoder(x)}
 
+    @cached_property
+    def _many(self) -> MaskDecoder:
+        """The mask decoder for more than `GRAPH_PROMPTS` prompts: its upscaling in float16, its tokens in float32."""
+        return sam_decoder.fused_copy(self.sam.prompt_encoder, self.sam.mask_decoder, torch.float32)
+
     def _decode(
         self,
         embedding: torch.Tensor,
@@ -232,7 +219,11 @@ class Kernels(_Sam):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """As `_Sam._decode`, from a CUDA graph per prompt layout (prompts, points per prompt, box, mask)."""
         given = [t for t in (*(points or ()), boxes, masks) if t is not None]
-        if self.cache is None or not given or len(given[0]) > GRAPH_PROMPTS:
+        if given and len(given[0]) > GRAPH_PROMPTS:
+            pts, labels = points or (None, None)
+            pe = self.sam.prompt_encoder
+            return decode(pe, self._many, embedding, points=pts, labels=labels, boxes=boxes, masks=masks)
+        if self.cache is None or not given:
             return super()._decode(embedding, points, boxes, masks)
         key = (len(given[0]), points[0].shape[1] if points else 0, boxes is not None, masks is not None)
         out = self.cache.run(key, embedding, *given)
@@ -244,11 +235,6 @@ class Kernels(_Sam):
         points, labels, boxes, masks = (by.get(k) for k in ((3, True), (2, False), (2, True), (4, True)))
         pe, dec = self.sam.prompt_encoder, self.sam.mask_decoder
         return decode(pe, dec, embedding, points=points, labels=labels, boxes=boxes, masks=masks)
-
-    def release_graphs(self) -> None:
-        """Free the prompt-decode CUDA graphs and their memory pool (captured again when needed)."""
-        if self.cache is not None:
-            self.cache.release()
 
 
 RUNNERS = {

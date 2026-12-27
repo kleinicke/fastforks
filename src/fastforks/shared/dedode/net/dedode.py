@@ -92,10 +92,17 @@ class ConvRefiner(nn.Module):
         )
         return nn.Sequential(conv1, nn.BatchNorm2d(out_dim), nn.ReLU(inplace=True), nn.Conv2d(out_dim, out_dim, 1))
 
-    def forward(self, feats: torch.Tensor) -> torch.Tensor:
+    def first(self, feats: torch.Tensor, context: torch.Tensor | None = None) -> torch.Tensor:
+        """`block1` of the features, joined with the coarser scale's context."""
+        return self.block1(feats if context is None else torch.cat((feats, context), dim=1))
+
+    def hidden(self, x0: torch.Tensor) -> torch.Tensor:
+        """The maps before the output conv."""
+        return (self.hidden_blocks(x0) + x0) / 1.4  # residual = True in every released model
+
+    def forward(self, feats: torch.Tensor, context: torch.Tensor | None = None) -> torch.Tensor:
         with autocast(self.amp):
-            x0 = self.block1(feats)
-            x = (self.hidden_blocks(x0) + x0) / 1.4  # residual = True in every released model
+            x = self.hidden(self.first(feats, context))
             if x.is_contiguous(memory_format=torch.channels_last):
                 # the 1 x 1 conv as a matmul on the NHWC layout: cuDNN's NHWC conv pads the 257-channel output to a
                 # multiple of 8 through a copy (2 x 316 MB at 784 x 784 for the descriptor's finest scale)
@@ -125,9 +132,7 @@ class Decoder(nn.Module):
     def forward(
         self, features: torch.Tensor, context: torch.Tensor | None, scale: str
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        if context is not None:
-            features = torch.cat((features, context), dim=1)  # the caller's reference to the map is gone: freed here
-        stuff = self.layers[scale](features)
+        stuff = self.layers[scale](features, context)
         return stuff[:, : self.num_prototypes], stuff[:, self.num_prototypes :]
 
 

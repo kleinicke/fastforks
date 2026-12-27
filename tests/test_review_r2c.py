@@ -92,11 +92,11 @@ def _model(at: int) -> types.SimpleNamespace:
 def test_dynamic_onnx_wrong_values_are_removed(tmp_path: Path) -> None:
     """The graph must match eager `module()` at the corners; wrong values remove the file."""
     good = _identity_onnx(tmp_path / "good.onnx")
-    export._check_dynamic_onnx(_model(-1), good, ((32, 32), (64, 96)), 1, run=True)
+    export._check_dynamic_onnx(_model(-1), good, [(1, 32, 32), (1, 64, 96)], (2, 3), run=True)
     assert good.exists()
     bad = _identity_onnx(tmp_path / "bad.onnx")
     with pytest.raises(InputError, match="wrong values at 64x96"):
-        export._check_dynamic_onnx(_model(96), bad, ((32, 32), (64, 96)), 1, run=True)
+        export._check_dynamic_onnx(_model(96), bad, [(1, 32, 32), (1, 64, 96)], (2, 3), run=True)
     assert not bad.exists()
 
 

@@ -3,7 +3,7 @@
 Steps of `scan`: the page outline from a matting model (BiRefNet lite: the page is the salient object) -> the convex
 hull of the mask reduced to 4 corners (Visvalingam) and refined by a line fit per side -> perspective rectification
 (`_crop.crop_quads`, OpenCV's bicubic warp) -> optional dewarping of curved pages (UVDoc) -> the page turned upright
-(PP-LCNet document orientation, 0 / 90 / 180 / 270 degrees) -> optional denoising (NAFNet SIDD) -> OCR (PP-OCRv5) ->
+(PP-LCNet document orientation, 0 / 90 / 180 / 270 degrees) -> optional denoising (NAFNet SIDD) -> OCR (PP-OCRv6) ->
 lines grouped by their vertical overlap (one column) -> optional barcodes / QR codes (`scan_codes`, tapirscan) and
 binarisation of the output image (adaptive local-mean threshold). `ScannedPage.save("page.pdf")` writes the page
 image with an invisible, selectable text layer (a minimal writer of our own: one JPEG, Helvetica).
@@ -150,7 +150,7 @@ def scan(  # noqa: PLR0913 - the photo, one argument per step, where the models 
     dewarp: str | RestorationModel | None = None,
     orientation: str | ClassificationModel | None = "pplcnet-doc-ori",
     clean: Clean | RestorationModel = "none",
-    ocr: str | OCRModel | None = "ppocrv5-mobile",
+    ocr: str | OCRModel | None = "ppocrv6-small",
     codes: bool = False,
     mode: Mode = "auto",
     device: str | torch.device | None = None,
@@ -180,7 +180,7 @@ def scan(  # noqa: PLR0913 - the photo, one argument per step, where the models 
             `pplcnet-doc-ori`, Apache-2.0); None: keep it as photographed (also when the model is unsure).
         clean: `"denoise"` (NAFNet SIDD, or a loaded `RestorationModel`) before the OCR, for noisy low-light photos;
             `"binarize"`: the output image black on white (the OCR reads the page before binarisation).
-        ocr: OCR model id or a loaded `OCRModel` (default `ppocrv5-mobile`; `ppocrv5-server` reads more accurately);
+        ocr: OCR model id or a loaded `OCRModel` (default `ppocrv6-small`; `ppocrv6-medium` reads most accurately);
             None: no text.
         codes: Also decode barcodes and 2D codes on the page (`scan_codes`, needs `pip install tapirscan`).
         mode: Backend of the models loaded from ids.
@@ -252,9 +252,9 @@ def scan_codes(image: ImageLike, formats: str | list[str] = "common", effort: st
 
     Args:
         image: The image (path, PIL, numpy HWC, torch CHW; one image).
-        formats: Tapirscan's format group (`"retail"`, `"common1D"`, `"common"`: 1D retail / Code 128 / Code 39 /
-            ITF plus QR and Data Matrix, `"1D"`, `"2D"`, `"all"`) or a list of format identifiers.
-        effort: `"low"`, `"medium"`, `"high"` or `"very-high"`: more effort reads smaller, blurrier codes, slower.
+        formats: Tapirscan's format group (`"retail"`, `"common"`: retail / Code 128 / Code 39 / ITF plus QR and Data
+            Matrix, `"extended"`, its halves `"1D"` and `"2D"`, `"postal"`, `"all"`) or a list of groups and formats.
+        effort: `"low"`, `"medium"` or `"high"`: more effort reads smaller, blurrier codes, slower.
 
     Returns:
         The decoded codes (empty if none).

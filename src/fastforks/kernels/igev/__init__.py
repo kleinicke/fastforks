@@ -1,4 +1,4 @@
-"""IGEV-family kernels: conv epilogues, geometry / correlation lookups, ConvGRU gates, pooling / interpolation.
+"""IGEV-family kernels: geometry / correlation lookups, pooling / interpolation, instance-norm statistics.
 
 `igev_kernels.cu`; the correlation lookup of DEFOM-Stereo (`defom_lookup`) lives here too.
 """
@@ -11,17 +11,9 @@ from fastforks._core.kernels import cubin_library
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in igev_kernels.cu)
 SIGNATURES = {
-    "affine_act": "pipppilii",
-    "affine_act8": "pipppilii",
-    "affine_actx": "pipppilii",
-    "affine_act8x": "pipppilii",
     "geo_lookup": "piipiippli",
-    "gru_zr": "pppipili",
-    "gru_update": "ppppili",
-    "pool2x_into": "piiipiiii",
-    "interp_into": "piiipiiii",
-    "pool2x_into2": "piiippiiii",
-    "interp_into2": "piiippiiii",
+    "pool2x_into": "piiippiiii",
+    "interp_into": "piiippiiii",
     "defom_lookup": "pipipipipilii",
     "in_stats8": "plip",
     "in_finish": "ppiliifpp",

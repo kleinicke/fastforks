@@ -3,7 +3,10 @@ name = "GMFlow"
 summary = "GMFlow (Xu, Zhang, Cai, Rezatofighi & Tao 2022) in its UniMatch release (Xu et al. 2023): optical flow as global matching. A CNN gives features at 1/8 resolution, a Transformer with self- and cross-attention (shifted windows) makes the two images' features aware of each other, the flow is the expected position of the best match over the whole image, and a self-attention layer spreads it into occluded areas. `scale2` variants repeat this at 1/4 resolution with local matching; `regrefine6` variants add 6 RAFT-like local refinements."
 tier = "experimental"
 outputs = ["flow"]
-limitations = ["The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory."]
+limitations = [
+  "On pairs enlarged to 1080 x 1920 (50 of KITTI 2015) `gmflow-scale2-regrefine6-mixdata` is more accurate and 6 times as fast at half that size, which is closer to its training crops: end-point error 6.1 -> 2.0 px. Shrink large frames first and scale the flow back.",
+  "The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory.",
+]
 uses = ["activations", "cnn_kernels", "cuda_graphs", "instance_norm", "mlx_port", "mlx_skeleton", "mlx_wrap", "sine_position"]  # fastforks.shared modules this family imports
 
 [upstream]
@@ -47,7 +50,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "flow_upsample", "gmflow", "gmflow_match", "raft_flow", "vit_gemm"]
+kernels = ["cudnn_hacc", "fastbb", "flow_upsample", "gmflow", "gmflow_match", "raft_flow", "vit_gemm", "fvm_conv", "torch_ln", "flash_hacc", "gru_conv", "torch_resize"]
 # CUDA graphs (kernels): the pass is launch-bound on small inputs; batch x padded H x W <= 262144 replays a CUDA
 # graph, captured on a shape's 2nd call, at most 2 shapes per model (Windows RTX 5060 Ti, scale2-regrefine6 ms per pair:
 # 384x384 65.1 -> 51.9, 384x512 81.5 -> 71.6; 544x960 gains under 2 %). The graph pool stays reserved until
@@ -116,7 +119,7 @@ weights = [{ name = "gmflow-scale2-regrefine6-sintelft-6e39e2b9.pth", size = 295
 id = "gmflow-scale2-regrefine6-kitti"  # upstream gmflow-scale2-regrefine6-kitti15-25b554d7.pth; upstream's KITTI 2015 submission model
 revision = 1
 params = { scales = 2, refine = 6 }
-licence = { training_data = ["flyingchairs", "sceneflow", "kitti", "unstated"], training_note = "FlyingChairs, FlyingThings3D, Virtual KITTI 2 (no dataset entry here yet, hence 'unstated'), then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix)" }
+licence = { training_data = ["flyingchairs", "sceneflow", "vkitti2", "kitti"], training_note = "FlyingChairs, FlyingThings3D, Virtual KITTI 2, then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix)" }
 weights = [{ name = "gmflow-scale2-regrefine6-kitti15-25b554d7.pth", size = 29500177, sha256 = "25b554d766e91666202eeb936dfe4d3b8f185948ec7cdec4ef21978305a5062e", url = "https://s3.eu-central-1.amazonaws.com/avg-projects/unimatch/pretrained/gmflow-scale2-regrefine6-kitti15-25b554d7.pth" }]
 
 [[variants]]

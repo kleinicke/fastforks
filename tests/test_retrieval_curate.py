@@ -17,7 +17,7 @@ from PIL import Image
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
 from fastforks.retrieval import curate
-from fastforks.retrieval.curate import _outliers
+from fastforks.retrieval.curate import _native, _outliers
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -113,6 +113,22 @@ def test_curate_save_never_overwrites(tmp_path: Path) -> None:
     assert (root / "sub" / "c0_copy.jpg").is_file()  # nothing deleted
     with pytest.raises(InputError, match="never overwritten"):
         cur.save(out)
+
+
+@pytest.mark.parametrize(
+    ("name", "side"),
+    [
+        ("siglip2-b16-256", 256),
+        ("siglip2-so400m14-378@1", 378),
+        ("pe-core-l14-336", 336),
+        ("clip-h14-378-dfn5b", 378),
+        ("dinov2-vitb14-reg", 224),
+        ("clip-l14-openai", 224),
+        ("c-radio-v4-so400m", 224),
+    ],
+)
+def test_curate_feeds_each_model_its_own_size(name: str, side: int) -> None:
+    assert _native(name) == side
 
 
 def test_curate_errors(tmp_path: Path) -> None:

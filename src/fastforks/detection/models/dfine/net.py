@@ -136,7 +136,7 @@ class HgBlock(nn.Module):
         """Run the block."""
         first = cast("HgConv", self.aggregation[0])
         cv = first.cv
-        if self.light and cv.dw_into:  # the layers write their slices of the concatenation in place
+        if self.light and cv.slices:  # the layers write their slices of the concatenation in place
             n, cin, h, w = x.shape
             buf = buffer_cl(n, first.conv.in_channels, h, w, x)
             cv.copy(buf[:, :cin], x)

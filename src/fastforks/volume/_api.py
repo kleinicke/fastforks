@@ -15,13 +15,14 @@ import numpy as np
 from fastforks._core import arrays, registry
 from fastforks._core import model as core
 from fastforks._core.api import is_path, task_api
-from fastforks._core.arguments import typo_checked_load, warn_renamed
+from fastforks._core.arguments import typo_checked_load
 from fastforks._core.errors import CardError, InputError, ModelNotFoundError, OptionsError, WeightsError
 from fastforks._core.files import FileSpec
 from fastforks._core.io import atomic_write, check_suffix
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
+from fastforks._core.upload import own_copy
 from fastforks.volume._nifti import VolumeMeta, write_nifti
 
 if TYPE_CHECKING:
@@ -174,7 +175,7 @@ def _float32(x: Any, device: torch.device) -> Any:  # noqa: ANN401 - tensor or a
     if isinstance(x, np.ndarray):
         with np.errstate(over="ignore"):  # a float64 beyond float32's range: inf, as torch casts it
             return x.astype(np.float32, copy=False)
-    return x.to(device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
+    return own_copy(x, device).to(device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
 
 
 def _check_intensities(x: Any, ref: str) -> None:  # noqa: ANN401 - tensor or array
@@ -339,7 +340,7 @@ class VolumeEncoder(core.Model):
             The feature maps, finest first.
 
         Raises:
-            InputError: Wrong number of dimensions or channels, or a side above `max_size`.
+            InputError: Wrong number of dimensions or channels, a side above `max_size`, or NaN / infinite voxels.
         """
         x = _volume(volume, self.channels, self.variant.ref, host=self._device is arrays.HOST)
         if self.max_size is not None and max(x.shape[1:]) > self.max_size:
@@ -347,6 +348,7 @@ class VolumeEncoder(core.Model):
             raise InputError(msg)
         with self._session():
             x = _float32(x, self._device)
+            _check_intensities(x, self.variant.ref)
             maps = self._runner(x)["features"]
             if len(maps) != len(self.strides):
                 msg = f"{self.variant.ref}: runner returned {len(maps)} feature maps for strides {self.strides}"
@@ -364,12 +366,25 @@ class VolumeSession:
     Prompts are in voxels of the input volume, `(z, y, x)` = `[D, H, W]` order; `positive=False` marks background.
     """
 
-    def __init__(self, model: VolumeInteractive, volume: torch.Tensor) -> None:
+    def __init__(
+        self, model: VolumeInteractive, volume: torch.Tensor, mask: np.ndarray | torch.Tensor | None = None
+    ) -> None:
         """Start a session (use `VolumeInteractive.session`)."""
         self._model = model
         self.shape = tuple(int(n) for n in volume.shape[1:])
+        start = None if mask is None else self._voxels(mask, "mask")
         with model._session():  # noqa: SLF001 - the model's locks and device guard
-            self._state = model._runner.start(volume.to(model._device, torch.float32))  # noqa: SLF001
+            x = volume.to(model._device, torch.float32)  # noqa: SLF001
+            _check_intensities(x, model.variant.ref)
+            self._state = model._runner.start(x, start)  # noqa: SLF001
+
+    def _voxels(self, mask: np.ndarray | torch.Tensor, name: str) -> torch.Tensor:
+        """The set voxels of a mask on the volume's grid, bool on the model's device."""
+        m = torch.as_tensor(np.ascontiguousarray(mask) if isinstance(mask, np.ndarray) else mask)
+        if tuple(m.shape) != self.shape or m.is_complex():
+            msg = f"{name} must be a [D, H, W] mask of the volume's shape {self.shape}, got {tuple(m.shape)}"
+            raise InputError(msg)
+        return m.to(self._model._device) != 0  # noqa: SLF001
 
     def _run(self, prompt: str, *args: Any) -> VolumeMask:  # noqa: ANN401
         m = self._model
@@ -384,30 +399,16 @@ class VolumeSession:
 
     @property
     def mask(self) -> VolumeMask:
-        """The current mask (all False before the first prompt)."""
+        """The current mask (before the first prompt: the one the session started from, or all False)."""
         with self._model._session():  # noqa: SLF001
             return self._mask()
 
-    def add_point(
-        self, point: Sequence[float] | None = None, *, positive: bool = True, zyx: Sequence[float] | None = None
-    ) -> VolumeMask:
+    def add_point(self, point: Sequence[float], *, positive: bool = True) -> VolumeMask:
         """Click a voxel `point` `(z, y, x)` (fractions are rounded) inside the volume; returns the updated mask.
-
-        `point` is the keyword of `VolumeInteractive(point=)` too; the 0.2.0 name `zyx=` still works with a
-        `FutureWarning`.
 
         Raises:
             InputError: Not three finite coordinates inside the volume.
         """
-        if zyx is not None:
-            if point is not None:
-                msg = "pass point=, not also its old name zyx="
-                raise InputError(msg)
-            warn_renamed("add_point(zyx=)", "add_point(point=)")
-            point = zyx
-        if point is None:
-            msg = "add_point needs point=(z, y, x)"
-            raise InputError(msg)
         p = tuple(float(c) for c in point)
         n_ax = len(self.shape)
         if len(p) != n_ax or not all(
@@ -418,10 +419,11 @@ class VolumeSession:
         return self._run("point", p, positive)
 
     def add_box(self, box: Sequence[Sequence[float]], *, positive: bool = True) -> VolumeMask:
-        """Draw a box `[[z0, z1], [y0, y1], [x0, x1]]` (half-open; a 2D box spans one slice, e.g. `[z, z + 1]`).
+        """Draw a box in one slice: `[[z0, z1], [y0, y1], [x0, x1]]` (half-open), one of them `[i, i + 1]`.
 
         Raises:
-            InputError: Not three `[start, end]` pairs with `0 <= start < end <= size`.
+            InputError: Not three `[start, end]` pairs with `0 <= start < end <= size`, or a box through several slices
+                of every axis (the released weights have only seen boxes drawn in one slice).
         """
         b = [tuple(float(c) for c in ax) for ax in box]
         if len(b) != len(self.shape) or not all(
@@ -429,6 +431,13 @@ class VolumeSession:
             for ax, n in zip(b, self.shape, strict=True)
         ):
             msg = f"box must be [[z0, z1], [y0, y1], [x0, x1]] with 0 <= start < end <= {self.shape}, got {box!r}"
+            raise InputError(msg)
+        if min(math.ceil(end) - math.floor(start) for start, end in b) > 1:
+            mid = [int(sum(ax) / 2) for ax in b]
+            msg = (
+                f"box {box!r} spans several slices on every axis; the model knows boxes drawn in one slice only: give "
+                f"one axis one voxel, e.g. [[{mid[0]}, {mid[0] + 1}], ...] for the middle axial slice"
+            )
             raise InputError(msg)
         return self._run("box", b, positive)
 
@@ -438,18 +447,14 @@ class VolumeSession:
         Raises:
             InputError: A different shape, or no voxel set.
         """
-        s = torch.as_tensor(np.ascontiguousarray(mask) if isinstance(mask, np.ndarray) else mask)
-        if tuple(s.shape) != self.shape or s.is_complex():
-            msg = f"scribble must be a [D, H, W] mask of the volume's shape {self.shape}, got {tuple(s.shape)}"
-            raise InputError(msg)
-        s = s.to(self._model._device) != 0  # noqa: SLF001
+        s = self._voxels(mask, "scribble")
         if not s.any():
             msg = "scribble has no voxels set"
             raise InputError(msg)
         return self._run("scribble", s, positive)
 
     def reset(self) -> None:
-        """Forget every prompt and the mask."""
+        """Forget every prompt and the mask, also the one the session started from."""
         with self._model._session():  # noqa: SLF001
             self._model._runner.reset(self._state)  # noqa: SLF001
 
@@ -488,16 +493,21 @@ class VolumeInteractive(core.Model):
         x[:, 4, 96, 96, 96] = 1
         return (x,)
 
-    def session(self, volume: np.ndarray | torch.Tensor) -> VolumeSession:
+    def session(
+        self, volume: np.ndarray | torch.Tensor, *, mask: np.ndarray | torch.Tensor | None = None
+    ) -> VolumeSession:
         """Start a session on a volume (raw intensities, any spacing; the model z-scores its nonzero region).
 
         Args:
             volume: `[D, H, W]` or `[C, D, H, W]` (numpy or torch), e.g. from `fastforks.volume.read_nifti`.
+            mask: An existing mask of the object to correct with prompts, `[D, H, W]` bool / 0-1 on the volume's grid,
+                e.g. one label of a segmentation (`labels == 5`).
 
         Raises:
-            InputError: Wrong number of dimensions or channels, or no nonzero voxel.
+            InputError: Wrong number of dimensions or channels, NaN or infinite voxels, no nonzero voxel, or a mask of
+                another shape.
         """
-        return VolumeSession(self, _volume(volume, self.channels, self.variant.ref))
+        return VolumeSession(self, _volume(volume, self.channels, self.variant.ref), mask)
 
     def __call__(
         self,
@@ -555,7 +565,7 @@ def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net 
     device: str | torch.device | None = None,
     dtype: Dtype | torch.dtype | None = None,
     weights: str | os.PathLike[str] | None = None,
-    folds: Sequence[int] | None = None,
+    folds: Sequence[int | str] | None = None,
     step: float | None = None,
     mirror: bool | None = None,
     checkpoint: str | None = None,
@@ -578,11 +588,11 @@ def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net 
         dtype: As every task's `load`.
         **options: Load options of a model id. nnU-Net paths accept `stream=True` for CUDA part transfers.
         weights: Your own copy of a model id's weights; not for a path.
-        folds: nnU-Net folder: folds to ensemble; `None`: every `fold_<k>` with the checkpoint.
+        folds: nnU-Net folder: folds to ensemble; `None`: every `fold_<k>` with the checkpoint, else `fold_all`.
         step: nnU-Net path: sliding-window step (fraction of the patch; `None`: nnU-Net's default 0.5).
         mirror: nnU-Net path: test-time mirroring along the axes the checkpoint allows (`None`: on, nnU-Net's default).
-        checkpoint: nnU-Net folder: checkpoint file name in the fold folders (`None`: `checkpoint_final.pth`).
-            For a safetensors export, pass `checkpoint="checkpoint_final.safetensors"`.
+        checkpoint: nnU-Net folder: checkpoint file name in the fold folders (`None`: `checkpoint_final.pth`, else
+            `checkpoint_final.safetensors`).
 
     Returns:
         The loaded model: a `VolumeModel`, or a `VolumeEncoder` / `VolumeInteractive` for those cards.
@@ -628,7 +638,7 @@ def _load_nnunet(  # noqa: PLR0913 - the arguments of `load` + the nnU-Net optio
     mode: ModeArg,
     device: str | torch.device | None,
     dtype: Dtype | torch.dtype | None,
-    folds: Sequence[int] | None,
+    folds: Sequence[int | str] | None,
     step: float,
     mirror: bool,
     checkpoint: str | None,
@@ -641,12 +651,15 @@ def _load_nnunet(  # noqa: PLR0913 - the arguments of `load` + the nnU-Net optio
     if p.is_file() and (folds is not None or checkpoint is not None):
         msg = f"{str(path)!r} is a checkpoint file: folds= and checkpoint= are for model folders"
         raise OptionsError(msg)
-    checkpoint = checkpoint or "checkpoint_final.pth"
+    if checkpoint is None:  # nnU-Net 2.9 and its model hub write safetensors
+        names = ("checkpoint_final.pth", "checkpoint_final.safetensors")
+        checkpoint = next((n for n in names if any(p.glob(f"fold_*/{n}"))), names[0])
     if p.is_file():
         parts, root, embedded, folds = (p.name,), p.parent, True, ()
     else:
         if folds is None:
-            folds = sorted(int(d.name[5:]) for d in p.glob("fold_*") if (d / checkpoint).is_file())
+            found = [d.name[5:] for d in p.glob("fold_*") if (d / checkpoint).is_file()]
+            folds = sorted(int(k) for k in found if k.isdigit()) or [k for k in found if k == "all"]
             if not folds:
                 msg = f"{str(path)!r}: no fold_<k>/{checkpoint}"
                 raise WeightsError(msg)

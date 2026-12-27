@@ -20,16 +20,24 @@ float16 batch-size differences (as with several people in one image).
 
 `track_poses(frames)` tracks the people of a video (detector, ByteTrack, top-down pose, One-Euro smoothing) and
 writes OpenPose JSON (`PoseVideo.save_openpose`); `anonymize(images)` blurs or pixelates faces (RetinaFace / YuNet,
-optionally whole people), tracked through a video with `video=True`.
+optionally whole people), tracked through a video with `video=True`; `align_faces(image, keypoints)` cuts out the
+aligned faces for face recognition (`retrieval`, LVFace).
+
+`mediapipe-hand-landmarker` finds the hands itself and also returns each hand's 3D shape in metres and whether it is a
+right hand (`HandPoseResult`). `mediapipe-face-landmarker` finds the faces and returns 478 landmarks with their relative
+depth and, loaded with `blendshapes=True`, 52 expression scores (`FaceMeshResult`).
 
 The 3D body models (experimental) take person boxes too. `sam-3d-body-dinov3-h` and `gem-x-body` return a body mesh,
 joints and the body model's parameters; `nlf-l` returns the 24 SMPL joints in 2D and in metres with the expected error
-of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`).
+of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`). They run the people of a batch of images or video
+frames together. For faces, `gnm-landmarks-s` and `-l` return 729 points per face box, `gnm-head` a 3D head mesh with
+identity and expression (`GNMPoseResult`).
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.pose._api import (
+    FaceMeshResult,
+    GNMPoseResult,
+    HandPoseResult,
     MHRPoseResult,
     Pose3DResult,
     PoseMeshResult,
@@ -42,10 +50,14 @@ from fastforks.pose._api import (
     model_card,
 )
 from fastforks.pose.anonymize import Anonymized, anonymize
+from fastforks.pose.faces import align_faces
 from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
     "Anonymized",
+    "FaceMeshResult",
+    "GNMPoseResult",
+    "HandPoseResult",
     "MHRPoseResult",
     "Pose3DResult",
     "PoseMeshResult",
@@ -54,6 +66,7 @@ __all__ = [
     "PoseVideo",
     "SOMAPoseResult",
     "UncertainPose3DResult",
+    "align_faces",
     "anonymize",
     "list_models",
     "load",
@@ -61,5 +74,3 @@ __all__ = [
     "openpose_people",
     "track_poses",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

@@ -43,16 +43,12 @@ def test_matches_lineart_detector(tmp_path: Path) -> None:
     torch.testing.assert_close(exported, got, rtol=0, atol=1e-6)
 
 
-@pytest.mark.parametrize("fast_levels", [False, True])
-def test_cubic_resize_selects_available_kernel(monkeypatch: pytest.MonkeyPatch, *, fast_levels: bool) -> None:
-    lib = Mock(symbols={"cv_cubic", "cv_cubic_lv"} if fast_levels else {"cv_cubic"})
+def test_cubic_resize_takes_the_faster_kernel_for_levels(monkeypatch: pytest.MonkeyPatch) -> None:
+    lib = Mock()
     monkeypatch.setattr(cv_resample, "load", lambda _: lib)
     x = torch.zeros(1, 3, 5, 6)
     cv_resample.resize(x, 9, 12, "cubic")
-    args = lib.launch.call_args.args
-    assert args[0] == ("cv_cubic_lv" if fast_levels else "cv_cubic")
-    if not fast_levels:
-        assert args[-2] == 1
+    assert lib.launch.call_args.args[0] == "cv_cubic_lv"
     cv_resample.resize(x, 9, 12, "cubic", levels=False)
     assert lib.launch.call_args.args[0] == "cv_cubic"
     assert lib.launch.call_args.args[-2] == 0

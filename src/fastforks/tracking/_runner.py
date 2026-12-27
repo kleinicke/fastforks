@@ -20,13 +20,13 @@ the rest: video and query conversion and checks, output checks, the cast to floa
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from fastforks._core import runner as core
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     import torch
 
@@ -42,6 +42,18 @@ def __getattr__(name: str) -> object:
 
 class Runner(core.Runner):
     """One backend of a point-tracking model family."""
+
+    streams_video: ClassVar[bool] = False  # `track_frames` computes one frame at a time
+
+    def track_frames(
+        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
+    ) -> Iterator[dict[str, torch.Tensor]]:
+        """`__call__` frame by frame: `{"tracks": [Q, 2], "visibility": [Q]}` of every frame, as soon as it is read.
+
+        Only runners with `streams_video`. The frames can be an `Arriving` video, whose length is not known: read
+        them with `prefetch_tensors`. Other calls of the runner can come between two frames.
+        """
+        raise NotImplementedError
 
     @abc.abstractmethod
     def __call__(

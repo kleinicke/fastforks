@@ -112,51 +112,64 @@ extern "C" __global__ void depthwise_gate_rows_tile(const half2* input, const ha
     gate_vector<true>(input, weight, bias, output, h, w, c, rows, core, src_top, dst_h, dst_top);
 }
 
-__device__ __forceinline__ float warp_sum(float value) {
+__device__ __forceinline__ void add(float s[8], uint4 v, float sign) {
+    const __half2* pairs = reinterpret_cast<const __half2*>(&v);
     #pragma unroll
-    for (int delta = 16; delta; delta >>= 1)
-        value += __shfl_xor_sync(0xffffffff, value, delta);
-    return value;
+    for (int i = 0; i < 4; ++i) {
+        const float2 f = __half22float2(pairs[i]);
+        s[2 * i] += sign * f.x;
+        s[2 * i + 1] += sign * f.y;
+    }
 }
 
-// One warp per NHWC pixel. Keep the channel values in registers for both
-// centered variance and normalization; no mean or variance buffer is needed.
-template<int channels>
-__device__ void norm_row(const half2* x, half2* out, int64_t row, float eps) {
-    constexpr int pairs = channels / 64;
-    const int64_t i = row * (channels / 2) + threadIdx.x;
-    float2 values[pairs];
-    float sum = 0.0f;
-    #pragma unroll
-    for (int k = 0; k < pairs; ++k) {
-        values[k] = __half22float2(x[i + 32 * k]);
-        sum += values[k].x + values[k].y;
+// The means of every `k` neighbors along one axis of n: y[i] = mean(x[i], ..., x[i + k - 1]). A thread slides 8 channels
+// along its line, 8 positions of both window ends a time, so that a map of few lines still fills the memory bus.
+// Elements between positions (`step`), lines (`line`) and samples (`sample`), of x and of y.
+extern "C" __global__ void box_mean(const __half* __restrict__ x, __half* __restrict__ y, int lines, int n, int k,
+        int vectors, int64_t step, int64_t line_x, int64_t line_y, int64_t sample_x, int64_t sample_y) {
+    const int id = blockIdx.x * blockDim.x + threadIdx.x, line = id / vectors;
+    if (line >= lines) return;
+    x += blockIdx.y * sample_x + line * line_x + id % vectors * 8;
+    y += blockIdx.y * sample_y + line * line_y + id % vectors * 8;
+    const auto read = [&](int i) { return *reinterpret_cast<const uint4*>(x + i * step); };
+    const float scale = 1.f / k;
+    float s[8] = {};
+    const auto write = [&](int i) {
+        uint4 v;
+        __half2* pairs = reinterpret_cast<__half2*>(&v);
+        #pragma unroll
+        for (int c = 0; c < 4; ++c) pairs[c] = __floats2half2_rn(s[2 * c] * scale, s[2 * c + 1] * scale);
+        *reinterpret_cast<uint4*>(y + i * step) = v;
+    };
+    constexpr int AHEAD = 8;
+    int i = 0;
+    for (; i + AHEAD <= k; i += AHEAD) {
+        uint4 v[AHEAD];
+        #pragma unroll
+        for (int a = 0; a < AHEAD; ++a) v[a] = read(i + a);
+        #pragma unroll
+        for (int a = 0; a < AHEAD; ++a) add(s, v[a], 1.f);
     }
-    const float mean = warp_sum(sum) / channels;
-    float ss = 0.0f;
-    #pragma unroll
-    for (int k = 0; k < pairs; ++k) {
-        values[k].x -= mean;
-        values[k].y -= mean;
-        ss = fmaf(values[k].x, values[k].x, ss);
-        ss = fmaf(values[k].y, values[k].y, ss);
-    }
-    const float scale = rsqrtf(warp_sum(ss) / channels + eps);
-    #pragma unroll
-    for (int k = 0; k < pairs; ++k)
-        out[i + 32 * k] = __floats2half2_rn(values[k].x * scale, values[k].y * scale);
-}
-
-extern "C" __global__ void channel_norm(const half2* x, half2* out, int channels, int64_t rows, float eps) {
-    for (int64_t row = int64_t(blockIdx.x) * blockDim.y + threadIdx.y;
-         row < rows; row += int64_t(gridDim.x) * blockDim.y) {
-        switch (channels) {
-            case 64: norm_row<64>(x, out, row, eps); break;
-            case 128: norm_row<128>(x, out, row, eps); break;
-            case 256: norm_row<256>(x, out, row, eps); break;
-            case 512: norm_row<512>(x, out, row, eps); break;
-            case 1024: norm_row<1024>(x, out, row, eps); break;
+    for (; i < k; ++i) add(s, read(i), 1.f);
+    write(0);
+    for (; i + AHEAD <= n; i += AHEAD) {
+        uint4 v[AHEAD], old[AHEAD];
+        #pragma unroll
+        for (int a = 0; a < AHEAD; ++a) {
+            v[a] = read(i + a);
+            old[a] = read(i + a - k);
         }
+        #pragma unroll
+        for (int a = 0; a < AHEAD; ++a) {
+            add(s, v[a], 1.f);
+            add(s, old[a], -1.f);
+            write(i + a - k + 1);
+        }
+    }
+    for (; i < n; ++i) {
+        add(s, read(i), 1.f);
+        add(s, read(i - k), -1.f);
+        write(i - k + 1);
     }
 }
 

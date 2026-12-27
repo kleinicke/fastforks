@@ -12,3 +12,4 @@ class Params:
     scales: tuple[int, ...]  # the five IFBlocks' downscale factors (upstream `scale_list` at `scale` 1)
     c4: int  # width of the last IFBlock
     cuda_graphs: bool
+    flow_scale: float  # size of the flow estimation, relative to the frames

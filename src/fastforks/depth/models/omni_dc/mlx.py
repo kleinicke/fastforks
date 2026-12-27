@@ -29,6 +29,7 @@ class MlxPortable(Runner):
     Params = Params
     prompt_depth = "required"
     prompt_sparse = True
+    prompt_scale = True
     cache_mb = 128  # MLX buffer cache request (MB): 128 / 256 / 512 MB warm within 1 % at 994x1482
 
     def __init__(self, ctx: Context) -> None:

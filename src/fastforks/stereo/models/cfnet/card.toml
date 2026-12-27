@@ -32,11 +32,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cfnet_volume", "igev", "cutlass_conv", "cudnn_hacc"]
+kernels = ["cfnet_volume", "igev", "cudnn_hacc", "fvm_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
-# Kernels is 1.2x faster at a repeated input size (490x940: 90 vs 112 ms; Midd-H 397 vs 481 ms), but every new padded
-# size first builds fp16-accumulate cuDNN graphs (~0.2 s once vs ~0.04 s for portable). On ETH3D, which has many
-# different sizes, this cancels out the gain (95.9 vs 94.3 ms mean per pair).
 
 # Upstream also links a model fine-tuned on KITTI / ETH3D / Middlebury (Robust Vision Challenge): not added yet.
 

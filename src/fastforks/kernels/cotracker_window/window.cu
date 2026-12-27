@@ -1,5 +1,6 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 // CoTracker3's 8 x 8 border-clamped feature windows (`cotracker_corr.gather`, same output), 8 channels (16 bytes)
 // per thread.
@@ -68,16 +69,11 @@ extern "C" __global__ void __launch_bounds__(128) correlate(const half* feature,
         const int g = lane >> 2, q = (lane & 3) * 2, m = warp * 16;
 #pragma unroll
         for (int k = 0; k < kD; k += 16) {
-            const uint32_t a0 = pair(sa + (m + g) * kLd + k + q), a1 = pair(sa + (m + g + 8) * kLd + k + q);
-            const uint32_t a2 = pair(sa + (m + g) * kLd + k + q + 8), a3 = pair(sa + (m + g + 8) * kLd + k + q + 8);
+            const uint32_t a[4] = {pair(sa + (m + g) * kLd + k + q), pair(sa + (m + g + 8) * kLd + k + q),
+                                   pair(sa + (m + g) * kLd + k + q + 8), pair(sa + (m + g + 8) * kLd + k + q + 8)};
 #pragma unroll
             for (int j = 0; j < 7; ++j) {
-                const uint32_t b0 = pair(sb + (j * 8 + g) * kLd + k + q), b1 = pair(sb + (j * 8 + g) * kLd + k + q + 8);
-                asm volatile(
-                    "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
-                    "{%0,%1,%2,%3};"
-                    : "+f"(acc[j][0]), "+f"(acc[j][1]), "+f"(acc[j][2]), "+f"(acc[j][3])
-                    : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+                mma16816(acc[j], a, pair(sb + (j * 8 + g) * kLd + k + q), pair(sb + (j * 8 + g) * kLd + k + q + 8));
             }
         }
         __syncthreads();  // every warp read its window rows

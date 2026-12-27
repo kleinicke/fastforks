@@ -1,3 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/realesrgan-x4plus_512x512_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/realesrgan-x4plus_512x512_after.pt: max 3.418e-03 mean 2.781e-04 p99 9.766e-04
-/home/florian/.cache/ff_r5_tmp/la_out/realesrgan-x4plus-anime-6b_512x512_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/realesrgan-x4plus-anime-6b_512x512_after.pt: max 3.906e-03 mean 3.768e-04 p99 1.465e-03
-/home/florian/.cache/ff_r5_tmp/la_out/realesrgan-x2plus_512x512_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/realesrgan-x2plus_512x512_after.pt: max 3.906e-03 mean 3.995e-04 p99 1.465e-03

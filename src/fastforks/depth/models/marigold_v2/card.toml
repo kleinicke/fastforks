@@ -43,7 +43,7 @@ pad = "none"
 
 [options]
 seed = 2026  # seed of the VAE posterior sample (CPU generator); the output depends on it
-long_side = { default = 0, min = 0 }  # longest side of the network input (then rounded up to a multiple of 16); 0 = the input size (the original)
+long_side = { default = 0, min = 0, zero = "the input size" }  # longest side of the network input (then rounded up to a multiple of 16)
 exact_mask = false  # pass the original's all-true attention mask: bit-equal to the authors' code on the same GPU, 3-13 % slower (the default differs by ~0.01 mean |d|)
 stream = true  # transformer blocks in pinned host memory, uploaded one at a time (~1-4 GB of device memory instead of ~9.5-12 GB, ~1 % slower (1683 vs 1664 ms at 518 x 770); needs 8.4 GB free host RAM, load fails with a clear error otherwise; CUDA; on MLX the blocks are instead read lazily from the weight file one at a time, ~2 GB peak, and stream=false keeps ~9.5 GB resident). Switch off with stream=false when host RAM is short or for tiny inputs where it costs more
 
@@ -52,8 +52,8 @@ cuda_dtype = "bfloat16"  # as upstream under autocast: bf16 GEMMs and attention,
 mlx_dtypes = ["bfloat16"]  # MLX port (net/mlx_net.py): NF4 kept packed, blocks streamed from the file by default
 
 [modes.kernels]
-dtype = "bfloat16"
-kernels = ["nf4"]
+dtype = "bfloat16"  # as upstream; the products and the attention of the transformer blocks in scaled float16 (`net/nf4.py`), unless `exact_mask`
+kernels = ["nf4", "vit_gemm", "flash_hacc"]
 
 [[papers]]
 title = "Marigold V2: Revisiting Diffusion Transformers for Monocular Depth Estimation"

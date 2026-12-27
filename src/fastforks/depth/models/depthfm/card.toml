@@ -8,6 +8,7 @@ limitations = [
   "Flow model on a noised latent: the seeded noise comes from a CPU generator and differs from the original code's device generator for the same seed.",
   "A traced or exported module reuses the noise of its traced shape.",
   "The network input sides are rounded to multiples of 64, so the aspect ratio changes slightly.",
+  "PointDiT-L and Marigold are both faster and more accurate on NYUv2; DepthFM is here to reproduce its paper.",
 ]
 
 licence_notes = [
@@ -36,7 +37,7 @@ pad = "none"
 [options]
 steps = { default = 2, min = 1, max = 1000, aliases = ["num_steps"] }  # Euler steps of the flow (original default 2)
 ensemble = { default = 4, min = 1, aliases = ["ensemble_size"] }  # noise samples averaged (original default 4); 1 is ~4x faster in the UNet
-long_side = { default = 0, min = 0, aliases = ["processing_res"] }  # longest side of the network input before rounding to 64 (original default: the input size); 0 = the input size
+long_side = { default = 0, min = 0, zero = "the input size", aliases = ["processing_res"] }  # longest side of the network input before rounding to 64
 seed = 2024  # seed of the initial noise (CPU generator); the output depends on it
 
 [modes.portable]
@@ -45,7 +46,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "flash_hacc", "group_silu", "vit_gemm"]
+kernels = ["cudnn_hacc", "fvm_conv", "flash_hacc", "group_silu", "vit_gemm", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "DepthFM: Fast Monocular Depth Estimation with Flow Matching"

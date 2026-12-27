@@ -112,6 +112,94 @@ def test_window_residual_preserves_half_rounding(channels: int, shift: int) -> N
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")  # upstream WindowAttention, built here directly
+def test_position_table_inverts_relative_bias() -> None:
+    """The table read back from a gathered bias is the block's table; a bias not by offset is refused."""
+    from fastforks._core.errors import WeightsError  # noqa: PLC0415
+    from fastforks.restoration.models.swinir.net.network_swinir import WindowAttention  # noqa: PLC0415
+    from fastforks.shared.swin_sr import relative_bias, token_attention  # noqa: PLC0415
+
+    attn = WindowAttention(32, (8, 8), 4)
+    table = torch.randn_like(attn.relative_position_bias_table)
+    bias = relative_bias(table, attn.get_buffer("relative_position_index"))
+    assert torch.equal(token_attention.position_table(bias, (8, 8)), table.T)
+    bias[0, 0, 1] += 1
+    with pytest.raises(WeightsError):
+        token_attention.position_table(bias, (8, 8))
+
+
+@pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+@pytest.mark.parametrize(("dim", "heads", "window", "shift"), [(180, 6, 8, 0), (240, 8, 8, 4), (144, 6, 16, 8)])
+def test_token_attention_matches_window_path(dim: int, heads: int, window: int, shift: int) -> None:
+    """`attention` (QKV on the raster tokens, one window kernel) against the SDPA window path."""
+    from fastforks.kernels.shift_windows import rearrange, reverse_residual  # noqa: PLC0415
+    from fastforks.restoration.models.swinir.net.network_swinir import SwinTransformerBlock  # noqa: PLC0415
+    from fastforks.shared.swin_sr import (  # noqa: PLC0415
+        pad_heads,
+        relative_bias,
+        shift_mask,
+        token_attention,
+        window_attention,
+    )
+
+    torch.manual_seed(0)
+    h, w = 2 * window, 3 * window
+    block = SwinTransformerBlock(dim, (h, w), heads, window_size=window, shift_size=shift)
+    attn = block.attn
+    table = torch.randn_like(attn.relative_position_bias_table)  # the init (std 0.02) would hide a wrong offset
+    attn.register_buffer("bias", relative_bias(table, attn.get_buffer("relative_position_index")))
+    pad_heads(attn.qkv, attn.proj, heads)  # SwinIR's head size 30 -> 32, HAT-S's 24 -> 32
+    block.half().cuda()
+    assert token_attention.attach(block)
+    x = torch.randn(2, h * w, dim, device="cuda", dtype=torch.float16)
+    normalized = block.norm1(x)
+    mask = shift_mask(h, w, window, shift, x.device, dtype=x.dtype) if shift else None
+    windows = rearrange(normalized, (h, w), window, shift)
+    att = window_attention(windows, attn.qkv, attn.proj, heads=heads, scale=attn.scale, bias=attn.bias, mask=mask)
+    want = reverse_residual(att, x, None, (h, w), window=window, shift=shift)
+    got = x + token_attention.attention(block, x, (h, w))
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=1e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+@pytest.mark.parametrize(("window", "shift", "rows"), [(8, 0, 1), (8, 4, 2), (16, 8, 3)])
+def test_token_attention_bands_match_one_pass(
+    window: int, shift: int, rows: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Large-image bands (norm, QKV, kernel, projection per `rows` window rows; the last shifted band wraps) = one pass,
+    also from the caller's 192-wide zero-padded norm (HAT); the module's weights and the input stay unchanged."""
+    from fastforks.restoration.models.swinir.net.network_swinir import SwinTransformerBlock  # noqa: PLC0415
+    from fastforks.shared.swin_sr import pad_heads, relative_bias, token_attention  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    dim, heads, (h, w) = 180, 6, (5 * window, 3 * window)
+    block = SwinTransformerBlock(dim, (h, w), heads, window_size=window, shift_size=shift)
+    attn = block.attn
+    table = torch.randn_like(attn.relative_position_bias_table)
+    attn.register_buffer("bias", relative_bias(table, attn.get_buffer("relative_position_index")))
+    pad_heads(attn.qkv, attn.proj, heads)
+    block.half().cuda()
+    qkv_before = attn.qkv.weight.detach().clone(), attn.qkv.bias.detach().clone()
+    assert token_attention.attach(block)
+    assert torch.equal(attn.qkv.weight, qkv_before[0])
+    assert torch.equal(attn.qkv.bias, qkv_before[1])
+    x = torch.randn(2, h * w, dim, device="cuda", dtype=torch.float16)
+    x_before = x.clone()
+    with torch.inference_mode():
+        wide = token_attention.aligned_norm(block.norm1, x)
+        assert wide.shape[-1] == 192
+        want = token_attention.attention(block, x, (h, w))
+        got = [token_attention.attention(block, x, (h, w), normalized=wide)]
+        for name, value in (("_ONE_PASS_BYTES", 0), ("_BAND_BYTES", 0), ("_BAND_ROWS", rows)):
+            monkeypatch.setattr(token_attention, name, value)
+        got += [token_attention.attention(block, x, (h, w))]
+    assert torch.equal(x, x_before)
+    for y in got:
+        torch.testing.assert_close(y, want, atol=1e-3, rtol=1e-3)
+
+
 @pytest.mark.parametrize("scale", [2, 3, 4])
 def test_pixelshuffle_stripes_keep_convolution_context(scale: int, monkeypatch: pytest.MonkeyPatch) -> None:
     from fastforks.restoration.models.swinir.net.network_swinir import Upsample  # noqa: PLC0415

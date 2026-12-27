@@ -31,12 +31,14 @@ from fastforks._core.errors import (
     CardError,
     CheckpointMismatchError,
     MissingDependencyError,
+    WeightsError,
     install_hint,
 )
-from fastforks._core.half import graph_sized
+from fastforks._core.labels import label_set
+from fastforks._core.lazy import import_torchvision
 from fastforks._core.runner import Runner
-from fastforks._optimize import HACC_PIX, optimize
-from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph, graph_replay_allowed
+from fastforks._optimize import optimize
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph
 
 from . import Params, mlx_runner
 
@@ -47,7 +49,7 @@ if TYPE_CHECKING:
     from fastforks._core.runner import Context
     from fastforks._optimize import FastModel
 
-__all__ = ["Kernels", "Mlx", "Params", "Portable", "build", "skeleton", "timm", "torchvision"]
+__all__ = ["Kernels", "Mlx", "Params", "Portable", "build", "own_classes", "skeleton", "timm", "torchvision"]
 
 # torchvision's DenseNet checkpoints predate its module names (`norm.1` -> `norm1`); torchvision renames on load too.
 _TIMM_INITS = ("trunc_normal_", "trunc_normal_tf_", "lecun_normal_", "variance_scaling_")  # timm.layers
@@ -57,6 +59,7 @@ _MAPPED_TIMM = {
     "clip": "vision_transformer",
 }
 _MAPPED_WEIGHT_BYTES = 1 << 30
+_TORCHVISION_HEAD = re.compile(r"(fc|classifier(?:\.\d)?)\.weight$")
 _DENSENET_KEY = re.compile(
     r"^(.*denselayer\d+\.(?:norm|relu|conv))\.((?:[12])\.(?:weight|bias|running_mean|running_var))$"
 )
@@ -124,37 +127,24 @@ def torchvision() -> ModuleType:
         MissingDependencyError: torchvision is not installed.
     """
     try:
-        import torchvision  # noqa: PLC0415 - optional dependency (extra `torchvision`)
+        return import_torchvision()  # optional dependency (extra `torchvision`)
     except ImportError as e:
         msg = (
             f"this model is built by torchvision, which is not installed or cannot be imported ({e})"
             f": {install_hint('torchvision')}"
         )
         raise MissingDependencyError(msg) from e
-    return torchvision
 
 
 def _mapped_timm_implementation(ctx: Context, index: int = 0) -> str | None:
-    """Select the mapped loader for a verified resident timm checkpoint on CUDA."""
-    mode = getattr(ctx, "mode", None)
-    if mode != "kernels" and not (
-        mode == "portable"
-        and sys.platform == "linux"
-        and ctx.dtype == "float16"
-        and getattr(getattr(ctx, "card", None), "family", None) == "siglip2"
-        and ctx.variant.ref in {"siglip2-g16-256@1", "siglip2-g16-384@1"}
-    ):
-        return None
+    """The timm module of a large resident checkpoint whose tensors the network takes as they are (CUDA)."""
     if (
-        ctx.device.type != "cuda"
-        or (implementation := _MAPPED_TIMM.get(ctx.card.family)) is None
-        or ctx.user_weights is not None
-        or ctx.user_state is not None
+        not ctx.assigns
         or (ctx.variant.weights[index].size or 0) < _MAPPED_WEIGHT_BYTES
         or getattr(ctx.params, "stream", False)
     ):
         return None
-    return implementation
+    return _MAPPED_TIMM.get(ctx.card.family)
 
 
 def _mapped_timm(
@@ -185,17 +175,46 @@ def _build_twin(ctx: Context, index: int, kwargs: dict[str, Any]) -> torch.nn.Mo
         twin_wanted.reset(token)
 
 
+def own_classes(ctx: Context) -> int | None:
+    """Number of classes where the head is not `arch`'s: a variant's own label set, or the user's weights.
+
+    None for the library's own head, or where the file has no head under the library's name.
+    """
+    library = getattr(ctx.params, "library", None)
+    if ctx.user_weights is None and library == "timm" and (labels := ctx.variant.output_info.get("label_set")):
+        cfg = timm().get_pretrained_cfg(ctx.params.arch)
+        n = len(label_set(labels))
+        return n if cfg and cfg.num_classes not in {0, n} else None  # 0: the family adds the head itself
+    if ctx.user_weights is None or library not in {"timm", "torchvision"}:
+        return None
+    head = None
+    if library == "timm":
+        cfg = timm().get_pretrained_cfg(ctx.params.arch)
+        head = cfg.classifier if cfg else None
+        head = head[0] if isinstance(head, (tuple, list)) else head  # distilled: two heads
+    try:
+        state = ctx.state_dict(strip="")
+    except WeightsError:  # another format, which the family reads itself, or a broken file (`build` says so)
+        return None
+    if library == "torchvision":  # `fc`, `classifier` or the last layer of a sequential `classifier`
+        head = max((m[1] for k in state if (m := _TORCHVISION_HEAD.match(k))), default=None)
+    weight = state.get(f"{head}.weight")
+    return None if weight is None else weight.shape[0]
+
+
 def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
     """The library's network for `ctx.params` with the variant's weight file `index`, in eval mode on the CPU.
 
     The core reads the file and timm loads that state dict (`pretrained_cfg_overlay={"state_dict": ...}`), so its
     checkpoint filter (e.g. position embedding resampling for another `img_size`) applies exactly as for
-    `timm.create_model(pretrained=True)`.
+    `timm.create_model(pretrained=True)`. The head has as many classes as `own_classes` says.
 
     Raises:
         MissingDependencyError: The library is not installed.
         CardError: Unknown library.
     """
+    if "num_classes" not in kwargs and (n := own_classes(ctx)) is not None:
+        kwargs["num_classes"] = n
     if twin_wanted.get():
         return _build_twin(ctx, index, kwargs)
     return _build_eager(ctx, index, **kwargs)
@@ -206,7 +225,7 @@ def _build_eager(ctx: Context, index: int, **kwargs: Any) -> torch.nn.Module:  #
     p = ctx.params
     if p.library == "timm":
         implementation = _mapped_timm_implementation(ctx, index) if "num_classes" not in kwargs else None
-        if implementation is not None and ctx.mode == "portable" and ctx.variant.ref == "siglip2-g16-256@1":
+        if implementation is not None and ctx.mode == "portable":
             state = load_mapped_safetensors(ctx.weights()[index], prefetch_if_cold=True)
         else:
             state = ctx.state_dict(index, strip="")
@@ -251,7 +270,8 @@ def skeleton(ctx: Context) -> torch.nn.Module:
     """
     p = ctx.params
     if p.library == "timm":
-        return timm().create_model(p.arch, pretrained=False).eval()
+        n = own_classes(ctx)
+        return timm().create_model(p.arch, pretrained=False, **({} if n is None else {"num_classes": n})).eval()
     if p.library == "torchvision":
         return torchvision().models.get_model(p.arch, weights=None).eval()
     msg = f"{ctx.card.family}: unknown library {p.library!r} (timm, torchvision)"
@@ -278,17 +298,12 @@ class _LibRunner(Runner):
             family=self.family,
             fuse_convs=self.fuse_convs,
             cast_cpu_weights=ctx.mode == "kernels",
-            probe_batchnorm=self._probe_batchnorm(net),
             retain_original=False,
         )
         del net  # drop the pre-trace module before collecting cycles and releasing the CUDA cache
         if ctx.device.type == "cuda":  # the fp32 weights and the BatchNorm-fold probe stay cached otherwise
             gc.collect()  # fold / probe copies are reference cycles: free them before the cache is released
             torch.cuda.empty_cache()
-
-    def _probe_batchnorm(self, _net: torch.nn.Module, /) -> bool:
-        """Try hook-based BatchNorm folding before the FX passes."""
-        return True
 
     def network(self, ctx: Context) -> torch.nn.Module:
         """The upstream network with its weights (CPU, eval); families override this to wrap or adapt it."""
@@ -314,7 +329,7 @@ class Portable(TunableImageGraph, _LibRunner):
     def module(self) -> torch.nn.Module:
         """The optimised network (shared weights): transformed images `[B, 3, h, w]` -> logits.
 
-        On CUDA the model call runs its fp16 GEMMs with cuBLAS fp16 accumulation (a process-global flag that tracing
+        On CUDA the portable call runs its fp16 GEMMs with cuBLAS fp16 accumulation (a process-global flag that tracing
         cannot capture); this module does not, so its logits differ from the call within the GPU golden tolerance
         (`tests/test_golden.py::test_gpu_module`). Set `torch.backends.cuda.matmul.allow_fp16_accumulation = True`
         around a compiled / exported call to match the call. On the CPU both are the same float32 computation.
@@ -322,74 +337,37 @@ class Portable(TunableImageGraph, _LibRunner):
         return self.net.traceable()
 
 
-# CUDA graphs (kernels): below the big-input switch (batch x crop x crop < `HACC_PIX`, batch <= 7 at 224) the eager
-# forward is launch-bound (the host issues the ~100-300 kernels slower than the GPU runs them: MobileNetV2 1.0 ms eager
-# vs 0.3 GPU); a repeated batch shape replays a CUDA graph, captured on its second call
-_GRAPH_PIXELS = HACC_PIX - 1  # fixed: the launch-bound range ends where the big-input (cudnn_hacc) path starts
+# CUDA graphs (kernels): small batches are launch-bound (the host issues the ~100-300 kernels slower than the GPU runs
+# them: MobileNetV2 1.0 ms eager vs 0.3 GPU); a repeated batch shape replays a CUDA graph
+_GRAPH_PIXELS = 16 * 224 * 224  # fixed: batch x crop x crop, where no timing decides
 _GRAPHS = 2  # fixed: graph cache policy (the crop is fixed, so a key is a batch size)
 
 
 class Kernels(_LibRunner):
     """Our kernels through `fastforks._optimize` (fp16-accumulate convolutions, fused epilogues and attention).
 
-    A repeated small batch (`_GRAPH_PIXELS`) replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager forward is
-    launch-bound there. By default, a small call admitted for graphs runs its token GEMMs of at most
-    `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`: faster in a replay), so replays and the eager first call
-    agree. Some single-crop models fix the GEMM choice independently of replay. Each call returns a fresh tensor.
-    `release_graphs()` frees the graphs and their pool.
+    A repeated batch shape replays a CUDA graph where the eager forward is launch-bound (`shared.cuda_graphs`).
+    Each call returns a fresh tensor. `release_graphs()` frees the graphs and their pool.
     """
 
-    _graph_capture_warmup = True
+    _graph_capture_warmup = sys.platform != "linux"  # the first eager call prepares the capture on Linux
 
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
-        # On SM120, toggling small GEMMs at capture can change logits and even the top class.
-        # Use the same GEMMs for each affected single crop whether or not its graph replays.
-        self._single_cublas: bool | None = None
-        if (
-            sys.platform == "linux"
-            and ctx.device.type == "cuda"
-            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
-        ):
-            if ctx.card.family == "vit":
-                self._single_cublas = True
-            elif (
-                ctx.card.family in {"deit", "dinov2_linear_cls", "convnextv2", "swin", "nsfw_vit"}
-                or ctx.variant.ref == "wd-convnext-tagger-v3@1"
-            ):
-                self._single_cublas = False
-        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
-            from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
-
-            self.net.report["convnext_dw_ln"] = convnext_dw_ln(self.net)
         self._graphs = SmallShapeGraphs(
-            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._needs_capture_warmup
+            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._graph_capture_warmup
         )
-
-    def _needs_capture_warmup(self, image: torch.Tensor) -> bool:
-        # The preceding eager call already prepared the fixed single crop with these fused GEMMs.
-        return self._graph_capture_warmup and not (self._single_cublas is False and image.shape[0] == 1)
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
-        cublas = self._single_cublas if image.shape[0] == 1 else None
-        if cublas is None:
-            cublas = graph_replay_allowed()
-        with graph_sized() if small and cublas else contextlib.nullcontext():
-            return {"logits": self._graphs(image)}
+        return {"logits": self._graphs(image)}
 
 
 class CNNKernels(Kernels):
     """Apply convolution rewrites to a registry network with a validated CNN kernels mode."""
 
     family = "cnn"
-    _graph_capture_warmup = sys.platform != "linux"  # the first eager crop prepares this capture on Linux
 
 
 class PoolKernels(CNNKernels):

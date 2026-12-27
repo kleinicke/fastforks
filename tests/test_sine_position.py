@@ -9,7 +9,7 @@ import torch
 
 from fastforks.multiview.models.vggt.net.heads.utils import create_uv_grid, position_grid_to_embed
 from fastforks.promptable_segmentation.models.sam3.net import sam3
-from fastforks.shared.sine_position import add_uv_position_, detr_position, sine_features
+from fastforks.shared.sine_position import add_kept_uv_position_, add_uv_position_, detr_position, sine_features
 
 
 def _reference(axis: torch.Tensor, width: int = 128, temperature: float = 10000.0) -> torch.Tensor:
@@ -90,3 +90,14 @@ def test_uv_positions_match_dense_head(
     assert actual is x
     assert actual.is_contiguous(memory_format=layout)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+def test_kept_uv_positions_match_and_are_bounded() -> None:
+    tables: dict = {}
+    for w in (*range(3, 9), 3, 8):
+        x = torch.randn(2, 64, 5, w, dtype=torch.float16, device="cuda")
+        expected = add_uv_position_(x.clone(), 1.5, 0.1, coord_dtype=torch.float32)
+        actual = add_kept_uv_position_(tables, x, 1.5, 0.1, coord_dtype=torch.float32, sizes=4)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        assert len(tables) <= 4

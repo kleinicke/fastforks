@@ -28,7 +28,7 @@ class PositionEmbeddingSine(nn.Module):
         scale: Optional[float] = None,
         # Following settings only relevant
         # for warmping up cache for compilation
-        warmup_cache: bool = True,
+        warmup_cache: bool = False,  # fastforks: the first image fills the cache, on its own device
         image_size: int = 1024,
         strides: Tuple[int] = (4, 8, 16, 32),
     ):
@@ -77,15 +77,6 @@ class PositionEmbeddingSine(nn.Module):
         return pos
 
     encode = encode_boxes  # Backwards compatibility
-
-    @torch.no_grad()
-    def encode_points(self, x, y, labels):
-        (bx, nx), (by, ny), (bl, nl) = x.shape, y.shape, labels.shape
-        assert bx == by and nx == ny and bx == bl and nx == nl
-        pos_x, pos_y = self._encode_xy(x.flatten(), y.flatten())
-        pos_x, pos_y = pos_x.reshape(bx, nx, -1), pos_y.reshape(by, ny, -1)
-        pos = torch.cat((pos_y, pos_x, labels[:, :, None]), dim=2)
-        return pos
 
     @torch.no_grad()
     def _pe(self, B, device, *cache_key):

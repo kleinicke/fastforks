@@ -28,10 +28,12 @@ from torch import nn
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import image_normalize, torch_ln
+from fastforks.kernels import entmax_top, flash_hacc, image_normalize, ln_rope, vit_gemm
+from fastforks.kernels.torch_ln import affine16, norm16
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
+from fastforks.shared.convnext_trunk import Trunk
 from fastforks.shared.cuda_graphs import CapturedModule
 from fastforks.shared.deform_conv import modulated_deform_conv
 from fastforks.shared.lightglue import resize_long
@@ -41,8 +43,7 @@ from .net.flexglue import (
     CrossBlock,
     FlexGlueNet,
     SelfBlock,
-    apply_rotary,
-    attention,
+    entmax15_top,
     inside,
     mutual_nn,
     sq_dist_gemm,
@@ -178,6 +179,9 @@ def load_matcher(ctx: Context, *, dense: bool = True) -> Matcher:
         for name, sd in split_checkpoint(ctx.state_dict(0)).items():
             net.get_submodule(name).load_state_dict(sd, strict=True)
     net.extractor.load_state_dict(ctx.state_dict(1), strict=True)
+    if dense and not net.matcher.head.temperature > 0:  # `entmax15_window_readout` scales after the top-k
+        msg = "FlexGlue's match head needs a positive temperature"
+        raise ValueError(msg)
     net.eval().requires_grad_(requires_grad=False).to(ctx.device)
     if dense:
         net.descriptor.to(memory_format=torch.channels_last)
@@ -210,46 +214,88 @@ def _descriptor_forward(descriptor: Descriptor, image: torch.Tensor) -> torch.Te
     return descriptor.head(descriptor.backbone(x)).contiguous()
 
 
-def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
-    """`mod(x)` on a float16 `x` in float16 (`torch_ln`, float32 statistics) instead of autocast's float32 copy.
+class _Descriptor16(nn.Module):
+    """The descriptor in float16: the ConvNeXt backbone as fused kernels (`convnext_trunk.Trunk`), the head autocast.
 
-    Autocast runs LayerNorm in float32: a float32 copy of `x`, PyTorch's one-block-a-row kernel (idle for the 64-wide
-    q / k rows) and a float32 output the next op casts back. The weights are the float16 roundings of the float32 ones.
+    Float16 channels-last activations and residual stream (autocast keeps the residual in float32), fused
+    GEMMs and fp32-statistics LayerNorms; the stage maps go to the unchanged `LinearConvHead`.
     """
-    w = mod.__dict__.get("_w16")
-    if w is None:
-        w = mod.__dict__["_w16"] = (mod.weight.half(), mod.bias.half())
-    return torch_ln.layer_norm(x.contiguous(), *w, mod.eps)
+
+    mean: torch.Tensor
+    std: torch.Tensor
+
+    def __init__(self, descriptor: Descriptor, trunk: Trunk) -> None:
+        """Take the head and statistics of `descriptor` (its backbone weights live in `trunk`)."""
+        super().__init__()
+        self.head = descriptor.head
+        self.trunk = trunk
+        self.register_buffer("mean", descriptor.mean, persistent=False)
+        self.register_buffer("std", descriptor.std, persistent=False)
+
+    def forward(self, image: torch.Tensor) -> torch.Tensor:
+        """Dense features `[B, 256, h / 8, w / 8]` as `Descriptor.forward`."""
+        x = image_normalize.normalize(image, self.mean, self.std)
+        with torch.autocast("cuda", enabled=False):
+            features = self.trunk.features(x)
+        return self.head(features).contiguous()
+
+
+def _lin16(mod: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+    """`mod(x)` on a float16 `x` as a fused GEMM (`vit_gemm`)."""
+    return vit_gemm.load(x.device).gemm(x, mod.weight, mod.bias)
+
+
+def _attention16(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """`attention` on float16 token-major (B, N, H, 64) tensors: `flash_hacc`, Q K^T and P V fp16-accumulate.
+
+    The scores fit float16: q and k are LayerNormed per head (`q_norm` / `k_norm`, `qk_norm`), |q k| stays small.
+    """
+    q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+    return flash_hacc.attention(q, k, v, fp16_scores=True).transpose(1, 2).flatten(-2)
 
 
 def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) with the LayerNorm and GELU in float16."""
-    return ffn[3](F.gelu(_ln16(cast("nn.LayerNorm", ffn[1]), ffn[0](x))))
+    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) in float16, the Linears as fused GEMMs."""
+    first, norm, last = cast("nn.Linear", ffn[0]), cast("nn.LayerNorm", ffn[1]), cast("nn.Linear", ffn[3])
+    return _lin16(last, F.gelu(norm16(norm, _lin16(first, x))))
 
 
 def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:
-    """`SelfBlock.forward` under float16 autocast with the float16 norms of `_ln16`."""
-    qkv = block.Wqkv(x)
-    q, k, v = qkv.unflatten(-1, (block.num_heads, -1, 3)).unbind(-1)
-    q, k = _ln16(block.q_norm, q), _ln16(block.k_norm, k)
-    encoding = encoding.transpose(-3, -2).half()  # float16 products: the float32 ones were rounded to float16 next
-    q, k = apply_rotary(encoding, q), apply_rotary(encoding, k)
-    message = block.out_proj(attention(q, k, v.contiguous()))
-    return x + _ffn16(block.ffn, torch.cat([x.half(), _ln16(block.message_norm, message)], -1))
+    """`SelfBlock.forward` in float16 (`norm16` norms, `_lin16` projections, `_attention16`), float32 residual.
+
+    `ln_rope.qkv_ln_rope` splits the interleaved Wqkv output, LayerNorms q / k and rotates them in one pass, in the bits
+    of the float16 ops (`F.layer_norm`, then `apply_rotary` with the float16-rounded encoding; both norms use eps 1e-5).
+    """
+    low = x.half()
+    w_q, w_k = affine16(block.q_norm), affine16(block.k_norm)
+    qkv = _lin16(block.Wqkv, low)
+    q, k, v = ln_rope.qkv_ln_rope(
+        qkv, block.num_heads, q_norm=w_q, k_norm=w_k, enc=encoding.half(), eps=block.q_norm.eps
+    )
+    message = _lin16(block.out_proj, _attention16(q, k, v))
+    return x + _ffn16(block.ffn, torch.cat([low, norm16(block.message_norm, message)], -1))
 
 
 def _cross16(block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """`CrossBlock.forward` under float16 autocast with the float16 norms of `_ln16`."""
+    """`CrossBlock.forward` in float16 as `_self16`, float32 residual."""
+    low0, low1 = x0.half(), x1.half()
     qk0, qk1, v0, v1 = (
-        t.unflatten(-1, (block.num_heads, -1))
-        for t in (block.to_qk(x0), block.to_qk(x1), block.to_v(x0), block.to_v(x1))
+        _lin16(mod, x).unflatten(-1, (block.num_heads, -1))
+        for mod, x in ((block.to_qk, low0), (block.to_qk, low1), (block.to_v, low0), (block.to_v, low1))
     )
-    qk0, qk1 = _ln16(block.qk_norm, qk0), _ln16(block.qk_norm, qk1)
-    m0 = block.to_out(attention(qk0, qk1, v1))
-    m1 = block.to_out(attention(qk1, qk0, v0))
-    x0 = x0 + _ffn16(block.ffn, torch.cat([x0.half(), _ln16(block.message_norm, m0)], -1))
-    x1 = x1 + _ffn16(block.ffn, torch.cat([x1.half(), _ln16(block.message_norm, m1)], -1))
+    qk0, qk1 = norm16(block.qk_norm, qk0), norm16(block.qk_norm, qk1)
+    m0 = _lin16(block.to_out, _attention16(qk0, qk1, v1))
+    m1 = _lin16(block.to_out, _attention16(qk1, qk0, v0))
+    x0 = x0 + _ffn16(block.ffn, torch.cat([low0, norm16(block.message_norm, m0)], -1))
+    x1 = x1 + _ffn16(block.ffn, torch.cat([low1, norm16(block.message_norm, m1)], -1))
     return x0, x1
+
+
+def _top512(scores: torch.Tensor, k: int, scale: torch.Tensor | float) -> tuple[torch.Tensor, ...]:
+    """`entmax15_top` in one kernel (`entmax_top`, same bits) up to `entmax_top.MAX_LEN` cells (descriptor size 724)."""
+    if k == entmax_top.K and scores.shape[-1] <= entmax_top.MAX_LEN and isinstance(scale, torch.Tensor):
+        return entmax_top.top512(scores, scale)
+    return entmax15_top(scores, k, scale)
 
 
 class Kernels(Portable):
@@ -257,7 +303,10 @@ class Kernels(Portable):
 
     ALIKED (`fastforks.shared.aliked.lazy`) convolves its four feature levels with the score head's first 1 x 1
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
-    rounding.
+    rounding; its full-resolution block1, first level and score head run as two float32 kernels (`aliked_stem`).
+    In float16 the matcher's linear layers run on `vit_gemm`, its attention on `flash_hacc`,
+    its q / k LayerNorms and rotary run fused (`ln_rope`, same bits), and the descriptor's ConvNeXt runs as
+    `_Descriptor16`. The match head's sorted top-512 runs as one kernel (`entmax_top`, same bits).
     """
 
     module = Runner.module
@@ -267,24 +316,26 @@ class Kernels(Portable):
         super().__init__(ctx)
         descriptor = self.net.descriptor
         if self.net.amp == torch.float16:
+            # the trunk reads the float32 weights (LayerScale folded in float32); dropping the backbone frees them
+            descriptor = _Descriptor16(descriptor, Trunk(descriptor.backbone, ctx.device))
+            self.net.descriptor = descriptor
             # run only under float16 autocast, which recast their requires_grad=False fp32 weights on every call
             half_weights(descriptor, channels_last=False)
             half_weights(self.net.matcher.transformers, channels_last=False)
             for layer in self.net.matcher.transformers:
                 override(layer.self_attn, _self16)
                 override(layer.cross_attn, _cross16)
-        override(descriptor, _descriptor_forward)
+        else:
+            override(descriptor, _descriptor_forward)
         lazy.install(self.net.extractor)
+        if "aliked_stem" in ctx.card.kernel_libs_on(ctx.device):
+            lazy.fuse_stem(self.net.extractor)
+        self.net.matcher.head.top = _top512
         self.graphs = None
         if ctx.params.cuda_graphs:
             dense = CapturedModule(self.net.descriptor, pixels=2**21)
             self.net.set_submodule("descriptor", dense)
             self.graphs = dense.graphs
-
-    def release_graphs(self) -> None:
-        """Release captured activation buffers."""
-        if self.graphs is not None:
-            self.graphs.release()
 
 
 RUNNERS = {

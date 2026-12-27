@@ -23,17 +23,19 @@ TEXT = "coin"
 
 
 def _load(
-    mode: Mode, device: str, *, cuda_graphs: bool = True, stream: bool = False
+    mode: Mode, device: str, *, cuda_graphs: bool = True, stream: bool = False, ref: str = "sam3"
 ) -> promptable_segmentation.ConceptSegmentationModel:
-    card, variant = registry.resolve("promptable_segmentation", "sam3")
+    card, variant = registry.resolve("promptable_segmentation", ref)
     try:
         registry.weights(card, variant, allow_download=False)
     except WeightsError as e:
-        pytest.skip(f"sam3: gated weights not available locally: {e}")
+        pytest.skip(f"{ref}: gated weights not available locally: {e}")
     try:
-        return promptable_segmentation.load("sam3", mode=mode, device=device, cuda_graphs=cuda_graphs, stream=stream)
+        model = promptable_segmentation.load(ref, mode=mode, device=device, cuda_graphs=cuda_graphs, stream=stream)
     except BackendUnavailableError as e:
-        pytest.skip(f"sam3 {mode}: {e}")
+        pytest.skip(f"{ref} {mode}: {e}")
+    assert isinstance(model, promptable_segmentation.ConceptSegmentationModel)
+    return model
 
 
 def _boxes(n: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -153,8 +155,13 @@ def test_sam3_fresh_image_defers_fine_levels(mode, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(type(runner), "direct_concepts", False)
         expected = model(IMAGE, **kwargs)
-    for field in ("scores", "boxes", "masks"):
+    for field in ("scores", "boxes", "masks", "pred_masks"):
         assert torch.equal(getattr(actual, field), getattr(expected, field))
+    logits = actual.pred_masks
+    assert logits is not None
+    resized = torch.nn.functional.interpolate(logits[:, None], IMAGE.shape[:2], mode="bilinear")[:, 0]
+    assert (actual.masks == (resized > 0)).float().mean() > 0.999
+    assert torch.equal(actual[1].pred_masks, logits[1:2])
     emb = model.get_image_embeddings(IMAGE)
     model(emb, text=TEXT)
     model(IMAGE, text=TEXT, score_threshold=0)
@@ -287,7 +294,10 @@ def test_streamed_sam3_reuses_frame_for_subsequent_prompts(mode: Mode, monkeypat
     assert len(uploaded) == 32
     m(emb, text=TEXT)
     m(emb, input_boxes=[[4, 5, 30, 40]])
-    assert len(uploaded) == 32
+    assert len(uploaded) == 32 + 2 * 24  # the text layers, once per new text ("visual" for the box)
+    m(emb, text=TEXT)
+    m(emb, input_boxes=[[4, 5, 30, 40]])
+    assert len(uploaded) == 32 + 2 * 24
 
 
 @pytest.mark.parametrize("seed", [0, 1])
@@ -346,3 +356,110 @@ def test_sam3_batched_embedding_geometry():
         single = model.get_image_embeddings(pixels)
         for key in ("fpn2", "text_geometry", "first_image"):
             torch.testing.assert_close(batched[i].features[key], single.features[key], atol=0, rtol=0)
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.parametrize("ref", ["sam-vit-b", "sam-hq-vit-b", "sam2.1-hiera-tiny", "efficientvit-sam-l0"])
+def test_many_prompts_need_the_memory_of_one_group(ref: str) -> None:
+    """Prompts past `prompt_batch` add only their results to the peak, and get the masks they get in smaller calls."""
+    m = promptable_segmentation.load(ref, device="cuda")
+    size = m._runner.prompt_batch
+    xy = torch.rand((4 * size, 2), generator=torch.Generator().manual_seed(0)) * 150
+    boxes = torch.cat([xy, xy + 60], 1)
+    emb = m.get_image_embeddings(IMAGE)
+
+    def run(part: torch.Tensor) -> tuple[promptable_segmentation.PromptableSegmentationResult, int, int]:
+        m(emb, input_boxes=part)
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+        base = torch.cuda.memory_allocated()
+        out = m(emb, input_boxes=part)
+        kept = sum(t.nbytes for t in (out.masks, out.iou_scores, out.pred_masks))
+        return out, torch.cuda.max_memory_allocated() - base, kept
+
+    first, one, _ = run(boxes[:size])
+    out, peak, kept = run(boxes)
+    assert torch.equal(out.masks[:size], first.masks)
+    assert peak < one + 4 * kept
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.parametrize("ref", ["sam-vit-b", "sam-hq-vit-b", "sam2.1-hiera-tiny", "efficientvit-sam-xl0"])
+def test_many_prompts_give_the_masks_of_few(ref: str) -> None:
+    """More than four prompts run another decoder than the CUDA graphs of up to four."""
+    m = promptable_segmentation.load(ref, device="cuda")
+    xy = torch.rand((32, 2), generator=torch.Generator().manual_seed(0)) * 150
+    boxes = torch.cat([xy, xy + 60], 1)
+    emb = m.get_image_embeddings(IMAGE)
+    many, few = m(emb, input_boxes=boxes), [m(emb, input_boxes=part) for part in boxes.split(4)]
+    a, b = many.masks, torch.cat([r.masks for r in few])
+    iou = (a & b).sum((-2, -1)) / (a | b).sum((-2, -1)).clamp(min=1)
+    assert iou.mean() > 0.99  # SAM ViT-B with its transformer in float16: 0.95
+    torch.testing.assert_close(many.iou_scores, torch.cat([r.iou_scores for r in few]), atol=0.01, rtol=0)
+
+
+DISCS = ((100, 100), (320, 180), (540, 110))  # fixed: centres (x, y) of the three objects of `_discs`
+
+
+def _discs() -> tuple[np.ndarray, torch.Tensor]:
+    """A wide image (SAM pads it) with three discs on a plain ground, and their masks."""
+    pixels = np.full((300, 640, 3), 40, np.uint8)
+    y, x = np.mgrid[:300, :640]
+    masks = np.stack([(x - cx) ** 2 + (y - cy) ** 2 < 50**2 for cx, cy in DISCS])
+    for mask, colour in zip(masks, ((220, 40, 40), (40, 200, 60), (60, 90, 230)), strict=True):
+        pixels[mask] = colour
+    return pixels, torch.from_numpy(masks).cuda()
+
+
+def _iou(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    return (a & b).sum((-2, -1)) / (a | b).sum((-2, -1)).clamp(min=1)
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+@pytest.mark.parametrize("ref", ["sam3", "sam3.1"])
+def test_sam3_clicks(ref: str, mode: Mode) -> None:
+    """A click on an image finds the object, as in the first frame of a video; text on the embedding is untouched."""
+    m = _load(mode, "cuda", ref=ref)
+    pixels, discs = _discs()
+    emb = m.get_image_embeddings(pixels)
+    m(emb, text="circle")  # kernels: the first call runs without the CUDA graph of the later ones (other rounding)
+    before = m(emb, text="circle", score_threshold=0)
+    points, labels = [[[float(x), float(y)]] for x, y in DISCS], [[1]] * 3
+    r = m(emb, input_points=points, input_labels=labels)
+    assert r.masks.shape == (3, 3, 300, 640)
+    best = torch.arange(3), r.iou_scores.argmax(1)
+    assert _iou(r.masks[best], discs).min() > 0.95
+    clip = m.video([pixels], input_points=points, input_labels=labels)  # returned on the CPU
+    assert _iou(clip.masks[0].cuda(), r.masks[best]).min() > 0.95
+    again = m(emb, input_masks=r.pred_masks[best][:, None], multimask_output=False)  # a mask alone
+    assert _iou(again.masks[:, 0], discs).min() > 0.95
+    after = m(emb, text="circle", score_threshold=0)
+    for name in ("boxes", "scores", "masks"):
+        assert torch.equal(getattr(before, name), getattr(after, name))
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.parametrize(
+    "ref",
+    ["sam-vit-b", "sam-hq-vit-b", "mobile-sam", "efficientvit-sam-l0", "sam2.1-hiera-tiny", "edgetam", "sam3"],
+)
+def test_generate_masks(ref: str) -> None:
+    """The three objects are found, with little else, and the boxes fit the masks."""
+    pixels, discs = _discs()
+    m = _load("kernels", "cuda", ref=ref) if ref == "sam3" else promptable_segmentation.load(ref, device="cuda")
+    r = m.generate_masks(pixels)
+    assert r.masks is not None
+    assert 3 <= len(r) <= 12
+    assert _iou(discs[:, None], r.masks[None]).amax(1).min() > 0.95
+    assert (r.scores.diff() <= 0).all()
+    x0, y0, x1, y1 = (int(v) for v in r.boxes[0])
+    assert r.masks[0].sum() == r.masks[0, y0:y1, x0:x1].sum()

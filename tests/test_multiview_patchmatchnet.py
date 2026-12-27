@@ -31,8 +31,6 @@ def test_kernels_graphs_match_eager() -> None:
             torch.testing.assert_close(got.depth, want.depth, rtol=0, atol=0)
             torch.testing.assert_close(got.confidence, want.confidence, rtol=0, atol=0)
     graphs = graphed._runner.graphs
-    assert len(graphs.graphs) == 2, (
-        f"want one graph per depth range (the cache holds 2) (failed: {list(graphs._failed)})"
-    )
+    assert len(graphs.graphs) == 3, f"want one graph per size and depth range (failed: {list(graphs._failed)})"
     graphed.release_graphs()
     assert not graphs.graphs

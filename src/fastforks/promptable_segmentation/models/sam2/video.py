@@ -47,7 +47,7 @@ from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention
 from fastforks.shared.spatial_rope import rotate_projection_, spatial_attention
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable, Iterator
 
     from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
     from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
@@ -218,6 +218,20 @@ def resize_frame(frame: torch.Tensor, size: int, table: np.ndarray | None = None
     return x.round().clamp(0, 255) / 255
 
 
+class MemoryMap(torch.nn.Module):
+    """Upstream `MemoryEncoder.forward` without its position encoding: `(features, mask)` -> `[P, 64, t, t]`."""
+
+    def __init__(self, encoder: MemoryEncoder) -> None:
+        """On the modules of `encoder`."""
+        super().__init__()
+        self.mask_downsampler, self.pix_feat_proj = encoder.mask_downsampler, encoder.pix_feat_proj
+        self.fuser, self.out_proj = encoder.fuser, encoder.out_proj
+
+    def forward(self, features: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """The mask in the memory's scale (no sigmoid)."""
+        return self.out_proj(self.fuser(self.pix_feat_proj(features) + self.mask_downsampler(mask)))
+
+
 class Tracker:
     """The tracking state machine for one video (frame 0 prompts, forward propagation)."""
 
@@ -239,6 +253,7 @@ class Tracker:
             dtype,
             image_size,
         )
+        self.map: torch.nn.Module = MemoryMap(mods.memory_encoder)
         tokens = image_size // 16
         dev = no_mem.device
         z = torch.zeros(1, DIM, tokens, tokens, device=dev)
@@ -305,11 +320,15 @@ class Tracker:
         """`fill_holes` of the low-resolution logits `[P, 1, h, w]`."""
         return fill_holes(low)
 
-    def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:
-        """Upstream `_encode_new_memory`: bfloat16 memory features `[P, 64, t, t]`."""
+    def memory_map(self, raw: torch.Tensor, high: torch.Tensor, *, binarize: bool) -> torch.Tensor:
+        """The memory encoder on the features and the mask of a frame: `[P, 64, t, t]` in the compute dtype."""
         m = (high > 0).float() if binarize else high.sigmoid()
         m = m * MEM_SCALE + MEM_BIAS
-        feats = self.m.memory_encoder(raw.to(self.dtype), m.to(self.dtype), skip_mask_sigmoid=True)["vision_features"]
+        return self.map(raw.to(self.dtype), m.to(self.dtype)).to(self.dtype)
+
+    def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:
+        """Upstream `_encode_new_memory`: bfloat16 memory features `[P, 64, t, t]`."""
+        feats = self.memory_map(raw, high, binarize=binarize)
         absent = (obj <= 0).to(feats.dtype)[..., None, None]
         return (feats + absent * self.m.no_obj_embed_spatial.to(feats.dtype)[..., None, None]).to(torch.bfloat16)
 
@@ -343,6 +362,10 @@ class Tracker:
         pos = self.m.obj_ptr_tpos_proj(get_1d_sine_pe(rel / (max_ptrs - 1), dim=DIM))
         ptrs = ptrs.reshape(len(ptr_frames), -1, split, MEM_DIM).permute(0, 2, 1, 3).flatten(0, 1)
         return ptrs, pos.repeat_interleave(split, dim=0)
+
+    def shared_image(self, raw: torch.Tensor) -> torch.Tensor:
+        """The features for the memory attention: on CUDA once, for all objects have the same until they read memory."""
+        return (raw[:1] if raw.is_cuda and self.dtype == torch.float16 else raw).to(self.dtype)
 
     def condition(  # noqa: PLR0913, PLR0917 - the memory frames and the objects that use them
         self,
@@ -381,8 +404,8 @@ class Tracker:
         mem_input[bank_tokens:].copy_(ptrs)
         poss.append(pos[:, None].to(dt))
         out = self.m.memory_attention(
-            curr=raw.to(dt).flatten(2).permute(2, 0, 1),
-            curr_pos=self.pos.expand(-1, p, -1),
+            curr=self.shared_image(raw).flatten(2).permute(2, 0, 1),
+            curr_pos=self.pos,
             memory=mem_input,
             memory_pos=torch.cat(poss).expand(-1, p, -1),
             num_obj_ptr_tokens=ptrs.shape[0],
@@ -413,10 +436,9 @@ class Tracker:
         coords: torch.Tensor | None,
         labels: torch.Tensor | None,
         mask: torch.Tensor | None,
-        emit: Callable[[int, torch.Tensor, torch.Tensor], None],
         kf_weight: float | None = None,
-    ) -> None:
-        """Track: `frames` yields the encoder features per frame; `emit(t, low_filled, object_score)` per frame.
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
+        """Track: `frames` yields the encoder features per frame; yields its `(low_filled, object_score)`.
 
         Prompts (frame 0, `P` objects): `coords` `[P, N, 2]` in encoder-input pixels + `labels` `[P, N]`, or `mask`
         `[P, 1, S, S]` binary. `kf_weight`: SAMURAI with this motion weight (None: SAM 2).
@@ -461,7 +483,7 @@ class Tracker:
                 if motion is None and old > 0 and old in bank:
                     bank[old] = (None, bank[old][1])
                 low = self.fill(low)
-            emit(t, low, obj)
+            yield low, obj
 
 
 class Motion:

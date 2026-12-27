@@ -9,9 +9,10 @@ the file and the `fastforks download` command that fetches it, instead of reachi
 FROM python:3.12-slim AS build
 ENV FASTFORKS_CACHE=/opt/fastforks-cache VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH
 RUN python -m venv $VIRTUAL_ENV
-# torch is a dependency of fastforks; for a specific CUDA build add e.g. --index-url https://download.pytorch.org/whl/cu130
-# (it must match the kernels, see `fastforks env`). For a lean or commercial image install fastforks-core with the extras
-# the models you ship need, e.g. "fastforks-core[timm]" (see the README).
+# torch is a dependency of fastforks. For hosts with NVIDIA driver 525 to 575 install a CUDA 12 build of it first:
+#   RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+# For a lean or commercial image install fastforks-core with the extras the models you ship need, e.g.
+# "fastforks-core[timm]" (see the README).
 RUN --mount=type=cache,target=/root/.cache/pip pip install fastforks
 # explicit model list; --arch = the GPUs this image runs on (no GPU needed to build). Drop --kernels for CPU-only.
 # HF_TOKEN (gated or private repos) only as a BuildKit secret: never ENV / ARG, it would stay in a layer.
@@ -40,15 +41,16 @@ Build with `docker build --secret id=hf_token,env=HF_TOKEN .` (or leave the secr
   prints where each file resolves from. "Resolvable" includes `FASTFORKS_WEIGHTS_PATH` / `FASTFORKS_KERNEL_PATH` and the
   Hugging Face / torch hub caches; in a clean build stage those are empty, so every hit is in `FASTFORKS_CACHE`. `--dry-run` lists
   the size and licence class per model first and fetches nothing.
-- GPU -> `--arch`: RTX 30xx `sm_86`, A100 `sm_80`, RTX 40xx / L4 `sm_89`, H100 `sm_90`, B200 `sm_100`, RTX 50xx `sm_120` (all in [Other GPUs](OTHER_GPUS.md#what-runs-where)); several: `--arch sm_89,sm_120`.
+- GPU -> `--arch`: RTX 20xx / T4 `sm_75`, RTX 30xx `sm_86`, A100 `sm_80`, RTX 40xx / L4 `sm_89`, H100 `sm_90`, B200 `sm_100`, RTX 50xx `sm_120` (all in [Other GPUs](OTHER_GPUS.md#what-runs-where)); several: `--arch sm_89,sm_120`.
 - `--arch` takes `sm_89`, `8.9` or `native`, validated against the kernel manifest and resolved as at run time (an
   `sm_86` GPU gets the binary the runtime would pick). `--arch` needs `--kernels` and excludes `--all-archs`; targets like `sm_90a` are not offered (use `sm_90`); an all-archs set is
   needlessly large for an image.
 - `--kernels-only` fetches the kernel binaries without weights (all libraries, or those of the named models); `--arch` / `--all-archs` / `--check` work as with `--kernels`.
 - The cache is a plain directory; treat it as opaque, copy it whole, and use the same fastforks major version to read it.
   fastforks creates cache directories private (0700), so the build stage ends with `chmod -R a+rX` (above) or the
-  non-root user cannot read them. A read-only cache then works: files are only read, a failed write of the verification
-  stamp is ignored. Inside a container `download` refuses to run while `FASTFORKS_OFFLINE` is set (unset it for that step).
+  non-root user cannot read them. A read-only cache then works: files are only read. The hash checks of the build are
+  valid in the container if it sees the cache at the same path and only root or its own user can write there; otherwise
+  each new process hashes its weights (about 1 s per GB). Inside a container `download` refuses to run while `FASTFORKS_OFFLINE` is set (unset it for that step).
 - Instead of baking, mount a pre-filled cache as a read-only volume (`-v cache:/opt/fastforks-cache:ro`), or point
   `FASTFORKS_WEIGHTS_PATH` / `FASTFORKS_KERNEL_PATH` at read-only directories of the original files.
 - JIT caches are written at run time (Triton, `torch.compile`): point `TRITON_CACHE_DIR` and `TORCHINDUCTOR_CACHE_DIR` at
@@ -66,6 +68,7 @@ images holding non-commercial weights to public registries**. `fastforks info MO
 
 ## Offline installs (wheelhouse)
 
-On a machine with network: `pip download fastforks torch -d wheelhouse` (add `--index-url https://download.pytorch.org/whl/cu130`
-for a CUDA build of torch that matches the kernels), then copy `wheelhouse/` and the cache (`fastforks download ...`).
+On a machine with network: `pip download fastforks -d wheelhouse` (for another CUDA build of torch first
+`pip download torch torchvision -d wheelhouse --index-url https://download.pytorch.org/whl/cu126`, then add
+`--find-links wheelhouse` to the first command), then copy `wheelhouse/` and the cache (`fastforks download ...`).
 On the air-gapped machine: `pip install --no-index --find-links wheelhouse fastforks`.

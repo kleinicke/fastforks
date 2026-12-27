@@ -8,24 +8,25 @@ zeros at the right and bottom; the card's `[io] pad` does the same.
 `_interpolate` is `IFNet.forward` reordered, not changed: an IFBlock only reads its input bilinearly downscaled by an
 even `s`, i.e. the mean of the 2 x 2 pixels around each output pixel. So the warps and the upsampled mask / features
 are evaluated at those pixels only (full resolution only for the last two blocks), each side's image and features are
-warped by one `grid_sample`, and the flow is accumulated in float32.
+warped by one `grid_sample`, and the flow is accumulated in float32. The kernels backend does all of that between two
+blocks in one launch (`_interpolate_fused`).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import base_type, override
+from fastforks._core.patch import override
+from fastforks._core.preprocess import Crop, pad_widths
 from fastforks._core.sampling import grid_sample
+from fastforks._optimize.conv_ops import LEAKY, deconv_weight
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, hitnet_conv
-from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.up_deconv import parity_weight
+from fastforks.kernels import cudnn_hacc, ema_warp
+from fastforks.shared.cuda_graphs import plan_graphs
 
 from .net import IFNet
 from .net.IFNet_HDv3 import ResConv
@@ -101,42 +102,27 @@ def _sources(net: IFNet, x: torch.Tensor) -> torch.Tensor:
 
 
 Grids = tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]  # warp grid, upsample grid (s > 2), pixel units
-Axes = tuple[torch.Tensor, torch.Tensor]
-
-
-class _GridCache:
-    """One resolution and stream. Portable keeps its prebuilt grids, kernels retain only the axes."""
-
-    def __init__(self, *, dense: bool) -> None:
-        """Select storage once per frame geometry."""
-        self.axes: dict[int, tuple[Axes, Axes | None, torch.Tensor]] = {}
-        self.dense: dict[int, Grids] | None = {} if dense else None
+GridCache = dict[int, Grids]  # scale -> grids, for one resolution and stream
 
 
 def _mesh(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     return torch.stack(torch.meshgrid(x, y, indexing="xy"), -1)
 
 
-def _grids(h: int, w: int, s: int, device: torch.device, cache: _GridCache | None) -> Grids:
-    """Build the warp and resize grids from separable coordinate vectors."""
-    if cache is not None and cache.dense is not None and s in cache.dense:
-        return cache.dense[s]
-    entry = None if cache is None else cache.axes.get(s)
-    if entry is None:
-        x = torch.linspace(-1.0, 1.0, w, device=device)
-        y = torch.linspace(-1.0, 1.0, h, device=device)
-        resize = None
-        if s > 2:  # noqa: PLR2004 - scales 1 and 2 read every pixel
-            px, py = _points(w, s, device), _points(h, s, device)
-            x, y = x[px.long()], y[py.long()]
-            resize = ((px + 0.5) * (2 / w) - 1, (py + 0.5) * (2 / h) - 1)
-        entry = ((x, y), resize, _units(h, w, device))
-        if cache is not None and cache.dense is None:
-            cache.axes[s] = entry
-    warp, resize, units = entry
-    grids = (_mesh(*warp), None if resize is None else _mesh(*resize), units)
-    if cache is not None and cache.dense is not None:
-        cache.dense[s] = grids
+def _grids(h: int, w: int, s: int, device: torch.device, cache: GridCache | None) -> Grids:
+    """The warp and resize grids at the pixels a block of scale `s` reads."""
+    if cache is not None and s in cache:
+        return cache[s]
+    x = torch.linspace(-1.0, 1.0, w, device=device)
+    y = torch.linspace(-1.0, 1.0, h, device=device)
+    resize = None
+    if s > 2:  # noqa: PLR2004 - scales 1 and 2 read every pixel
+        px, py = _points(w, s, device), _points(h, s, device)
+        x, y = x[px.long()], y[py.long()]
+        resize = _mesh((px + 0.5) * (2 / w) - 1, (py + 0.5) * (2 / h) - 1)
+    grids = (_mesh(x, y), resize, _units(h, w, device))
+    if cache is not None:
+        cache[s] = grids
     return grids
 
 
@@ -147,7 +133,7 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     scales: list[int],
     *,
     channels_last: bool = False,
-    cache: _GridCache | None = None,
+    cache: GridCache | None = None,
     sources: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`IFNet.forward(x, timestep, scales)[2][-1]` (fastmode, no ensemble), evaluated where the blocks read it.
@@ -215,6 +201,11 @@ def _blend(src: torch.Tensor, flow: torch.Tensor, mask: torch.Tensor, scale: int
     return torch.lerp(second, first, torch.sigmoid(mask))
 
 
+def _scales(p: Params) -> tuple[int, ...]:
+    """The blocks' downscale factors: upstream's `scale_list` divided by its `scale`."""
+    return tuple(round(s / p.flow_scale) for s in p.scales)
+
+
 def _net(ctx: Context) -> IFNet:
     """Upstream's network with the variant's checkpoint (float32, CPU)."""
     net = IFNet(c4=ctx.params.c4)
@@ -235,7 +226,6 @@ class Portable(Runner):
     # fp16, 8 pairs 480 x 640: 9.6 -> 3.8 ms per pair, 4 a call), not from 720p on (11.8 ms either way, 2.2 GB)
     batch_pixels = 1_300_000
     channels_last = False  # the blocks' input layout
-    cache_dense = True
     # cuDNN's default transposed convs accumulate with atomics, and the warps amplify the last bits: two calls on the
     # same 720 x 1280 pair differed by up to 0.009 (smooth frames; 0.95 on noise). Deterministic costs ~3 % there.
     deterministic_cudnn = True
@@ -255,9 +245,9 @@ class Portable(Runner):
             # (82 dB from NCHW, less memory); float32 is slower and larger channels-last, so it stays NCHW
             self.channels_last = True
             self.net.to(memory_format=torch.channels_last)
-        self._grids: tuple[tuple, _GridCache] | None = None
+        self._grids: tuple[tuple, GridCache] | None = None
 
-    def _grid_cache(self, x: torch.Tensor) -> _GridCache | None:
+    def _grid_cache(self, x: torch.Tensor) -> GridCache | None:
         """Keep one pair of frame dimensions on the producing stream. Graphs own their coordinates."""
         if torch.compiler.is_compiling() or torch.jit.is_tracing():
             return None
@@ -271,7 +261,7 @@ class Portable(Runner):
         key = (h, w, x.device, stream, torch.get_default_dtype())
         entry = self._grids
         if entry is None or entry[0] != key:
-            entry = (key, _GridCache(dense=self.cache_dense))
+            entry = (key, {})
             self._grids = entry
         return entry[1]
 
@@ -282,7 +272,7 @@ class Portable(Runner):
             self.net,
             x,
             timestep,
-            list(self.ctx.params.scales),
+            list(_scales(self.ctx.params)),
             channels_last=self.channels_last,
             cache=self._grid_cache(x),
             sources=sources,
@@ -301,7 +291,7 @@ class Portable(Runner):
 
     def module(self) -> torch.nn.Module:
         """The network; returns the middle frame (time 0.5)."""
-        scales, dtype = list(self.ctx.params.scales), getattr(torch, self.ctx.dtype)
+        scales, dtype = list(_scales(self.ctx.params)), getattr(torch, self.ctx.dtype)
         return Forward(
             self.net,
             lambda net, image1, image2: _interpolate(net, torch.cat((image1, image2), 1).to(dtype), 0.5, scales),
@@ -312,115 +302,81 @@ def _res_conv(m: ResConv, x: torch.Tensor) -> torch.Tensor:
     return m.relu(m.conv(x) + x)  # beta folded into the conv
 
 
-_HC_MIN_CHANNELS = 32  # fixed: `hitnet_conv` is slower than cuDNN below (RTX 5060 Ti: 16 channels 2x, 24 1.05x)
+def _leaky_res(m: ResConv, x: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.module_conv(m.conv, x, res=x, act=LEAKY)  # beta folded into the conv
 
 
-def _hc(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None) -> torch.Tensor:
-    """`leaky_relu(conv(x) (+ res), 0.2)` of a 3x3 padding-1 conv in one `hitnet_conv` launch (fp16, channels-last)."""
-    n, _, h, w = x.shape
-    sh, sw = cast("tuple[int, int]", conv.stride)
-    y = torch.empty(
-        n, conv.out_channels, (h - 1) // sh + 1, (w - 1) // sw + 1,
-        device=x.device, dtype=torch.float16, memory_format=torch.channels_last,
-    )  # fmt: skip
-    bias = cast("torch.Tensor", conv.bias)
-    hitnet_conv.load(x.device).conv(x, conv.weight, bias, res, y, (1, 1), (sh, sw), (1, 1), hitnet_conv.ACT_LEAKY)
-    return y
+def _parity_weight(w: torch.Tensor) -> torch.Tensor:
+    """The `[4K, C, 2, 2]` conv weight of a `[C, K, 4, 4]` stride-2 padding-1 transposed conv.
 
-
-def _hc_leaky(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    return _hc(cast("torch.nn.Conv2d", m[0]), x, None)
-
-
-def _hc_res(m: ResConv, x: torch.Tensor) -> torch.Tensor:
-    return _hc(m.conv, x, x)  # beta folded into the conv
-
-
-def _hc_fits(conv: torch.nn.Module) -> bool:
-    return (
-        isinstance(conv, torch.nn.Conv2d)
-        and conv.groups == 1
-        and conv.kernel_size == (3, 3)
-        and conv.padding == (1, 1)
-        and conv.dilation == (1, 1)
-        and conv.bias is not None
-        and conv.in_channels >= _HC_MIN_CHANNELS
-        and conv.in_channels % 8 == 0
-        and conv.out_channels % 8 == 0
-    )
-
-
-def _leaky_convs(net: torch.nn.Module) -> None:
-    """IFBlock convs + LeakyReLU(0.2) (+ the ResConvs' residual) on `hitnet_conv`, fp16 channels-last weights.
-
-    One launch each instead of a cuDNN conv, an add and a `leaky_relu_` (rife-4.25: 44 of the 50 IFBlock convs).
+    Output channel `(2a + b) K + o` of that conv (padding 1) at `(i + a, j + b)` is the transposed conv's at
+    `(2i + a, 2j + b)`.
     """
-    for m in net.modules():
-        if isinstance(m, ResConv) and _hc_fits(m.conv):
-            override(m, _hc_res)
-        elif (
-            isinstance(m, torch.nn.Sequential)
-            and len(m) == 2  # noqa: PLR2004 - upstream `conv()`: Conv2d, LeakyReLU
-            and isinstance(m[1], torch.nn.LeakyReLU)
-            and m[1].negative_slope == 0.2  # noqa: PLR2004 - the kernel's slope
-            and _hc_fits(m[0])
-        ):
-            override(m, _hc_leaky)
+    odd_rows_first = deconv_weight(w, (2, 2))
+    return odd_rows_first.unflatten(0, (4, -1)).flip(0).flatten(0, 1).contiguous(memory_format=torch.channels_last)
 
 
-def _parity_fits(m: torch.nn.ConvTranspose2d) -> bool:
-    return (
-        m.kernel_size == (4, 4)
-        and m.stride == (2, 2)
-        and m.padding == (1, 1)
-        and m.output_padding == (0, 0)
-        and m.dilation == (1, 1)
-        and m.groups == 1
-        and m.bias is not None
-        and m.in_channels % 8 == 0
-        and (4 * m.out_channels) % 8 == 0
-    )
+def _last_parity(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """IFBlock `lastconv` up to its transposed conv's four phases, for `ema_warp.flow_prediction` / `flow_blend`."""
+    conv: Any = m[0]
+    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.parity_bias, (1, 1), (1, 1))
 
 
-def _parity_conv(m: torch.nn.ConvTranspose2d, x: torch.Tensor) -> tuple[torch.Tensor, int, int, int, int]:
-    """The 2x2 parity conv (`parity_weight`) of the stride-2 4x4 transposed conv `m`: `z` and its N, K, H, W."""
-    z = cudnn_hacc.conv_half_acc(x.half(), cast("torch.Tensor", m.parity), None, (1, 1), (1, 1))
-    n, k4, h1, w1 = z.shape
-    if z.stride(1) != 1:
-        msg = "Expected a channels-last parity conv output"
-        raise ValueError(msg)
-    return z, n, k4 // 4, h1 - 1, w1 - 1
+def _encode_into(head: Any, x: torch.Tensor, out: torch.Tensor) -> None:  # noqa: ANN401 - a `Head`
+    """`out[:, 3:7].copy_(head(x))`, the other channels zero (`Kernels` pads the last weight)."""
+    x = head.relu(head.cnn0(x))
+    for conv in (head.cnn1, head.cnn2):
+        x = cudnn_hacc.module_conv(conv, x, act=LEAKY)
+    head.cnn3._deconv(x, head.cnn3.bias, out=out)  # noqa: SLF001 - `cudnn_hacc.fuse_deconv`
 
 
-def _parity_deconv(m: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
-    """The stride-2 4x4 transposed conv as its 2x2 parity conv + one strided copy with the bias.
+# Lane of `ema_warp.flow_input` that holds each input channel of an IFBlock: images, features (first, second frame of
+# each), time, mask, features, flow.
+_LANES = (0, 1, 2, 8, 9, 10, 3, 4, 5, 6, 11, 12, 13, 14, 7, 15, *range(16, 28))
 
-    Parity `(a, b)` of output pixel `(i, j)` is channel `(2a + b) K + o` of the parity conv at `(i + a, j + b)`: in a
-    channels-last `z` that offset is linear in `a` and `b`, so one `[N, K, H, 2, W, 2]` view of `z` is the output.
+
+def _to_lanes(conv: torch.nn.Conv2d) -> None:
+    """Reorder an IFBlock's first conv to the lanes of `ema_warp.flow_input`, zero weights for the empty ones."""
+    k, c = conv.weight.shape[:2]
+    conv.in_channels = 16 if c <= 16 else 32  # noqa: PLR2004 - the first block has no prediction before it
+    w = conv.weight.new_zeros(k, conv.in_channels, *conv.kernel_size)
+    w[:, _LANES[:c]] = conv.weight.data
+    conv.weight.data = w.contiguous(memory_format=torch.channels_last)
+
+
+def _frames(net: IFNet, x: torch.Tensor) -> torch.Tensor:
+    """Both sides' image + features (`_sources`) as `ema_warp.flow_input` reads them: float16 `[2B, 8, H, W]`."""
+    b, _, h, w = x.shape
+    src = torch.empty((2 * b, 8, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    for side, image in enumerate(x.split(3, 1)):
+        dest = src[side * b : (side + 1) * b]
+        _encode_into(net.encode, image, dest)
+        dest[:, :3].copy_(image)
+    return src
+
+
+def _interpolate_fused(net: IFNet, src: torch.Tensor, timestep: torch.Tensor, scales: tuple[int, ...]) -> torch.Tensor:
+    """`_interpolate` with everything between two blocks in one kernel (`ema_warp.flow_input`, `flow_blend`).
+
+    No flow field is stored: the kernels sum the earlier blocks' predictions at the pixels they read.
     """
-    z, n, k, h, w = _parity_conv(m, x)
-    sn, _, sh, sw = z.stride()
-    v = z.as_strided((n, k, h, 2, w, 2), (sn, 1, sh, 2 * k + sh, sw, k + sw))
-    y = torch.empty((n, k, 2 * h, 2 * w), device=z.device, dtype=z.dtype, memory_format=torch.channels_last)
-    torch.add(v, cast("torch.Tensor", m.bias).detach().view(1, k, 1, 1, 1, 1), out=y.view(n, k, h, 2, w, 2))
-    return y
-
-
-def _parity_deconv_shuffle(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    """`PixelShuffle(2)(deconv(x))` (IFBlock `lastconv`): `_parity_deconv`'s view with the shuffle folded in.
-
-    Output pixel `(4i + 2a + p, 4j + 2b + q)` of channel `c` is parity conv channel `(2a + b) K + 4c + 2p + q` at
-    `(i + a, j + b)`: one `[N, K / 4, H, 2, 2, W, 2, 2]` view, written as contiguous NCHW (its consumers slice it).
-    """
-    d = cast("torch.nn.ConvTranspose2d", m[0])
-    z, n, k, h, w = _parity_conv(d, x)
-    sn, _, sh, sw = z.stride()
-    c = k // 4
-    v = z.as_strided((n, c, h, 2, 2, w, 2, 2), (sn, 4, sh, 2 * k + sh, 2, sw, k + sw, 1))
-    y = torch.empty((n, c, 4 * h, 4 * w), device=z.device, dtype=z.dtype)
-    bias = cast("torch.Tensor", d.bias).detach().view(1, c, 1, 1, 2, 1, 1, 2)
-    torch.add(v, bias, out=y.view(n, c, h, 2, 2, w, 2, 2))
-    return y
+    blocks = (net.block0, net.block1, net.block2, net.block3, net.block4)
+    predictions: list[ema_warp.Prediction] = []
+    for block, s in zip(blocks[:-1], scales[:-1], strict=True):
+        z = block.lastconv(block.convblock(block.conv0(ema_warp.flow_input(src, timestep, predictions, s))))
+        predictions.append((ema_warp.flow_prediction(z), s))
+    x = ema_warp.flow_input(src, timestep, predictions, scales[-1])
+    z = net.block4.lastconv(net.block4.convblock(net.block4.conv0(x)))
+    if scales[-1] == 1:
+        return ema_warp.flow_blend(src, z, predictions)
+    predictions.append((ema_warp.flow_prediction(z), scales[-1]))  # `flow_scale`: no block at full size
+    (h, w), flow = src.shape[-2:], None
+    for y, s in predictions:
+        up = F.interpolate(y[:, :4].float(), scale_factor=s, mode="bilinear", align_corners=False)
+        flow = up.mul_(s) if flow is None else flow.add_(up, alpha=s)
+    assert flow is not None  # noqa: S101 - five blocks
+    full = _grids(h, w, 1, src.device, None)
+    return _blend(src[:, :3].float(), flow, predictions[-1][0][:, 4:5].float(), scales[-1], full)
 
 
 def _fold_res_convs(net: torch.nn.Module) -> None:
@@ -435,67 +391,62 @@ def _fold_res_convs(net: torch.nn.Module) -> None:
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
+    """float16, channels-last, fused convs with their activations, one kernel between two blocks.
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    One CUDA graph per shape.
+    """
+
+    module = Runner.module  # our kernels are not exportable operators
     # one pair per graph replay: batched pairs are not faster (480 x 640: 3.3 vs 3.1 ms, 720p 8.6 vs 10.4); eagerly
     # `batch_pixels` (7 pairs 480 x 854, Linux, no graph: 27 vs 54 ms)
     graph_batch = 1
-    channels_last = True
-    cache_dense = False
-    deterministic_cudnn = False  # its convolutions are `cudnn_hacc` plans, not cuDNN's algorithm choice
+    deterministic_cudnn = False  # its transposed convs are our kernel's, without atomics
 
     def __init__(self, ctx: Context) -> None:
         """Build the network (residual scales folded), route the convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
+        ema_warp.load(ctx.device)
+        net = self.net
+        up: Any = net.encode.cnn3
+        up.weight.data, up.bias.data = F.pad(up.weight.data, (0, 0, 0, 0, 3, 1)), F.pad(up.bias.data, (3, 1))
+        last = []
+        for block in (net.block0, net.block1, net.block2, net.block3, net.block4):
+            _to_lanes(cast("torch.nn.Conv2d", block.conv0.get_submodule("0.0")))
+            conv: Any = block.lastconv[0]
+            conv.weight.data, conv.parity_bias = _parity_weight(conv.weight.data), conv.bias.data.repeat(4)
+            last.append(conv)
+            override(block.lastconv, _last_parity)
         # the 3-channel stem convs stay cuDNN's: `cudnn_hacc` runs them as a generic implicit GEMM (RTX 5060 Ti 1080p:
         # 0.63 ms for the two, 18.66 -> 18.24 ms per frame)
-        for m in self.net.modules():
-            if (
-                isinstance(m, torch.nn.Sequential)
-                and len(m) == 2  # noqa: PLR2004 - IFBlock `lastconv`: ConvTranspose2d, PixelShuffle(2)
-                and isinstance(m[0], torch.nn.ConvTranspose2d)
-                and _parity_fits(m[0])
-                and m[0].out_channels % 4 == 0
-                and isinstance(m[1], torch.nn.PixelShuffle)
-                and m[1].upscale_factor == 2  # noqa: PLR2004
-            ):
-                # the shuffle folded into the parity gather: 1080p 3.4 + 4.4 ms -> one pass
-                m[0].parity = parity_weight(m[0].weight.data)
-                override(m, _parity_deconv_shuffle)
-            elif isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.in_channels >= 8:  # noqa: PLR2004
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv_fused_bias)
-            elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
-                if _parity_fits(m):
-                    # the encoder's 16 -> 4 transposed conv: cuDNN's dgrad plan took 11 ms per frame at 1080p on the
-                    # Orin (a 128 x 32 tile for 4 output channels)
-                    m.parity = parity_weight(m.weight.data)
-                    override(m, _parity_deconv)
-                    continue
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_deconv)
-        if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
-            hitnet_conv.load(ctx.device)
-            _leaky_convs(self.net)
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+        convs = (m for m in net.modules() if getattr(m, "in_channels", 8) >= 8 and m not in last)  # noqa: PLR2004
+        cudnn_hacc.route_convs(convs)
+        for m in net.modules():
+            if isinstance(m, ResConv):
+                override(m, _leaky_res)
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return self._forward(x, timestep)
+        return _interpolate_fused(self.net, _frames(self.net, x), timestep, _scales(self.ctx.params))
 
-    @staticmethod
-    def _pair(image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+    def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
+        """The crop alone: `_pair` pads while it converts, which saves a full-size float32 copy of each frame."""
+        h, w = x.shape[-2:]
+        left, _, top, _ = pad_widths(h, w, self.pad_io(h, w))
+        return x, Crop(top, left, h, w)
+
+    def _pair(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         b, _, h, w = image1.shape
-        # NCHW: the batched cat kernel (channels-last `out` is a strided copy), contiguous image slices for `_sources`
-        x = torch.empty((b, 6, h, w), dtype=torch.float16, device=image1.device)
-        torch.cat((image1, image2), dim=1, out=x)
+        left, right, top, bottom = pads = pad_widths(h, w, self.pad_io(h, w))
+        # NCHW: the batched cat kernel (channels-last `out` is a strided copy), contiguous image slices for `_frames`
+        size = (b, 6, h + top + bottom, w + left + right)
+        x = torch.empty(size, dtype=torch.float16, device=image1.device)
+        if not any(pads):
+            torch.cat((image1, image2), dim=1, out=x)
+            return x
+        x.zero_()
+        for i, image in enumerate((image1, image2)):
+            x[:, 3 * i : 3 * i + 3, top : top + h, left : left + w] = image
         return x
 
     @staticmethod
@@ -505,9 +456,8 @@ class Kernels(Portable):
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
         """Keep the half-precision stem and time inputs identical to the single-frame path."""
         x = self._pair(image1, image2)
-        with fp16_accumulate():
-            src = _sources(self.net, x)
-            return [self._forward(x, self._time(x, t), src) for t in timesteps]
+        src = _frames(self.net, x)
+        return [_interpolate_fused(self.net, src, self._time(x, t), _scales(self.ctx.params)) for t in timesteps]
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""
@@ -515,12 +465,6 @@ class Kernels(Portable):
         t = self._time(x, timestep)
         out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, t)
         return {"frame": self._eager(x, t) if out is None else out}
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._grids = None
-        if self.graphs is not None:
-            self.graphs.release()
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

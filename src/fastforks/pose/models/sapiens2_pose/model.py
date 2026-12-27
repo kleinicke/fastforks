@@ -38,7 +38,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import pose_heatmap
+from fastforks.kernels import cudnn_hacc, pose_heatmap
 from fastforks.kernels.pose_heatmap import DECODE_MAX_WIDTH, heatmap_decode, udp_gather
 from fastforks.kernels.sapiens2_ops import FastBlocks
 from fastforks.pose._runner import Forward, TopDown
@@ -242,7 +242,7 @@ class Portable(SapiensStage, _Crops):
         net.to(device=ctx.device, dtype=ctx.torch_dtype, memory_format=cl)  # ty: ignore[no-matching-overload]
         self.rope = rope_tables(periods.to(ctx.device), *a.grid)  # from the bf16 checkpoint buffer  # ty: ignore[invalid-argument-type]
         head = net.decode_head
-        self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]
+        self.deconvs = head.deconvs  # channels-last, no biases
         self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
         self.pose_w = head.conv_pose.weight.contiguous(memory_format=cl)  # ty: ignore[call-non-callable, unresolved-attribute]
         self.net = net
@@ -255,9 +255,9 @@ class Portable(SapiensStage, _Crops):
         """The decoder's InstanceNorm + SiLU."""
         return inorm_silu_(x)
 
-    def _deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    def _deconv(self, x: torch.Tensor, m: torch.nn.ConvTranspose2d) -> torch.Tensor:
         """The decoder's transposed convolution."""
-        return F.conv_transpose2d(x, w, None, 2, 1)
+        return F.conv_transpose2d(x, m.weight, None, 2, 1)
 
     def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
         """A decoder 1 x 1 convolution."""
@@ -270,11 +270,11 @@ class Portable(SapiensStage, _Crops):
     def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """The head's heatmaps of normalised float32 crops in the compute dtype (channels-last)."""
         f = features(self.net.backbone, x.to(self.ctx.torch_dtype), self._block)
-        for w in self.deconv:
-            f = self._norm_act(self._deconv(f, w))
+        for m in self.deconvs:
+            f = self._norm_act(self._deconv(f, m))
         for w, bias in self.convs:
             f = self._norm_act(self._conv(f, w, bias))
-        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias)  # ty: ignore[no-matching-overload, unresolved-attribute]
+        return self._conv(f, self.pose_w, self.net.decode_head.conv_pose.bias)  # ty: ignore[invalid-argument-type, unresolved-attribute]
 
     def module(self) -> torch.nn.Module:
         """The network: crops `[B, 3, h, w]` RGB in [0, 1] at the network size -> heatmaps `[B, K, h / 4, w / 4]`."""
@@ -297,6 +297,8 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
         self._flash_probe = self.fast.flash
+        for m in self.deconvs:
+            cudnn_hacc.fuse_deconv(m)
         self.gauss = torch.tensor(_gauss(), device=ctx.device)
         self.heat = pose_heatmap.load(ctx.device)
 
@@ -320,8 +322,8 @@ class Kernels(Portable):
     def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
         return self.fast.norm_act(x, IN_EPS)
 
-    def _deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
-        return self.fast.deconv(x, w)
+    def _deconv(self, x: torch.Tensor, m: torch.nn.ConvTranspose2d) -> torch.Tensor:
+        return cudnn_hacc.module_deconv(m, x)
 
     def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
         return self.fast.conv(x, w, bias)

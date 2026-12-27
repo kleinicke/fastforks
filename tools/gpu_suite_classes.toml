@@ -14,29 +14,17 @@ serial_files = [
 ]
 
 # Matched by the timing scan but not timed in a way other GPU processes can disturb.
-# Also family_smoke / fp16_batchnorm (asserts only status, big refs go serial through the VRAM table),
-# no_duplicate_weights / size_stream (torch.cuda.memory_allocated deltas: per process, not changed by other processes).
-parallel_ok_files = ["tests/test_kernels.py", "tests/test_family_smoke.py", "tests/test_fp16_batchnorm.py",
-  "tests/test_no_duplicate_weights.py", "tests/test_size_stream.py"]
+# Also size_stream (torch.cuda.memory_allocated deltas: per process, not changed by other processes).
+parallel_ok_files = ["tests/test_kernels.py", "tests/test_size_stream.py"]
 
 # Correctness-only files (bit identity, determinism, structure, golden-style compares): no timing, so big refs also run
 # in the parallel lane with the VRAM estimate capped (the live nvidia-smi check and the serial rerun of failures guard it).
 correctness_cap_gb = 4.0
 correctness_files = [
-  "tests/test_kernels_structure.py", "tests/test_fp16_identity.py", "tests/test_portable_determinism.py",
+  "tests/test_golden.py",
+  "tests/test_fp16_identity.py", "tests/test_portable_determinism.py",
   "tests/test_sam3_fpn.py", "tests/test_sam3_preprocess.py", "tests/test_flow_sea_raft.py", "tests/test_matching_romav1.py",
   "tests/test_matching_romav2.py", "tests/test_matting_matanyone.py", "tests/test_matting_u2net.py", "tests/test_mobile_sam.py",
   "tests/test_igevpp_kernels.py", "tests/test_pose_intrinsics.py", "tests/test_restoration_nafnet.py",
-  "tests/test_promptable_segmentation_models.py", "tests/test_family_smoke.py", "tests/test_fp16_batchnorm.py",
+  "tests/test_promptable_segmentation_models.py",
 ]
-
-# Max node ids per pytest process (default: 10 for serial and golden, 60 otherwise).
-[chunk]
-"tests/test_family_smoke.py" = 8
-"tests/test_fp16_batchnorm.py" = 4
-
-# Files whose tests run the model at a small fixed size: the benchmark peaks in docs/data (994x1482 inputs, batches) do
-# not apply, so these use a per-file estimate (GB) instead of the per-ref table. Check against the logged VRAM peak.
-[file_vram_gb]
-"tests/test_family_smoke.py" = 2.5
-"tests/test_fp16_batchnorm.py" = 1.5

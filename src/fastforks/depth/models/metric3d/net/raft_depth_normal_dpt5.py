@@ -1,7 +1,6 @@
 # fastforks: vendored from YvanYin/Metric3D@eb5b6fa mono/model/decode_heads/RAFTDepthNormalDPTDecoder5.py
 import torch
 import torch.nn as nn
-import numpy as np
 import math
 import torch.nn.functional as F
 
@@ -243,75 +242,6 @@ def norm_normalize(norm_out):
     final_out = torch.cat([norm_x / norm, norm_y / norm, norm_z / norm, kappa], dim=1)
     return final_out
 
-# uncertainty-guided sampling (only used during training)
-@torch.no_grad()
-def sample_points(init_normal, gt_norm_mask, sampling_ratio, beta):
-    device = init_normal.device
-    B, _, H, W = init_normal.shape
-    N = int(sampling_ratio * H * W)
-    beta = beta  # noqa: PLW0127 - upstream
-
-    # uncertainty map
-    uncertainty_map = -1 * init_normal[:, -1, :, :]  # B, H, W
-
-    # gt_invalid_mask (B, H, W)
-    if gt_norm_mask is not None:
-        gt_invalid_mask = F.interpolate(gt_norm_mask.float(), size=[H, W], mode='nearest')
-        gt_invalid_mask = gt_invalid_mask[:, 0, :, :] < 0.5
-        uncertainty_map[gt_invalid_mask] = -1e4
-
-    # (B, H*W)
-    _, idx = uncertainty_map.view(B, -1).sort(1, descending=True)
-
-    # importance sampling
-    if int(beta * N) > 0:
-        importance = idx[:, :int(beta * N)]    # B, beta*N
-
-        # remaining
-        remaining = idx[:, int(beta * N):]     # B, H*W - beta*N
-
-        # coverage
-        num_coverage = N - int(beta * N)
-
-        if num_coverage <= 0:
-            samples = importance
-        else:
-            coverage_list = []
-            for i in range(B):
-                idx_c = torch.randperm(remaining.size()[1])    # shuffles "H*W - beta*N"
-                coverage_list.append(remaining[i, :][idx_c[:num_coverage]].view(1, -1))     # 1, N-beta*N
-            coverage = torch.cat(coverage_list, dim=0)                                      # B, N-beta*N
-            samples = torch.cat((importance, coverage), dim=1)                              # B, N
-
-    else:
-        # remaining
-        remaining = idx[:, :]  # B, H*W
-
-        # coverage
-        num_coverage = N
-
-        coverage_list = []
-        for i in range(B):
-            idx_c = torch.randperm(remaining.size()[1])  # shuffles "H*W - beta*N"
-            coverage_list.append(remaining[i, :][idx_c[:num_coverage]].view(1, -1))  # 1, N-beta*N
-        coverage = torch.cat(coverage_list, dim=0)  # B, N-beta*N
-        samples = coverage
-
-    # point coordinates
-    rows_int = samples // W         # 0 for first row, H-1 for last row
-    rows_float = rows_int / float(H-1)         # 0 to 1.0
-    rows_float = (rows_float * 2.0) - 1.0       # -1.0 to 1.0
-
-    cols_int = samples % W          # 0 for first column, W-1 for last column
-    cols_float = cols_int / float(W-1)         # 0 to 1.0
-    cols_float = (cols_float * 2.0) - 1.0       # -1.0 to 1.0
-
-    point_coords = torch.zeros(B, 1, N, 2)
-    point_coords[:, 0, :, 0] = cols_float             # x coord
-    point_coords[:, 0, :, 1] = rows_float             # y coord
-    point_coords = point_coords.to(device)
-    return point_coords, rows_int, cols_int
-    
 class FlowHead(nn.Module):
     def __init__(self, input_dim=128, hidden_dim=256, output_dim_depth=2, output_dim_norm=4, tuning_mode=None):
         super(FlowHead, self).__init__()
@@ -352,9 +282,6 @@ class ConvGRU(nn.Module):
 
 def pool2x(x):
     return F.avg_pool2d(x, 3, stride=2, padding=1)
-
-def pool4x(x):
-    return F.avg_pool2d(x, 5, stride=4, padding=1)
 
 def interp(x, dest):
     interp_args = {'mode': 'bilinear', 'align_corners': True}
@@ -841,14 +768,6 @@ class RAFTDepthNormalDPT5(nn.Module):
         return norm_normalize(torch.cat([normal_out, confidence], dim=1))
         #return norm_normalize(torch.cat([normal_out, confidence], dim=1).float())
     
-    def create_mesh_grid(self, height, width, batch, device="cuda", set_buffer=True):
-        y, x = torch.meshgrid([torch.arange(0, height, dtype=torch.float32, device=device),
-                               torch.arange(0, width, dtype=torch.float32, device=device)], indexing='ij')
-        meshgrid = torch.stack((x, y))
-        meshgrid = meshgrid.unsqueeze(0).repeat(batch, 1, 1, 1)
-        #self.register_buffer('meshgrid', meshgrid, persistent=False)
-        return meshgrid
-
     def upsample_flow(self, flow, mask):
         """ Upsample flow field [H/8, W/8, 2] -> [H, W, 2] using convex combination """
         N, D, H, W = flow.shape

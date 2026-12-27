@@ -43,7 +43,6 @@ class InSPyReNet(nn.Module):
         self.transition1 = Transition(9)
         self.transition2 = Transition(5)
         
-        self.forward = self.forward_inference
         
     def to(self, device):
         self.image_pyramid.to(device)
@@ -62,7 +61,6 @@ class InSPyReNet(nn.Module):
 
     def eval(self):
         super(InSPyReNet, self).train(False)
-        self.forward = self.forward_inference
         return self
     
     def forward_inspyre(self, x):
@@ -147,6 +145,8 @@ class InSPyReNet(nn.Module):
         pred = (pred - pred.min()) / (pred.max() - pred.min() + 1e-8)
 
         return pred
-    
+
+    forward = forward_inference  # fastforks: upstream sets it per instance, a reference cycle
+
 def InSPyReNet_SwinB(depth, pretrained, base_size, **kwargs):
     return InSPyReNet(SwinB(pretrained=pretrained), [128, 128, 256, 512, 1024], depth, base_size, **kwargs)

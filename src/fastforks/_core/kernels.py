@@ -8,8 +8,10 @@ Target selection for a GPU of compute capability `X.Y` (all CPU-testable, see `s
 `sm_XY` -> the highest `sm_XZ` with `Z < Y` (same major: binary compatible) -> the highest `compute_N` PTX with
 `N <= XY` (JIT-compiled by the driver) -> `KernelUnavailableError`. Nothing ever falls back to another backend.
 
-A library may also ship `manifest.compat.toml`: the same sources built with an older toolkit (its `manifest.toml`
-renamed), loaded when the driver is too old for `manifest.toml` but not for it (`for_driver`).
+Drivers: SASS built with any toolkit of a CUDA major version runs on every driver of that major version (NVIDIA's minor
+version compatibility); PTX needs a driver at least as new as the toolkit (`driver_floor`). A library may also ship
+`manifest.compat.toml`: the same sources built with an older toolkit (its `manifest.toml` renamed), loaded when the
+driver is too old for `manifest.toml` (`for_driver`).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import threading
@@ -31,15 +34,15 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from fastforks._core.compat import tomllib
-from fastforks._core.errors import CardError, KernelUnavailableError, WeightsError
+from fastforks._core.errors import CardError, KernelUnavailableError, WeightsDownloadError, WeightsError
 from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping
 
     import torch
 else:
@@ -59,10 +62,10 @@ class KernelManifest:
     Attributes:
         name: Library name, e.g. `"s2m2"`.
         build_id: Hash of sources + build settings + toolkit; part of every file name.
-        toolkit: CUDA toolkit `(major, minor)` the binaries were built with (the driver must support it).
+        toolkit: CUDA toolkit `(major, minor)` the binaries were built with (which drivers run them: `driver_floor`).
         kind: `"cubin"` (driver-API module) or `"shared"` (a `.so` / `.dll` called through ctypes).
         files: Binary per target (`"sm_86"`, `"compute_80"`, ...).
-        licence: SPDX expression of the sources (incl. headers compiled in, e.g. CUTLASS).
+        licence: SPDX expression of the sources (incl. headers compiled in, e.g. CUTLASS until v0.5.1).
         symbols: Hash per exported function (code, what it calls, build settings); equal hashes across builds mean
             the function compiles to the same code, so a validation of it carries over.
         compat: Build of the same sources with an older toolkit (`manifest.compat.toml`), for older drivers.
@@ -149,41 +152,39 @@ def select_target(targets: Iterable[str], arch: tuple[int, int]) -> str | None:
 
 _WINDOWS = sys.platform == "win32"
 DRIVER_LIB = "nvcuda.dll" if _WINDOWS else "libcuda.so.1"  # the CUDA driver API library of this platform
+_DRIVER_DIRS = (
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu/nvidia",  # Jetson (L4T)
+    "/usr/lib/aarch64-linux-gnu",
+    "/usr/lib64",
+    "/usr/lib",
+    "/lib/x86_64-linux-gnu",
+    "/usr/lib/wsl/lib",
+)
 
 
-def _libcuda_path() -> str:
-    """Absolute path of the driver library (`ctypes.util.find_library` knows ldconfig; no `LD_LIBRARY_PATH` search).
+def _open_driver() -> ctypes.CDLL:
+    """The driver library.
 
     Windows: `nvcuda.dll` from the system directory, where the NVIDIA driver installs it (an absolute path: the DLL
-    search order would also try the current directory and `PATH`).
+    search order would also try the current directory and `PATH`). Linux: by its name, as PyTorch opens it. On clusters
+    and in containers with NVIDIA's CUDA compatibility package that is another file than the one in the system
+    directories, which are only the fallback; the two next to each other fail with `CUDA_ERROR_NOT_INITIALIZED`.
     """
     if _WINDOWS:
-        return _system_lib(DRIVER_LIB, (os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32"),))  # noqa: PTH118
-    return _system_lib(
-        "libcuda.so.1",
-        (
-            "/usr/lib/x86_64-linux-gnu",
-            "/usr/lib/aarch64-linux-gnu/nvidia",  # Jetson (L4T)
-            "/usr/lib/aarch64-linux-gnu",
-            "/usr/lib64",
-            "/usr/lib",
-            "/lib/x86_64-linux-gnu",
-            "/usr/lib/wsl/lib",
-        ),
-    )
-
-
-def _system_lib(name: str, dirs: Sequence[str]) -> str:
-    """`dir/name` for the first of `dirs` that has it, else the bare `name` (the loader's default search)."""
-    for d in dirs:
-        if os.path.isfile(os.path.join(d, name)):  # noqa: PTH113, PTH118 - cheap, no Path objects at import
-            return os.path.join(d, name)  # noqa: PTH118
-    return name
+        return ctypes.CDLL(os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", DRIVER_LIB))  # noqa: PTH118
+    try:
+        return ctypes.CDLL(DRIVER_LIB)
+    except OSError:
+        for d in _DRIVER_DIRS:
+            if os.path.isfile(path := os.path.join(d, DRIVER_LIB)):  # noqa: PTH113, PTH118 - cheap, no Path objects
+                return ctypes.CDLL(path)
+        raise
 
 
 @functools.cache
 def _libcuda() -> ctypes.CDLL:
-    lib = ctypes.CDLL(_libcuda_path())
+    lib = _open_driver()
     lib.cuLaunchKernel.argtypes = [
         ctypes.c_void_p,
         *[ctypes.c_uint] * 7,
@@ -208,13 +209,17 @@ def _check(res: int, what: str) -> None:
         raise RuntimeError(msg)
 
 
-def _check_load(res: int, what: str, library: str, device: torch.device) -> None:
+def _check_load(res: int, what: str, manifest: KernelManifest, device: torch.device) -> None:
     """Raise `KernelUnavailableError` with arch / driver / torch CUDA context on a failed load-time driver call."""
     if res != 0:
         arch = "sm_{}{}".format(*torch.cuda.get_device_capability(device))
-        drv = "{}.{}".format(*driver_version())
-        reason = f"{_error_name(res)} in {what} on {arch}, driver CUDA {drv}, torch CUDA {torch.version.cuda}"
-        raise KernelUnavailableError(library, reason)
+        drv = driver_version()
+        reason = (
+            f"{_error_name(res)} in {what} on {arch}, driver CUDA {drv[0]}.{drv[1]}, torch CUDA {torch.version.cuda}"
+        )
+        if drv < manifest.toolkit:  # accepted by minor version compatibility (`driver_floor`)
+            reason += f"; {_driver_remedy(manifest.toolkit)}"
+        raise KernelUnavailableError(manifest.name, reason)
 
 
 def cuda_device(device: torch.device) -> torch.device:
@@ -227,6 +232,9 @@ def cuda_device(device: torch.device) -> torch.device:
 def half_rate_fp32_acc(device: torch.device) -> bool:
     """Whether `device` runs fp16 tensor-core math with fp32 accumulation at half rate (GeForce cards).
 
+    There the kernels sum in fp16. On every other card (datacenter, pro, Jetson) fp32 sums are as fast and more exact,
+    so GEMMs and convolutions use them.
+
     The compute capability does not tell: sm_86, sm_89 and sm_120 each hold GeForce cards (half rate) and datacenter or
     pro cards (full rate), so the device name decides. `FASTFORKS_ACC=fp16` (half rate) or `fp32` (full rate)
     overrides it, for experiments.
@@ -237,24 +245,9 @@ def half_rate_fp32_acc(device: torch.device) -> bool:
     return "geforce" in torch.cuda.get_device_name(cuda_device(device)).lower()
 
 
-def integrated_gemm_cfg(m: int, n: int, sms: int, k: int = 0) -> int:
-    """Fused fp16 GEMM tile (`dpt_fused`, `vit_gemm`: 0 128x128, 2 128x64, 3 64x64, 4 128x256) on an integrated GPU.
-
-    Orin Nano (8 SMs, sweep of SAM 2 Hiera / ViT-B / DINOv2 shapes, K 96 ... 3072): 128x128 is the fastest tile
-    everywhere (128x64 7-30 % slower, 64x64 25-60 %, 128x256 up to 2x) once a wave of 128x128 tiles fills the SMs;
-    below that the smaller tiles keep every SM busy. The exception is a deep K (the ViT-L / 1B MLP fc2, K 4096, N 1024):
-    128x256 runs it at 11.3 TFLOPS against 8.6 for 128x128 once 8 waves of such tiles fill the SMs (M >= 4096 rows;
-    2026-12-15 sweep, 25 W mode). Same bits: every tile reduces K in the same order.
-    """
-
-    def tiles(tm: int, tn: int) -> int:
-        return -(-m // tm) * -(-n // tn)
-
-    if k >= 4096 and tiles(128, 256) >= 8 * sms:  # noqa: PLR2004 - the fc2 depth of the sweep
-        return 4
-    if tiles(128, 128) < sms:
-        return 2 if tiles(128, 64) >= sms else 3
-    return 0
+def shared_memory(device: torch.device | int) -> int:
+    """Bytes of shared memory a block can have on `device`: 64 KB on Turing (sm_75), 99 KB or more on newer cards."""
+    return torch.cuda.get_device_properties(device).shared_memory_per_block_optin
 
 
 def driver_version() -> tuple[int, int]:
@@ -262,6 +255,27 @@ def driver_version() -> tuple[int, int]:
     v = ctypes.c_int()
     _check(_libcuda().cuDriverGetVersion(ctypes.byref(v)), "cuDriverGetVersion")
     return v.value // 1000, v.value % 1000 // 10
+
+
+def driver_with_gpu() -> tuple[int, int] | None:
+    """`driver_version()` if the driver finds a GPU, without asking PyTorch; `None` without one or without a driver."""
+    n = ctypes.c_int()
+    try:
+        lib = _libcuda()
+    except OSError:
+        return None
+    if lib.cuInit(0) != 0 or lib.cuDeviceGetCount(ctypes.byref(n)) != 0 or n.value == 0:
+        return None
+    return driver_version()
+
+
+def torch_remedy(driver: tuple[int, int]) -> str:
+    """How to get a PyTorch that uses the GPU of a machine whose driver supports CUDA `driver`."""
+    if driver < (12, 0):
+        return _driver_remedy((12, 0))
+    index = "cu130" if driver >= (13, 0) else "cu126"  # a CUDA 12 build runs on every CUDA 12 driver
+    url = f"https://download.pytorch.org/whl/{index}"
+    return f"`pip install --force-reinstall torch torchvision --index-url {url}`"
 
 
 def trim_cuda_graph_pool(device_index: int) -> None:
@@ -272,12 +286,33 @@ def trim_cuda_graph_pool(device_index: int) -> None:
     _check(lib.cuDeviceGraphMemTrim(device), "cuDeviceGraphMemTrim")
 
 
-# Linux driver branch that first supports a CUDA toolkit (for the remedy in `binary`'s error).
-_MIN_DRIVER = {(12, 8): 570, (12, 9): 575, (13, 0): 580, (13, 1): 590}
+# Linux driver branch that first supports a CUDA version (for the remedy in errors).
+_MIN_DRIVER = {(12, 0): 525, (12, 8): 570, (12, 9): 575, (13, 0): 580, (13, 1): 590}
+
+
+def _driver_remedy(need: tuple[int, int]) -> str:
+    """How to get a driver that supports CUDA `need`."""
+    driver = _MIN_DRIVER.get(need) if sys.platform == "linux" else None
+    version = f">= {driver}" if driver else f"a version that supports CUDA {need[0]}.{need[1]}"
+    return f"update the NVIDIA driver to {version}"
+
+
+def driver_floor(manifest: KernelManifest, target: str) -> tuple[int, int]:
+    """The lowest driver CUDA version that `manifest`'s binary for `target` is loaded on.
+
+    SASS built with a 12.x (13.x) toolkit runs on every 12.x (13.x) driver: NVIDIA's minor version compatibility,
+    docs.nvidia.com/deploy/cuda-compatibility. It excludes PTX, and its driver table covers desktop and server drivers,
+    so PTX, Jetson and Windows DLL builds need the toolkit's own version.
+    """
+    minor_compatible = target.startswith("sm_") and manifest.system == "linux"
+    return (manifest.toolkit[0], 0) if minor_compatible else manifest.toolkit
 
 
 def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) -> KernelManifest:
-    """`manifest`, or its `compat` build if `driver` (default: the installed one) is too old only for `manifest`."""
+    """`manifest`, or its `compat` build if `driver` (default: the installed one) is older than `manifest`'s toolkit.
+
+    The compat build needs a driver of its CUDA major version (`driver_floor`).
+    """
     c = manifest.compat
     if c is None:
         return manifest
@@ -286,7 +321,7 @@ def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) 
             driver = driver_version()
         except OSError:
             return manifest  # `binary` reports it
-    if not c.toolkit <= driver < manifest.toolkit:
+    if driver >= manifest.toolkit:
         return manifest
     need = _MIN_DRIVER.get(manifest.toolkit) if sys.platform == "linux" else None
     faster = f" (driver >= {need} runs the faster CUDA {'.'.join(map(str, manifest.toolkit))} build)" if need else ""
@@ -358,13 +393,29 @@ def platform_reason(manifest: KernelManifest) -> str | None:
     return f"the kernels are built for Linux and Windows x86-64, not {sys.platform} {machine}"
 
 
-def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
-    """Return the verified binary of `manifest` for `device` and its target.
+_TURING = (7, 5)
+_TURING_TENSOR_CORES = re.compile(r"RTX|\bT4G?\b", re.IGNORECASE)  # RTX 20, TITAN RTX, Quadro RTX, Tesla T4
+_OLDEST_GPU = "the kernels need an RTX 20 series / T4 GPU or newer"
+
+
+def gpu_reason(device: torch.device | int) -> str | None:
+    """Why no kernel runs on CUDA `device`: too old, or a Turing card without tensor cores. None: they run.
+
+    GTX 16, T400 to T2000 and MX450 cards are sm_75 like RTX 20 and would load the same binaries, but their chips
+    (TU116, TU117) have no tensor cores. The kernels were never tested there, and only the name tells the two apart.
+    """
+    arch = torch.cuda.get_device_capability(device)
+    if arch == _TURING and not _TURING_TENSOR_CORES.search(name := torch.cuda.get_device_name(device)):
+        return f"{name} has no tensor cores; {_OLDEST_GPU}"
+    return f"no binary for sm_{arch[0]}{arch[1]}; {_OLDEST_GPU}" if arch < _TURING else None
+
+
+def device_target(manifest: KernelManifest, device: torch.device) -> str:
+    """The target of `manifest` that `device` loads (reads and downloads no binary).
 
     Raises:
         KernelUnavailableError: CPU device, ROCm or CPU-only torch, an OS / CPU without builds (`platform_reason`),
-            no or too old NVIDIA driver,
-            unsupported arch or missing binary;
+            no or too old NVIDIA driver, or unsupported arch;
             the message names the reason and the remedy.
     """
     name = manifest.name
@@ -375,23 +426,36 @@ def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
     if reason := platform_reason(manifest):
         raise KernelUnavailableError(name, reason)
     if not torch.cuda.is_available():
-        raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA")
+        driver = driver_with_gpu()
+        remedy = "check the NVIDIA driver and CUDA_VISIBLE_DEVICES" if driver is None else torch_remedy(driver)
+        raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA; {remedy}")
     try:
         drv = driver_version()
     except OSError as e:
         raise KernelUnavailableError(name, f"cannot load the NVIDIA driver library {DRIVER_LIB} ({e})") from e
-    if drv < manifest.toolkit:
-        need = ".".join(map(str, manifest.toolkit))
-        driver = _MIN_DRIVER.get(manifest.toolkit) if sys.platform == "linux" else None
-        minimum = f">= {driver}" if driver else f"a version that supports CUDA {need}"
-        remedy = f"; update the NVIDIA driver to {minimum}"
-        msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need}{remedy}"
-        raise KernelUnavailableError(name, msg)
+    if reason := gpu_reason(device):
+        raise KernelUnavailableError(name, reason)
     arch = torch.cuda.get_device_capability(device)
     target = select_target(manifest.files, arch)
     if target is None:
         have = ", ".join(sorted(manifest.files))
         raise KernelUnavailableError(name, f"no binary for sm_{arch[0]}{arch[1]} (built: {have})")
+    need = driver_floor(manifest, target)
+    if drv < need:
+        msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need[0]}.{need[1]}; {_driver_remedy(need)}"
+        raise KernelUnavailableError(name, msg)
+    return target
+
+
+def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
+    """Return the verified binary of `manifest` for `device` and its target.
+
+    Raises:
+        KernelUnavailableError: See `device_target`; or the binary is missing and cannot be downloaded.
+    """
+    name = manifest.name
+    target = device_target(manifest, device)
+    arch = torch.cuda.get_device_capability(device)
     try:
         hint = f"fastforks download MODEL --kernels --arch sm_{arch[0]}{arch[1]}"
         path = locate(manifest.files[target], group=name, env_var=KERNEL_PATH_ENV, hint=hint, burst=_call)
@@ -474,8 +538,8 @@ def verified_binary(manifest: KernelManifest, device: torch.device) -> tuple[byt
     return data, path, target
 
 
-# p: pointer (tensor, int address or None), i: int32, l: int64, f: float32
-_CTYPES = {"p": ctypes.c_void_p, "i": ctypes.c_int32, "l": ctypes.c_int64, "f": ctypes.c_float}
+# signature code -> `struct` code. p: pointer (tensor, int address or None), i: int32, l: int64, f: float32
+_CODES = {"p": "P", "i": "i", "l": "q", "f": "f"}
 
 
 class CubinModule:
@@ -506,7 +570,6 @@ class CubinModule:
         self._local = threading.local()  # per thread: kernel -> its `PreparedLaunch` (their slots are not shared)
         # bound once for the launch path: every attribute of the lazy `torch` module costs a lookup
         self._get_device, self._get_stream = torch._C._cuda_getDevice, torch._C._cuda_getCurrentRawStream  # noqa: SLF001
-        self._tensor = torch.Tensor
         lib = _libcuda()
         with torch.cuda.device(device):
             torch.zeros(1, device=device)  # make torch's primary context current
@@ -515,14 +578,14 @@ class CubinModule:
             )  # the driver may keep pointers into the image
             module = ctypes.c_void_p()
             res = lib.cuModuleLoadData(ctypes.byref(module), self._image)
-            _check_load(res, f"cuModuleLoadData {manifest.files[target].name}", manifest.name, device)
+            _check_load(res, f"cuModuleLoadData {manifest.files[target].name}", manifest, device)
             self._funcs = {}
             for k in signatures:
                 if manifest.symbols and k not in manifest.symbols:  # a kernel newer than this build: not loaded
                     continue
                 f = ctypes.c_void_p()
                 res = lib.cuModuleGetFunction(ctypes.byref(f), module, k.encode())
-                _check_load(res, f"cuModuleGetFunction {k}", manifest.name, device)
+                _check_load(res, f"cuModuleGetFunction {k}", manifest, device)
                 self._funcs[k] = f
 
     @functools.cached_property
@@ -539,10 +602,6 @@ class CubinModule:
         _check(status, f"cuFuncGetAttribute {kernel}")
         return v.value
 
-    def prepare(self, kernel: str) -> PreparedLaunch:
-        """A faster launcher of `kernel` for one owner (see `PreparedLaunch`)."""
-        return PreparedLaunch(self, kernel)
-
     def launch(
         self,
         kernel: str,
@@ -553,9 +612,8 @@ class CubinModule:
     ) -> None:
         """Launch `kernel` with `args` packed by its signature (tensors become their data pointers).
 
-        Through the calling thread's `PreparedLaunch` of `kernel` (~4 us host time; packing the arguments per call
-        cost ~12 us). Under `torch.compile` / `torch.export` the whole kernels model is one opaque op
-        (`fastforks.stereo._module`), so launches always run eagerly.
+        Through the calling thread's `PreparedLaunch` of `kernel`. Under `torch.compile` / `torch.export` the whole
+        kernels model is one opaque op (`fastforks.stereo._module`), so launches always run eagerly.
         """
         launches = self._local.__dict__
         prepared = launches.get(kernel) or launches.setdefault(kernel, PreparedLaunch(self, kernel))
@@ -567,32 +625,18 @@ class CubinModule:
         prepared(grid, block, *args, smem=smem)
 
 
-def param_buffer(signature: str) -> tuple[ctypes.Array, list[ctypes._SimpleCData], ctypes.c_size_t]:
-    """One contiguous kernel-parameter buffer for `signature`, laid out as `struct.pack("@" + ...)` (natural alignment).
-
-    Returns the buffer, one ctypes view per signature code (writing `.value` fills the buffer) and its size. A launch
-    passes the buffer whole (`CU_LAUNCH_PARAM_BUFFER_POINTER`), so a by-value struct spelled as its field codes (e.g.
-    mvsanywhere's `MlpWeights`, 1890 floats) arrives contiguous; per-parameter pointers would split it.
-    """
-    offsets, end = [], 0
-    for c in signature:
-        align = ctypes.alignment(_CTYPES[c])
-        offsets.append(-(-end // align) * align)
-        end = offsets[-1] + ctypes.sizeof(_CTYPES[c])
-    buf = (ctypes.c_char * max(end, 1))()
-    return buf, [_CTYPES[c].from_buffer(buf, o) for c, o in zip(signature, offsets, strict=True)], ctypes.c_size_t(end)
-
-
 class PreparedLaunch:
-    """`CubinModule.launch` of one kernel with its argument slots allocated once (~4 us host time instead of ~12 us).
+    """`CubinModule.launch` of one kernel with its parameter buffer allocated once.
 
-    For kernels launched many times per call. Not thread-safe (the slots are shared): each owner, e.g. one model
-    running under its lock, prepares its own (`CubinModule.launch` keeps one per thread). Dynamic shared memory above
-    48 KB needs the kernel's attribute raised first (`CubinModule.launch` does it).
+    Not thread-safe (the buffer is shared): `CubinModule.launch` keeps one per thread, and raises the kernel's attribute
+    for dynamic shared memory above 48 KB.
+
+    The buffer is passed whole (`CU_LAUNCH_PARAM_BUFFER_POINTER`), laid out with C's natural alignment, so a by-value
+    struct spelled as its field codes (e.g. mvsanywhere's `MlpWeights`, 1890 floats) arrives contiguous.
     """
 
     def __init__(self, module: CubinModule, kernel: str) -> None:
-        """Allocate the slots of `kernel`'s signature."""
+        """Allocate the buffer of `kernel`'s signature."""
         signature = module.signatures[kernel]
         if kernel not in module.symbols:
             msg = f"{module.tag} does not export {kernel!r}. Check the selected build and its manifest."
@@ -600,9 +644,11 @@ class PreparedLaunch:
         self._module, self._kernel, self._index = module, kernel, module.device.index
         self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
         self._cu = _libcuda().cuLaunchKernel
-        self._get_device, self._get_stream, self._tensor = module._get_device, module._get_stream, module._tensor  # noqa: SLF001
-        self._buf, slots, self._size = param_buffer(signature)
-        self._slots = [(s, c == "p") for s, c in zip(slots, signature, strict=True)]
+        self._get_device, self._get_stream = module._get_device, module._get_stream  # noqa: SLF001
+        layout = struct.Struct("@" + "".join(_CODES[c] for c in signature))
+        self._buf, self._size = (ctypes.c_char * max(layout.size, 1))(), ctypes.c_size_t(layout.size)
+        self._pack, self._count = layout.pack_into, len(signature)
+        self._pointers = [i for i, c in enumerate(signature) if c == "p"]
         # CU_LAUNCH_PARAM_BUFFER_POINTER, buffer, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END
         self._extra = (ctypes.c_void_p * 5)(1, ctypes.addressof(self._buf), 2, ctypes.addressof(self._size), 0)
 
@@ -614,11 +660,16 @@ class PreparedLaunch:
         if current != self._index:
             msg = f"{self._module.tag}: cannot launch {self._kernel} on cuda:{current}; the module is bound to "
             raise RuntimeError(msg + str(self._module.device))
-        if len(args) != len(self._slots):
-            msg = f"{self._kernel}: {len(args)} arguments for {len(self._slots)} slots"
+        if len(args) != self._count:
+            msg = f"{self._kernel}: {len(args)} arguments for {self._count} parameters"
             raise TypeError(msg)
-        for (slot, pointer), a in zip(self._slots, args):  # noqa: B905 - length checked above
-            slot.value = (a.data_ptr() if isinstance(a, self._tensor) else int(a or 0)) if pointer else a
+        values: list[Any] = list(args)
+        for i in self._pointers:
+            a = values[i]
+            # `isinstance(a, torch.Tensor)` costs more than the call of `data_ptr`
+            if type(a) is not int:  # exact type: not a module
+                values[i] = 0 if a is None else a.data_ptr()
+        self._pack(self._buf, 0, *values)
         if status := self._cu(self._func, *grid, *block, smem, self._get_stream(current), None, self._extra):
             _check(status, self._kernel)
 
@@ -676,6 +727,28 @@ def _load_image(image: bytes, name: str) -> ctypes.CDLL:
         raise
     _IMAGE_FDS.append(fd)
     return lib
+
+
+_FATBIN = b"\x50\xed\x55\xba\x01\x00\x10\x00"  # a fat binary's magic, version 1 and header size 16; then its size
+
+
+def _check_gpu_code(image: bytes, manifest: KernelManifest, device: torch.device) -> None:
+    """Load and unload the GPU code embedded in the shared library `image` once.
+
+    The CUDA runtime loads it at the first launch: a driver that rejects it would fail inside a model call, where
+    `auto` can no longer choose portable.
+    """
+    lib = _libcuda()
+    with torch.cuda.device(device):
+        torch.zeros(1, device=device)  # make torch's primary context current
+        at = image.find(_FATBIN)
+        while at >= 0:
+            end = at + 16 + int.from_bytes(image[at + 8 : at + 16], "little")
+            module = ctypes.c_void_p()
+            res = lib.cuModuleLoadData(ctypes.byref(module), image[at:end])
+            _check_load(res, f"cuModuleLoadData of {manifest.name}'s GPU code", manifest, device)
+            _check_load(lib.cuModuleUnload(module), "cuModuleUnload", manifest, device)
+            at = image.find(_FATBIN, end)
 
 
 _DLL_DIR: list[Path] = []  # this process's directory of verified DLL copies (created on first use)
@@ -751,6 +824,8 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     """
     m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
+    if driver_version() < m.toolkit:
+        _check_gpu_code(path.read_bytes() if image is None else image, m, cuda_device(device))
     try:
         # a shared or writable location loads the verified bytes, not the file name (no check-to-load race)
         if image is None:
@@ -782,24 +857,27 @@ def note_fallback(library: str, what: str) -> None:
 
 
 T = TypeVar("T")
-_AUTO_FAILED: dict[tuple[object, str], KernelUnavailableError] = {}
+_AUTO_FAILED: dict[tuple[object, str], float] = {}  # when to try again
+_AUTO_RETRY_S = 300.0
 
 
 def auto_kernels(load: Callable[[torch.device], T], device: torch.device, logger: logging.Logger) -> T | None:
     """`mode="auto"` of a per-call function: the kernel library `load(device)`, or None for the portable path.
 
-    A library that cannot load is remembered for the process, so calls do not retry it (a missing binary costs an
-    HTTP 404, ~120 ms, per try), and one WARNING says so: the portable path can be orders of magnitude slower
-    (fundamental-matrix RANSAC ~400x), which an INFO hid.
+    A library that cannot load is remembered for the process, so calls do not retry it, and one WARNING says so: the
+    portable path can be orders of magnitude slower (fundamental-matrix RANSAC ~400x), which an INFO hid. A failed
+    download is tried again after five minutes (the server may be back; a missing file costs ~120 ms per try).
     """
     key = load, str(device)
-    if key in _AUTO_FAILED:
+    if time.monotonic() < _AUTO_FAILED.get(key, 0.0):
         return None
     try:
         return load(device)
     except KernelUnavailableError as e:
         with _FALLBACK_LOCK:
-            first = _AUTO_FAILED.setdefault(key, e) is e
+            first = key not in _AUTO_FAILED
+            retry = isinstance(e.__cause__, WeightsDownloadError)
+            _AUTO_FAILED[key] = time.monotonic() + _AUTO_RETRY_S if retry else math.inf
         if first:
             logger.warning(
                 "%s kernels unavailable on %s (%s); mode='auto' runs the much slower portable path",
@@ -827,14 +905,9 @@ _call = 0
 
 
 def begin_call() -> None:
-    """Start one model call (`Model._session`): kernel libraries count per-shape setup work in model calls."""
+    """Start one model call (`Model._session`): the kernel files it downloads log one line."""
     global _call  # noqa: PLW0603 - one process-wide counter
     _call = next(_CALLS)
-
-
-def call_index() -> int:
-    """The index of the current model call (0 before the first); see `begin_call`."""
-    return _call
 
 
 _SLOTS = 1024  # fixed: launch checks per fp32 buffer of a `checked` run (4 KB; more launches: one more buffer + sync)
@@ -896,23 +969,34 @@ def checked(fn: Callable[..., T], *args: object, **kwargs: object) -> T:
     The model call's (`Model`'s kernels entry points) or a CUDA graph warm-up's: one host sync per run, only if a
     launch recorded a check. The first failed launch (later ones may only see its NaN) switches its launcher and the
     call runs again; a launcher with no wider variant left (non-finite inputs, not an overflow) gets its variant of
-    the call's start back, and the output is returned as is. A nested call checks its own launches.
+    the call's start back, and the output is returned as is. A nested call checks its own launches. An error that `fn`
+    raised (a check that met the inf first) counts only if the call does not run again.
     """
     outer = getattr(_CHECKS, "run", None)
     undo: dict[Callable[[], Callable[[], None] | None], Callable[[], None]] = {}
     try:
         while True:
             _CHECKS.run = run = _Checks()
-            out = fn(*args, **kwargs)
+            error: Exception | None = None
+            out: Any = None
+            try:
+                out = fn(*args, **kwargs)
+            except Exception as e:
+                if not run.launches:
+                    raise
+                error = e
             if not run.launches:
                 return out
             finite = run.finite()
             bad = next((w for (_, w, _), ok in zip(run.launches, finite, strict=True) if not ok), None)
-            if bad is None:
-                return out
-            if (step := bad()) is None:
-                if bad in undo:
+            if bad is None or (step := bad()) is None:
+                if bad is not None and bad in undo:
                     undo[bad]()
+                if error is not None:
+                    try:
+                        raise error
+                    finally:
+                        del error  # its traceback holds this frame
                 return out
             undo.setdefault(bad, step)
             for _, w, refund in run.launches:  # the rerun launches them again: only the returned run counts

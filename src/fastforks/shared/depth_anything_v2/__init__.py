@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from ._torch import _make_scratch as _make_scratch
     from ._torch import flash_attention as flash_attention
     from ._torch import fold_layer_scale as fold_layer_scale
-    from ._torch import fp16_accumulate as fp16_accumulate
     from ._torch import fused_bilinear as fused_bilinear
     from ._torch import sdpa_attention as sdpa_attention
     from ._torch import use_fast_vit as use_fast_vit
@@ -48,7 +47,6 @@ __all__ = [
     "_make_scratch",
     "flash_attention",
     "fold_layer_scale",
-    "fp16_accumulate",
     "sdpa_attention",
     "use_fast_vit",
     "use_fused_bilinear",

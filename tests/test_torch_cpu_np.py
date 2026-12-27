@@ -17,6 +17,9 @@ F = np.float32
 # last bits differ there: bit-exact on arm, a few float32 ulps (rtol 1e-6) elsewhere.
 _ARM = platform.machine().lower() in {"arm64", "aarch64"}
 
+# Torch 2.10 to 2.15 round the bilinear source index as `ops` does; older and newer ones differ in a weight's last bits.
+_SAME_WEIGHTS = (2, 10) <= tuple(map(int, torch.__version__.split(".")[:2])) < (2, 16)
+
 
 def _assert_torch_equal(got: np.ndarray, want: np.ndarray) -> None:
     if _ARM:
@@ -105,7 +108,7 @@ def test_bilinear_resize_equals_torch(channels: int) -> None:
         oh, ow = (int(v) for v in rng.integers(1, 25, 2))
         small = rng.random((channels, oh, ow), dtype=F) * F(255)
         want = tf.interpolate(torch.from_numpy(small)[None], size=(h, w), mode="bilinear", align_corners=False)[0]
-        if torch.__version__ < "2.10":  # older torch rounds the weights differently: up to ~3e-4 off on 0..255
+        if not _SAME_WEIGHTS:  # up to ~3e-4 off on 0..255
             np.testing.assert_allclose(ops.bilinear_resize(small, (h, w)), want.numpy(), rtol=0, atol=1e-3)
         else:
             _assert_torch_equal(ops.bilinear_resize(small, (h, w)), want.numpy())
@@ -129,10 +132,7 @@ def test_dilate_equals_max_pool() -> None:
         np.testing.assert_array_equal(ops.dilate(m, r), want)
 
 
-@pytest.mark.skipif(
-    tuple(map(int, torch.__version__.split(".")[:2])) < (2, 10),
-    reason="torch < 2.10 rounds its bilinear source index another way: some weights differ by an ulp",
-)
+@pytest.mark.skipif(not _SAME_WEIGHTS, reason="this torch rounds its bilinear source index another way")
 @pytest.mark.parametrize("align_corners", [False, True])
 def test_linear_matrix_holds_torchs_bilinear_weights(*, align_corners: bool) -> None:
     """Every entry is torch's bilinear weight bit for bit (the copies it replaced were off by an ulp)."""

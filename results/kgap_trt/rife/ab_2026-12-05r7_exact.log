@@ -1,3 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/rife-4.25-lite_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/rife-4.25-lite_1080x1920_after.pt: max 5.566e-02 mean 2.981e-04 p99 2.441e-03
-/home/florian/.cache/ff_r5_tmp/la_out/rife-4.26_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/rife-4.26_1080x1920_after.pt: max 3.418e-03 mean 7.300e-05 p99 4.883e-04
-/home/florian/.cache/ff_r5_tmp/la_out/rife-4.25_720x1280_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/rife-4.25_720x1280_after.pt: max 1.953e-03 mean 7.194e-05 p99 4.883e-04

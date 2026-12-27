@@ -1,3 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/span-x4_512x512_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/span-x4_512x512_after.pt: max 8.789e-03 mean 4.929e-04 p99 1.953e-03
-/home/florian/.cache/ff_r5_tmp/la_out/span-x2_512x512_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/span-x2_512x512_after.pt: max 1.000e+00 mean 5.630e-04 p99 1.953e-03
-/home/florian/.cache/ff_r5_tmp/la_out/span-x4_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/span-x4_1080x1920_after.pt: max 1.270e-02 mean 4.946e-04 p99 1.953e-03

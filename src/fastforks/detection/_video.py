@@ -10,11 +10,13 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core.arrays import Outputs, is_tensor
 from fastforks._core.errors import InputError
+from fastforks._core.image import video_frames
 from fastforks._core.lazy import lazy
 from fastforks.detection._tracks import LOW_SCORE, ByteTracker, ObjectTracks
+from fastforks.shared.frame_prefetch import prefetch, prefetch_tensors
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     import torch
 
@@ -119,7 +121,31 @@ def track_clip(  # noqa: PLR0913 - the clip, the detector and its query, the tra
     outputs: Outputs = "torch",
     **tracker: float,
 ) -> list[FrameTracks]:
-    """Detect in every frame (`BATCH` frames per call, down to ByteTrack's 0.1) and track; one `FrameTracks` each.
+    """The `FrameTracks` of every frame (`iter_tracks`)."""
+    out: list[FrameTracks] = []
+    for _, tracks in iter_tracks(
+        clip, detector, text=text, keep=keep, score_threshold=score_threshold, hold=hold, outputs=outputs, **tracker
+    ):
+        out += tracks
+        if progress is not None:
+            progress(len(out))
+    return out
+
+
+def iter_tracks(  # noqa: PLR0913 - the clip, the detector and its query, the tracker
+    clip: Clip,
+    detector: Callable[..., Any],
+    *,
+    text: list[str] | None,
+    keep: np.ndarray | None,
+    score_threshold: float,
+    hold: int,
+    outputs: Outputs = "torch",
+    **tracker: float,
+) -> Iterator[tuple[Any, list[FrameTracks]]]:
+    """Detect in every frame (`BATCH` frames per call, down to ByteTrack's 0.1) and track.
+
+    Yields each batch of frames `[B, 3, H, W]` as it was loaded, with one `FrameTracks` per frame.
 
     `score_threshold` is ByteTrack's `track_thresh`: detections above it start (from `+ 0.1`) and extend tracks,
     those between 0.1 and it only extend them. `keep`: class ids to keep (closed-vocabulary detectors). `outputs`:
@@ -127,21 +153,23 @@ def track_clip(  # noqa: PLR0913 - the clip, the detector and its query, the tra
     """
     bt = ByteTracker(track_thresh=score_threshold, **tracker)
     bt.outputs = outputs
-    out: list[FrameTracks] = []
     n = clip.shape[0]
-    for start in range(0, n, BATCH):
-        ids = list(range(start, min(n, start + BATCH)))
-        x = clip[ids]
+    batches = [list(range(start, min(n, start + BATCH))) for start in range(0, n, BATCH)]
+
+    def load(k: int) -> Any:  # noqa: ANN401 - a tensor, or an array runner's array
+        return clip[batches[k]]
+
+    # the next frames are read while these are tracked
+    host = clip.device is arrays.HOST
+    for batch in prefetch(load, len(batches)) if host else prefetch_tensors(load, len(batches), clip.device):
+        x = batch
         if isinstance(x, np.ndarray):  # an array runner's frames `[B, 3, H, W]`: as a BHWC image batch
             x = np.ascontiguousarray(x.transpose(0, 2, 3, 1))
-        found = detector(x, score_threshold=min(LOW_SCORE, score_threshold), text=text)
-        for det in found:
-            d = det if keep is None else _select_classes(det, keep)
-            tracks = bt.update(d)
+        out = []
+        for det in detector(x, score_threshold=min(LOW_SCORE, score_threshold), text=text):
+            tracks = bt.update(det if keep is None else _select_classes(det, keep))
             out.append(FrameTracks(tracks, bt.lost_tracks(hold)))  # hold 0: none
-        if progress is not None:
-            progress(len(out))
-    return out
+        yield batch, out
 
 
 def track_rows(t: ObjectTracks, class_names: Sequence[str]) -> list[dict[str, Any]]:
@@ -157,9 +185,7 @@ def track_rows(t: ObjectTracks, class_names: Sequence[str]) -> list[dict[str, An
 
 def as_frames(frames: Any) -> Any:  # noqa: ANN401 - see the pipelines' `frames`
     """A video's frames as an indexable sequence: a folder's images (natural order), a list or a `[T, ...]` batch."""
-    from fastforks.multiview._video import _frames  # noqa: PLC0415 - the frame loader of the video pipelines
-
     if (isinstance(frames, np.ndarray) or is_tensor(frames)) and frames.ndim != 4:  # noqa: PLR2004
         msg = f"a frame batch must be [T, H, W, 3] or [T, 3, H, W], got shape {tuple(frames.shape)}"
         raise InputError(msg)
-    return _frames(frames)
+    return video_frames(frames)

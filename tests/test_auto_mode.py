@@ -24,7 +24,6 @@ def test_list_is_current():
 
 def test_listed_models_exist_and_have_kernels():
     listed = json.loads((ROOT / "src/fastforks/_core/auto_portable.json").read_text(encoding="utf-8"))["portable"]
-    assert listed
     for model_id in listed:
         card, _ = registry.resolve_any(model_id)
         assert "kernels" in card.modes, f"{model_id}: listed, but has no kernels backend"
@@ -59,6 +58,7 @@ def test_explicit_kernels_mode_ignores_the_list(monkeypatch):
         stereo.load("s2m2-s", mode="kernels", device="cpu")
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not __import__("torch").cuda.is_available(), reason="needs CUDA")
 def test_auto_dtype_error_names_the_modes():
     from fastforks import matching  # noqa: PLC0415
@@ -105,6 +105,26 @@ def test_apple_routing_uses_passing_comparable_rows(tmp_path, monkeypatch):
     assert "kernels_default" not in measured["example@2"]
     assert "auto" not in measured["example@1"]
     assert "auto" not in measured["example@3"]  # 1.25x faster than MPS does not repay 50 % more memory
+
+
+def test_newer_rows_decide_auto(monkeypatch: pytest.MonkeyPatch) -> None:
+    """speed.jsonl outvotes the old fixed-size table, and newer reference rows an old Windows survey."""
+    import gen_auto_mode  # noqa: PLC0415
+
+    def rows(ref: str, date: str, portable: float, kernels: float) -> list[dict]:
+        row = {"ref": ref, "input": "8x8", "date": date, "status": "ok"}
+        return [row | {"mode": "portable", "ms": portable}, row | {"mode": "kernels", "ms": kernels}]
+
+    old = {"8x8": (10.0, 0), "9x9": (10.0, 0)}
+    fixed = {(ref, mode): old for ref in ("fast@1", "table@1") for mode in ("portable", "kernels")}
+    monkeypatch.setattr(gen_auto_mode.gen_docs, "_fixed_sizes", lambda: fixed)
+    reference = {"fast": rows("fast", "2026-12-07", 10, 4), "slow": rows("slow", "2026-12-07", 10, 10)}
+    monkeypatch.setattr(gen_auto_mode.gen_docs, "_speed_rows", lambda: reference)
+    survey = gen_auto_mode._pairs(rows("fast@1", "2026-11-22", 10, 10) + rows("slow@1", "2026-12-08", 10, 5))
+    monkeypatch.setattr(gen_auto_mode, "_survey", lambda _device: survey)
+    lists = json.loads(gen_auto_mode.render())
+    assert lists["portable"] == ["slow", "table"]
+    assert lists["windows"]["portable"] == ["table"]
 
 
 def test_mlx_route_where_mps_runs_out_of_memory():

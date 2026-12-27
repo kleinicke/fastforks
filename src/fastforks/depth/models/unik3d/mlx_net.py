@@ -429,5 +429,5 @@ class Engine:
         y = lerp2(mx.concatenate(maps, axis=-1), t.back_rows, t.back_cols)
         out = {"points": y[..., :3], "depth": y[..., 2]}
         if logc is not None:
-            out["confidence"] = y[..., 3]
+            out["confidence"] = mx.exp(-y[..., 3])  # the network predicts the error
         return out

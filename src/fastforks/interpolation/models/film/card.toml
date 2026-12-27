@@ -1,6 +1,6 @@
 schema = 2
 name = "FILM"
-summary = "FILM (Reda et al., ECCV 2022): frame interpolation for large motion, the authors' film_net with the Style weights (the published default) as dajes/frame-interpolation-pytorch ports it. A 7-level image pyramid of both frames, cascaded features (one convolutional sub-tree extractor shared by all levels, so the coarse levels learn from fine training samples), a residual flow pyramid in both directions with one predictor shared by the coarse levels, both frames' images and features warped to the time on the 5 finest levels, and a U-Net-like decoder. Trained for the middle frame; other times run as upstream allows."
+summary = "FILM (Reda et al., ECCV 2022): frame interpolation for large motion, the authors' film_net with the Style weights (the published default) as dajes/frame-interpolation-pytorch ports it. A 7-level image pyramid of both frames, cascaded features (one convolutional sub-tree extractor shared by all levels, so the coarse levels learn from fine training samples), a residual flow pyramid in both directions with one predictor shared by the coarse levels, both frames' images and features warped to the time on the 5 finest levels, and a U-Net-like decoder. Trained for the middle frame; other times are middle frames of middle frames."
 tier = "experimental"
 outputs = ["frame"]
 uses = ["cuda_graphs", "mlx_wrap"]  # fastforks.shared modules this family imports
@@ -34,6 +34,7 @@ sub_levels = 4
 filters = 64
 flow_convs = [3, 3, 3, 3]
 flow_filters = [32, 64, 128, 256]
+middle_only = true  # trained for time 0.5: other times are middle frames of middle frames, as upstream's eval tool does
 
 [modes.portable]
 cuda_dtype = "float16"  # inference.py --fp16 (`model.half()`; the flows and warps run in float32 here)
@@ -41,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "ema_warp", "sr_conv", "raft_flow"]  # fp16-accumulate convs, warp kernels, one CUDA graph per input shape; otherwise the portable float16 network
+kernels = ["cudnn_hacc", "fvm_conv", "ema_warp", "raft_flow", "torch_resize"]  # fused convs, warp kernels, one CUDA graph per input shape; otherwise the portable float16 network
 kernel_targets = { raft_flow = ["linux:sm_120"] }  # vectorized 2x2 feature pooling
 
 [[papers]]

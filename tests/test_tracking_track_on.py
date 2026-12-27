@@ -50,7 +50,7 @@ def test_msda_sample_is_weighted_grid_sample() -> None:
 
 @pytest.mark.parametrize("newest", [True, False])
 @pytest.mark.parametrize("live", [0, 3])
-def test_compact_memory_retains_masked_key_positions(live: int, *, newest: bool) -> None:
+def test_compact_memory_drops_masked_keys(live: int, *, newest: bool) -> None:
     torch.manual_seed(212)
     block = MHABlock().eval()
     with torch.no_grad():
@@ -62,13 +62,14 @@ def test_compact_memory_retains_masked_key_positions(live: int, *, newest: bool)
     mask[0, -live - 1 :] = False
     mask[1, -1] = False  # a point newly activated in a later frame
     expected = block(x, x, values, mask)
-    actual = _memory_block(block, x[:, -live - 1 :], values[:, -live - 1 :], ~mask[:, None, None], newest=newest)
+    x, values, mask = (t[:, -live - 1 :] for t in (x, values, mask))
+    actual = _memory_block(block, x, values, ~mask[:, None, None], newest=newest)
     torch.testing.assert_close(actual, expected[:, -1 if newest else -live - 1 :])
 
 
 @pytest.mark.parametrize("length", [2, 4, 12])
 def test_compact_history_starts_at_first_query_and_rolls_over(length: int) -> None:
-    net = Mock(spec=TrackOn2)
+    net = Mock(spec=TrackOn2, size=(8, 8))
     net.sample.side_effect = lambda _frame, xy: xy[:, :1].expand(-1, D)
     params = Params("test", 1.0, 8, 8, memory=3, support_grid=0)
     queries = torch.tensor([[length - 1, 3.0, 4.0], [1.0, 1.0, 1.0]])

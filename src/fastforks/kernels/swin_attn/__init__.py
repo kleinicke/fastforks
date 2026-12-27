@@ -16,7 +16,11 @@ from fastforks._core.kernels import cubin_library
 
 WINDOW, HEAD_DIM = 12, 32
 KERNEL = "swin_attn_w12_k6"
-SIGNATURES = {KERNEL: "ppppp" + "lii" + "iii" + "f"}  # q k v o bias, window / token / head stride, ...
+MAP_KERNEL = "swin_attn_map_w12_k6"
+SIGNATURES = {
+    KERNEL: "ppppp" + "lii" + "iii" + "f",  # q k v o bias, window / token / head stride, ...
+    MAP_KERNEL: "pppp" + "iii" + "f",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _SCALE_LOG2 = math.log2(math.e) / math.sqrt(HEAD_DIM)
 _N = WINDOW * WINDOW
@@ -56,4 +60,31 @@ def attention(  # noqa: PLR0913, PLR0917
     load(q.device).launch(
         KERNEL, (nh, b * nw, 1), (288, 1, 1), q, k, v, o, bias, s[1], s[3], s[2], nw, grid_w, shift, _SCALE_LOG2
     )
+    return o
+
+
+def attention_map(
+    qkv: torch.Tensor, size: tuple[int, int], bias: torch.Tensor, pad: torch.Tensor, shift: int
+) -> torch.Tensor:
+    """`attention` between maps: the projections `[B, H * W, 3 * C]` -> `[B, H * W, C]`, both in image order.
+
+    The windows are those of the map zero-padded to multiples of 12 and rolled by (-shift, -shift). `pad` `[3 * C]`: the
+    bias of the qkv projection, which is what it makes of a zero padding token.
+    """
+    b, n, width = qkv.shape
+    h, w = size
+    nh = bias.shape[0]
+    tensors = (qkv, bias, pad)
+    if any(t.dtype != torch.float16 or not t.is_cuda or not t.is_contiguous() or t.data_ptr() % 16 for t in tensors):
+        msg = "swin_attn: expected aligned contiguous fp16 CUDA tensors"
+        raise ValueError(msg)
+    if n != h * w or width != 3 * nh * HEAD_DIM or bias.shape != (nh, _N, _N) or pad.shape != (width,):
+        msg = "swin_attn: expected qkv [B, H * W, 3 * nH * 32], bias [nH, 144, 144] and pad [3 * nH * 32]"
+        raise ValueError(msg)
+    if not 0 <= shift < WINDOW:
+        msg = f"swin_attn: shift {shift} is out of range"
+        raise ValueError(msg)
+    o = qkv.new_empty((b, n, nh * HEAD_DIM))
+    windows = -(-h // WINDOW) * -(-w // WINDOW)
+    load(qkv.device).launch(MAP_KERNEL, (nh, b * windows, 1), (288, 1, 1), qkv, o, bias, pad, h, w, shift, _SCALE_LOG2)
     return o

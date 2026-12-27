@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import sys
 import types
 
 import numpy as np
@@ -125,6 +126,38 @@ def test_batch_of_one_keeps_batch_dim(fake_runner):
     one = np.full((1, 4, 5, 3), 200, np.uint8)
     assert m(one, one).disparity.shape == (1, 4, 5)
     assert m(one[0], one[0]).disparity.shape == (4, 5)
+
+
+class SmallGpu(Dummy):
+    """A GPU with room for two padded 32 x 32 inputs."""
+
+    batch = None
+    steps: list[int] = []  # noqa: RUF012 - test log
+
+    def __call__(self, left, right):
+        SmallGpu.steps.append(len(left))
+        if left[:, 0].numel() > 2 * 32 * 32:
+            msg = "CUDA out of memory. Tried to allocate 2.00 GiB"
+            raise torch.OutOfMemoryError(msg)
+        return super().__call__(left, right)
+
+
+def test_a_batch_too_large_for_the_gpu_runs_in_smaller_steps(fake_runner, caplog):
+    fake_runner["portable"] = SmallGpu
+    SmallGpu.steps = []
+    m = stereo.load("s2m2-s", device="cpu")
+    left = np.random.default_rng(0).integers(0, 256, (7, 4, 5, 3), np.uint8)
+    out = m(left, left[::-1].copy()).disparity
+    assert SmallGpu.steps == [7, 3, 1] + [1] * 6
+    torch.testing.assert_close(out, torch.stack([m(a, b).disparity for a, b in zip(left, left[::-1], strict=True)]))
+    assert [r.getMessage()[-19:] for r in caplog.records] == ["running 3 at a time", "running 1 at a time"]
+    SmallGpu.steps = []
+    m(left[:2], left[:2])
+    assert SmallGpu.steps == [1, 1]  # remembered
+    with pytest.raises(torch.OutOfMemoryError) as e:
+        m(np.zeros((40, 40, 3), np.uint8), np.zeros((40, 40, 3), np.uint8))
+    if sys.version_info >= (3, 11):
+        assert "smaller input" in e.value.__notes__[0]
 
 
 class PixelBudget(Dummy):
@@ -289,6 +322,7 @@ def test_kernels_on_mps_without_metal_kernels():
 
 def test_kernels_one_device_per_process(monkeypatch):
     monkeypatch.setattr(core_model, "_KERNELS_DEVICE", [])
+    core_model.claim_kernels_device(torch.device("cuda:1"), check=True)  # a build that may fail claims nothing
     core_model.claim_kernels_device(torch.device("cuda:0"))
     core_model.claim_kernels_device(torch.device("cuda:0"))
     with pytest.raises(BackendUnavailableError, match="one process per GPU"):
@@ -310,6 +344,29 @@ def test_device_errors(monkeypatch, device, match):
     assert core_model.resolve_device(None) == torch.device("cpu")
 
 
+def test_an_nvidia_gpu_that_torch_cannot_use_is_named_once(monkeypatch, caplog):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(core_model, "driver_with_gpu", lambda: (12, 8))
+    core_model._explain_cpu.cache_clear()
+    core_model.resolve_device("cpu")
+    assert not caplog.messages
+    for _ in range(2):
+        core_model.resolve_device(None)
+    assert len(caplog.messages) == 1
+    assert "up to CUDA 12.8" in caplog.messages[0]
+    assert "whl/cu126`" in caplog.messages[0]
+    for hidden, gpu in ((True, (12, 8)), (False, None)):  # hidden on purpose; no GPU
+        core_model._explain_cpu.cache_clear()
+        monkeypatch.setattr(core_model, "driver_with_gpu", lambda gpu=gpu: gpu)
+        with monkeypatch.context() as m:
+            if hidden:
+                m.setenv("CUDA_VISIBLE_DEVICES", "")
+            core_model.resolve_device(None)
+    assert len(caplog.messages) == 1
+    core_model._explain_cpu.cache_clear()
+
+
 def test_load_device_error_names_mlx():
     card, _ = registry.resolve("stereo", "psmnet-sceneflow")
     with pytest.raises(OptionsError, match=r"invalid device 'mlx:0'.*'mlx'"):
@@ -329,9 +386,6 @@ def test_arguments_are_checked_before_user_weights(fake_runner, tmp_path, caplog
     for bad in ({"mode": "bogus"}, {"dtype": "int3"}, {"nope": 1}):
         with caplog.at_level(logging.WARNING), pytest.raises(OptionsError):
             stereo.load("s2m2-s", device="cpu", weights=weights, **bad)
-    for legacy in ({"nope": 1}, [], 0):  # the 0.1.1 `options=` (warned)
-        with caplog.at_level(logging.WARNING), pytest.raises(OptionsError), pytest.warns(FutureWarning):
-            stereo.load("s2m2-s", device="cpu", weights=weights, options=legacy)
     with caplog.at_level(logging.WARNING), pytest.raises(OptionsError):
         stereo.load("s2m2-s", device="bogus", weights=weights)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]  # no "unverified weights" warning

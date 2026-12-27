@@ -443,7 +443,7 @@ wheels = [
 
 [[package]]
 name = "fastforks-core"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "isal", marker = "(python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (python_full_version >= '3.15' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine != 'arm64' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine != 'AMD64' and platform_machine != 'x86_64' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'arm64' and platform_python_implementation != 'CPython' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'x86_64' and platform_python_implementation != 'CPython' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'aarch64' and platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'x86_64' and platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'AMD64' and platform_python_implementation != 'CPython' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'x86_64' and platform_python_implementation != 'CPython' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
@@ -561,6 +561,7 @@ trt = [
 vision = [
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
+    { name = "tapirscan" },
     { name = "timm" },
     { name = "transformers" },
 ]
@@ -584,7 +585,7 @@ requires-dist = [
     { name = "pydicom", marker = "extra == 'dicom'", specifier = ">=2.4" },
     { name = "safetensors", specifier = ">=0.4" },
     { name = "scipy", marker = "extra == 'transformers'", specifier = ">=1.10" },
-    { name = "tapirscan", marker = "extra == 'codes'", specifier = ">=1.5" },
+    { name = "tapirscan", marker = "extra == 'codes'", specifier = ">=2.0.1" },
     { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = ">=10.13" },
     { name = "timm", marker = "extra == 'timm'", specifier = ">=1.0.30" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2" },
@@ -634,6 +635,7 @@ trt = [{ name = "tensorrt-cu13", specifier = "==11.4.0.106" }]
 vision = [
     { name = "scipy", marker = "python_full_version < '3.11'", specifier = "==1.15.3" },
     { name = "scipy", marker = "python_full_version >= '3.11'", specifier = "==1.17.1" },
+    { name = "tapirscan", specifier = ">=2.0.1" },
     { name = "timm", specifier = "==1.0.30" },
     { name = "transformers", specifier = "==5.19.0" },
 ]
@@ -3163,17 +3165,21 @@ wheels = [
 
 [[package]]
 name = "tapirscan"
-version = "1.5.0"
+version = "2.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
+    { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/72/6561ecdfa6585b4a7ce5588598a2c21986a1b2b9dae77d6029d428f844b2/tapirscan-1.5.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:bf54f4df1556d094fc95a7981003b2df262431c0b88d93bdef63b2a849a67a07", size = 2733877, upload-time = "2026-10-24T23:26:18.751Z" },
-    { url = "https://files.pythonhosted.org/packages/ab/43/08e38ffbaa3bfc705c24140ef0a975345d21d111ebbd1353936466b01e72/tapirscan-1.5.0-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:e3d5dcc1beccd7d804bdde7f738e7cf25b67f6429330be51bb0e473e73125968", size = 3043762, upload-time = "2026-10-24T23:26:20.667Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/a3/f63c0f2f941034ac2966dac106f57cf6213c49c212cef42868f88aefbe1a/tapirscan-1.5.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:5b0404d5fef4a1ced8fdab5edf9b03c0efa358f6313798d4e99cd736dad375c7", size = 2887288, upload-time = "2026-10-24T23:26:22.529Z" },
-    { url = "https://files.pythonhosted.org/packages/58/d6/382c5e758f33f16c9d1df8761e60160631e9c2d973064c7e518fe632f11a/tapirscan-1.5.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:ea11751223674bedb6d42b6f4a1ddd4f053c27a7ba8fdce12de4f88e2e795f5a", size = 3181200, upload-time = "2026-10-24T23:26:24.605Z" },
-    { url = "https://files.pythonhosted.org/packages/b9/7a/25ef2ec8858abfaeeda3682c2f3902e90008cafc0f65e2d50276ce2a3940/tapirscan-1.5.0-py3-none-win_amd64.whl", hash = "sha256:7e76e2142478c9ad94a9dfc8e7a5580996fa3f174d569e6addcc41e94e6651c6", size = 2973086, upload-time = "2026-10-24T23:26:26.506Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/87/382fbad14633bcea226d75e3a9d4526945e3775be9e34d582deeb8f549a7/tapirscan-2.0.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:c9adbbba6c4e2d51e5f9f33594f1401e34628dcd958aba8274ac026675db1a2a", size = 2630656, upload-time = "2026-12-26T20:52:42.767Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/2c/437cc4bdc17fc2eebbd05c79f24a125969f5332fdb181b4f9f55b1a49f3d/tapirscan-2.0.1-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:90937282e5feaedd1992a2f2275c38cd720706419deb0b33d4eb1e99f4689984", size = 2898773, upload-time = "2026-12-26T20:52:44.428Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/fd/5d6794419ce658b7f966943fd19b8d308a1d0353731959b4ed7e1ac3dac1/tapirscan-2.0.1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:acd88a4da0178eba3fdbf8ee14058980e79adbd5a820042913187609a4a72589", size = 2661894, upload-time = "2026-12-26T20:52:45.996Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/3d/a7b62d648f6adba99f5dff69fd58bf1470f9bb563e45ec8f6f672333b630/tapirscan-2.0.1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:4b2112b747db120d3ecd4dc48f055825353fcae01c556dc02f965bee27e77c99", size = 2988680, upload-time = "2026-12-26T20:52:47.298Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/58/ab780ab2adad0f2e99d90e7dee9a3a75622cccf5df83156af833c148c3c7/tapirscan-2.0.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:d5ced9b8a3da6ac07bf08e6bc00939c86ad0976daaa9135e560dae1e66f145a8", size = 2729505, upload-time = "2026-12-26T20:52:48.715Z" },
+    { url = "https://files.pythonhosted.org/packages/56/b5/5f6c6a494b2793e288d51d6fc90d3037c1227daf16faf0a9f8115fbd6904/tapirscan-2.0.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:d4a81834e35dcac1f00a756095a49df302ec73fa10f67faad6a195a592446454", size = 3079021, upload-time = "2026-12-26T20:52:50.357Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/aa/753a93ea05b8ca5db86adbf1a6b1b268daf38729c6f341ee8a1ccddbafb4/tapirscan-2.0.1-py3-none-win_amd64.whl", hash = "sha256:a5350b9aa9a3f8a9605de73c041952bc33fdcb03916b3d88e1aee785bbda59b2", size = 2841345, upload-time = "2026-12-26T20:52:51.757Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/d5/1631b8f5e0accf2d90d4dfca88c42d4ea383b193d8709504dbcc6a9438a8/tapirscan-2.0.1-py3-none-win_arm64.whl", hash = "sha256:3d36a994b7fb7e0d846c638884834c33817504b867135a829a922295370fc56c", size = 2499725, upload-time = "2026-12-26T20:52:53.216Z" },
 ]
 
 [[package]]

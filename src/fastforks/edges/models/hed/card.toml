@@ -30,7 +30,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cv_resample", "fvm_conv"]
+kernels = ["cv_resample", "fvm_conv", "torch_resize"]
 
 [[papers]]
 title = "Holistically-Nested Edge Detection"

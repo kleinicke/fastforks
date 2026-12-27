@@ -26,6 +26,9 @@ import torch.nn.functional as F
 
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import retain_for_cuda_graph
+from fastforks._optimize.conv_ops import RELU, Deconv, input_nhwc8
+from fastforks.kernels import cudnn_hacc, seg_up
+from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, take
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
@@ -188,12 +191,9 @@ def _proj(k: torch.Tensor, c2w: torch.Tensor, scale: float) -> torch.Tensor:
     return torch.cat([rel[:, :3, :3].reshape(-1, 9), rel[:, :3, 3]], 1).contiguous()
 
 
-def _unnorm(grid: torch.Tensor, h: int, w: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Upstream grid `[1, N*h, w, 2]` -> grid_sample pixel coordinates (align_corners=False, border-clipped)."""
-    g = grid.view(-1, h, w, 2)
-    nx = (((g[..., 0] + 1) * w - 1) / 2).clamp(0, w - 1)
-    ny = (((g[..., 1] + 1) * h - 1) / 2).clamp(0, h - 1)
-    return nx.reshape(g.shape[0], h * w).contiguous(), ny.reshape(g.shape[0], h * w).contiguous()
+def _narrow(w: torch.Tensor, stride: int, dilation: int = 1) -> bool:
+    """A 3x3 conv of at most 16 input channels: cuDNN is faster than the half-precision kernels there."""
+    return w.shape[1] <= 16 and w.shape[2] == 3 and stride == dilation == 1  # noqa: PLR2004
 
 
 def rescale_intrinsics(k: torch.Tensor, sx: float, sy: float) -> torch.Tensor:
@@ -291,8 +291,16 @@ class _Base(Runner):
         )
 
     # ------------------------------------------------------------------ CNNs
+    def _conv(  # noqa: PLR0913, PLR0917 - as `F.conv2d`
+        self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None = None, stride: int = 1, pad: int = 0, d: int = 1
+    ) -> torch.Tensor:
+        return F.conv2d(x, w, b, stride, pad, d)
+
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
-        return F.relu(F.conv2d(x, w, b, stride, pad))
+        return F.relu(self._conv(x, w, b, stride, pad))
+
+    def _up(self, x: torch.Tensor) -> torch.Tensor:
+        return F.relu(F.conv_transpose2d(x, *self.r_deconv, 2, 1, 1))
 
     def features(self, x: torch.Tensor) -> dict[int, torch.Tensor]:
         """FeatureNet: stage -> `[N, C, h, w]` features (channels-last)."""
@@ -301,10 +309,10 @@ class _Base(Runner):
             x = self._cbr(x, w, b, s, p)
             if i in _TAPS:
                 taps[_TAPS[i]] = x
-        h = F.conv2d(x, self.heads)
+        h = self._conv(x, self.heads)
         a, b = self.c_out1, self.c_out2
-        t = self._up_add(h[:, a:], F.conv2d(taps["c7"], *self.c7conv))
-        o1 = self._up_add(t[:, b:], F.conv2d(taps["c4"], *self.c4conv))
+        t = self._up_add(h[:, a:], self._conv(taps["c7"], *self.c7conv))
+        o1 = self._up_add(t[:, b:], self._conv(taps["c4"], *self.c4conv))
         cl = torch.channels_last
         return {
             3: h[:, :a].contiguous(memory_format=cl),
@@ -319,23 +327,26 @@ class _Base(Runner):
     def refine(self, img: torch.Tensor, depth0: torch.Tensor, dmin: torch.Tensor, dmax: torch.Tensor) -> torch.Tensor:
         """Refinement net (upstream `Refinement`): depth `[1, 1, h, w]` at half resolution -> full resolution."""
         depth = (depth0 - dmin.view(1, 1, 1, 1)) / (dmax - dmin).view(1, 1, 1, 1)
-        c0 = self._cbr(img, *self.r_conv0, 1, 1)
         d = depth.to(self.dt).contiguous(memory_format=torch.channels_last)
-        d = F.relu(F.conv2d(d, *self.r_conv1, 1, 1))
+        d = self._cbr(d, *self.r_conv1, 1, 1)
         d = self._cbr(d, *self.r_conv2, 1, 1)
-        d = F.relu(F.conv_transpose2d(d, self.r_deconv[0], self.r_deconv[1], 2, 1, 1))
-        res = F.conv2d(self._cbr(torch.cat((d, c0), 1), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
+        res = self._conv(self._cbr(self._up_cat(d, img), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
         depth = F.interpolate(depth, scale_factor=2.0, mode="nearest") + res.float()
         return depth * (dmax - dmin).view(1, 1, 1, 1) + dmin.view(1, 1, 1, 1)
+
+    def _up_cat(self, d: torch.Tensor, img: torch.Tensor) -> torch.Tensor:
+        """The refinement's upsampled depth features and image features, `[1, 16, h, w]`."""
+        c0 = self._cbr(img, *self.r_conv0, 1, 1)
+        return torch.cat((self._up(d), c0), 1)
 
     # ------------------------------------------------------------------ PatchMatch helpers
     def offsets(self, st: Stage, ref: torch.Tensor, h: int, w: int) -> tuple[torch.Tensor | None, torch.Tensor]:
         """Adaptive propagation / evaluation grids as upstream (offset convs in the CNN dtype, grids in fp32)."""
         dev, pgrid = ref.device, None
         if st.propagate > 0 and not (st.stage == 1 and st.iters == 1):
-            off = F.conv2d(ref, *st.propa, 1, st.dilation, st.dilation).float().view(1, 2 * st.propagate, h * w)
+            off = self._conv(ref, *st.propa, 1, st.dilation, st.dilation).float().view(1, 2 * st.propagate, h * w)
             pgrid = st.grid(st.grid_type["propagation"], 1, h, w, off, dev)
-        off = F.conv2d(ref, *st.evalc, 1, st.dilation, st.dilation).float().view(1, 2 * st.evaluate, h * w)
+        off = self._conv(ref, *st.evalc, 1, st.dilation, st.dilation).float().view(1, 2 * st.evaluate, h * w)
         return pgrid, st.grid(st.grid_type["evaluation"], 1, h, w, off, dev)
 
     def random_init(self, dmin: torch.Tensor, dmax: torch.Tensor, h: int, w: int) -> torch.Tensor:
@@ -377,13 +388,12 @@ class _Base(Runner):
 
     # ------------------------------------------------------------------ forward
     def prepare(self, images: torch.Tensor) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
-        """Per-image work of a scene: the network-size images (CNN dtype, channels-last) and their features."""
+        """Per-image work of a scene: the network-size images and their features."""
         _, _, h0, w0 = images.shape
         h, w = round(h0 / MULTIPLE) * MULTIPLE, round(w0 / MULTIPLE) * MULTIPLE
         if (h, w) != (h0, w0):
             images = F.interpolate(images, (h, w), mode="bilinear", align_corners=False)
-        x = self._cnn_input(images)
-        return x, self.features(x)
+        return images, self.features(self._cnn_input(images))
 
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
         """The CNNs' input: the images in the CNN dtype, channels-last."""
@@ -396,7 +406,7 @@ class _Base(Runner):
 
     def predict(  # noqa: PLR0913, PLR0917 - the prepared scene and the cameras
         self,
-        x: torch.Tensor,  # [>= 1, C, h, w]: the reference first (only it is used); C = 3, or 8 zero-padded
+        x: torch.Tensor,  # [>= 1, 3, h, w]: the reference first (only it is used)
         feats: dict[int, torch.Tensor],
         size: tuple[int, int],
         intrinsics: torch.Tensor,
@@ -427,7 +437,7 @@ class _Base(Runner):
         if depth is None or conf is None:
             msg = "PatchmatchNet: the last stage returned no depth / confidence"
             raise RuntimeError(msg)
-        depth = self.refine(x[:1], depth, dmin, dmax)
+        depth = self.refine(self._cnn_input(x[:1]), depth, dmin, dmax)
         if (h, w) != (h0, w0):
             depth = F.interpolate(depth, (h0, w0), mode="bilinear", align_corners=False)
         conf = F.interpolate(conf, (h0, w0), mode="nearest")
@@ -606,11 +616,13 @@ class Portable(_Base):
         return Forward(self.ref, lambda _net, *inputs: self.forward(*inputs))
 
 
-_PADDED_IMAGE_CHANNELS = 8  # fixed: pad RGB for faster FP16 cuDNN convolutions on integrated GPUs
+def _pad_in(w: torch.Tensor) -> torch.Tensor:
+    """A conv weight for the image zero-padded to 8 channels."""
+    return F.pad(w, (0, 0, 0, 0, 0, 8 - w.shape[1])).contiguous(memory_format=torch.channels_last)
 
 
 class Kernels(_Base):
-    """Kernels path: fp16 channels-last CNNs, fused conv + bias + ReLU (cuDNN), fused PatchMatch kernels.
+    """Kernels path: fp16 channels-last CNNs, fused PatchMatch kernels.
 
     The `patchmatchnet` kernels never materialise warped features: one pass per (pixel, hypothesis) warps every source,
     correlates, weights the views and runs the similarity net; one per pixel aggregates the neighbours' costs, takes the
@@ -623,9 +635,11 @@ class Kernels(_Base):
         from fastforks.kernels.patchmatchnet import load as load_kernels  # noqa: PLC0415
 
         self.kern = load_kernels(ctx.device)
+        cudnn_hacc.load(ctx.device)
         self._dl = "pmn_cost_dl_64_8" in self.kern.symbols  # builds before them: one launch row per hypothesis
         self.configs = CONFIGS
         super().__init__(ctx)
+        self.deconv = Deconv(self.r_deconv[0], (1, 1), (2, 2), (1, 1))
         for st in self.stages:
             c = self.feat_channels(st)
             if st.nsample + st.propagate > MAX_HYPOTHESES:
@@ -644,44 +658,36 @@ class Kernels(_Base):
         )
         self._inv: tuple[float, float] | None = None  # `host_range` of the call being captured
         self._lock = threading.Lock()
-        # integrated GPUs: the images zero-padded to 8 channels, the two image convs' weights to match (same sums,
-        # fp16 rounding aside): cuDNN's 3-channel fp16 conv took 89 ms on the Orin at 5 x 1024 x 1536, 8 channels
-        # 10.6 ms. Discrete GPUs: not measured, 3 channels as before.
-        self._image_c = 3
-        if torch.cuda.get_device_properties(ctx.device).is_integrated:
-            self._image_c = _PADDED_IMAGE_CHANNELS
-            w, b, s, p = self.feat[0]
-            self.feat[0] = (self._pad_in(w), b, s, p)
-            self.r_conv0 = (self._pad_in(self.r_conv0[0]), self.r_conv0[1])
-        # integrated GPUs: the FPN's upsample + add as one channels-last pass (`seg_up.up_add`, PyTorch's fp16 resize
-        # + add): torch's channels-last bilinear upsampling took 9.7 + 13.2 ms on the Orin (NCHW 2.5 + 3.4 ms)
-        self._seg_up = None
-        if torch.cuda.get_device_properties(ctx.device).is_integrated:
-            from fastforks.kernels import seg_up  # noqa: PLC0415 - kernel lib only in kernels
+        # the images zero-padded to 8 channels, the two image convs' weights to match (same sums, fp16 rounding aside)
+        w, b, stride, pad = self.feat[0]
+        self.feat[0] = (_pad_in(w), b, stride, pad)
+        self.r_conv0 = (_pad_in(self.r_conv0[0]), self.r_conv0[1])
 
-            self._seg_up = seg_up
-
-    def _pad_in(self, w: torch.Tensor) -> torch.Tensor:
-        return F.pad(w, (0, 0, 0, 0, 0, self._image_c - w.shape[1])).contiguous(memory_format=torch.channels_last)
+    def _up(self, x: torch.Tensor) -> torch.Tensor:
+        return self.deconv(x, self.r_deconv[1], act=RELU)
 
     def _up_add(self, z: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
-        if self._seg_up is None:
-            return super()._up_add(z, base)
+        """The FPN's upsample + add as one channels-last pass."""
         cl = torch.channels_last
         z, base = z.contiguous(memory_format=cl), base.contiguous(memory_format=cl)
         out = torch.empty_like(base, memory_format=cl)
         nhwc = (0, 2, 3, 1)
         size = (base.shape[-2], base.shape[-1])
-        self._seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), size, relu=False)
+        seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), size, relu=False)
+        return out
+
+    def _up_cat(self, d: torch.Tensor, img: torch.Tensor) -> torch.Tensor:
+        """Both halves written in place."""
+        (w0, b0), (w, b) = self.r_deconv, self.r_conv0
+        k = w0.shape[1]
+        size = (1, k + w.shape[0], img.shape[-2], img.shape[-1])
+        out = torch.empty(size, dtype=img.dtype, device=img.device, memory_format=torch.channels_last)
+        self.deconv(d, b0, act=RELU, out=out[:, :k])
+        conv_half_acc(img, w, b, (1, 1), (1, 1), act=RELU, out=out[:, k:], exact=True)
         return out
 
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
-        if self._image_c == images.shape[1]:
-            return super()._cnn_input(images)
-        n, c, h, w = images.shape
-        x = torch.zeros((n, h, w, self._image_c), dtype=self.dt, device=images.device).permute(0, 3, 1, 2)
-        x[:, :c] = images
-        return x
+        return input_nhwc8(images)
 
     def _dtype(self) -> torch.dtype:
         return torch.float16
@@ -712,11 +718,6 @@ class Kernels(_Base):
             out = self.graphs.run(key, *inputs)
             return self._graphed(*inputs) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def host_range(self, depth_range: torch.Tensor) -> tuple[float, float]:
         """`(1 / near, 1 / far)` on the host for the kernels' scalar arguments: one sync per scene."""
         imin, imax = (1.0 / depth_range.float()).tolist()
@@ -728,10 +729,22 @@ class Kernels(_Base):
         return st.evalc[0].shape[1]
 
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
-        return torch.cudnn_convolution_relu(x, w, b, (stride, stride), (pad, pad), (1, 1), 1)
+        if _narrow(w, stride):
+            return torch.cudnn_convolution_relu(x, w, b, (stride, stride), (pad, pad), (1, 1), 1)
+        return conv_half_acc(x, w, b, (pad, pad), (stride, stride), act=RELU, exact=True)
 
-    def _launch(self, name: str, grid: tuple[int, int, int], *args: Any) -> None:  # noqa: ANN401 - kernel args
-        self.kern.launch(name, grid, (128, 1, 1), *args)
+    def _conv(  # noqa: PLR0913, PLR0917 - as `F.conv2d`
+        self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None = None, stride: int = 1, pad: int = 0, d: int = 1
+    ) -> torch.Tensor:
+        if _narrow(w, stride, d):
+            return F.conv2d(x, w, b, stride, pad, d)
+        return conv_half_acc(x, w, b, (pad, pad), (stride, stride), (d, d), exact=True)
+
+    def _offsets(self, ref: torch.Tensor, conv: Conv, dilation: int) -> torch.Tensor:
+        return self._conv(ref, *conv, 1, dilation, dilation).contiguous(memory_format=torch.channels_last)
+
+    def _launch(self, name: str, grid: tuple[int, int, int], *args: Any, smem: int = 0) -> None:  # noqa: ANN401 - kernel args
+        self.kern.launch(name, grid, (128, 1, 1), *args, smem=smem)
 
     def _view_weights(  # noqa: PLR0913, PLR0917 - the kernel's operands
         self,
@@ -795,19 +808,18 @@ class Kernels(_Base):
         tag = f"{c}_{g}"
         nhwc = f.permute(0, 2, 3, 1).contiguous()
         ref, src = nhwc[0], nhwc[1:]
-        pgrid, egrid = self.offsets(st, f[:1], h, w)
-        enx, eny = _unnorm(egrid, h, w)
-        pnx = pny = None
-        if pgrid is not None:
-            pnx, pny = _unnorm(pgrid, h, w)
+        # the neighbours' learned offsets (NHWC) and their patterns' dilation: the kernels compute the coordinates
+        dil = st.dilation
+        near = self._offsets(f[:1], st.evalc, dil), dil - 1
+        far = self._offsets(f[:1], st.propa, dil) if st.propagate and st.stage * st.iters > 1 else None, dil
         fw = torch.empty((st.evaluate, hw), device=f.device)
-        self._launch(f"pmn_feat_weight_{tag}", (blocks, st.evaluate, 1), ref, enx, eny, st.fw, fw, h, w)
+        self._launch(f"pmn_feat_weight_off_{tag}", (blocks, st.evaluate, 1), ref, *near, st.fw, fw, h, w)
         imin, imax = inv if inv is not None else ((1.0 / dmin).item(), (1.0 / dmax).item())  # the kernels take scalars
         conf = None
         out = torch.empty((1, 1, h, w), device=f.device)
         for it in range(1, st.iters + 1):
             final = st.stage == 1 and it == st.iters
-            n_prop = st.propagate if pgrid is not None and not final else 0
+            n_prop = 0 if final else st.propagate
             if depth is None:
                 base = self.random_init(dmin, dmax, h, w)[0].reshape(-1, hw).contiguous()
                 # The seeded first stage reads this table. Checked warm-up creates it before capture.
@@ -816,12 +828,11 @@ class Kernels(_Base):
                 if n_prop:
                     ds = torch.empty((base.shape[0] + n_prop, hw), device=f.device)
                     self._launch(
-                        "pmn_hypo",
+                        "pmn_hypo_off",
                         (blocks, 1, 1),
                         None,
                         base,
-                        pnx,
-                        pny,
+                        *far,
                         ds,
                         base.shape[0],
                         n_prop,
@@ -830,15 +841,18 @@ class Kernels(_Base):
                         0.0,
                         h,
                         w,
+                        smem=512 * ds.shape[0],
                     )
             else:
                 ds = torch.empty((st.nsample + n_prop, hw), device=f.device)
-                nx, ny = (pnx, pny) if n_prop else (enx, eny)
                 prev = depth.reshape(hw).contiguous()
                 interval = (imin - imax) * st.scale
                 self._launch(
-                    "pmn_hypo", (blocks, 1, 1), prev, None, nx, ny, ds, st.nsample, n_prop, imin, imax, interval, h, w
-                )
+                    "pmn_hypo_off",
+                    (blocks, 1, 1),
+                    prev, None, *far, ds, st.nsample, n_prop, imin, imax, interval, h, w,
+                    smem=512 * ds.shape[0],
+                )  # fmt: skip
             d = ds.shape[0]
             if d > MAX_HYPOTHESES:
                 msg = f"PatchmatchNet kernels: {d} depth hypotheses at stage {st.stage}; they hold {MAX_HYPOTHESES}"
@@ -849,9 +863,10 @@ class Kernels(_Base):
             self._costs(tag, blocks, ref, src, proj, ds, vw, st.sim, cost)
             cf = torch.empty((1, 1, h, w), device=f.device) if last and it == st.iters else None
             self._launch(
-                "pmn_aggregate",
+                "pmn_aggregate_off",
                 (blocks, 1, 1),
-                cost, ds, enx, eny, fw, out, cf, imax, imin - imax, 1.0 / st.scale, d, h, w, int(final),
+                cost, ds, *near, fw, out, cf, imax, imin - imax, 1.0 / st.scale, d, h, w, int(final),
+                smem=0 if cf is None else 512 * d,
             )  # fmt: skip
             depth = out.clone() if it < st.iters else out
             if cf is not None:

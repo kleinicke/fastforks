@@ -193,26 +193,19 @@ class Attention(nn.Module):
         self.k_proj = nn.Linear(context, inner)
         self.v_proj = nn.Linear(context, inner)
         self.proj = nn.Linear(inner, DIM)
-        self.half_context = False  # float16 key / value projections (`half_context_`)
 
-    def half_context_(self) -> None:
-        """Project keys and values in float16 (fp32 accumulate), in place; the attention stays float32."""
-        self.k_proj.half()
-        self.v_proj.half()
-        self.half_context = True
-
-    def forward(self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
-        """`[B, N, DIM]`."""
+    def forward(
+        self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, mask: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`[B, N, DIM]`; `mask` `[B, 1, 1, K]`: the keys to read (True), default all."""
         b, n, _ = query.shape
 
         def split(x: torch.Tensor) -> torch.Tensor:
             return x.reshape(x.shape[0], x.shape[1], HEADS, HEAD_DIM).transpose(1, 2)
 
-        if self.half_context:
-            key, value = self.k_proj(key.half()).float(), self.v_proj(value.half()).float()
-        else:
-            key, value = self.k_proj(key), self.v_proj(value)
-        out = F.scaled_dot_product_attention(split(self.q_proj(query)), split(key), split(value))
+        out = F.scaled_dot_product_attention(
+            split(self.q_proj(query)), split(self.k_proj(key)), split(self.v_proj(value)), attn_mask=mask
+        )
         return self.proj(out.transpose(1, 2).reshape(b, n, -1))
 
 
@@ -234,13 +227,18 @@ class DecoderLayer(nn.Module):
         self.ffn = FFN(DIM, DIM, DIM, nn.GELU)
 
     def forward(
-        self, x: torch.Tensor, image: torch.Tensor, x_position: torch.Tensor, image_position: torch.Tensor
+        self,
+        x: torch.Tensor,
+        image: torch.Tensor,
+        x_position: torch.Tensor,
+        image_position: torch.Tensor,
+        mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Tokens `[B, N, DIM]` after this layer; `image` `[B, h * w, CONTEXT]`."""
+        """Tokens `[B, N, DIM]` after this layer; `image` `[B, h * w, CONTEXT]`; `mask`: tokens others may read."""
         position = self.ln_pe_1(x_position)
         h = self.ln1(x)
         q = h if self.first else h + position
-        x = x + self.self_attn(q, q, h)
+        x = x + self.self_attn(q, q, h, mask)
         image = self.ln2_2(image)
         x = x + self.cross_attn(self.ln2_1(x) + position, image + self.ln_pe_2(image_position), image)
         return x + self.ffn(self.ln3(x))
@@ -363,6 +361,7 @@ class SAM3DBody(nn.Module):
         keypoints: torch.Tensor,
         predict: Callable[[torch.Tensor], dict[str, torch.Tensor]],
         previous: torch.Tensor | None = None,
+        usable: torch.Tensor | None = None,
         *,
         hand: bool = False,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
@@ -376,6 +375,7 @@ class SAM3DBody(nn.Module):
             predict: Pose token `[B, DIM]` -> read-out with `keypoints_crop` `[B, 70, 2]` (-0.5 .. 0.5),
                 `depth` `[B, 70]` and `keypoints_3d` `[B, 70, 3]` (and whatever else the caller wants back).
             previous: The estimate a prompt corrects `[B, POSE + CAMERA]`; default: the initial one.
+            usable: `[B, P]` bool: a prompt that is False is as if it were not passed; default: all count.
             hand: Use the hand branch.
         """
         b = embeddings.shape[0]
@@ -410,9 +410,13 @@ class SAM3DBody(nn.Module):
         at_3d = slice(boxes + 2 + k, boxes + 2 + 2 * k)
         position = torch.zeros_like(tokens)
         position[:, PREVIOUS:boxes] = torch.cat((prior, prompts), 1)
+        mask = None
+        if usable is not None:
+            mask = usable.new_ones(b, 1, 1, tokens.shape[1])
+            mask[:, 0, 0, PROMPTS:boxes] = usable
         decoder = cast("Decoder", get("decoder"))
         for i, layer in enumerate(decoder.layers):
-            tokens = layer(tokens, image, position, image_position)
+            tokens = layer(tokens, image, position, image_position, mask)
             if i == len(decoder.layers) - 1:
                 break
             read = predict(decoder.norm_final(tokens)[:, POSE_TOKEN])

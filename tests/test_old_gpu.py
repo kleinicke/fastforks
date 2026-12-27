@@ -1,4 +1,4 @@
-"""An RTX 20 card (Turing, sm_75) has no kernel binary and no bfloat16 hardware: `portable` must still work."""
+"""Turing (sm_75) has no bfloat16 hardware, and its GTX 16 cards run no kernels: `portable` must still work."""
 
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ class Dummy(Runner):
         raise AssertionError
 
 
-def _gpu(monkeypatch, capability):
+def _gpu(monkeypatch, capability, name="NVIDIA GeForce RTX 2080"):
     """Pretend one CUDA device of this compute capability; nothing touches a real GPU."""
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: capability)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: "NVIDIA GeForce RTX 2080")
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: name)
     monkeypatch.setattr(torch.version, "hip", None)
     monkeypatch.setattr(kernels.sys, "platform", "linux")
     monkeypatch.setattr(kernels.platform, "machine", lambda: "x86_64")
@@ -50,18 +50,18 @@ def _gpu(monkeypatch, capability):
 
 
 def test_auto_falls_back_to_portable_with_one_log_line(monkeypatch, caplog):
-    _gpu(monkeypatch, (7, 5))
+    _gpu(monkeypatch, (7, 5), "NVIDIA GeForce GTX 1660")
     with caplog.at_level(logging.INFO, logger="fastforks"):
         m = stereo.load("s2m2-s", device="cuda")
     assert m.backend.mode == "portable"
     lines = [r for r in caplog.records if "using portable" in r.getMessage()]
     assert len(lines) == 1
-    assert "no binary for sm_75" in lines[0].getMessage()
+    assert "GTX 1660 has no tensor cores" in lines[0].getMessage()
 
 
 def test_kernels_mode_raises_a_clear_error(monkeypatch):
-    _gpu(monkeypatch, (7, 5))
-    with pytest.raises(KernelUnavailableError, match=r"no binary for sm_75.*mode='auto'"):
+    _gpu(monkeypatch, (7, 5), "NVIDIA GeForce GTX 1660")
+    with pytest.raises(KernelUnavailableError, match=r"no tensor cores.*mode='auto'"):
         stereo.load("s2m2-s", mode="kernels", device="cuda")
 
 

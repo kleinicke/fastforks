@@ -16,7 +16,8 @@ class Portable(Runner):
 Detectors resize, normalise and pad the image themselves (each family has its own resize rule, e.g. shortest edge
 800), and map boxes and masks back to the input size. The core converts images, checks shapes, locks the model and
 guards the device. A batch runs one image at a time, unless the runner sets `batch` to `None` (or a chunk size) and
-implements `detect_batch`, which detects in several images of the same size with one network call.
+implements `detect_batch`, which detects in several images of the same size with one network call. A runner whose
+network input has one size for all images also sets `lists` and takes a list of images there (`joined`, `sizes`).
 
 Portable runners also implement `module()`: the dense part of the network (backbone + feature pyramid) as an
 `nn.Module`; proposal selection, NMS and mask pasting are data-dependent and stay outside.
@@ -32,13 +33,18 @@ from fastforks._core.lazy import lazy
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.shared.cuda_graphs import GraphCache
 else:
     torch = lazy("torch")
 
-__all__ = ["Context", "Forward", "NoParams", "Runner", "rank_kept", "split_kept"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "joined", "list_graphs", "rank_kept", "sizes", "split_kept"]
+
+KERNELS_LIST = 4  # images of a list per network call in kernels mode
 
 
 def __getattr__(name: str) -> object:
@@ -50,6 +56,7 @@ class Runner(core.Runner):
     """One backend of an object detection family."""
 
     batch = 1  # images per `detect_batch` call (None: any number); 1: the core calls `__call__` per image
+    lists = False  # `detect_batch` also takes a list of images `[1, 3, H, W]` of any sizes
     open_vocabulary = False  # True: `__call__` also takes `text` (class names; labels index into them)
 
     @abc.abstractmethod
@@ -75,9 +82,39 @@ class Runner(core.Runner):
         """Detect independent open-vocabulary groups in one image; families can reuse their visual features."""
         return [self(image, score_threshold, text=names) for names in groups]  # ty: ignore[unknown-argument]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call."""
-        return [self(images[i : i + 1], score_threshold) for i in range(images.shape[0])]
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call.
+
+        Runners with `lists` also take a list of images `[1, 3, H, W]` of different sizes.
+        """
+        return [self(x, score_threshold) for x in (images if isinstance(images, list) else images.split(1))]
+
+
+def list_graphs(cache: type[GraphCache]) -> type[GraphCache]:
+    """`cache` for a network that gets single images and lists of `KERNELS_LIST` in turn.
+
+    There a larger input would free the graph of the single images, to be captured again after the list has its own.
+    """
+
+    class Graphs(cache):  # ty: ignore[unsupported-base]
+        def _much_larger(self, x: torch.Tensor) -> bool:
+            return x.shape[0] > KERNELS_LIST and super()._much_larger(x)
+
+    return Graphs
+
+
+def joined(images: torch.Tensor | list[torch.Tensor], fit: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
+    """The network input of a batch, `fit(images)`, or of a list of images: each fitted alone, then one batch."""
+    return torch.cat([fit(x) for x in images]) if isinstance(images, list) else fit(images)
+
+
+def sizes(images: torch.Tensor | list[torch.Tensor]) -> list[tuple[int, int]]:
+    """(height, width) of every image of a batch or a list."""
+    if isinstance(images, list):
+        return [(x.shape[-2], x.shape[-1]) for x in images]
+    return [(images.shape[-2], images.shape[-1])] * images.shape[0]
 
 
 def split_kept(keep: torch.Tensor, max_detections: int, **outputs: torch.Tensor) -> list[dict[str, torch.Tensor]]:

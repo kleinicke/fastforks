@@ -5,12 +5,15 @@ from __future__ import annotations
 import collections
 import pickle
 import sys
+import threading
 import types
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
+from safetensors.torch import load_file
 
 from fastforks._core import checkpoint
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, SafetensorsReader, load_state_dict, restricted_load
@@ -89,6 +92,7 @@ def test_zip_files_are_mmapped_legacy_files_are_read(tmp_path, monkeypatch, zip_
 
     def spy(*args, **kwargs):
         seen.update(kwargs)
+        assert mmap or not kwargs["weights_only"]  # PyTorch 2.16 refuses the legacy format there
         return real(*args, **kwargs)
 
     monkeypatch.setattr(torch, "load", spy)
@@ -172,35 +176,21 @@ def test_npz_detected_by_content_without_pickles(tmp_path):
         load_state_dict(path)
 
 
-class _Scripted(torch.nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.conv = torch.nn.Conv2d(3, 4, 3)
-        self.head = torch.nn.Sequential(torch.nn.Linear(4, 2), torch.nn.BatchNorm1d(2))
-        self.scale16 = torch.nn.Parameter(torch.randn(5, dtype=torch.float16))
-        self.register_buffer("scale_slice", self.scale16.detach()[1::2])
-        # script archives name `torch.UInt32Storage`, which torch has no class for (SAM 3D Body's MHR)
-        self.register_buffer("index", torch.tensor([0, 1, 4_000_000_000], dtype=torch.int64).to(torch.uint32))
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.head(self.conv(x).mean((2, 3))) + self.scale16.sum()
-
-
-@pytest.mark.filterwarnings("ignore:`torch.jit.[a-z]*` is deprecated:FutureWarning")  # only to write the fixture
-@pytest.mark.filterwarnings("ignore:`torch.jit.[a-z]*` is not supported in Python 3.14:FutureWarning")  # same
 @pytest.mark.parametrize("split_storages", [False, True], ids=["whole-file", "storage-windows"])
-def test_torchscript_archive_tensors_without_running_code(tmp_path, monkeypatch, split_storages):
-    torch.manual_seed(0)
-    path = tmp_path / "net.pt2"
-    module = torch.jit.script(_Scripted().eval())
-    torch.jit.save(module, path)
-    monkeypatch.setattr(torch.jit, "load", lambda *_a, **_k: pytest.fail("TorchScript code was loaded"))
+def test_torchscript_archive_tensors_without_running_code(monkeypatch, split_storages):
+    """`torchscript.pt2` was written by PyTorch 2.14 (2.16 has no `torch.jit.script`), `.safetensors` is its state dict.
+
+    It has a conv, a linear and a batch norm layer, an fp16 parameter with a strided view, and a uint32 buffer: script
+    archives name `torch.UInt32Storage`, which torch has no class for (SAM 3D Body's MHR).
+    """
+    path = Path(__file__).parent / "data" / "torchscript.pt2"
+    monkeypatch.setattr(torch.jit, "load", lambda *_a, **_k: pytest.fail("TorchScript code was loaded"), raising=False)
     if split_storages:
         monkeypatch.setattr(checkpoint, "_SCRIPT_WINDOW_BYTES", 1)
         sd = checkpoint.torchscript_state_dict(path, split_large_storages=True)
     else:
         sd = load_state_dict(path)
-    ref = module.state_dict()
+    ref = load_file(path.with_suffix(".safetensors"))
     assert sorted(sd) == sorted(ref)
     for k, v in ref.items():
         assert sd[k].dtype == v.dtype
@@ -367,3 +357,21 @@ def test_read_ahead_files_reads_in_order_with_one_thread(tmp_path, monkeypatch: 
     assert seen == ["text.pth", "unet.pth", "vae.pth"]
     monkeypatch.undo()
     checkpoint.read_ahead_files(paths).join(5)  # the real reads end without an error
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux only")
+def test_read_cold_reads_only_what_is_not_cached(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "w.bin"
+    path.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(checkpoint, "_COLD_CHUNK", 64)
+    before = set(threading.enumerate())
+    opened = []
+    real = type(path).open
+    monkeypatch.setattr(type(path), "open", lambda p, *a, **k: opened.append(p) or real(p, *a, **k))
+    for cached, opens in ((True, 1), (False, 1 + 4)):
+        monkeypatch.setattr(checkpoint, "_checkpoint_is_cached", lambda _f, cached=cached: cached)
+        opened.clear()
+        checkpoint.read_cold([path, tmp_path / "missing"])
+        for t in set(threading.enumerate()) - before:
+            t.join(5)
+        assert opened.count(path) == opens

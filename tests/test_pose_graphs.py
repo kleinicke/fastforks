@@ -24,6 +24,7 @@ import torch
 from fastforks import pose
 from fastforks._core.errors import WeightsError
 from fastforks.pose._runner import BUCKETS
+from fastforks.pose.models.rtmo import model as rtmo
 from fastforks.shared.cuda_graphs import count_replays, graph_request
 
 REFS = ["vitpose-base-simple@1", "vitpose-plus-small@1", "rtmpose-t@1", "hrnet-w32@1"]  # ViTPose x 2, ++, SimCC, MSRA
@@ -83,11 +84,7 @@ def _assert_close(model: pose.PoseModel, got: Pose, want: Pose, what: str) -> No
 
 
 def _eager(r: Any, img: torch.Tensor, boxes: torch.Tensor) -> dict[str, torch.Tensor]:
-    """Disable replay without changing the runner's GEMM selection.
-
-    ViTPose uses the same dispatch in eager and captured calls. Forcing the
-    classifier's `graph_sized` context only here switches small batches to cuBLAS.
-    """
+    """The same call without graph replay."""
     cache, r.graphs.cache = r.graphs.cache, None
     try:
         return r(img, boxes)
@@ -204,4 +201,39 @@ def test_portable_replay_keeps_exact_crop_count_and_fresh_boxes(ref: str) -> Non
         assert replays[0] > 0
     assert len(runner._graphs.cache.graphs) == 1
     model.release_graphs()
-    assert runner._graphs is None
+    assert not runner._graphs.cache.graphs
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_rtmo_people_from_the_graph_equal_the_ones_decoded_after_it() -> None:
+    """The network's graph decodes up to `PEOPLE` people, a crowd is decoded after it: the same people either way."""
+    model = _load("rtmo-t@1")
+    r = model._runner
+    photo = torch.from_numpy(_photo("rtmo-t@1")[0]).cuda().permute(2, 0, 1)[None]
+    crowd = photo.repeat(1, 1, 3, 3)
+    held = []
+    for image in (photo, crowd, photo * 0, photo, crowd, photo.flip(-1), photo, crowd):
+        got = model(image)[0]
+        with model._session():  # the same cuDNN settings
+            x, scale = r.resize(image.float() / 255, r.ctx.params.size)
+            held.append((got, r.people(r._dense(x), scale, *image.shape[-2:])))
+    assert len(r.graphs.graphs) == 1
+    people = [len(want["scores"]) for _, want in held]
+    assert [n > rtmo.PEOPLE for n in people] == [i in {1, 4, 7} for i in range(8)], people
+    assert people[0] > 0
+    for i, (got, want) in enumerate(held):  # after all calls: no result lives in the graph's buffers
+        assert torch.equal(got.boxes, want["boxes"]), i
+        assert torch.equal(got.scores, want["scores"]), i
+        torch.testing.assert_close(got.keypoints, want["keypoints"], rtol=0, atol=1e-2)
+        torch.testing.assert_close(got.keypoint_scores, want["keypoint_scores"], rtol=0, atol=1e-5)
+    batches = [model(torch.cat((photo, photo.flip(-1)))) for _ in range(12)]  # its own graph where that is faster
+    for batch in batches[1:]:
+        for got, want in zip(batch, batches[0], strict=True):
+            assert torch.equal(got.boxes, want.boxes)
+            assert torch.equal(got.keypoints, want.keypoints)
+    model.release_graphs()
+    assert not r.graphs.graphs
+    nobody = _load("rtmo-t@1", score_threshold=1.0)(photo)[0]
+    assert nobody.keypoints.shape == (0, 17, 2)
+    assert nobody.boxes.shape == (0, 4)

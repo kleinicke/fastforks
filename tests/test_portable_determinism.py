@@ -118,7 +118,7 @@ def test_portable_fresh_process_gives_the_same_output(ref, dtype):
 @pytest.mark.model
 def test_portable_without_the_flag_varies(monkeypatch):
     """Negative check: with the session's flag disabled, portable IGEV++ fp32 differs between calls."""
-    monkeypatch.setattr(core_model, "_deterministic_cudnn", contextlib.nullcontext)
+    monkeypatch.setattr(core_model, "_cudnn_as_tested", lambda **_: contextlib.nullcontext())
     model = _load("igev-plusplus-sceneflow@1", "float32")
     outs = [_call(model) for _ in range(4)]
     assert any(not torch.equal(o, outs[0]) for o in outs[1:])

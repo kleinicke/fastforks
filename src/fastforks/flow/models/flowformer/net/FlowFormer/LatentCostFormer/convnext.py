@@ -2,7 +2,6 @@
 import torch
 from torch import nn
 import torch.nn.functional as F
-import numpy as np
 
 class ConvNextLayer(nn.Module):
     def __init__(self, dim, depth=4):
@@ -13,13 +12,6 @@ class ConvNextLayer(nn.Module):
 
     def forward(self, x):
         return self.net(x)
-
-    def compute_params(self):
-        num = 0
-        for param in self.parameters():
-            num +=  np.prod(param.size())
-
-        return num
 
 class ConvNextBlock(nn.Module):
     r""" ConvNeXt Block. There are two equivalent implementations:

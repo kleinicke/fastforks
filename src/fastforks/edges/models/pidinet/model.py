@@ -18,11 +18,12 @@ translation of `portable` (`GRAPH_RUNNERS`) instead.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.layout import conv_layout
 from fastforks._optimize import conv_ops
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.shared import mlx_wrap
@@ -80,15 +81,13 @@ class Portable(TunableImageStage[torch.Tensor], Runner):
         self.dtype = getattr(torch, ctx.dtype)
         net = PiDiNet(60, [nets[CONFIG][f"layer{i}"] for i in range(16)], dil=24, sa=True, convert=True)
         net.load_state_dict(convert(ctx.state_dict(key="state_dict")))
-        self.cl = ctx.device.type == "cuda"
-        fmt = torch.channels_last if self.cl else torch.contiguous_format
+        fmt = conv_layout(ctx.device)
+        self.cl = fmt is torch.channels_last
         self.net = net.eval().to(ctx.device, self.dtype).to(memory_format=fmt)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Soft edge map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
         x = self._detect(image, self.ctx.params.short_side).flip(1) / 255  # upstream feeds BGR
-        if self.cl:
-            x = x.contiguous(memory_format=torch.channels_last)
         return {"edges": to_input(self._net(x.to(self.dtype)), image)}
 
     def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
@@ -101,7 +100,7 @@ class Portable(TunableImageStage[torch.Tensor], Runner):
 
     def _edge(self, x: torch.Tensor) -> torch.Tensor:
         """The fused sigmoid map `[B, 1, H, W]` of the BGR input `x` in [0, 1]."""
-        return self.net(x)[-1]
+        return self.net(x.contiguous(memory_format=torch.channels_last) if self.cl else x)[-1]
 
     def module(self) -> torch.nn.Module:
         """The network with its pre- and post-processing: `[B, 3, H, W]` in `[0, 1]` -> edges `[B, H, W]`."""
@@ -129,12 +128,12 @@ class _Net:
         """Padded copies of `net`'s weights."""
         assert isinstance(net.init_block, torch.nn.Conv2d)  # noqa: S101 - converted PiDiNet
         w = net.init_block.weight
-        self.init = (_pad(w, _up8(w.shape[0])), net.init_block.padding)
+        self.init = (_pad(w, _up8(w.shape[0]), 8), cast("tuple[int, int]", net.init_block.padding))
         self.blocks = []
         for name in ("block1_1", "block1_2", "block1_3", *(f"block{s}_{j}" for s in (2, 3, 4) for j in range(1, 5))):
             b = getattr(net, name)
             ci, co = _up8(b.conv1.weight.shape[0]), _up8(b.conv2.weight.shape[0])
-            dw = _pad(b.conv1.weight[:, 0], ci).permute(1, 2, 0).contiguous()  # [R, S, C]
+            dw = conv_ops.rsc(_pad(b.conv1.weight, ci))
             sc = (_pad(b.shortcut.weight, co, ci), _pad(b.shortcut.bias, co)) if b.stride > 1 else None
             self.blocks.append((dw, b.conv1.padding, _pad(b.conv2.weight, co, ci), sc))
         self.branches = []
@@ -145,7 +144,7 @@ class _Net:
             assert mr.conv.bias is not None  # noqa: S101
             w1 = cd.conv1.weight
             dil = [
-                (c.weight.contiguous(memory_format=_CL), c.padding, c.dilation)
+                (c.weight.contiguous(memory_format=_CL), cast("tuple[int, int]", c.padding), c.dilation)
                 for c in (cd.conv2_1, cd.conv2_2, cd.conv2_3, cd.conv2_4)
             ]
             self.branches.append(
@@ -156,22 +155,23 @@ class _Net:
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """The fused sigmoid map `[B, 1, H, W]` of the fp16 BGR input `x` in [0, 1]."""
         size = x.shape[2:]
-        x = F.conv2d(x.contiguous(memory_format=_CL), self.init[0], None, 1, self.init[1])
+        x = conv_ops.conv_fused(conv_ops.input_nhwc8(x), self.init[0], None, None, self.init[1], (1, 1), 0)
         feats = []
         for dw, pad, w2, sc in self.blocks:
             if sc is not None:  # stride 2: max pool, 1x1 shortcut
                 feats.append(x)
                 x = conv_ops.maxpool(x, (2, 2), (2, 2), (0, 0))
-            y = conv_ops.dwconv(x, dw, None, (1, 1), pad, 1)  # + ReLU
+            y = conv_ops.dwconv(x, dw, None, (1, 1), pad, conv_ops.RELU)
             res = x if sc is None else conv_ops.conv_fused(x, *sc, None, (0, 0), (1, 1), 0)
             x = conv_ops.conv_fused(y, w2, None, res, (0, 0), (1, 1), 0)
         feats.append(x)
         maps = []
         for xi, (w1, b1, dil, sa, weight, bias) in zip(feats, self.branches, strict=True):  # CDCM, CSAM, MapReduce
             h = conv_ops.conv_fused(F.relu(xi), w1, b1, None, (0, 0), (1, 1), 0)
-            s = F.conv2d(h, dil[0][0], None, 1, dil[0][1], dil[0][2])
-            for w, p, d in dil[1:]:
-                s += F.conv2d(h, w, None, 1, p, d)
+            s = None
+            for w, pad, by in dil:
+                s = conv_ops.conv_fused(h, w, None, s, pad, (1, 1), 0, by)
+            assert s is not None  # noqa: S101 - four branches
             att = torch.sigmoid(sa.conv2(sa.conv1(F.relu(s))))
             e = F.conv2d(s, weight).mul_(att).add_(bias.view(1, -1, 1, 1))  # reduce(s * att)
             maps.append(F.interpolate(e, size, mode="bilinear", align_corners=False))

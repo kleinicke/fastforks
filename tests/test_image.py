@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import functools
 import http.server
+import importlib
 import struct
 import threading
+import types
 import warnings
 import zlib
 
@@ -15,12 +17,20 @@ from PIL import Image
 import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
-from fastforks._core.image import interleaved, to_rgb_batch, unbatch
+from fastforks._core.image import interleaved, to_rgb_batch, unbatch, video_frames
 from fastforks._core.upload import device_tensor, to_host
 from fastforks.stereo import pipeline
 
 CPU = torch.device("cpu")
 RGB = np.arange(2 * 3 * 3, dtype=np.uint8).reshape(2, 3, 3)  # H=2, W=3, C=3
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.float32])
+def test_flipped_channels(dtype):
+    """`bgr[..., ::-1]` of an image or a batch."""
+    a = (np.random.default_rng(0).random((2, 5, 7, 3)) * (255 if dtype == np.uint8 else 1)).astype(dtype)
+    for x in (a, a[0]):
+        assert torch.equal(to_rgb_batch(x[..., ::-1], CPU), to_rgb_batch(x[..., ::-1].copy(), CPU))
 
 
 def test_numpy_hwc_uint8():
@@ -76,6 +86,15 @@ def test_gray_alpha_uint16_float():
     assert torch.all(u16 == 1)
     f = np.full((2, 2, 3), 0.5, np.float32)
     assert torch.all(to_rgb_batch(f, CPU) == 0.5)
+
+
+@pytest.mark.parametrize(("top", "warned"), [(4095, 1), (65535, 0), (0, 0)])
+def test_a_12bit_image_in_uint16_warns_once(top, warned, caplog):
+    image_mod._say_12bit.cache_clear()
+    img = np.linspace(0, top, 64 * 64 * 3).astype(np.uint16).reshape(64, 64, 3)
+    for x in (img, torch.from_numpy(img).permute(2, 0, 1)):
+        to_rgb_batch(x, CPU)
+    assert caplog.text.count("no value above 4095") == warned
 
 
 @pytest.mark.parametrize(
@@ -402,9 +421,7 @@ def test_device_tensor_matches_torch_tensor() -> None:
         assert torch.equal(got, want)
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA"))]
-)
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_to_host_matches_cpu(device: str) -> None:
     """`to_host`: the `.cpu()` values and dtypes of mixed tensors (CUDA ones via pinned buffers, one wait)."""
     ts = (torch.arange(6, dtype=torch.float16, device=device).view(2, 3), torch.tensor([3, -1], device=device))
@@ -476,3 +493,87 @@ def test_integer_conversion_matches_interleaved_division(device: str, dtype: typ
         got = to_rgb_batch(source, target)
         assert got.is_contiguous()
         torch.testing.assert_close(got, expected, rtol=0, atol=0)
+
+
+def test_video_frames(tmp_path):
+    clip = np.zeros((3, 2, 4, 3), np.uint8)
+    assert video_frames(clip) is clip
+    for name in ("f_10.png", "f_2.PNG", "f_1.tif", "notes.txt"):
+        (tmp_path / name).touch()
+    assert [p.rsplit("f_")[-1] for p in video_frames(tmp_path)] == ["1.tif", "2.PNG", "10.png"]
+    (tmp_path / "empty").mkdir()
+    for bad, match in (
+        ("clip.mp4", r"ffmpeg -i clip\.mp4"),
+        (tmp_path / "empty", "has no frames"),
+        ([], "video has no frames"),
+        (b"mp4", "got bytes"),
+        (iter([clip[0]]), "got list_iterator"),
+    ):
+        with pytest.raises(InputError, match=match):
+            video_frames(bad)
+
+
+@pytest.mark.parametrize("task", ["depth", "features", "matting", "tracking", "promptable_segmentation"])
+def test_every_video_method_names_the_ffmpeg_command(task):
+    cls = {
+        "depth": "DepthModel",
+        "features": "FeaturesModel",
+        "matting": "MattingModel",
+        "tracking": "TrackingModel",
+        "promptable_segmentation": "PromptableSegmentationModel",
+    }[task]
+    api = importlib.import_module(f"fastforks.{task}")
+    model = object.__new__(getattr(api, cls))
+    model.device = CPU
+    model._runner = types.SimpleNamespace(video=True, clip_frames=False, tubelet=2, prompts=("points",))
+    model.variant = types.SimpleNamespace(ref=task)
+    call = {
+        "matting": lambda: model.video("clip.mp4", mask=RGB[..., 0]),
+        "tracking": lambda: model("clip.mp4", [[0, 1, 1]]),
+        "promptable_segmentation": lambda: model.video("clip.mp4", input_points=[[1, 1]]),
+    }.get(task, lambda: model.video("clip.mp4"))
+    with pytest.raises(InputError, match=r"ffmpeg -i clip\.mp4"):
+        call()
+
+
+@pytest.mark.gpu
+def test_a_page_locked_frame_may_be_refilled_after_the_call() -> None:
+    """A camera's ring buffer: the upload is still queued behind GPU work when the caller writes the next frame."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    cuda = torch.device("cuda")
+    busy = torch.randn(4096, 4096, device=cuda)
+    frame = torch.full((3, 1080, 1920), 200, dtype=torch.uint8).pin_memory()
+    for keep_uint8 in (False, True):
+        frame.fill_(200)
+        for _ in range(20):
+            busy = busy @ busy
+            busy /= busy.abs().max()
+        got = to_rgb_batch(frame, cuda, keep_uint8=keep_uint8)
+        frame.zero_()
+        torch.testing.assert_close(
+            got.float(), torch.full_like(got, 1, dtype=torch.float32) * (200 if keep_uint8 else 200 / 255)
+        )
+
+
+def test_video_files_decode_ahead_of_the_reader(tmp_path, monkeypatch) -> None:
+    """`read_ahead`: the same frames in any order, a bounded number ahead, a broken file raises at its own index."""
+    frames = [np.full((4, 6, 3), i, np.uint8) for i in range(20)]
+    paths = [tmp_path / f"{i}.png" for i in range(20)]
+    for path, frame in zip(paths, frames, strict=True):
+        Image.fromarray(frame).save(path)
+    video = image_mod.read_ahead([*paths[:19], frames[19]])
+    for t in (0, 1, 2, 9, 10, 3, 3, 18, 19):
+        assert len(video.ahead) <= image_mod._DECODERS
+        np.testing.assert_array_equal(image_mod.to_rgb_batch(video[t], "cpu", keep_uint8=True)[0, 0], frames[t][..., 0])
+    assert not video.ahead
+    decoded, decode = [], image_mod.decode_image
+    monkeypatch.setattr(image_mod, "decode_image", lambda p: decoded.append(p) or decode(p))
+    paths[2].write_bytes(b"no image")
+    video = image_mod.read_ahead(paths)
+    assert video[0] is paths[0]
+    assert video[1].shape == (4, 6, 3)
+    with pytest.raises(InputError, match=r"2\.png"):
+        video[2]
+    assert len(decoded) <= 2 + image_mod._DECODERS
+    assert image_mod.read_ahead(frames) is frames  # nothing to decode

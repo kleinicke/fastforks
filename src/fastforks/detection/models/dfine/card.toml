@@ -61,7 +61,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "detr_ops", "fvm_conv", "dw_conv"]  # fp16-accumulating convolutions (+ cuDNN fused conv-ReLU), our depthwise kernel, fused deformable attention, fp16-accumulate GEMMs, CUDA graph
+kernels = ["cudnn_hacc", "detr_ops", "fvm_conv", "dw_conv", "torch_ln", "torch_resize", "flash_hacc"]  # fused convolutions, our depthwise kernel, fused deformable attention, fused GEMMs, CUDA graph
 
 [output]
 label_set = "coco-80"
@@ -107,6 +107,34 @@ id = "dfine-x-coco"
 revision = 1
 params = { stem = [32, 64], mid = [64, 128, 256, 512], out = [128, 512, 1024, 2048], blocks = [1, 2, 5, 2], layers = 6, enc_dim = 384, enc_ffn = 2048, csp_blocks = 3, dec_layers = 6, reg_scale = 8.0 }
 weights = [{ name = "dfine-xlarge-coco.safetensors", size = 251619400, sha256 = "3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5", url = "https://huggingface.co/ustc-community/dfine-xlarge-coco/resolve/ea4f6be7350bbe3c199ec6febc74168346cb5a68/model.safetensors", fp16 = { name = "dfine-x-coco-fp16.safetensors", size = 182855056, sha256 = "80c82c8d9741c70e7940c382f4649ebe1a167d69c8ad93e192bdb8c918dafcfb", url = "https://huggingface.co/fastforks/dfine-x-coco-fp16/resolve/ef3d0c5aef9e32b88c2b2e02d11eef377589f355/dfine-x-coco-fp16.safetensors" } }]
+
+[[variants]]
+id = "dfine-s-obj2coco"
+revision = 1
+params = { stem = [16, 16], mid = [16, 32, 64, 128], out = [64, 256, 512, 1024], blocks = [1, 1, 2, 1], layers = 3, lab = true, csp_blocks = 1, expansion = 0.5, dec_layers = 3 }
+weights = [{ name = "dfine-small-obj2coco.safetensors", size = 41497620, sha256 = "8ff4a8332cf9507209fa443058d00752ebfede3f8cb497b91d4238369e3a57f7", url = "https://huggingface.co/ustc-community/dfine-small-obj2coco/resolve/2b548d12a7623d674bb2aa2bf24022ce090b7736/model.safetensors" }]
+licence = { training_data = ["objects365", "coco", "imagenet-1k"], training_note = "Objects365 pretraining, then COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining" }
+
+[[variants]]
+id = "dfine-m-obj2coco"
+revision = 1
+params = { stem = [24, 32], mid = [32, 64, 128, 256], out = [96, 384, 768, 1536], blocks = [1, 1, 3, 1], layers = 4, lab = true, csp_blocks = 2, dec_layers = 4 }
+weights = [{ name = "dfine-medium-obj2coco.safetensors", size = 78699728, sha256 = "eb418ee9bcbaf052f57e71a695bad9af653355cef8defd547c8be75e9ab90bd8", url = "https://huggingface.co/ustc-community/dfine-medium-obj2coco/resolve/e82849660b18b6eab3fbcc88c9560d844d919ab4/model.safetensors" }]
+licence = { training_data = ["objects365", "coco", "imagenet-1k"], training_note = "Objects365 pretraining, then COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining" }
+
+[[variants]]
+id = "dfine-l-obj2coco"
+revision = 1
+params = { stem = [32, 48], mid = [48, 96, 192, 384], out = [128, 512, 1024, 2048], blocks = [1, 1, 3, 1], layers = 6, csp_blocks = 3, dec_layers = 6 }
+weights = [{ name = "dfine-large-obj2coco-e25.safetensors", size = 125618504, sha256 = "82508394c2070c7d82c286b78f8b4b42dd64b5a3144578427c6e67b07b9f8154", url = "https://huggingface.co/ustc-community/dfine-large-obj2coco-e25/resolve/c89de47153e338c07cddc81fc21a776b97cbf75e/model.safetensors" }]
+licence = { training_data = ["objects365", "coco", "imagenet-1k"], training_note = "Objects365 pretraining, then COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining" }
+
+[[variants]]
+id = "dfine-x-obj2coco"
+revision = 1
+params = { stem = [32, 64], mid = [64, 128, 256, 512], out = [128, 512, 1024, 2048], blocks = [1, 2, 5, 2], layers = 6, enc_dim = 384, enc_ffn = 2048, csp_blocks = 3, dec_layers = 6, reg_scale = 8.0 }
+weights = [{ name = "dfine-xlarge-obj2coco.safetensors", size = 251619400, sha256 = "19246b6d70c175d552752c8b7fac9b37516d8b14df2476a2cfd174837fc4df37", url = "https://huggingface.co/ustc-community/dfine-xlarge-obj2coco/resolve/15f18d917eaddcedf9e3ffb082adcfb97a0b2d4d/model.safetensors" }]
+licence = { training_data = ["objects365", "coco", "imagenet-1k"], training_note = "Objects365 pretraining, then COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining" }
 
 [[variants]]
 id = "deim-n-coco"

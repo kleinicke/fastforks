@@ -1,1 +1,1 @@
-"""Segment Anything prompt encoder and mask decoder, vendored unchanged from upstream `segment_anything/modeling`."""
+"""Segment Anything prompt encoder and mask decoder, vendored from upstream `segment_anything/modeling`."""

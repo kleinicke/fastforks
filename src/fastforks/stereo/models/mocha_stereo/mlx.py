@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastforks.stereo._mlx import MlxStereo, twin_context
+from fastforks.stereo._mlx import MlxStereo, layout_tag, twin_context
 
 from .params import Params
 
@@ -38,7 +38,7 @@ class MlxPortable(MlxStereo):
 
         return mlx_port.recorded(
             ctx,
-            mlx_net.LAYOUT,
+            layout_tag(mlx_net.LAYOUT, ctx),
             lambda net: mlx_net.MlxMocha(net, ctx.dtype, p.iters, p.mccv),
             real=real,
             skeleton=skeleton,

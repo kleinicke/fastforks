@@ -1,8 +1,7 @@
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-from typing import List, Dict, Tuple, Union, Optional
+from typing import List, Tuple, Union, Optional
 from fastforks._core.layout import pixel_unshuffle
 
 from .model_utils import create_uv_grid, position_grid_to_embed
@@ -468,26 +467,3 @@ def custom_interpolate(
         return x.contiguous()
     else:
         return nn.functional.interpolate(x, size=size, mode=mode, align_corners=align_corners)
-
-def soft_match_features(prob, f1):
-    B, C, H, W = f1.shape
-    f1_flat = f1.view(B, C, -1)  # [B, C, H*W]
-    matched = torch.matmul(prob, f1_flat.permute(0, 2, 1))  # [B, H*W, C]
-    return matched.view(B, H, W, C).permute(0, 3, 1, 2)  # [B, C, H, W]
-
-class VisConfHead(torch.nn.Module):
-    def __init__(self, C):
-        super().__init__()
-        self.head = nn.Sequential(
-            nn.Conv2d(2*C + 1, 2*C, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(2*C, 2, 3, padding=1)  # [vis, conf]
-        )
-
-    def forward(self, f0, f1, prob):
-        matched_f1 = soft_match_features(prob, f1)
-        max_prob, _ = prob.max(dim=-1)  # [B, H*W]
-        B, C, H, W = f0.shape
-        max_prob_map = max_prob.view(B, 1, H, W)
-        inp = torch.cat([f0, matched_f1, max_prob_map], dim=1)
-        return self.head(inp)

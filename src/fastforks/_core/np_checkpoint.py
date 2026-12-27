@@ -102,6 +102,10 @@ def _rebuild_tensor(
 ) -> np.ndarray:
     """`torch._utils._rebuild_tensor_v2`: a strided view of the storage."""
     item = storage.data.itemsize
+    last = offset + sum((n - 1) * s for n, s in zip(size, stride, strict=True))
+    if min((offset, *size, *stride)) < 0 or (0 not in size and last >= len(storage.data)):
+        msg = f"damaged checkpoint: a tensor of shape {size} reaches outside its storage"
+        raise WeightsError(msg)
     out = np.lib.stride_tricks.as_strided(
         storage.data[offset:] if size else storage.data[offset : offset + 1],
         shape=size,

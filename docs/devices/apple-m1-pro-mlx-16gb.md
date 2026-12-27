@@ -10,8 +10,8 @@
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1, 2.15.0 |
-| measured | 2026-11-19 to 2026-12-18 |
-| rows | 1953 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| measured | 2026-11-19 to 2026-12-27 |
+| rows | 2007 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -114,8 +114,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`any2full-b`](../models/depth.md#any2full) | 374 | 274 | – | – | – | – | 1037 | – |
 | [`any2full-l`](../models/depth.md#any2full) | 985 | 746 | – | unsupported | – | – | 1745 | – |
 | [`any2full-s`](../models/depth.md#any2full) | 158 | 121 | – | unsupported | – | – | 674 | – |
+| [`da3-base`](../models/depth.md#depth_anything_3) | 122 | 104 | – | – | – | – | 899 | – |
 | [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 753 | 607 | – | unsupported | – | – | 3193 | – |
 | [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 288 | 261 | – | unsupported | – | – | 1577 | – |
+| [`da3-small`](../models/depth.md#depth_anything_3) | 65.1 | 57.8 | – | – | – | – | 681 | – |
 | [`da3metric-large`](../models/depth.md#depth_anything_3) | 289 | 243 | – | unsupported | – | – | 1532 | – |
 | [`da3mono-large`](../models/depth.md#depth_anything_3) | 289 | 242 | – | unsupported | – | – | 1541 | – |
 | [`da3nested-giant-large-1.1`](../models/depth.md#depth_anything_3) | 1125 | 884 | – | unsupported | – | – | 3884 | – |
@@ -139,6 +141,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 2775 | 1375 | – | – | – | – | 5699 | – |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 4247 | 2465 | – | unsupported | – | – | 3951 | – |
 | [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2902 | 1450 | – | – | – | – | 3805 | – |
+| [`marigold-normals-v1-1`](../models/depth.md#marigold_normals) | 2611 | 1341 | – | – | – | – | 3751 | – |
 | [`marigold-v2-depth`](../models/depth.md#marigold_v2) | – | – | 54350 | – | – | – | 2161 | – |
 | [`metric3d-vit-large`](../models/depth.md#metric3d) | 1842 | 1424 | – | unsupported | – | – | 1851 | – |
 | [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 677 | 503 | – | unsupported | – | – | 1659 | – |
@@ -209,6 +212,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`efficientnet_b4.tv_in1k`](../models/classification.md#efficientnet) | 18.0 | 16.5 | 16.0 | 14.2 | 1.2x | 562 | 598 |
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 16.2 | 14.8 | 16.0 | 14.8 | 1.0x | 396 | 393 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 8.83 | 7.87 | 8.88 | 7.80 | 1.0x | 358 | 353 |
+| [`eva02_base_patch14_448.mim_in22k_ft_in22k_in1k`](../models/classification.md#eva02) | 74.2 | 60.3 | – | – | – | 482 | – |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 235 | 190 | unsupported | – | – | 926 | – |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 16.2 | 14.1 | unsupported | – | – | 410 | – |
 | [`focalnet_base_lrf.ms_in1k`](../models/classification.md#focalnet) | 21.5 | 19.1 | 21.3 | 19.3 | 1.0x | 468 | 468 |
@@ -217,6 +221,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`focalnet_small_srf.ms_in1k`](../models/classification.md#focalnet) | 14.7 | 13.7 | 15.1 | 13.7 | 1.0x | 373 | 373 |
 | [`focalnet_tiny_lrf.ms_in1k`](../models/classification.md#focalnet) | 9.15 | 8.35 | 9.32 | 8.52 | 1.0x | 331 | 331 |
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 9.66 | 8.54 | 9.21 | 9.55 | 0.9x | 329 | 761 |
+| [`freepik-nsfw-eva02-base`](../models/classification.md#eva02) | 74.3 | 60.1 | – | – | – | 479 | – |
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 3.32 | 3.38 | 2.98 | 2.53 | 1.3x | 263 | 416 |
 | [`hgnetv2_b1.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 3.46 | 4.13 | 3.38 | 3.08 | 1.1x | 271 | 253 |
 | [`hgnetv2_b2.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 4.71 | 4.00 | 4.37 | 3.99 | 1.0x | 262 | 262 |
@@ -352,7 +357,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 |---|---|---|---|---|---|---|---|
 | [`ben2`](../models/matting.md#ben2) | 1041 | 866 | unsupported | – | – | 2372 | – |
 | [`birefnet`](../models/matting.md#birefnet) | 1066 | 911 | unsupported | – | – | 1543 | – |
+| [`birefnet-hr-matting`](../models/matting.md#birefnet) | 3851 | 3215 | – | – | – | 2992 | – |
 | [`birefnet-lite`](../models/matting.md#birefnet) | 396 | 287 | unsupported | – | – | 937 | – |
+| [`birefnet-matting`](../models/matting.md#birefnet) | 1017 | 897 | – | – | – | 1528 | – |
+| [`birefnet-portrait`](../models/matting.md#birefnet) | 1012 | 907 | – | – | – | 1528 | – |
 | [`inspyrenet`](../models/matting.md#inspyrenet) | 779 | 622 | unsupported | – | – | 1158 | – |
 | [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 115 | 102 | unsupported | – | – | 835 | – |
 | [`isnet`](../models/matting.md#isnet) | 149 | 118 | 149 | 89.4 | 1.3x | 988 | 1075 |
@@ -438,10 +446,14 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`detr-r101-coco`](../models/detection.md#detr) | 152 | 119 | – | – | – | 1317 | – |
 | [`detr-r50-coco`](../models/detection.md#detr) | 99.6 | 75.8 | unsupported | – | – | 1285 | – |
 | [`dfine-l-coco`](../models/detection.md#dfine) | 53.1 | 41.3 | unsupported | – | – | 616 | – |
+| [`dfine-l-obj2coco`](../models/detection.md#dfine) | 49.4 | 41.3 | – | – | – | 575 | – |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 33.4 | 31.1 | unsupported | – | – | 544 | – |
+| [`dfine-m-obj2coco`](../models/detection.md#dfine) | 33.3 | 27.7 | – | – | – | 493 | – |
 | [`dfine-n-coco`](../models/detection.md#dfine) | 12.5 | 10.0 | unsupported | – | – | 389 | – |
 | [`dfine-s-coco`](../models/detection.md#dfine) | 20.4 | 17.0 | unsupported | – | – | 460 | – |
+| [`dfine-s-obj2coco`](../models/detection.md#dfine) | 19.7 | 16.6 | – | – | – | 413 | – |
 | [`dfine-x-coco`](../models/detection.md#dfine) | 84.2 | 71.3 | unsupported | – | – | 786 | – |
+| [`dfine-x-obj2coco`](../models/detection.md#dfine) | 83.8 | 70.5 | – | – | – | 737 | – |
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 175 | 148 | unsupported | – | – | 1017 | – |
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 733 | 611 | unsupported | – | – | 2150 | – |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 484 | 391 | unsupported | – | – | 1948 | – |
@@ -526,6 +538,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
 | [`florence-2-base`](../models/vision_language.md#florence2) | 282 | 236 | 1219 |
+| [`florence-2-base-ft`](../models/vision_language.md#florence2) | 273 | 232 | 1211 |
+| [`florence-2-large`](../models/vision_language.md#florence2) | 709 | 606 | 2408 |
+| [`florence-2-large-ft`](../models/vision_language.md#florence2) | 735 | 631 | 2398 |
 
 ## Pose
 
@@ -559,6 +574,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
+| [`gnm-head`](../models/pose.md#gnm_head) | 287 | 236 | – | 1413 |
+| [`gnm-landmarks-l`](../models/pose.md#gnm_landmarks) | 1063 | 839 | – | 1380 |
+| [`gnm-landmarks-s`](../models/pose.md#gnm_landmarks) | 52.9 | 35.1 | – | 686 |
 | [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | 7344 | 5961 | unsupported | 2919 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
@@ -789,6 +807,11 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
+| [`da3-base-multiview`](../models/multiview.md#depth_anything_3_multiview) | 1378 | 1093 | 1871 |
+| [`da3-giant-1.1-multiview`](../models/multiview.md#depth_anything_3_multiview) | 9558 | 6853 | 4875 |
+| [`da3-large-1.1-multiview`](../models/multiview.md#depth_anything_3_multiview) | 3587 | 2643 | 3176 |
+| [`da3-small-multiview`](../models/multiview.md#depth_anything_3_multiview) | 707 | 608 | 1471 |
+| [`depthsplat-small-dl3dv`](../models/multiview.md#depthsplat) | 4273 | 2907 | 4883 |
 | [`loopmap`](../models/multiview.md#loopmap) | 24634 | 18673 | 3696 |
 | [`pi3x`](../models/multiview.md#pi3x) | 12640 | 9560 | 4657 |
 
@@ -929,6 +952,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`nafnet-gopro`](../models/restoration.md#nafnet) | 300 | 206 | – | unsupported | – | – | 1222 | – |
 | [`nafnet-sidd`](../models/restoration.md#nafnet) | 262 | 188 | – | unsupported | – | – | 1247 | – |
 | [`real-hat-gan-x4`](../models/restoration.md#hat) | 10622 | 7476 | – | unsupported | – | – | 2520 | – |
+| [`realesr-animevideov3`](../models/restoration.md#compact) | 133 | 111 | – | 102 | 61.4 | 1.8x | 525 | 974 |
+| [`realesr-general-wdn-x4v3`](../models/restoration.md#compact) | 243 | 200 | – | 172 | 103 (golden fail) | 1.2x | 526 | 1469 |
 | [`realesr-general-x4v3`](../models/restoration.md#compact) | 242 | 201 | – | 165 | 96.3 | 2.1x | 532 | 968 |
 | [`realesrgan-x2plus`](../models/restoration.md#realesrgan) | 1460 | 1113 | – | 1494 | 482 | 2.3x | 590 | 902 |
 | [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 5654 | 4196 | – | 5275 | 1691 | 2.5x | 1264 | 2380 |

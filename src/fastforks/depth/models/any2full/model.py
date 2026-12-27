@@ -12,24 +12,25 @@ depth to [1e-6, 1e3]) and resampled to the input size (bilinear, align_corners).
 from __future__ import annotations
 
 import sys
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import latin1_encode, load_strict, numeric_scalar
+from fastforks._core.checkpoint import latin1_encode, numeric_scalar
 from fastforks._core.half import pure_half
 from fastforks._core.mlx_cast import keep_float32
+from fastforks._optimize.conv_ops import half_linears
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.kernels import patch_fill
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT
 
-from .net import GRIDS, Any2FullNet, PromptBranch, _pool_matrix
+from .net import Any2FullNet, PromptBranch
 from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
@@ -49,23 +50,9 @@ EXTRA: dict[tuple[str, str], object] = {  # the released files also pickle the e
 
 
 def _net(ctx: Context) -> Any2FullNet:
-    assign = (
-        ctx.device.type == "cuda"
-        and ctx.variant.ref == "any2full-l@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-    with torch.device("meta") if assign else nullcontext():
+    with ctx.checkpoint_build() as apply_state:
         net = Any2FullNet(ctx.params.arch)
-    state = net.checkpoint_keys(ctx.state_dict(key="state_dict", extra=EXTRA))
-    if assign:
-        # The sparse-depth pooling matrices are deterministic, nonpersistent buffers.
-        with torch.device("cpu"):
-            for grid in GRIDS[1:]:
-                setattr(net.embed, f"pool{grid}", _pool_matrix(grid))
-        load_strict(net, state, f"{ctx.variant.ref} checkpoint", assign=True)
-    else:
-        net.load_state_dict(state)
+        apply_state(net, net.checkpoint_keys(ctx.state_dict(key="state_dict", extra=EXTRA)))
     return net.eval()
 
 
@@ -116,6 +103,7 @@ class Portable(Runner):
     Params = Params
     prompt_depth = "required"
     prompt_sparse = True
+    prompt_scale = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -155,7 +143,7 @@ def _linears(seq: torch.nn.Module) -> tuple[torch.nn.Linear, torch.nn.Linear]:
     return cast("torch.nn.Linear", seq.get_submodule("0")), cast("torch.nn.Linear", seq.get_submodule("2"))
 
 
-# CUDA graphs (kernels): ViT, prompt branches, the depth embedding's hole filling (13 + 6 + 2 conv steps) and the fit
+# CUDA graphs (kernels): ViT, prompt branches, the depth embedding and the fit
 # are launch-bound on Windows at the default short side. ViT-S, ms, image 480x640 15.4 -> 7.1, 994x1482 15.5 -> 8.3,
 # 1080x1920 15.7 -> 10.4 (+450-480 MiB reserved); the network size sets the cost and the graph pool.
 _GRAPH_PIXELS = 640_000  # fixed: batch x network H x W, as Depth Anything V2's kernels graph (default short side)
@@ -164,18 +152,20 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation), flash attention, the NHWC fp16 DPT head.
+    """dpt_fused kernels: fused-epilogue GEMMs, flash attention, the NHWC fp16 DPT head.
 
     The ViT and head are Depth Anything V2's (`depth_anything_v2.fused`); the prompt branches and the feature fusion
     MLPs are fused-epilogue GEMMs, their attention SDPA (the first one masked). The depth embedding is the portable
-    float32 module; the input resize is PyTorch (so the kernels' patch resize is the identity). A repeated input shape
-    up to `_GRAPH_PIXELS` network pixels replays a CUDA graph (`fastforks.shared.cuda_graphs`).
+    float32 module, its hole filling one kernel (`patch_fill`) and its MLPs' products float16; the input resize is
+    PyTorch (so the kernels' patch resize is the identity). A repeated input shape up to `_GRAPH_PIXELS` network pixels
+    replays a CUDA graph (`fastforks.shared.cuda_graphs`).
     """
 
     batch = None
     Params = Params
     prompt_depth = "required"
     prompt_sparse = True
+    prompt_scale = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it, move it to the device."""
@@ -185,9 +175,13 @@ class Kernels(Runner):
         net = _net(ctx)
         self.k = k
         self.layers = net.layers
-        self.vit = FusedViT(net.pretrained, dev, k, "hh")
+        self.vit = FusedViT(net.pretrained, dev, k)
         self.head = FusedHead(net.depth_head, dev, k)
         self.embed = net.embed.to(dev)
+        patch_fill.load(dev)
+        vars(self.embed)["fill"] = patch_fill.fill
+        for mlp in (self.embed.rgbd_proj_s, self.embed.rgbd_proj_b):
+            half_linears(mlp)
         self.branches = cast("list[PromptBranch]", list(net.branches))
         self.gamma2 = [br.ls2.gamma.detach().float().to(dev) for br in self.branches]
         for m in (net.branches, net.prompt_norm, net.fusion, net.scale):
@@ -210,7 +204,7 @@ class Kernels(Runner):
     def _mlp(self, lin: tuple[torch.nn.Linear, torch.nn.Linear], x: torch.Tensor) -> torch.Tensor:
         """`Linear, GELU, Linear` as two GEMMs (GELU in the first one's epilogue)."""
         a, b = lin
-        return self.k.gemm(self.k.gemm(x, a.weight, a.bias, act=self.vit.gelu), b.weight, b.bias)
+        return self.k.gemm(self.k.gemm(x, a.weight, a.bias, act="gelu"), b.weight, b.bias)
 
     def _branch(self, j: int, x1: torch.Tensor, p: torch.Tensor, mask: torch.Tensor | None) -> torch.Tensor:
         """`PromptBranch.forward` with fused-epilogue GEMMs; updates `p` in place."""
@@ -221,7 +215,7 @@ class Kernels(Runner):
         v = k.gemm(br.norm(p), br.bias.weight, br.bias.bias).view(b, n, h, c // h).transpose(1, 2)
         o = F.scaled_dot_product_attention(qk[0], qk[1], v, attn_mask=mask).transpose(1, 2).reshape(b, n, c)
         k.gemm(o, br.proj.weight, br.proj.bias, res=p, out=p)
-        hid = k.gemm(br.norm2(p), br.mlp.fc1.weight, br.mlp.fc1.bias, act=self.vit.gelu)
+        hid = k.gemm(br.norm2(p), br.mlp.fc1.weight, br.mlp.fc1.bias, act="gelu")
         return k.gemm(hid, br.mlp.fc2.weight, br.mlp.fc2.bias, scale=self.gamma2[j], res=p, out=p)
 
     @torch.inference_mode()
@@ -269,10 +263,6 @@ class Kernels(Runner):
             del p
             pred = self.head(feats, size[0] // PATCH, size[1] // PATCH)[:, None]
         return finish(pred, disp, image.shape[-2:])
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
 
 
 RUNNERS = {

@@ -41,12 +41,12 @@ def sort_quads(quads: np.ndarray) -> np.ndarray:
     Sorted by the first corner's (y, x), then neighbours less than 10 px apart in y swap while the later one is
     further left (upstream's bubble pass).
     """
-    n = len(quads)
-    order = sorted(range(n), key=lambda i: (int(quads[i, 0, 1]), int(quads[i, 0, 0])))
+    n, corner = len(quads), quads[:, 0].astype(np.int64).tolist()
+    order = sorted(range(n), key=lambda i: (corner[i][1], corner[i][0]))
     for i in range(n - 1):
         for j in range(i, -1, -1):
-            a, b = quads[order[j + 1], 0], quads[order[j], 0]
-            if abs(int(a[1]) - int(b[1])) < LINE_GAP and int(a[0]) < int(b[0]):
+            a, b = corner[order[j + 1]], corner[order[j]]
+            if abs(a[1] - b[1]) < LINE_GAP and a[0] < b[0]:
                 order[j], order[j + 1] = order[j + 1], order[j]
             else:
                 break
@@ -55,14 +55,12 @@ def sort_quads(quads: np.ndarray) -> np.ndarray:
 
 def crop_sources(quads: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int]]]:
     """Source corners `[N, 4, 2]` float32 and crop sizes `(h, w)` of int quads, as `get_minarea_rect_crop`."""
-    hulls = [hull_order([(int(x), int(y)) for x, y in q]) for q in quads.astype(np.int32)]
+    hulls = [hull_order([(x, y) for x, y in q]) for q in quads.astype(np.int32).tolist()]
     src, _ = mini_boxes(min_area_rect(hulls))
-    sizes = []
-    for p in src:
-        w = int(max(np.linalg.norm(p[0] - p[1]), np.linalg.norm(p[2] - p[3])))
-        h = int(max(np.linalg.norm(p[0] - p[3]), np.linalg.norm(p[1] - p[2])))
-        sizes.append((h, w))
-    return src, sizes
+    d = src - np.roll(src, -1, 1)  # corners 0-1, 1-2, 2-3, 3-0
+    side = np.sqrt(d[..., 0] * d[..., 0] + d[..., 1] * d[..., 1])
+    w, h = np.maximum(side[:, 0], side[:, 2]).astype(int), np.maximum(side[:, 1], side[:, 3]).astype(int)
+    return src, list(zip(h.tolist(), w.tolist(), strict=True))
 
 
 def _lu_solve(a: np.ndarray, b: np.ndarray) -> np.ndarray:

@@ -10,20 +10,6 @@ from fastforks.matting.models.matanyone.net.utils.device import safe_autocast
 from fastforks._core.mlx_cast import to_float32  # fastforks: `.float()` that stays float32 in a float16 MLX replay
 
 
-class UpsampleBlock(nn.Module):
-    def __init__(self, in_dim: int, out_dim: int, scale_factor: int = 2):
-        super().__init__()
-        self.out_conv = ResBlock(in_dim, out_dim)
-        self.scale_factor = scale_factor
-
-    def forward(self, in_g: torch.Tensor, skip_f: torch.Tensor) -> torch.Tensor:
-        g = F.interpolate(in_g,
-                      scale_factor=self.scale_factor,
-                      mode='bilinear')
-        g = self.out_conv(g)
-        g = g + skip_f
-        return g
-
 class MaskUpsampleBlock(nn.Module):
     def __init__(self, in_dim: int, out_dim: int, scale_factor: int = 2):
         super().__init__()
@@ -88,31 +74,6 @@ class SensoryUpdater_fullscale(nn.Module):
             new_h = _recurrent_update(h, values)
 
         return new_h
-
-class SensoryUpdater(nn.Module):
-    # Used in the decoder, multi-scale feature + GRU
-    def __init__(self, g_dims: List[int], mid_dim: int, sensory_dim: int):
-        super().__init__()
-        self.g16_conv = GConv2d(g_dims[0], mid_dim, kernel_size=1)
-        self.g8_conv = GConv2d(g_dims[1], mid_dim, kernel_size=1)
-        self.g4_conv = GConv2d(g_dims[2], mid_dim, kernel_size=1)
-
-        self.transform = GConv2d(mid_dim + sensory_dim, sensory_dim * 3, kernel_size=3, padding=1)
-
-        nn.init.xavier_normal_(self.transform.weight)
-
-    def forward(self, g: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-        g = self.g16_conv(g[0]) + self.g8_conv(downsample_groups(g[1], ratio=1/2)) + \
-            self.g4_conv(downsample_groups(g[2], ratio=1/4))
-
-        with safe_autocast(enabled=False):
-            g = to_float32(g)  # fastforks: to_float32 for .float()
-            h = to_float32(h)  # fastforks: to_float32 for .float()
-            values = self.transform(torch.cat([g, h], dim=2))
-            new_h = _recurrent_update(h, values)
-
-        return new_h
-
 
 class SensoryDeepUpdater(nn.Module):
     def __init__(self, f_dim: int, sensory_dim: int):

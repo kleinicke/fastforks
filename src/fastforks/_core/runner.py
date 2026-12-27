@@ -79,6 +79,16 @@ class Context:
     user_weights: tuple[Path, ...] | None = None
     user_state: Mapping[str, torch.Tensor] | None = None
 
+    @property
+    def official(self) -> bool:
+        """The variant's own files are loaded, not the user's: every tensor is there, in the released dtype."""
+        return self.user_weights is None and self.user_state is None
+
+    @property
+    def assigns(self) -> bool:
+        """The network takes the tensors of the memory-mapped file: no random init and no second copy on the host."""
+        return self.device.type == "cuda" and self.official
+
     @contextlib.contextmanager
     def checkpoint_build(
         self, *, unused: tuple[str, ...] = (), checked: bool = False
@@ -94,7 +104,7 @@ class Context:
         from fastforks._core.checkpoint import load_strict  # noqa: PLC0415 - torch runners only
         from fastforks._core.deferred_init import skipped_init  # noqa: PLC0415 - torch runners only
 
-        assign = self.device.type == "cuda" and self.user_weights is None and self.user_state is None
+        assign = self.assigns
 
         def load(module: torch.nn.Module, state: Mapping[str, torch.Tensor]) -> None:
             if assign or checked or unused:
@@ -127,12 +137,13 @@ class Context:
         """`dtype` as a `torch.dtype`."""
         return getattr(torch, self.dtype)
 
-    def weights(self) -> list[Path]:
+    def weights(self, *, allow_download: bool = True) -> list[Path]:
         """Local paths of the variant's weight files: verified (downloaded if needed), or the user's."""
         if self.user_weights is not None:
             return list(self.user_weights)
         # a float16 CUDA network may get the float16 copy of a file (bit-identical after the load's cast)
-        return registry.weights(self.card, self.variant, half=self.dtype == "float16" and self.device.type == "cuda")
+        half = self.dtype == "float16" and self.device.type == "cuda"
+        return registry.weights(self.card, self.variant, allow_download=allow_download, half=half)
 
     def state_arrays(
         self,
@@ -237,8 +248,6 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             `batch_pixels`; `None`: no difference. For runners that capture one input per graph: eagerly (on Linux
             every workload without a measured graph receipt) they keep the launch-bound batching.
         Params: Frozen dataclass of the family's parameters.
-        auto_patch_layer_norm: Apply torch_ln to all plain LayerNorms when enabled. Disable for runners that
-            explicitly select the layers that benefit.
         deterministic_cudnn: Run each CUDA call with `torch.backends.cudnn.deterministic = True` (restored after).
             Set on the portable runners where cuDNN's default algorithms (atomics in transposed convs) made repeated
             calls differ and the deterministic ones cost nothing (measured on IGEV++, LAS2 and the other GRU families).
@@ -254,6 +263,10 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             calling another runs inside the caller's graph). A family whose API path calls other methods (a
             multi-view `scene` override) lists those; an override that is host code (`@host`) lists the methods it
             calls instead.
+        replays: CUDA graphs replay the network in kernels mode (also with the option `cuda_graphs = false`, which must
+            compute the same), so its short calls take our kernels too: `fuse_linears`, `route_patches` and
+            `ops_of(every=)`. `False` for a runner without graphs, or whose graphs cover a small part of a call:
+            there the host time of a short call counts, and PyTorch's launch is faster.
     """
 
     dtypes: ClassVar[tuple[Dtype, ...]] = ("float32",)
@@ -262,12 +275,12 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     batch_pixels: ClassVar[int | None] = None
     graph_batch: ClassVar[int | None] = None
     Params: ClassVar[type[Any]] = NoParams
-    auto_patch_layer_norm: ClassVar[bool] = True
     deterministic_cudnn: ClassVar[bool] = False
     sdpa_auto: ClassVar[str | None] = None
     uint8_input: ClassVar[bool] = False
     arrays: ClassVar[Literal["torch", "numpy"]] = "torch"
     compiled_methods: ClassVar[tuple[str, ...]] = ("__call__",)
+    replays: ClassVar[bool] = True
     extra_kernel_tags: tuple[str, ...] = ()  # optional libraries loaded by a runner
 
     def __init__(self, ctx: Context) -> None:
@@ -297,6 +310,18 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             params: The variant's `Params`.
         """
         return {}
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pools (`Model.release_graphs`); later calls capture again.
+
+        Default: each `GraphCache` and `SmallShapeGraphs` that is an attribute of the runner. A runner that keeps
+        graphs elsewhere (in its network, in a dict) overrides it.
+        """
+        from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs  # noqa: PLC0415 - runners with graphs
+
+        for value in tuple(vars(self).values()):
+            if isinstance(value, (GraphCache, SmallShapeGraphs)):
+                value.release()
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """Every network a call runs, for device adaptations (Apple MPS: `mps.adapt` on the portable runners).

@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 import numpy as np
+
+if TYPE_CHECKING:
+    import mmap
 
 __all__ = ["Graph", "Op", "parse"]
 
@@ -19,7 +22,7 @@ ADD, AVERAGE_POOL_2D, CONCATENATION, CONV_2D, DEPTHWISE_CONV_2D, DEQUANTIZE = 0,
 FULLY_CONNECTED, LOGISTIC, MAX_POOL_2D, MUL, RELU, RESHAPE, RESIZE_BILINEAR = 9, 14, 17, 18, 19, 22, 23
 PAD, MEAN, PRELU = 34, 40, 54
 
-_NP_TYPES = {0: np.float32, 1: np.float16, 2: np.int32, 4: np.int64}  # TensorType
+_NP_TYPES = {0: np.float32, 1: np.float16, 2: np.int32, 3: np.uint8, 4: np.int64, 6: np.bool_}  # TensorType
 
 
 _Bytes: TypeAlias = bytes  # `_Table.bytes` shadows the builtin in annotations
@@ -28,7 +31,7 @@ _Bytes: TypeAlias = bytes  # `_Table.bytes` shadows the builtin in annotations
 class _Table:
     """A flatbuffer table: field `i` is at vtable slot `i` (absent fields give the default)."""
 
-    def __init__(self, buf: _Bytes, pos: int) -> None:
+    def __init__(self, buf: _Bytes | mmap.mmap, pos: int) -> None:
         self.buf, self.pos = buf, pos
         vt = pos - struct.unpack_from("<i", buf, pos)[0]
         self.vt = vt
@@ -106,7 +109,7 @@ class Op:
 
 @dataclass(frozen=True)
 class Graph:
-    """The first subgraph: tensor names / shapes, constants (float32 arrays), operators and the input / output ids."""
+    """One subgraph: tensor names / shapes, constants (float32 arrays), operators and the input / output ids."""
 
     names: list[str]
     shapes: list[list[int]]
@@ -116,19 +119,28 @@ class Graph:
     outputs: list[int]
 
 
-def parse(data: bytes) -> Graph:
-    """The graph of a `.tflite` file's first subgraph."""
+def _constant(data: _Bytes | mmap.mmap, buffer: _Table, dtype: type[np.generic]) -> np.ndarray | None:
+    """The values of a buffer: inline, or (files above 2 GB or written that way) at `offset`, `size` in the file."""
+    offset, size = buffer.scalar(1, "Q"), buffer.scalar(2, "Q")
+    if offset > 1:  # 0 and 1 mark an absent buffer
+        return np.frombuffer(data, dtype, size // np.dtype(dtype).itemsize, offset)
+    raw = buffer.bytes(0)
+    return np.frombuffer(raw, dtype) if raw else None
+
+
+def parse(data: _Bytes | mmap.mmap, subgraph: int = 0) -> Graph:
+    """The graph of a `.tflite` file: its first subgraph, or another one (a file with several signatures)."""
     root = _Table(data, struct.unpack_from("<I", data, 0)[0])
     codes = [t.scalar(3, "i", t.scalar(0, "b")) for t in root.tables(1)]
-    buffers = [t.bytes(0) for t in root.tables(4)]
-    sub = root.tables(2)[0]
+    buffers = root.tables(4)
+    sub = root.tables(2)[subgraph]
     names, shapes, consts = [], [], {}
     for i, t in enumerate(sub.tables(0)):
         names.append(t.string(3))
         shapes.append(t.ints(0))
-        raw = buffers[t.scalar(2, "I")]
-        if raw:
-            consts[i] = np.frombuffer(raw, _NP_TYPES[t.scalar(1, "b")]).reshape(shapes[-1])
+        values = _constant(data, buffers[t.scalar(2, "I")], _NP_TYPES[t.scalar(1, "b")])
+        if values is not None:
+            consts[i] = values.reshape(shapes[-1])
     ops = [Op(codes[o.scalar(0, "I")], tuple(o.ints(1)), tuple(o.ints(2)), o.table(4)) for o in sub.tables(3)]
     return Graph(names, shapes, consts, ops, sub.ints(1), sub.ints(2))
 

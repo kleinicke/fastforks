@@ -60,42 +60,17 @@ class MlxPortable(Runner):
         from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
         from fastforks.shared.mlx_dtype import run_dtype  # noqa: PLC0415 - imports mlx
         from fastforks.shared.rfdetr import mlx_net  # noqa: PLC0415
+        from fastforks.shared.rfdetr.build import loaded, network  # noqa: PLC0415 - imports no torch
 
         self.mlx = mlx_port.recorded(
             ctx,
             _LAYOUT,
             lambda net: mlx_net.MlxRFDETR(net, run_dtype(ctx), MEAN, STD),
-            real=lambda: self.real(ctx),
-            skeleton=lambda: self.skeleton(ctx),
+            real=lambda: loaded(ctx),
+            skeleton=lambda: network(ctx.params),
             sources=(Path(mlx_net.__file__), Path(__file__)),
         )
         self.ids = class_map(ctx.params.num_classes + 1)
-
-    def real(self, ctx: Context) -> object:
-        """The PyTorch network with the checkpoint loaded: float32, CPU (as `model.Portable`)."""
-        from fastforks._core.checkpoint import Inert  # noqa: PLC0415 - torch
-        from fastforks.shared.rfdetr.build import export_path, network  # noqa: PLC0415
-
-        net = network(ctx.params)
-        state = dict(ctx.state_dict(key="model", strip="", extra={("argparse", "Namespace"): Inert}))
-        state.setdefault("_kp_active_mask", net.get_buffer("_kp_active_mask"))
-        p = ctx.params  # a checkpoint trained with more queries keeps the first `num_queries` of each group
-        for k in ("refpoint_embed.weight", "query_feat.weight"):
-            w = state[k]
-            if w.shape[0] != p.num_queries * p.group_detr and w.shape[0] % p.group_detr == 0:
-                state[k] = w.view(p.group_detr, -1, w.shape[-1])[:, : p.num_queries].reshape(-1, w.shape[-1])
-        net.load_state_dict(state)
-        net = net.eval()
-        export_path(net)
-        return net
-
-    def skeleton(self, ctx: Context) -> object:
-        """The same modules without weights."""
-        from fastforks.shared.rfdetr.build import export_path, network  # noqa: PLC0415 - torch
-
-        net = network(ctx.params).eval()
-        export_path(net)
-        return net
 
     def raw(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """float32 boxes (cxcywh, normalised), logits and (Seg) mask logits of RGB `[1, 3, H, W]` in [0, 1]."""

@@ -25,18 +25,21 @@ import ctypes
 import functools
 import io
 import itertools
+import logging
 import os
+import re
 import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
+from typing import IO, TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
 
 import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
+from fastforks._core.upload import own_copy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
@@ -52,6 +55,9 @@ ImageLike: TypeAlias = (  # a string: importing this module does not import torc
 )
 """Anything `to_rgb_batch` accepts."""
 
+VideoLike: TypeAlias = "Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]"
+"""The frames of a video: a sequence of images, a `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images."""
+
 _INT_MAX = {"uint8": 255.0, "uint16": 65535.0}  # by dtype name (torch's without its `torch.` prefix)
 _PIL_MODES = ("L", "I;16", "I;16L", "I;16B", "RGB", "RGBA")  # read as they are
 _PIL_TO_RGB = ("P", "1", "LA")  # 8-bit or less per channel: convert("RGB") is lossless
@@ -61,6 +67,7 @@ _PNG_GRAY = 0  # IHDR colour type
 _HEAD = 26  # bytes of a PNG up to its colour type
 _BYTE = 8
 _UINT16_BITS, _UINT16_MAX = 16, 65535
+_12BIT_MAX = 4095
 _EXIF_ORIENTATION = 0x0112
 _MAX_ORIENTATION, _FIRST_SWAPPED = 8, 5  # orientations 5-8 swap width and height
 _TIFF_BITS, _TIFF_SAMPLES = 258, 277  # BitsPerSample, SamplesPerPixel
@@ -72,6 +79,8 @@ _LOSSLESS_FIX = (
     " (HWC, uint16 or float in [0, 1])"
 )
 _RGB, _RGBA = 3, 4
+_DIGITS = re.compile(r"(\d+)")
+_FRAMES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff")  # of a folder given as a video
 _BATCH_DIMS = 4
 _URL_TIMEOUT_S, _URL_MAX_BYTES = 30, 100 * 2**20
 _FILE = (str, os.PathLike, bytes, bytearray, io.BytesIO)  # inputs `decode_image` reads
@@ -237,6 +246,39 @@ def read_images(
                 f.cancel()
 
 
+def natural_key(text: str) -> tuple[list[int | str], str]:
+    """Sort key that orders the digit runs numerically: `frame_2` before `frame_10`."""
+    return [int(t) if t.isdigit() else t.casefold() for t in _DIGITS.split(text)], text
+
+
+def video_frames(frames: object, what: str = "frames") -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
+    """The frames of a video argument as an indexable sequence (a folder: its image files in natural order).
+
+    Raises:
+        InputError: A video file, a folder without images, no frames, or not a sequence.
+    """
+    if isinstance(frames, str | os.PathLike):
+        path = Path(frames)
+        if not path.is_dir():
+            msg = (
+                f"{path} is not a folder of frames: video files are not decoded (FFmpeg is LGPL); extract the frames "
+                f"first, e.g. `ffmpeg -i {path.name} frames/%05d.png`, and pass the folder"
+            )
+            raise InputError(msg)
+        files = sorted((p for p in path.iterdir() if p.suffix.lower() in _FRAMES), key=lambda p: natural_key(p.name))
+        if not files:
+            msg = f"{path} has no frames ({', '.join(_FRAMES)})"
+            raise InputError(msg)
+        return [str(p) for p in files]
+    if isinstance(frames, bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
+        msg = f"{what} must be a sequence of frames, a [T, ...] batch or a folder, got {type(frames).__name__}"
+        raise InputError(msg)
+    if len(cast("Any", frames)) == 0:
+        msg = "video has no frames"
+        raise InputError(msg)
+    return cast("Any", frames)
+
+
 def _threads() -> ThreadPoolExecutor:
     """The process's threads for image work that releases the GIL: decoding files, converting large images."""
     global _pool  # noqa: PLW0603 - one pool per process
@@ -269,6 +311,37 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     return out
 
 
+class _Ahead:
+    """The frames of a list with files: reading frame `t` starts to decode the files after it (`_DECODERS` at most)."""
+
+    def __init__(self, frames: Sequence[ImageLike]) -> None:
+        self.frames = frames
+        self.ahead: dict[int, Future[np.ndarray]] = {}
+
+    def __len__(self) -> int:
+        return len(self.frames)
+
+    def __getitem__(self, t: int) -> ImageLike:
+        decoded = self.ahead.pop(t, None)
+        window = range(t + 1, min(t + 1 + _DECODERS, len(self.frames)))
+        for i in [i for i in self.ahead if i not in window]:  # the reader jumped: hold no frame it may never ask for
+            self.ahead.pop(i).cancel()
+        for i in window:
+            if i not in self.ahead and isinstance(self.frames[i], _FILE):
+                try:
+                    self.ahead[i] = _threads().submit(decode_image, self.frames[i])  # ty: ignore[invalid-argument-type]
+                except RuntimeError:  # interpreter shutdown (an `atexit` handler): the caller decodes
+                    break
+        return self.frames[t] if decoded is None else decoded.result()
+
+
+def read_ahead(frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> Any:  # noqa: ANN401 - the same frames
+    """`frames` (of `video_frames`) for a model that reads them in order: files are decoded in threads ahead of it."""
+    if isinstance(frames, (list, tuple)) and any(isinstance(f, _FILE) for f in frames):
+        return _Ahead(frames)
+    return frames
+
+
 def _exif_on(exif: bool | None = None) -> bool:  # noqa: FBT001 - a tri-state, not a flag
     """Whether to apply the EXIF orientation: the argument, else on unless `FASTFORKS_EXIF_ORIENTATION` is 0 / off."""
     if exif is not None:
@@ -276,10 +349,26 @@ def _exif_on(exif: bool | None = None) -> bool:  # noqa: FBT001 - a tri-state, n
     return os.environ.get("FASTFORKS_EXIF_ORIENTATION", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 
-def _orientation(im: Image.Image) -> int:
-    """The EXIF orientation (1-8) of an opened file; 1 when absent, damaged or out of range."""
+def _late_metadata(png: IO[bytes]) -> bool:
+    """Whether a PNG file has text or EXIF chunks after its pixels (reads the chunk headers only)."""
+    png.seek(len(_PNG_SIGNATURE))
+    pixels = False
+    while len(head := png.read(8)) == 8:  # noqa: PLR2004 - length, type; then the data and a CRC of 4 bytes
+        if pixels and head[4:] in {b"eXIf", b"tEXt", b"zTXt", b"iTXt"}:
+            return True
+        pixels |= head[4:] == b"IDAT"
+        png.seek(int.from_bytes(head[:4], "big") + 4, os.SEEK_CUR)
+    return False
+
+
+def _orientation(im: Image.Image, *, header: bool = False) -> int:
+    """The EXIF orientation (1-8) of an opened file; 1 when absent, damaged or out of range.
+
+    `header`: the pixels are not wanted. Pillow decodes a PNG to look for metadata behind them.
+    """
     try:
-        value = int(im.getexif().get(_EXIF_ORIENTATION, 1))
+        fast = header and im.format == "PNG" and not _late_metadata(cast("Any", im).fp)
+        value = int((Image.Image.getexif(im) if fast else im.getexif()).get(_EXIF_ORIENTATION, 1))
     except Exception:  # noqa: BLE001 - a damaged EXIF block must not fail the decode
         return 1
     return value if 1 <= value <= _MAX_ORIENTATION else 1
@@ -320,7 +409,7 @@ def image_info(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO) 
         else source
     )
     with Image.open(fp) as im:
-        return im.size, _orientation(im)
+        return im.size, _orientation(im, header=True)
 
 
 def image_size(
@@ -331,15 +420,43 @@ def image_size(
     return (h, w) if _exif_on(exif) and orientation >= _FIRST_SWAPPED else (w, h)
 
 
+@functools.cache
+def _say_rotated() -> None:
+    """One warning per process: a PIL image from a phone lies on its side, the same file by path does not."""
+    logging.getLogger("fastforks").warning(
+        "a PIL image has an EXIF rotation, which is not applied: pass the file's path, or %s first",
+        "PIL.ImageOps.exif_transpose(image)",
+    )
+
+
+@functools.cache
+def _say_12bit() -> None:
+    logging.getLogger("fastforks").warning(
+        "a uint16 image has no value above %d. uint16 images are divided by 65535, so 10- or 12-bit camera data comes"
+        " out nearly black: pass image / 1023.0 or image / 4095.0 instead",
+        _12BIT_MAX,
+    )
+
+
+def _check_12bit(a: np.ndarray) -> None:
+    """One warning per process for 10- and 12-bit data in a uint16 image `[..., H, W]` (every fourth row is read)."""
+    rows = a[..., ::4, :]
+    if rows.size and 0 < rows.max() <= _12BIT_MAX:
+        _say_12bit()
+
+
 def _pil_image(im: Image.Image) -> np.ndarray:
     """`_pil_array` of a passed PIL image; a lazily opened truncated or oversized file is an `InputError`."""
     try:
-        return _pil_array(im, "PIL image: ")
+        arr = _pil_array(im, "PIL image: ")
     except InputError:
         raise
     except (OSError, ValueError, Image.DecompressionBombError) as e:
         msg = f"cannot read the PIL image: {e}"
         raise InputError(msg) from e
+    if "exif" in im.info and _exif_on() and _orientation(im) > 1:
+        _say_rotated()
+    return arr
 
 
 def _pil_array(im: Image.Image, where: str, *, gray16: bool = False) -> np.ndarray:
@@ -412,7 +529,10 @@ def _from_numpy(img: np.ndarray, *, host: bool = False) -> Any:  # noqa: ANN401 
             raise InputError(msg)
         return img[None] if img.ndim == 2 else np.moveaxis(img, -1, -3)  # noqa: PLR2004 - HW has no channel axis
     try:
-        t = torch.from_numpy(np.require(img, requirements="CW"))  # PIL arrays are read-only: copy those
+        if img.ndim >= _RGB and img.strides[-1] < 0:  # `bgr[..., ::-1]`: NumPy copies it five times slower than torch
+            t = torch.from_numpy(np.require(img[..., ::-1], requirements="CW")).flip(-1)
+        else:
+            t = torch.from_numpy(np.require(img, requirements="CW"))  # PIL arrays are read-only: copy those
     except TypeError as e:  # object, string, datetime arrays
         msg = f"unsupported image dtype {img.dtype} (use uint8, uint16 or float in [0, 1])"
         raise InputError(msg) from e
@@ -476,7 +596,7 @@ def to_rgb_stack(
         for i, img in enumerate(decoded):
             frame = _as_tensor(img)
             if device.type == "cuda":
-                torch.div(frame.to(device, non_blocking=True), 255.0, out=out[i : i + 1])
+                torch.div(own_copy(frame, device).to(device, non_blocking=True), 255.0, out=out[i : i + 1])
             else:
                 out[i : i + 1].copy_(frame).div_(255.0)
         return out
@@ -609,11 +729,10 @@ def _check_ranges(bounds: Sequence[tuple[torch.Tensor, torch.Tensor] | None]) ->
         and all(lo.device == device for lo, _ in given)
         and not torch.compiler.is_compiling()
     ):
-        stats = (
-            torch.stack(given[0])[None] if len(given) == 1 else torch.stack([torch.stack(b) for b in given])
-        )  # [n, 2]
-        host = torch.empty(stats.shape, dtype=stats.dtype, pin_memory=True)
-        host.copy_(stats, non_blocking=True)
+        host = torch.empty((len(given), 2), dtype=given[0][0].dtype, pin_memory=True)
+        for row, b in zip(host, given, strict=True):  # no `stack`: many models use its GPU kernels for nothing else
+            for value, bound in zip(row, b, strict=True):
+                value.copy_(bound, non_blocking=True)
         event = torch.cuda.Event()
         event.record(torch.cuda.current_stream(device))
         late.append((event, host))
@@ -642,6 +761,7 @@ def _to_rgb(
     c = t.shape[1]  # 1, 3 or 4 (checked by `_as_tensor`)
     if c == _RGBA:
         t = t[:, :_RGB]
+    t = own_copy(t, device)
     bounds = None
     lazy = t.device.type != "mps"  # an unawaited copy off MPS reads the host tensor before its values arrive
     if t.is_floating_point():
@@ -655,6 +775,8 @@ def _to_rgb(
         if scale is None:
             msg = f"unsupported image dtype {t.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
+        if scale == _UINT16_MAX and t.device.type == "cpu":
+            _check_12bit(t.numpy())
         t = _integer_rgb(t.to(device, non_blocking=lazy), scale, lazy=lazy)
     if t.shape[1] == 1:
         t = t.expand(-1, _RGB, -1, -1)
@@ -790,6 +912,8 @@ def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarra
         if scale is None:
             msg = f"unsupported image dtype {a.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
+        if scale == _UINT16_MAX:
+            _check_12bit(a)
         a = _unit_float(a, scale)
     if a.shape[1] == 1:
         a = np.broadcast_to(a, (a.shape[0], _RGB, *a.shape[2:]))

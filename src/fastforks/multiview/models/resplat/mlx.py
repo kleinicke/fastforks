@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 
 from fastforks.multiview import _splat
+from fastforks.multiview._harmonics import basis
 from fastforks.multiview._mlx import invert, upsample
 from fastforks.multiview._runner import Runner
 
-from .harmonics import basis
-from .params import SH, Params, network_size
+from .params import SH, SPREAD, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -59,17 +59,17 @@ def middle_frame(c2w: np.ndarray) -> np.ndarray:
     return inverse[None] @ c2w
 
 
-def world(g: dict[str, np.ndarray], c2w: np.ndarray) -> dict[str, np.ndarray]:
-    """The network's Gaussians (view-major, middle-view frame) -> the `gaussians/*` fields in the input frame."""
+def world(g: dict[str, np.ndarray], c2w: np.ndarray, s: float) -> dict[str, np.ndarray]:
+    """The network's Gaussians (view-major, middle-view frame, scaled by `s`) -> the `gaussians/*` fields."""
     mid = c2w[len(c2w) // 2]
     rm, tm = mid[:3, :3], mid[:3, 3]
-    means = (g["means"].astype(np.float64).reshape(-1, 3) @ rm.T + tm).astype(np.float32)
+    means = (g["means"].astype(np.float64).reshape(-1, 3) / s @ rm.T + tm).astype(np.float32)
     rot = g["rotations"]  # x y z w, camera frame
     rot = rot / (np.sqrt((rot * rot).sum(-1, keepdims=True)) + np.float32(1e-8))
     rotation = sh_rotation(rm).astype(np.float32)
     return {
         "gaussians/means": means,
-        "gaussians/scales": g["scales"].reshape(-1, 3),
+        "gaussians/scales": g["scales"].reshape(-1, 3) / np.float32(s),
         "gaussians/rotations": _splat.world_quaternions(c2w, rot).reshape(-1, 4),
         "gaussians/harmonics": (g["harmonics"].reshape(-1, SH) @ rotation).reshape(-1, 3, SH),
         "gaussians/opacities": g["opacities"].reshape(-1),
@@ -83,6 +83,7 @@ class MlxPortable(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
+    antialiased = True
     per_view = True
     min_views = 2
     batch = None
@@ -150,13 +151,17 @@ class MlxPortable(Runner):
         mx.eval(x)
         k = _splat.normalized_intrinsics(intrinsics, h0, w0)
         c2w = cam_to_world.astype(np.float64)
-        near, far = (p.near, p.far) if depth_range is None else (float(depth_range[0]), float(depth_range[1]))
-        depth, prob, g = self.mlx(x, k, middle_frame(c2w).astype(np.float32), near, far, p.iters)
+        net_c2w = middle_frame(c2w)
+        spread = float(np.linalg.norm(net_c2w[:, :3, 3], axis=-1).max())
+        s = SPREAD / spread if spread > 0 else 1.0  # as `model.forward`
+        net_c2w[:, :3, 3] *= s
+        near, far = (p.near, p.far) if depth_range is None else (float(depth_range[0]) * s, float(depth_range[1]) * s)
+        depth, prob, g = self.mlx(x, k, net_c2w.astype(np.float32), near, far, p.iters)
         del x
         full = upsample(depth.astype(mx.float32)[:, None], (h0, w0))[:, 0]
         confidence = upsample(prob.astype(mx.float32)[:, None], (h0, w0))[:, 0]
         host = {name: np.array(a.astype(mx.float32)) for name, a in g.items()}
-        return {"depth": full, "confidence": confidence} | world(host, c2w)
+        return {"depth": full / np.float32(s), "confidence": confidence} | world(host, c2w, s)
 
 
 RUNNERS = {"portable_mlx": MlxPortable}

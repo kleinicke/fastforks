@@ -5,6 +5,11 @@ Status (2026-11-07): design only, nothing built; revised after the GEMM shoot-ou
 (`docs/data/speed/*.jsonl`), a kernel trace of depth-pro on the L4 (`modal_survey.py::profile`) and a cuBLAS GEMM
 test on the L4 (fp16 inputs with fp32 vs fp16 accumulation).
 
+**Update (2026-12-22, 0.5.1):** experiments 0-6 describe the kernels of that time. Since then one GEMM / conv kernel
+(`fvm_conv_fused`) runs all of them, sums in fp32 on these cards and picks its tile by a cost model
+(`tools/fit_tiles.py`; it replaced `call_sweep.py`, `conv_sweep.py` and `kernel_lab.py`, see the git history). On the
+L4 its exact GELU is as fast as the tanh form, so every card uses the exact one.
+
 ## What we measured
 
 `kernels` over `portable`, fp16, 994x1482, median over the 18 depth refs: 5060 Ti 1.75x, A10 1.20x, L4 1.25x,
@@ -34,11 +39,11 @@ in cuDNN. The two GEMM rows above are therefore not the same work (see experimen
 
 ## Experiment 0: GEMM shoot-out (done)
 
-`tools/gemm_shootout.py` (`uvx modal run tools/modal_survey.py::shootout --gpu L4 --out gemm.json`) times depth-pro's
-ViT-L block GEMMs (M = 20195 tokens) with the epilogue each one has in the model. It compares every `dpt_fused` tile
-configuration against cuBLAS: unfused (portable), the bare GEMM, and cuBLASLt with epilogues. TFLOPS:
+This timed depth-pro's ViT-L block GEMMs (M = 20195 tokens) with the epilogue each one has in the model, every
+`dpt_fused` tile configuration of the time against cuBLAS: unfused (portable), the bare GEMM, and cuBLASLt with
+epilogues (`tools/call_sweep.py` has replaced the script). TFLOPS:
 
-| GPU | shape | `gemm_cfg` today | best `dpt_fused` cfg | cuBLAS + separate ops (portable) | bare cuBLAS GEMM | cuBLASLt epilogue |
+| GPU | shape | tile rule then | best `dpt_fused` cfg | cuBLAS + separate ops (portable) | bare cuBLAS GEMM | cuBLASLt epilogue |
 |---|---|---|---|---|---|---|
 | L4 | qkv | 45 | 55 (cfg 2) | 41 | 47 | 47 |
 | L4 | proj (+res) | 43 | 48 (cfg 2) | 21 | 40 | 42 |
@@ -178,15 +183,15 @@ Results on the RTX 5060 Ti (ubuntu, 180 W cap, ~2360 MHz sustained; the same var
 - **On GeForce the change is not worth it.** The tanh GELU gains 1.5%, but quadruples the mean error against fp32:
   GeForce's base output is much closer to fp32 than the full-rate cards' (0.00087 mean against 0.0021), and the tanh
   form's own error then dominates. cfg 4 and `ff` attention are slower there.
-- **So it ships per card class** (`DptFused.full_rate`, from `half_rate_fp32_acc`): full-rate cards get the tanh
+- **So it ships per card class** (`half_rate_fp32_acc`): full-rate cards get the tanh
   GELU (`DptFused.gelu`) and cfg 4; GeForce keeps erf and today's tiles. fc1 with the tanh GELU takes the rule's
   128x128 pick (cfg 0) by itself, as the rule only forces 128x64 for the erf GELU.
 
 ## Experiment 4: the shipped build, checked (done)
 
 The build `dpt_fused@48e0065bb7cf` ships the per-card switch: act 6 (tanh GELU) and cfg 4 for K >= 1024 GEMMs with at
-least 4 waves of 128x256 tiles on full-rate cards. The lab now takes `full_rate` and `act` per variant, so the old
-rule, the shipped rule with erf and the shipped rule with tanh run side by side on the same build (depth-pro, ms):
+least 4 waves of 128x256 tiles on full-rate cards. The lab ran the old rule, the
+shipped rule with erf and the shipped rule with tanh side by side on the same build (depth-pro, ms):
 
 | variant | L4 | A10 |
 |---|---|---|
@@ -314,21 +319,15 @@ rule on each new card.
 
 | part | GeForce (today) | full rate |
 |---|---|---|
-| `dpt_fused` GEMM / conv | fp16 accumulation | fp32-accumulate variants of the same tiles. Today only cfg 5/6 (GEMM) and 6/7 (conv) exist; add fp32 versions of cfg 0, 2 and 4. |
-| tile choice | `gemm_cfg` / `conv_cfg` rule | the measured table (item 3), else the rule |
+| `dpt_fused`, `fvm_conv`, `pad_conv`, `vit_gemm` GEMM / conv | fp16 sums with their rounding errors added back | fp32 sums, the same tiles (built: `fused_conv.h`) |
+| tile choice | `_gemm.tile` | the same rule |
 | GELU epilogue | erf | tanh approximation (`tanh.approx.f32`), shipped (`DptFused.gelu`), except depth-pro and UniK3D (goldens, experiment 4); measured on GeForce too and not worth it |
 | attention | `flash64_*` (fp16 QK and PV) | `F.scaled_dot_product_attention` |
 | `cudnn_hacc` | fp16-accumulate engines | default cuDNN heuristic |
 
-### 3. Measured tile table
+### 3. Measured tile table: dropped
 
-`tools/gemm_shootout.py` grows into the sweep:
-- shapes logged from one run of each ref, instead of the four fixed ones;
-- randomised variant order;
-- conv cfgs as well.
-
-It writes `tiles.toml` (key `<GPU name>/<accumulation>`, entries (epilogue, M, N, K) to cfg). The library reads the
-table and falls back to the rule. One Modal run per card fills it, and the ubuntu 5060 Ti row comes from a local run.
+One rule that counts waves of tiles (`_gemm.tile`) serves every card, so no table per GPU is stored.
 
 ### 4. Next: where the end-to-end time goes
 

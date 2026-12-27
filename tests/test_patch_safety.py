@@ -4,15 +4,16 @@ of shared state, stale transformed-weight caches, structural BN folding, exact V
 from __future__ import annotations
 
 import copy
-import gc
 import threading
 
 import pytest
 import torch
 from torch import nn
 
-from fastforks._core.deferred_init import float32_default
-from fastforks._optimize import conv_ops, ops, patch
+from fastforks._core.deferred_init import torch_defaults
+from fastforks._core.errors import BackendUnavailableError
+from fastforks._optimize import calls, conv_ops, patch
+from fastforks.shared.cuda_graphs import count_replays, graph_request
 
 timm = pytest.importorskip("timm")
 CL = torch.channels_last
@@ -40,34 +41,6 @@ def _two(mk):
     a = mk().eval()
     torch.manual_seed(1)
     return a, mk().eval()
-
-
-# --- finding 3: the stem_c8 packed-weight cache --------------------------------------------------------------------
-
-
-@pytest.mark.slow
-def test_stem_c8_cache_hits_follows_writes_and_drops_dead_weights():
-    w = torch.randn(16, 8, 3, 3)
-    a = conv_ops._stem_c8_weight(w)
-    assert conv_ops._stem_c8_weight(w) is a  # a hit (WeakKeyDictionary raised "Boolean value of Tensor" here)
-    w.mul_(2)  # in-place write: bumps the version
-    b = conv_ops._stem_c8_weight(w)
-    assert b is not a
-    assert torch.equal(b, 2 * a)
-    w.data = torch.randn(16, 8, 3, 3)  # new storage
-    assert not torch.equal(conv_ops._stem_c8_weight(w), b)
-    n = len(conv_ops._STEM_C8_W)
-    del w
-    gc.collect()
-    assert len(conv_ops._STEM_C8_W) == n - 1
-
-
-def test_stem_c8_cache_accepts_inference_tensor_weights():
-    """ComfyUI loads weights in inference mode; such tensors have no version counter (reading it raised)."""
-    with torch.inference_mode():
-        w = torch.randn(16, 8, 3, 3)
-    a = conv_ops._stem_c8_weight(w)
-    assert conv_ops._stem_c8_weight(w) is a
 
 
 # --- finding 4: transformed-weight caches follow load_state_dict ------------------------------------------------
@@ -213,18 +186,18 @@ def test_patch_ignores_a_float64_default_dtype():
         torch.set_default_dtype(old)
 
 
-def test_float32_default_is_refcounted_across_threads():
+def test_torch_defaults_is_refcounted_across_threads():
     old = torch.get_default_dtype()
     entered, a_out = threading.Barrier(2), threading.Event()
     seen: dict[str, torch.dtype] = {}
 
     def a() -> None:
-        with float32_default():
+        with torch_defaults():
             entered.wait()
         a_out.set()
 
     def b() -> None:
-        with float32_default():
+        with torch_defaults():
             entered.wait()
             a_out.wait()
             seen["b"] = torch.get_default_dtype()
@@ -252,21 +225,7 @@ def _cuda():
 
 
 @pytest.mark.gpu
-def test_xdw_rejects_more_than_8_taps():
-    dev = _cuda()
-    x = torch.randn(1, 16, 32, 32, device=dev).half().contiguous(memory_format=CL)
-    w1, b1 = torch.randn(32, 16, device=dev).half(), torch.zeros(32, device=dev).half()
-    for k, ok in ((7, True), (9, False)):
-        wd, bd = torch.randn(k, k, 32, device=dev).half() * 0.2, torch.zeros(32, device=dev).half()
-        if ok:
-            ops.xdw(x, w1, b1, wd, bd, 32, (1, 1), (k // 2, k // 2), (0, 0))
-        else:
-            with pytest.raises(ValueError, match="xdw"):  # the kernel's tap loops stop at 8
-                ops.xdw(x, w1, b1, wd, bd, 32, (1, 1), (k // 2, k // 2), (0, 0))
-
-
-@pytest.mark.gpu
-def test_mobilenet_with_9x9_depthwise_is_not_fused_into_xdw():
+def test_mobilenet_with_9x9_depthwise():
     dev = _cuda()
     torchvision = pytest.importorskip("torchvision")
     torch.manual_seed(0)
@@ -284,90 +243,7 @@ def test_mobilenet_with_9x9_depthwise_is_not_fused_into_xdw():
     x = torch.randn(2, 3, 96, 96, device=dev)
     ref = copy.deepcopy(m).to(dev)(x)
     fast = patch(m.to(dev), mode="kernels")
-    assert fast.report["xdw"] == 8  # 10 expand -> depthwise pairs, the two 9x9 ones stay unfused
     assert _rel(fast(x), ref) < 2e-2
-
-
-@pytest.mark.gpu
-@pytest.mark.usefixtures("graph_lifecycle")
-def test_small_pw_measurements_preserve_cutlass_outputs(monkeypatch):
-    dev = _cuda()
-    if not ops._small_pw_device(torch.cuda.current_device()):
-        pytest.skip("small pointwise plans are specific to the measured GPU and PyTorch build")
-    gen = torch.Generator(device=dev).manual_seed(7)
-
-    def inputs(m, c, k):
-        x = torch.randn(1, m, 1, c, dtype=torch.float16, device=dev, generator=gen).permute(0, 3, 1, 2)
-        w = torch.randn(k, c, 1, 1, dtype=torch.float16, device=dev, generator=gen)
-        b = torch.randn(k, dtype=torch.float16, device=dev, generator=gen)
-        return x, w, b
-
-    def unexpected(*_args):
-        pytest.fail("measured cuBLASLt plan fell back to CUTLASS")
-
-    for (bias, act), shapes in ops._SMALL_PW.items():
-        for m, c, k in sorted(shapes):
-            x, w, b = inputs(m, c, k)
-            args = (x, w, b if bias else None, None, act)
-            expected = ops.pw(*args, force=-1)
-            with monkeypatch.context() as trial:
-                trial.setattr(ops, "conv_fused", unexpected)
-                actual = ops.pw(*args)
-            assert torch.equal(actual, expected), (m, c, k, bias, act)
-
-    # A different channel count at the same spatial size can change accumulation order.
-    x, w, b = inputs(196, 192, 64)
-    monkeypatch.setattr(ops, "_lib", unexpected)
-    assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
-    x, w, b = inputs(196, 192, 192)
-    with monkeypatch.context() as eager:
-        eager.setattr(ops, "graph_replay_allowed", lambda: False)
-        assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
-    monkeypatch.setattr(ops, "_small_pw_device", lambda _index: False)
-    assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
-
-
-@pytest.mark.gpu
-def test_pw_bias_is_per_call_under_threads():
-    dev = _cuda()
-    torch.manual_seed(0)
-    nt, it = 4, 2000
-    x = torch.randn(1, 64, 16, 16, device=dev).half().contiguous(memory_format=CL)
-    w = (torch.randn(256, 64, 1, 1, device=dev) * 0.1).half().contiguous(memory_format=CL)
-    biases = [torch.full((256,), float(i * 100), device=dev).half() for i in range(nt)]
-    refs = [ops.pw(x, w, b, None, 0, 1)[0, 0, 0, 0].item() for b in biases]
-    outs: list[list[torch.Tensor]] = [[] for _ in range(nt)]
-    start = threading.Barrier(nt)
-
-    def worker(i: int) -> None:
-        start.wait()
-        for _ in range(it):
-            outs[i].append(ops.pw(x, w, biases[i], None, 0, 1)[0, 0, 0, 0])
-
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(nt)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    torch.cuda.synchronize()
-    bad = [int((torch.stack(outs[i]).float() != refs[i]).sum()) for i in range(nt)]
-    assert bad == [0] * nt  # unlocked: another thread's bias pointer on the shared cuBLASLt plan
-
-
-@pytest.mark.gpu
-def test_stem_c8_conv_repeated_and_after_a_weight_write():
-    dev = _cuda()
-    torch.manual_seed(0)
-    x = torch.randn(1, 8, 32, 32, device=dev).half().contiguous(memory_format=CL)
-    w = (torch.randn(16, 8, 3, 3, device=dev) * 0.1).half().contiguous(memory_format=CL)
-    b = torch.zeros(16, device=dev).half()
-    ref = torch.nn.functional.conv2d(x.float(), w.float(), b.float(), padding=1)
-    for scale in (1, 1, 2):
-        if scale == 2:
-            with torch.no_grad():
-                w.mul_(2)
-        y = ops.conv_fused(x, w, b, None, (1, 1), (1, 1), 0)
-        assert _rel(y, scale * ref) < 1e-2
 
 
 @pytest.mark.gpu
@@ -592,5 +468,176 @@ def test_fp16_kernels_reject_other_dtypes(op, bad):
         "dw_bias": lambda: conv_ops.dwconv(x, wd, bd.to(f), [1, 1], [1, 0], 0),
         "dw_weight": lambda: conv_ops.dwconv(x, wd.to(f), bd, [1, 1], [1, 0], 0),
     }
-    with pytest.raises(ValueError, match=f"{bad} must be float16"):
+    with pytest.raises(ValueError, match=f"{bad} must be float16|dwconv needs .* fp16"):
         calls[op]()
+
+
+# --- calls of a patched model on CUDA: caller's autocast, float16 range, CUDA graphs -------------------------------
+
+
+class _Net(nn.Module):
+    """conv -> relu -> mean -> linear, and what a user's forward may do besides (`tail`)."""
+
+    def __init__(self, tail=lambda _net, y: y) -> None:
+        super().__init__()
+        self.conv, self.fc = nn.Conv2d(3, 16, 3, padding=1), nn.Linear(16, 5)
+        self.factor, self.seen = 1.0, []
+        self.register_buffer("total", torch.zeros(5))
+        self.tail = tail
+
+    def forward(self, x):
+        return self.tail(self, self.fc(self.conv(x).relu().mean((2, 3)))) * self.factor
+
+
+def _count(net, y):
+    net.seen.append(len(net.seen))
+    return y + len(net.seen)
+
+
+def _sum(net, y):
+    net.total += y.detach().sum(0)
+    return y + net.total
+
+
+def _resnet():
+    return timm.create_model("resnet18", num_classes=5)
+
+
+def _replayed(fast, x):
+    """`fast(x)` where each repeated shape gets a graph (no timing decides), and whether it came from one."""
+    with graph_request(allow_replay=True), count_replays() as n:
+        return fast(x), n[0] > 0
+
+
+def _eager(fast, x):
+    with graph_request(allow_replay=False):
+        return fast(x)
+
+
+def test_state_sees_every_change():
+    net = _Net()
+    net.config = type("Config", (), {})()  # as transformers' `net.config`
+    net.config.wide = False
+    changes = (
+        lambda: setattr(net.fc, "weight", nn.Parameter(net.fc.weight.detach().clone())),
+        lambda: setattr(net.fc.weight, "data", net.fc.weight.detach().clone()),
+        lambda: net.register_buffer("total", net.total.clone()),
+        lambda: setattr(net, "factor", 2.0),
+        lambda: net.seen.append(0),
+        lambda: setattr(net.config, "wide", True),
+        lambda: net.conv.register_forward_hook(lambda *_: None),
+        lambda: setattr(net, "relu", nn.ReLU()),
+        net.fc.train,
+    )
+    net.eval()
+    for i, change in enumerate(changes):
+        state = calls._State(net)
+        net.factor = float(str(net.factor))  # an equal number is no change
+        assert state.same(values=True), i
+        change()
+        assert not state.same(), i
+    state = calls._State(net)
+    with torch.no_grad():
+        net.fc.weight.add_(1)
+    assert state.same()
+    assert not state.same(values=True)
+
+
+def test_difference():
+    x = torch.tensor([1.0, -4.0])
+    assert calls.difference({"a": x + 0.4, "b": None}, {"a": x, "b": None}) == pytest.approx(0.1)
+    assert calls.difference(x / 0, x) == float("inf")
+    assert calls.difference(torch.tensor([1, 2]), torch.tensor([1, 3])) == 0.5
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "auto"])
+@pytest.mark.parametrize("mk", [_vit, _convnext, _resnet])
+def test_callers_autocast_changes_nothing(mk, mode):
+    torch.manual_seed(0)
+    fast = patch(mk().eval(), device="cuda", mode=mode)
+    x = torch.randn(1, 3, 32, 32, device="cuda")
+    want = _eager(fast, x)
+    for dtype in (torch.float16, torch.bfloat16):
+        with torch.autocast("cuda", dtype):
+            assert _rel(_eager(fast, x), want) < 1e-3
+    with torch.inference_mode():
+        assert not fast(x).is_inference()  # may feed a head that is being trained
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "auto"])
+@pytest.mark.parametrize("mk", [_vit, _convnext, _resnet, _Net])
+@torch.no_grad()
+def test_graph_follows_the_network(mk, mode):
+    torch.manual_seed(0)
+    fast = patch(mk().eval(), device="cuda", mode=mode)
+    xs = [torch.randn(b, 3, 32, 32, device="cuda") for b in (1, 2)]
+
+    def check(x) -> bool:
+        y, graph = _replayed(fast, x)
+        assert _rel(y, _eager(fast, x)) < 5e-3
+        return graph
+
+    for _ in range(6):  # two shapes in turn; the larger one drops the first graph of the smaller one
+        graphs = [check(x) for x in xs]
+    assert all(graphs)
+    first = _replayed(fast, xs[0])[0]
+    kept = first.clone()
+    fast.load_state_dict({k: v * 1.1 if v.is_floating_point() else v for k, v in fast.state_dict().items()})
+    check(xs[0])
+    assert torch.equal(first, kept)  # an output is the caller's
+    assert _rel(_eager(fast, xs[0]), first) > 1e-2
+    while not check(xs[0]):
+        pass
+    seen = []
+    hook = fast.net.register_forward_hook(lambda *_: seen.append(1))
+    replays = [check(xs[0]) for _ in range(4)]
+    assert not any(replays[1:])  # the first one sees the hook, and the network runs instead
+    assert len(seen) == 8
+    hook.remove()
+    while not check(xs[0]):
+        pass
+    fast.release_graphs()
+    again = copy.deepcopy(fast)
+    assert _rel(_eager(again, xs[0]), _eager(fast, xs[0])) < 1e-3
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("tail", [_count, _sum])
+@torch.no_grad()
+def test_network_that_changes_itself_stays_eager(tail):
+    net = _Net(tail).eval()
+    ref = copy.deepcopy(net).cuda()
+    fast = patch(net, device="cuda")
+    ref.seen, ref.total = list(net.seen), net.total.float().clone()  # the check of `patch` has called it
+    for _ in range(12):
+        x = torch.randn(1, 3, 32, 32, device="cuda")
+        y, graph = _replayed(fast, x)
+        assert not graph
+        assert _rel(y, ref(x)) < 1e-2
+
+
+@pytest.mark.gpu
+@torch.no_grad()
+def test_float16_overflow_runs_in_float32(caplog: pytest.LogCaptureFixture):
+    def tail(_net, y):
+        return y * 1e6 * 1e-6
+
+    net = _Net(tail).eval()
+    ref = copy.deepcopy(net).cuda()
+    x = torch.randn(1, 3, 32, 32, device="cuda")
+    fast = patch(net, device="cuda")
+    assert fast.backend.dtype == "float32"
+    assert "float16 outputs on test images are not finite; using portable float32" in caplog.text
+    assert _rel(fast(x), ref(x)) < 1e-4
+    with pytest.raises(BackendUnavailableError, match="dtype='float32'"):
+        patch(_overflowing_resnet(), device="cuda", mode="kernels")
+
+
+def _overflowing_resnet():
+    net = _resnet().eval()
+    with torch.no_grad():
+        net.conv1.weight.mul_(1e5)
+        net.layer1[0].conv1.weight.mul_(1e-5)
+    return net

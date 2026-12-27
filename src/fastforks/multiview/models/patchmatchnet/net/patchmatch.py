@@ -11,6 +11,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from fastforks._core.upload import device_tensor
+
 from .module import ConvBnReLU3D, differentiable_warping, is_empty
 
 
@@ -405,16 +407,9 @@ class PatchMatch(nn.Module):
             xy = torch.stack((x_grid, y_grid))  # [2, H*W]
             xy = torch.unsqueeze(xy, 0).repeat(batch, 1, 1)  # [B, 2, H*W]
 
-        xy_list = []
-        for i in range(len(original_offset)):
-            original_offset_y, original_offset_x = original_offset[i]
-            offset_x = original_offset_x + offset[:, 2 * i, :].unsqueeze(1)
-            offset_y = original_offset_y + offset[:, 2 * i + 1, :].unsqueeze(1)
-            xy_list.append((xy + torch.cat((offset_x, offset_y), dim=1)).unsqueeze(2))
-
-        xy = torch.cat(xy_list, dim=2)  # [B, 2, 9, H*W]
-
-        del xy_list
+        # fastforks: all neighbours at once (upstream: one after the other, the same sums)
+        shift = device_tensor([(x, y) for y, x in original_offset], dtype=torch.float32, device=device)  # [9, 2]
+        xy = xy.unsqueeze(2) + (shift.T[None, :, :, None] + offset.unflatten(1, (-1, 2)).transpose(1, 2))
         del x_grid
         del y_grid
 

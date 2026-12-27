@@ -1,7 +1,7 @@
 """Real-ESRGAN Compact super-resolution goldens from the reference implementation.
 
 Reference: upstream xinntao/Real-ESRGAN (`REF_COMMIT`): `RealESRGANer` (`half=False`, `pre_pad=0`, no tile, as
-`inference_realesrgan.py -n realesr-general-x4v3 -dn 1 --fp32`) with its `SRVGGNetCompact`, on the CPU in float32. As
+`inference_realesrgan.py -n VARIANT -dn 1 --fp32`) with its `SRVGGNetCompact`, on the CPU in float32. As
 `tools/golden/realesrgan.py`: float RGB in [0, 1] in, `pre_process`, `process`, `post_process`, clamped to [0, 1], no
 uint8 rounding. Input: `tests/synth.py image(101, 151)`, stored as `input`; output `image` `[3, sH, sW]`.
 

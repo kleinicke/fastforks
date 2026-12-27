@@ -1,9 +1,9 @@
 schema = 2
 name = "MediaPipe Hand Landmarker"
-summary = "MediaPipe Hand Landmarker (Google, `hand_landmarker.task`): the two-stage hand tracker of the MediaPipe Tasks API. The palm detector (192 x 192 input, SSD anchors on the stride 8 / 16 maps, weighted NMS) finds palms with seven keypoints; each palm is cropped 2.6x its longer side, shifted towards the fingers and rotated by the wrist-to-middle-finger direction; the landmark network (224 x 224 crop) returns 21 hand landmarks and a hand-presence score. The portable runner reads the bundle's two TFLite graphs and runs them as plain torch operators (no TFLite runtime, ONNX-exportable `module()`); detection, rotated crops and projection follow the Tasks graphs. Landmarks are returned in input pixels (x, y; the relative depth, world landmarks and handedness are not part of this port)."
+summary = "MediaPipe Hand Landmarker (Google, `hand_landmarker.task`): the two-stage hand tracker of the MediaPipe Tasks API. The palm detector (192 x 192 input, SSD anchors on the stride 8 / 16 maps, weighted NMS) finds palms with seven keypoints; each palm is cropped 2.6x its longer side, shifted towards the fingers and rotated by the wrist-to-middle-finger direction; the landmark network (224 x 224 crop) returns 21 hand landmarks and a hand-presence score. The portable runner reads the bundle's two TFLite graphs and runs them as plain torch operators (no TFLite runtime, ONNX-exportable `module()`); detection, rotated crops and projection follow the Tasks graphs. Landmarks are returned in input pixels (x, y), with the hand's 3D landmarks in metres and left / right."
 tier = "stable"
-limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "x, y only: the relative z, the metric world landmarks and the left / right handedness of the Tasks API are not returned.", "One image per call (batch 1) and no tracking: every call runs the palm detector (the Tasks VIDEO mode reuses the previous frame's hands)."]
-outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
+limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "keypoints_3d is the hand's shape around its own centre at an average hand's size: it does not say where the hand is in front of the camera. The relative z of the Tasks API is not returned.", "One image per call (batch 1) and no tracking: every call runs the palm detector (the Tasks VIDEO mode reuses the previous frame's hands)."]
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "right_hand"]
 uses = ["mlx_wrap"]  # fastforks.shared modules this family imports
 
 [upstream]
@@ -40,7 +40,7 @@ cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
 
 [modes.kernels]
 status = "none"
-reason = "Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each."
+reason = "Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 2.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its kernels already take 1 to 10 us each."
 
 [output]
 label_set = "coco-wholebody-hand-21"

@@ -19,43 +19,38 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 # descriptor types
-_POINTWISE, _OP_POINTWISE = 0, 13
 _CONVOLUTION, _ENGINE, _ENGINECFG, _ENGINEHEUR, _EXECUTION_PLAN, _KNOB_CHOICE = 1, 2, 3, 4, 5, 7
-_OP_CONV_FWD, _OP_CONV_BWD_DATA, _OPERATIONGRAPH, _VARIANT_PACK, _TENSOR = 10, 12, 15, 16, 17
+_OP_CONV_FWD, _OPERATIONGRAPH, _VARIANT_PACK, _TENSOR = 10, 15, 16, 17
 # attribute value types
-_T_HANDLE, _T_DATA_TYPE, _T_BOOLEAN, _T_INT64, _T_FLOAT, _T_VOID_PTR = 0, 1, 2, 3, 4, 6
-_T_CONVOLUTION_MODE, _T_HEUR_MODE, _T_KNOB_TYPE, _T_POINTWISE_MODE, _T_BACKEND_DESCRIPTOR = 7, 8, 9, 14, 15
+_T_HANDLE, _T_DATA_TYPE, _T_INT64, _T_FLOAT, _T_VOID_PTR = 0, 1, 3, 4, 6
+_T_CONVOLUTION_MODE, _T_HEUR_MODE, _T_KNOB_TYPE, _T_BACKEND_DESCRIPTOR = 7, 8, 9, 15
 _T_BEHAVIOR_NOTE = 19
 # attributes
-_PW_MODE, _PW_MATH_PREC = 0, 1
 _CONV_COMP_TYPE, _CONV_MODE, _CONV_DILATIONS, _CONV_STRIDES, _CONV_POST_PAD, _CONV_PRE_PAD, _CONV_DIMS = range(100, 107)
 _HEUR_MODE, _HEUR_GRAPH, _HEUR_RESULTS = 200, 201, 202
 _CFG_ENGINE, _CFG_KNOB_CHOICES = 300, 302
 _PLAN_HANDLE, _PLAN_CONFIG, _PLAN_WORKSPACE = 400, 401, 402
 _KNOB_TYPE, _KNOB_VALUE = 600, 601
 _FWD_ALPHA, _FWD_BETA, _FWD_DESC, _FWD_W, _FWD_X, _FWD_Y = range(700, 706)
-_BWD_ALPHA, _BWD_BETA, _BWD_DESC, _BWD_W, _BWD_DX, _BWD_DY = range(706, 712)
-_OPPW_DESC, _OPPW_X, _OPPW_B, _OPPW_Y = range(750, 754)
 _GRAPH_HANDLE, _GRAPH_OPS = 800, 801
 _TENSOR_ALIGNMENT, _TENSOR_DATA_TYPE, _TENSOR_DIMS, _TENSOR_STRIDES = 900, 901, 902, 903
-_TENSOR_UID, _TENSOR_VIRTUAL = 906, 907
+_TENSOR_UID = 906
 _PACK_UIDS, _PACK_POINTERS, _PACK_WORKSPACE = 1000, 1001, 1003
-_ENGINE_GRAPH, _ENGINE_INDEX, _ENGINE_BEHAVIOR = 1300, 1301, 1305
+_ENGINE_INDEX, _ENGINE_BEHAVIOR = 1301, 1305
 # values
 _FLOAT, _HALF = 0, 2
-_PW_ADD = 0
 _CROSS_CORRELATION = 1
 HEUR_A, HEUR_FALLBACK = 3, 2
 RUNTIME_COMPILATION = 0
 _NOTES = 32
 _KNOB_TYPES = 64  # > CUDNN_KNOB_TYPE_COUNTS (46 in cuDNN 9.24)
-_STATUS_NOT_SUPPORTED = 3000
 # The oldest cuDNN run: 9.10.2 on x86-64 (also 9.19.0, 9.24.0; torch >= 2.8 wheels ship >= 9.10), 9.3.0 on aarch64
 # (JetPack 6's system cuDNN, the one Jetson torch builds load).
 MIN_VERSION = 90300 if platform.machine() == "aarch64" else 91000
 
 _VP = ctypes.c_void_p
 _I64 = ctypes.c_int64
+_UIDS = (_I64 * 3)(1, 2, 3)  # the tensors x, w, y of a graph
 
 
 class CudnnError(RuntimeError):
@@ -168,13 +163,6 @@ class Desc:
         _check(_lib().create(kind, ctypes.byref(self.ptr)), f"create descriptor {kind}")
         self.keep: list[Desc | Handle] = []  # what this one references (cuDNN does not own it)
 
-    @classmethod
-    def adopt(cls, ptr: int, *keep: Desc | Handle) -> Desc:
-        """Own the descriptor `ptr` created elsewhere (`Builder`), which references `keep`."""
-        d = cls.__new__(cls)
-        d.ptr, d.keep = _VP(ptr), list(keep)
-        return d
-
     def set(self, attr: int, typ: int, values: ctypes.Array | ctypes._SimpleCData, n: int = 1) -> Desc:  # type: ignore[type-arg]
         _check(_lib().set(self.ptr, attr, typ, n, ctypes.byref(values)), f"set attribute {attr}")
         return self
@@ -239,99 +227,38 @@ def set_stream(handle: Handle, stream: int) -> None:
     _check(_lib().set_stream(handle.ptr, stream), "cudnnSetStream")
 
 
-def _tensor(uid: int, dims: Sequence[int], strides: Sequence[int], *, virtual: bool = False) -> Desc:
+def _tensor(uid: int, dims: Sequence[int], strides: Sequence[int]) -> Desc:
     t = Desc(_TENSOR).ints(_TENSOR_UID, [uid]).enum(_TENSOR_DATA_TYPE, _T_DATA_TYPE, _HALF)
     t.ints(_TENSOR_ALIGNMENT, [16]).ints(_TENSOR_DIMS, dims).ints(_TENSOR_STRIDES, strides)
-    t.set(_TENSOR_VIRTUAL, _T_BOOLEAN, ctypes.c_bool(virtual))
     return t.finalize()
 
 
-def conv_descs(  # noqa: PLR0913 - the weight and conv geometry
-    *,
-    w: tuple[Sequence[int], Sequence[int]],
-    padding: Sequence[int],
-    stride: Sequence[int],
-    dilation: Sequence[int],
-    uid: int,
-    cache: dict[tuple[object, ...], Desc] | None = None,
-    fp32: bool = False,
-) -> tuple[Desc, Desc]:
-    """The finalized weight tensor and conv descriptors of `op_graph`, from `cache` if it has them.
-
-    `fp32`: FLOAT compute (fp32 accumulation) instead of HALF, for GPUs where it runs at the fp16 rate.
-    """
-    wkey = ("w", uid, tuple(w[0]), tuple(w[1]))
-    ckey = ("conv", tuple(padding), tuple(stride), tuple(dilation), fp32)
-    wt = cache.get(wkey) if cache is not None else None
-    if wt is None:
-        wt = _tensor(uid, *w)
-        if cache is not None:
-            cache[wkey] = wt
-    cd = cache.get(ckey) if cache is not None else None
-    if cd is None:
-        cd = Desc(_CONVOLUTION).ints(_CONV_DIMS, [len(padding)])
-        cd.enum(_CONV_COMP_TYPE, _T_DATA_TYPE, _FLOAT if fp32 else _HALF)
-        cd.enum(_CONV_MODE, _T_CONVOLUTION_MODE, _CROSS_CORRELATION).ints(_CONV_DILATIONS, dilation)
-        cd.ints(_CONV_STRIDES, stride).ints(_CONV_PRE_PAD, padding).ints(_CONV_POST_PAD, padding).finalize()
-        if cache is not None:
-            cache[ckey] = cd
-    return wt, cd
-
-
-def op_graph(  # noqa: PLR0913 - one conv: three tensors, padding, stride, dilation, kind, bias
+def op_graph(  # noqa: PLR0913 - one conv: three tensors, padding, stride, dilation, kind
     handle: Handle,
-    *,
     x: tuple[Sequence[int], Sequence[int]],
     w: tuple[Sequence[int], Sequence[int]],
     y: tuple[Sequence[int], Sequence[int]],
+    *,
     padding: Sequence[int],
     stride: Sequence[int],
     dilation: Sequence[int],
-    uids: tuple[int, int, int],
-    dgrad: bool,
-    cache: dict[tuple[object, ...], Desc] | None = None,
-    bias: tuple[int, int] | None = None,
-    fp32: bool = False,
+    fp32: bool,
 ) -> Desc:
-    """The finalized operation graph of one half-compute conv (`dgrad`: the transposed conv `x -> y`), groups 1.
+    """The finalized graph of one conv, groups 1; tensors: `(shape, strides)`.
 
-    `fp32`: FLOAT compute instead (`conv_descs`).
-
-    `cache` (the caller's, bounded by it) keeps the weight tensor and conv descriptors, which do not change with the
-    input size: a finalized descriptor may be referenced by any number of graphs.
-
-    `bias = (uid, virtual uid)` (forward convs): `y = conv + b`, `b` a `[1, K, 1, ...]` fp16 tensor, added in fp32 to
-    the conv's fp16 result (a virtual fp16 tensor) and rounded once to fp16: the values of the conv followed by an
-    fp16 `add_` of `b`, without writing and reading `y` twice.
+    HALF compute (fp16 accumulation); `fp32`: FLOAT, for GPUs where that runs at the same rate.
     """
-    xt, yt = _tensor(uids[0], *x), _tensor(uids[2], *y)
-    add_op = None
-    if bias is not None:  # the conv writes the virtual tensor, the bias add writes y
-        k, nd = y[0][1], len(y[0])
-        bt = _tensor(bias[0], [1, k] + [1] * (nd - 2), [k, 1] + [k] * (nd - 2))
-        out, yt = yt, _tensor(bias[1], *y, virtual=True)
-        add = cache.get(("pw", _PW_ADD)) if cache is not None else None
-        if add is None:
-            add = Desc(_POINTWISE).enum(_PW_MODE, _T_POINTWISE_MODE, _PW_ADD)
-            add.enum(_PW_MATH_PREC, _T_DATA_TYPE, _FLOAT).finalize()
-            if cache is not None:
-                cache["pw", _PW_ADD] = add
-        add_op = Desc(_OP_POINTWISE).desc(_OPPW_DESC, add).desc(_OPPW_X, yt).desc(_OPPW_B, bt).desc(_OPPW_Y, out)
-        add_op.finalize()
-    wt, cd = conv_descs(w=w, padding=padding, stride=stride, dilation=dilation, uid=uids[1], cache=cache, fp32=fp32)
+    xt, wt, yt = (_tensor(uid, *t) for uid, t in zip(_UIDS, (x, w, y), strict=True))
+    cd = Desc(_CONVOLUTION).ints(_CONV_DIMS, [len(padding)])
+    cd.enum(_CONV_COMP_TYPE, _T_DATA_TYPE, _FLOAT if fp32 else _HALF)
+    cd.enum(_CONV_MODE, _T_CONVOLUTION_MODE, _CROSS_CORRELATION).ints(_CONV_DILATIONS, dilation)
+    cd.ints(_CONV_STRIDES, stride).ints(_CONV_PRE_PAD, padding).ints(_CONV_POST_PAD, padding).finalize()
     one, zero = ctypes.c_float(1.0), ctypes.c_float(0.0)
-    if dgrad:  # the data gradient: dy = the transposed conv's input, dx = its output
-        op = Desc(_OP_CONV_BWD_DATA).desc(_BWD_DESC, cd).desc(_BWD_W, wt).desc(_BWD_DY, xt).desc(_BWD_DX, yt)
-        op.set(_BWD_ALPHA, _T_FLOAT, one).set(_BWD_BETA, _T_FLOAT, zero)
-    else:
-        op = Desc(_OP_CONV_FWD).desc(_FWD_DESC, cd).desc(_FWD_X, xt).desc(_FWD_W, wt).desc(_FWD_Y, yt)
-        op.set(_FWD_ALPHA, _T_FLOAT, one).set(_FWD_BETA, _T_FLOAT, zero)
-    ops = [op.finalize()] if add_op is None else [op.finalize(), add_op]
-    g = Desc(_OPERATIONGRAPH).set(_GRAPH_HANDLE, _T_HANDLE, handle.ptr)
-    _check(
-        _lib().set(g.ptr, _GRAPH_OPS, _T_BACKEND_DESCRIPTOR, len(ops), (_VP * len(ops))(*(o.ptr for o in ops))), "ops"
-    )
-    g.keep += [handle, *ops]
+    op = Desc(_OP_CONV_FWD).desc(_FWD_DESC, cd).desc(_FWD_X, xt).desc(_FWD_W, wt).desc(_FWD_Y, yt)
+    op.set(_FWD_ALPHA, _T_FLOAT, one).set(_FWD_BETA, _T_FLOAT, zero)
+    op.finalize()
+    g = Desc(_OPERATIONGRAPH).set(_GRAPH_HANDLE, _T_HANDLE, handle.ptr).desc(_GRAPH_OPS, op)
+    g.keep.append(handle)
     return g.finalize()
 
 
@@ -388,71 +315,8 @@ def name(engine: int, knobs: Sequence[tuple[int, int]]) -> str:
     return f"eng{engine}" + "".join(f"_k{t}={v}" for t, v in knobs)
 
 
-class Builder:
-    """`plan_build.cu`: the first config's plan of one conv in one native call (~0.07 ms instead of ~0.15 ms).
-
-    It makes the same backend calls as `op_graph` + `heuristics(graph, mode, 1)` + `engine_info` + `plan`, in the same
-    order, on the same library, so it gives the same plan.
-    """
-
-    def __init__(self, lib: ctypes.CDLL) -> None:
-        """`lib`: the loaded `cudnn_hacc` shared library."""
-        cu = _lib()
-        fn = lib.ffh_build
-        p64, i32 = ctypes.POINTER(_I64), ctypes.c_int
-        fn.argtypes = [_VP, _VP, i32, p64, _VP, _VP, i32, i32, p64, i32, ctypes.POINTER(_VP), p64, p64]
-        fn.restype = i32
-        self._fn, self._lib = fn, lib
-        self._api = (_VP * 5)(*(ctypes.cast(f, _VP) for f in (cu.create, cu.destroy, cu.finalize, cu.set, cu.get)))
-
-    def plan(  # noqa: PLR0913 - one conv
-        self,
-        handle: Handle,
-        *,
-        x: tuple[Sequence[int], Sequence[int]],
-        y: tuple[Sequence[int], Sequence[int]],
-        descs: tuple[Desc, Desc],
-        dgrad: bool,
-        mode: int,
-        skip: Sequence[int],
-    ) -> tuple[Desc, int, Desc, int] | None:
-        """`(plan, workspace bytes, engine config, engine index)` of the first config of heuristic `mode`.
-
-        None: a backend call failed or the first config is not usable (an engine in `skip`, runtime compilation, no
-        plan); the caller's full query decides.
-
-        `descs` = `conv_descs(...)`; the tensors have the uids 1 (x) and 3 (y), the weight tensor its own.
-        """
-        nd = len(x[0])
-        keep, ws, engine = (_VP * 7)(), _I64(), _I64()
-        status = self._fn(
-            self._api,
-            handle.ptr,
-            nd,
-            (_I64 * (4 * nd))(*x[0], *x[1], *y[0], *y[1]),
-            descs[0].ptr,
-            descs[1].ptr,
-            dgrad,
-            mode,
-            (_I64 * len(skip))(*skip),
-            len(skip),
-            keep,
-            ctypes.byref(ws),
-            ctypes.byref(engine),
-        )
-        if status:
-            return None
-        xt, yt = Desc.adopt(keep[0]), Desc.adopt(keep[1])
-        op = Desc.adopt(keep[2], descs[1], xt, descs[0], yt)
-        cfg = Desc.adopt(keep[5], Desc.adopt(keep[3], op, handle))
-        return Desc.adopt(keep[6], cfg, handle), ws.value, cfg, engine.value
-
-
-_UIDS = (_I64 * 4)(1, 2, 3, 4)
-
-
 def pack(pointers: tuple[int, ...]) -> Desc:
-    """The variant pack of data pointers `(x, w, y)` or `(x, w, y, b)` (uids 1, 2, 3, 4), then the workspace pointer."""
+    """The variant pack of the data pointers `(x, w, y)` (`_UIDS`), then the workspace pointer."""
     vp = Desc(_VARIANT_PACK)
     lib, n = _lib(), len(pointers) - 1
     _check(lib.set(vp.ptr, _PACK_UIDS, _T_INT64, n, _UIDS), "uids")
