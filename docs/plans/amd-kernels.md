@@ -1,33 +1,90 @@
 # AMD kernels
 
-Goal (2026-12-27): custom kernels on AMD GPUs and very fast runtimes there, as on NVIDIA and Apple. Until now an AMD GPU
-ran `portable` only (`device_target` in `_core/kernels.py` refuses ROCm).
+Goal (2026-12-27): custom kernels on AMD GPUs and very fast runtimes there, as on NVIDIA and Apple. State: all 121 kernel
+libraries build for `gfx1100` and `mode="kernels"` runs on an RX 7900 XTX. The binaries are not published, so an installed
+fastforks still runs `portable` on AMD.
 
-## What was found (RX 7900 XTX, gfx1100, ROCm 10.2, Salad under WSL2)
+All numbers here: RX 7900 XTX (gfx1100, 96 compute units), ROCm 10.2, PyTorch 2.14, a rented container under WSL2. Speeds
+that get published need native Linux, or a label: under WSL2 the Windows driver runs the GPU.
 
-- `portable` runs. The first full survey (`tools/rocm_survey.py`) is the baseline to beat.
-- **84 of 121 kernel libraries compile for gfx1100 with unchanged sources**, given stand-ins of about 40 lines for
-  `cuda_runtime.h`, `cuda_fp16.h`, `cuda_bf16.h` and `math_constants.h`: HIP has the same C++ dialect. The gaps were the
-  32-bit lane mask of `__shfl_*_sync` / `__ballot_sync` (HIP wants 64 bits), `__nv_bfloat16`, `__hmax2`, `CUDART_INF_F`.
-  Compiled only: neither correctness nor speed is checked yet.
-- The other 37: 34 stop at NVIDIA assembly (`tensor_core.h`: `mma.sync`, `ldmatrix`, `cp.async`; `act.h`: `ex2.approx`,
-  `rcp.approx`, `min.NaN`; `tanh.approx` in locotrack_sample), 3 at `mma.h`. The `act.h` part has plain C++ equivalents.
-- 112 of 121 libraries are GPU binaries launched from Python (`CubinModule`). HIP has the same calls
-  (`hipModuleLoadData`, `hipModuleGetFunction`, `hipModuleLaunchKernel` with one packed buffer, whose end marker is 3
-  instead of 0), and torch's raw stream accessor exists on ROCm.
-- cuDNN is not there: `cudnn_hacc` and the fused conv + ReLU need another way (MIOpen through torch, or own kernels).
+## How it is built
 
-## Order
+- `tools/build_hip_kernels.py [LIB ...]` compiles the NVIDIA sources with the stand-in headers in `kernels/hip/` and
+  writes `manifest.hip.toml` per library. These manifests are not committed while the binaries are not published.
+- The NVIDIA manifests hash the `.cu` / `.h` files, so AMD variants never edit them: shared code goes to `kernels/hip/*.h`,
+  a library's own to `<lib>/<name>.hip.cu`, which may `#include` the original.
+- cuDNN has no AMD counterpart. `hip/fused_conv.h` replaces it: convolution, bias, activation, residual and scale in one
+  launch. MIOpen (through PyTorch) stays the fallback for shapes it does not take.
 
-1. **Loader:** `CubinModule` on HIP, a `manifest.hip.toml` per library with one binary per `gfx` target, and the stand-in
-   headers next to the sources. One library end to end first (`dpt_resize`), compared with its PyTorch reference.
-2. **The 84 plain libraries:** run their existing tests on the AMD GPU and fix what differs. RDNA runs 32 lanes per
-   wave, CDNA (MI300X) 64, so the latter needs its own check of every shuffle.
-3. **`act.h` and small assembly:** an AMD branch, then the libraries that need nothing else.
-4. **Tensor cores:** an AMD version of `tensor_core.h`. Compare AMD's matrix instructions with plain fp16 kernels and
-   with MIOpen / hipBLASLt on one convolution and one attention kernel before porting the rest.
-5. **Speed per model:** `portable` against `kernels`, worst models first. Block sizes, cache use and memory layout were
-   tuned for NVIDIA; expect to retune them.
+## What makes a kernel fast on RDNA 3
 
-Speeds that get published need native Linux: under WSL2 the Windows driver runs the GPU. Correctness and relative gains
-can be worked on under WSL2.
+- **Matrix instruction** (`multiply(a, b, c)` in `kernels/hip`): 16 x 16 x 16 fp16 products summed in fp32 in 32 clocks. Lane
+  `l` gives row `l & 15` of A and column `l & 15` of B; the result has column `l & 15` and rows `2e + (l >> 4)`.
+- **A lane owns a row or a query** and reads its operands from global memory; one wave per block is mostly best. Attention
+  is `S^T = K Q^T`, then `O^T = V^T P^T`. Write data in the order in which the next product reads it.
+- **Loads are limited by cache lines per instruction, not bytes.** Eight neighbouring lanes that read 16-byte pieces of one
+  128-byte line and swap them through shared memory (`Staged`) beat 32 lanes with a line each: 128 -> 32 channels at
+  512 x 512 0.60 -> 0.42 ms. The products alone reach 75 to 96 % of the peak.
+- **Registers:** a kernel without `__launch_bounds__` gets 96 vector registers and spills. The build passes
+  `--gpu-max-threads-per-block=256`; a kernel launched with more threads then fails with error 719 and needs its real
+  limit declared in a `.hip.cu` before the `#include`.
+- **Scratch:** `cond ? a[i] : a[j]` on array elements forces the arrays into scratch memory (`in_upper` takes values
+  instead). A kernel with more than 2 KB of scratch per thread made great-igev stall.
+- **Parameters:** HIP drops a struct at the end of the parameter buffer if its trailing padding is missing.
+- `__syncthreads()` inside a loop step keeps loads from moving across steps.
+- **A launch costs 15 to 19 us on the host** (WSL2). Small ViTs are limited by it, not by the GPU.
+
+## What runs where
+
+| Step | Choice |
+|---|---|
+| 3 x 3 conv, 48 to 96 filters, more than 128 channels, large image | Winograd F(2 x 2, 3 x 3), 256 -> 96 at 270 x 480: 1.52 -> 0.98 ms |
+| other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
+| products above 2e9 multiply-adds with rows of at least 1024 | hipBLASLt (`F.linear`), then our epilogue |
+| plain products above 0.9e9 with rows of at least 3072 | hipBLASLt, 577 x 4096 -> 1024: 176 -> 67 us |
+| attention below 64 rows per SIMD | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
+| memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
+
+Our Winograd kernel has about half the rounding error of PyTorch's fp16 convolution. Larger Winograd tiles are not accurate
+enough in fp16.
+
+## `portable` and the layout of PyTorch's convolutions
+
+ROCm PyTorch converts channels-last convolutions to NCHW and back unless `PYTORCH_MIOPEN_SUGGEST_NHWC=1`. Loading a model
+on an AMD GPU sets it if the user has not. It is not better everywhere (`portable`, ms, unset / set):
+
+| Model | unset | set |
+|---|---:|---:|
+| convnext_tiny, 224 x 224 | 3.7 | 2.9 |
+| depth-anything-v2-s, 518 x 518 | 7.8 | 6.0 |
+| hrnet-w32, 1080 x 1920 | 16.7 | 13.9 |
+| raft-small, 1080 x 1920 | 96.2 | 92.6 |
+| fcn-r101, 1024 x 2048 | 24.3 | 26.7 |
+| nafnet-gopro, 720 x 1280 | 211.6 | 223.7 |
+| raft-stereo-middlebury, 994 x 1482 | 336.7 | 449.1 |
+| realesrgan-x4plus, 512 x 512 | 201.1 | 290.4 |
+
+MIOpen's large 3 x 3 convolutions are faster in NCHW. A comparison of `kernels` with `portable` must say which setting it
+used. Open: choose it per model.
+
+## Known differences
+
+- NAFNet's golden misses by a little on the saturated synthetic image. On photo-like images its error against fp32 equals
+  that of `portable`. MobileSAM's scores miss the same way: on 12 varied images the worst error is 0.0012, `portable`
+  0.0010. No tolerance was changed.
+- RAFT's correlation tile is 1.7 to 4.4 times as fast as the translated one on smooth flow only; on very rough flow 0.95 to
+  1.75 times.
+- Tests that fail on AMD because they assume NVIDIA: the routing assertions of `flash_hacc`, kernel names in the
+  `flash64` guard, `test_shared_library_loads_on_an_older_minor_driver`. Tests that miss their bound by rounding:
+  `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`.
+  Not looked into: `test_grounding_dino_fusion`, `test_chunked_step_reuses_first_projection`.
+
+## Order of work
+
+1. `portable` and `kernels` rows of every model with one build, then the slowest ratios first.
+2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), igev++ outlook, `ocr_levels` db_head_f16, `torch_ln` k16.
+3. Kernels that are still translated only: `dw_conv15` (MemFlow, SKFlow), `readout8`, `win_heads16/32` and `cos_heads`,
+   `channel_attn`, `ocr_levels`, `deform_conv`, `mask_up`, `gmflow_match`.
+4. Fewer launches per block for small ViTs.
+5. Native Linux, then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
+6. Publish the binaries and the manifests.
