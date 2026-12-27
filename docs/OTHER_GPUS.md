@@ -150,6 +150,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `dpt_resize` | depth_anything_3, depth_anything_3_multiview |
 | `dual_softmax` | dedode, loftr, loma, xfeat |
 | `dw_conv` | alexnet, alltracker, bioclip, bridgedepth, c_foundationstereo, c_radio, clip, coatnet, convnext, convnext_features, convnextv2, dat, davit, dedode, deit, densenet, dfine, dinov2_linear_cls, dinov3_convnext, dlnr, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eomt, eva02, fast_acvnet, fastvit, flexglue, florence2, flowseek, focalnet, foundationstereo, geocalib, gnm_landmarks, great_igev, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, loma, megaflow, memflow, memfof, mlsd, mmseg, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, nlf, nmrf, nsfw_vit, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, recover, regnet, repvit, resnet, restormer, retinaface, rfdetr, romav1, romav2, rtmdet, rtmo, rtmpose, sam2, sea_raft, segformer, segnext, selective_igev, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, tapir, tinyvit, track_on, vgg, vit, wd_tagger, yolox, yunet, zipdepth |
+| `dw_conv15` | memflow |
 | `edge_components` | anyline |
 | `ema_vfi` | ema_vfi |
 | `ema_warp` | ema_vfi, film, gimm_vfi, rife |
@@ -179,6 +180,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `igev` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, rt_monster_plusplus, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
 | `igevpp` | great_igev, igev_plusplus, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, selective_igev |
 | `image_normalize` | flexglue, inspyrenet, matanyone |
+| `kept_attention` | memflow |
 | `key_sampling` | loopmap |
 | `keypoint_nms` | xfeat |
 | `knn_attention` | resplat |
@@ -195,6 +197,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `mvsanywhere` | mvsanywhere |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
+| `nmf` | geocalib |
 | `norm_act` | codeformer, lightglue, waft_stereo |
 | `ocr_levels` | ppocrv5, ppocrv6, rtmdet, yolox |
 | `omni_cg` | omni_dc |

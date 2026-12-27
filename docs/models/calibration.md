@@ -100,7 +100,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/LICENSE ; https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/README.md
 - Training data: OpenPano (perspective crops of public 360-degree panoramas: PolyHaven, HDRMaps, AmbientCG, BlenderKit) (Trained on OpenPano (README, paper Sec. 4): perspective crops of ~2.8k public 360-degree panoramas (PolyHaven, HDRMaps, AmbientCG, BlenderKit). Only the weights licence (CC-BY-4.0) counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `cv_resample`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `cv_resample`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`, `nmf`
 - Variants: `geocalib-pinhole`
 - Public ONNX / TensorRT export is unavailable for `geocalib-pinhole` (dynamic optimizer convergence and unsupported ONNX Cholesky decomposition).
 - Outputs: intrinsics, gravity, roll, pitch, vfov, roll_uncertainty (in `extras`), pitch_uncertainty (in `extras`), vfov_uncertainty (in `extras`)
@@ -131,7 +131,7 @@ CPU, float32: max |diff| <= 0.0032 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `geocalib-pinhole` | 0.00467 / 0.021 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `geocalib-pinhole` | 0.00212 / 0.00952 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `nmf@83e7b06ccf84:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
