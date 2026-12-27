@@ -185,20 +185,20 @@ engine is faster; it is timed alone, without resizing, NMS and the result object
 <!-- engine:begin (tools/gen_docs.py, from docs/data/speed*.jsonl) -->
 | task | measured pairs | kernels call / TensorRT engine (median) |
 |---|---|---|
-| classification | 103 | 1.64 |
-| detection | 54 | 1.44 |
-| retrieval | 11 | 1.40 |
-| features | 60 | 1.16 |
-| edges | 12 | 1.09 |
-| interpolation | 8 | 1.04 |
-| depth | 47 | 1.00 |
-| multiview | 8 | 0.94 |
-| matting | 13 | 0.93 |
-| flow | 46 | 0.84 |
-| stereo | 62 | 0.83 |
-| restoration | 31 | 0.77 |
-| matching | 5 | 0.65 |
-| segmentation | 27 | 0.60 |
+| retrieval | 11 | 1.23 |
+| classification | 103 | 1.17 |
+| detection | 54 | 1.11 |
+| features | 60 | 1.07 |
+| depth | 47 | 0.93 |
+| interpolation | 8 | 0.91 |
+| edges | 12 | 0.85 |
+| multiview | 8 | 0.79 |
+| matting | 13 | 0.72 |
+| stereo | 62 | 0.67 |
+| segmentation | 27 | 0.49 |
+| flow | 46 | 0.47 |
+| restoration | 31 | 0.46 |
+| matching | 5 | 0.44 |
 <!-- engine:end -->
 
 A TensorRT engine is tied to its GPU model, TensorRT version and fixed size or optimization profile.

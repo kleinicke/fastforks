@@ -14,41 +14,41 @@ Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`big-lama`](#lama) | yes | 19.7, 1.9x | 284, 0.99x |
-| [`codeformer`](#codeformer) | no | 17.9, 4.8x | 578, 0.53x |
-| [`dat-2-x4`](#dat) | yes | 707, 6.9x | 1030, 0.41x |
-| [`dat-light-x4`](#dat) | yes | 104, 21.1x | 382, 0.23x |
-| [`dat-x4`](#dat) | yes | 867, 11.0x | 1126, 0.45x |
-| [`drct-l-x4`](#drct) | yes | 1088, 13.5x | 1694, 0.24x |
-| [`drct-x4`](#drct) | yes | 560, 13.4x | 1640, 0.42x |
-| [`gfpgan-v1.4`](#gfpgan) | yes | 11.4, 1.9x | 418, 0.62x |
-| [`hat-s-x4`](#hat) | yes | 517, 4.6x | 836, 0.15x |
-| [`hat-x4`](#hat) | yes | 733, 4.1x | 1086, 0.18x |
-| [`nafnet-gopro`](#nafnet) | yes | 28.3, 2.2x | 344, 0.56x |
-| [`nafnet-sidd`](#nafnet) | yes | 22.1, 3.2x | 504, 0.69x |
-| [`real-hat-gan-x4`](#hat) | yes | 745, 4.1x | 1164, 0.19x |
-| [`realesr-animevideov3`](#compact) | yes | – | – |
-| [`realesr-general-wdn-x4v3`](#compact) | yes | – | – |
-| [`realesr-general-x4v3`](#compact) | yes | 11.7, 3.6x | 136, 0.66x |
-| [`realesrgan-x2plus`](#realesrgan) | yes | 52.8, 2.4x | 298, 0.45x |
-| [`realesrgan-x4plus`](#realesrgan) | yes | 211, 3.0x | 310, 0.12x |
-| [`realesrgan-x4plus-anime-6b`](#realesrgan) | yes | 68.0, 3.0x | 286, 0.12x |
-| [`realplksr-nomoswebphoto-x4`](#realplksr) | yes | 109, 2.5x | 260, 0.81x |
-| [`restormer-deblur`](#restormer) | yes | 97.3, 2.4x | 1080, 0.76x |
-| [`restormer-derain`](#restormer) | yes | 97.3, 2.4x | 1080, 0.76x |
-| [`restormer-sidd`](#restormer) | yes | 97.3, 2.2x | 1080, 0.76x |
-| [`seedvr2-3b`](#seedvr2) | yes | 1349, 9.8x | 4376, 0.29x |
-| [`seedvr2-7b`](#seedvr2) | yes | 1810 | 4698 |
-| [`span-x2`](#span) | yes | 7.12, 3.5x | 190, 0.29x |
-| [`span-x4`](#span) | yes | 7.59, 3.6x | 190, 0.29x |
-| [`swin2sr-x2`](#swin2sr) | yes | 401, 6.4x | 1364, 0.86x |
-| [`swin2sr-x4`](#swin2sr) | yes | 425, 6.9x | 1746, 0.81x |
-| [`swin2sr-x4-real`](#swin2sr) | yes | 433, 5.8x | 1366, 0.51x |
-| [`swinir-l-x4-real`](#swinir) | yes | 667, 5.6x | 1358, 0.49x |
-| [`swinir-m-x2`](#swinir) | yes | 342, 9.5x | 966, 0.53x |
-| [`swinir-m-x4`](#swinir) | yes | 360, 9.7x | 966, 0.47x |
-| [`swinir-m-x4-real`](#swinir) | yes | 374, 6.6x | 966, 0.32x |
-| [`uvdoc`](#uvdoc) | yes | 1.32, 7.2x ‡ | 66, 0.7x |
+| [`big-lama`](#lama) | yes | 10.8, 3.5x | 264, 0.92x |
+| [`codeformer`](#codeformer) | no | 16.1, 5.3x | 544, 0.5x |
+| [`dat-2-x4`](#dat) | yes | 387, 12.6x | 1250, 0.5x |
+| [`dat-light-x4`](#dat) | yes | 60.6, 36.4x | 414, 0.25x |
+| [`dat-x4`](#dat) | yes | 443, 21.6x | 1276, 0.5x |
+| [`drct-l-x4`](#drct) | yes | 735, 19.9x | 968, 0.14x |
+| [`drct-x4`](#drct) | yes | 377, 19.9x | 816, 0.21x |
+| [`gfpgan-v1.4`](#gfpgan) | yes | 8.87, 2.5x | 410, 0.61x |
+| [`hat-s-x4`](#hat) | yes | 277, 8.7x | 732, 0.13x |
+| [`hat-x4`](#hat) | yes | 398, 7.6x | 982, 0.16x |
+| [`nafnet-gopro`](#nafnet) | yes | 15.5, 4.1x | 352, 0.58x |
+| [`nafnet-sidd`](#nafnet) | yes | 17.7, 4.0x | 470, 0.64x |
+| [`real-hat-gan-x4`](#hat) | yes | 398, 7.6x | 980, 0.16x |
+| [`realesr-animevideov3`](#compact) | yes | 6.34 | 82 |
+| [`realesr-general-wdn-x4v3`](#compact) | yes | 11.8 | 84 |
+| [`realesr-general-x4v3`](#compact) | yes | 11.8, 3.6x | 84, 0.41x |
+| [`realesrgan-x2plus`](#realesrgan) | yes | 44.4, 2.9x | 194, 0.3x |
+| [`realesrgan-x4plus`](#realesrgan) | yes | 177, 3.6x | 314, 0.13x |
+| [`realesrgan-x4plus-anime-6b`](#realesrgan) | yes | 56.2, 3.6x | 290, 0.12x |
+| [`realplksr-nomoswebphoto-x4`](#realplksr) | yes | 85.0, 3.1x | 156, 0.49x |
+| [`restormer-deblur`](#restormer) | yes | 76.2, 3.1x | 682, 0.48x |
+| [`restormer-derain`](#restormer) | yes | 76.4, 3.1x | 682, 0.48x |
+| [`restormer-sidd`](#restormer) | yes | 76.2, 2.9x | 682, 0.48x |
+| [`seedvr2-3b`](#seedvr2) | yes | 939, 14.0x | 2208, 0.14x |
+| [`seedvr2-7b`](#seedvr2) | yes | 1404 | 2590 |
+| [`span-x2`](#span) | yes | 5.24, 4.7x | 182, 0.28x |
+| [`span-x4`](#span) | yes | 5.61, 4.8x | 182, 0.28x |
+| [`swin2sr-x2`](#swin2sr) | yes | 239, 10.7x | 692, 0.44x |
+| [`swin2sr-x4`](#swin2sr) | yes | 249, 11.7x | 1594, 0.74x |
+| [`swin2sr-x4-real`](#swin2sr) | yes | 250, 10.1x | 754, 0.28x |
+| [`swinir-l-x4-real`](#swinir) | yes | 478, 7.8x | 832, 0.3x |
+| [`swinir-m-x2`](#swinir) | yes | 226, 14.4x | 658, 0.36x |
+| [`swinir-m-x4`](#swinir) | yes | 236, 14.8x | 660, 0.32x |
+| [`swinir-m-x4-real`](#swinir) | yes | 237, 10.4x | 660, 0.22x |
+| [`uvdoc`](#uvdoc) | yes | 1.26, 7.6x ‡ | 66, 0.7x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
@@ -62,7 +62,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `big-lama` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.0<br>26.0<br>19.7<br>23.4<br>33.9 | 239 / 286<br>219 / 264<br>219 / 284<br>312 / 342<br>386 / 406 |
+| `big-lama` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.0<br>26.1<br>10.8<br>23.4<br>33.9 | 239 / 286<br>219 / 262<br>217 / 264<br>312 / 342<br>386 / 406 |
 
 <details><summary>Details</summary>
 
@@ -79,8 +79,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `big-lama` 3000x4000 (5.1 GiB peak allocated, 6.8 reserved)
 - `big-lama` 512x512, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 110 s (ONNX + engine).
 - `big-lama` original 512x512: .half() on 1 modules, fp16 inputs; advimman/lama@786f5936b27f FFCResNetGenerator, predict.py padding / masking / paste-back
-- `big-lama` load / first call: original 0.52 s / 0.327 s, portable 0.81 s / 0.246 s, kernels 0.72 s / 0.15 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `big-lama` load / first call: original 0.52 s / 0.327 s, portable 0.4 s / 0.455 s, kernels 0.36 s / 0.1 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -118,7 +118,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `codeformer` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>48.0<br>17.9<br>30.8<br>16.3 | 959 / 1090<br>519 / 756<br>420 / 578<br>407 / 458<br>593 / 642 |
+| `codeformer` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>48.9<br>16.1<br>30.8<br>16.3 | 959 / 1090<br>512 / 638<br>418 / 544<br>407 / 458<br>593 / 642 |
 
 <details><summary>Details</summary>
 
@@ -135,8 +135,8 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `codeformer` 512x512 (0.5 GiB peak allocated, 0.7 reserved)
 - `codeformer` 512x512, first call: portable + torch.compile 34 s (cold Inductor cache), TensorRT fp16 65 s (ONNX + engine).
 - `codeformer` original 512x512: upstream inference_codeformer.py on the aligned face, float32, w 0.5
-- `codeformer` load / first call: original 1.24 s / 0.406 s, portable 0.69 s / 0.228 s, kernels 0.65 s / 0.23 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `codeformer` load / first call: original 1.24 s / 0.406 s, portable 0.4 s / 0.264 s, kernels 0.73 s / 0.144 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -172,9 +172,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9564<br>1184<br>867<br>1063<br>1001 | 2443 / 2528<br>1284 / 2704<br>1015 / 1126<br>2552 / 2606<br>9010 / 9056 |
-| `dat-2-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4880<br>1018<br>707<br>964<br>921 | 2436 / 2518<br>1188 / 2426<br>1008 / 1030<br>2546 / 2598<br>9001 / 9048 |
-| `dat-light-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2204<br>217<br>104<br>158<br>136 | 1606 / 1656<br>397 / 540<br>361 / 382<br>1385 / 1412<br>4144 / 4192 |
+| `dat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9564<br>1184<br>443<br>1063<br>1001 | 2443 / 2528<br>1286 / 1706<br>997 / 1276<br>2552 / 2606<br>9010 / 9056 |
+| `dat-2-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4880<br>1017<br>387<br>964<br>921 | 2436 / 2518<br>1189 / 1698<br>971 / 1250<br>2546 / 2598<br>9001 / 9048 |
+| `dat-light-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2204<br>217<br>60.6<br>158<br>136 | 1606 / 1656<br>397 / 432<br>336 / 414<br>1385 / 1412<br>4144 / 4192 |
 
 <details><summary>Details</summary>
 
@@ -196,10 +196,10 @@ Commercial use: yes.
 - `dat-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream dat_model.py test, float32, no chop
 - `dat-2-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream dat_model.py test, float32, no chop
 - `dat-light-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream dat_model.py test, float32, no chop
-- `dat-x4` load / first call: original 2.2 s / 6.13 s, portable 2.99 s / 2.307 s, kernels 0.71 s / 2.149 s
-- `dat-2-x4` load / first call: original 2.04 s / 5.516 s, portable 0.71 s / 2.136 s, kernels 0.72 s / 2.006 s
-- `dat-light-x4` load / first call: original 3.48 s / 2.721 s, portable 0.21 s / 1.304 s, kernels 1.25 s / 1.152 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `dat-x4` load / first call: original 2.2 s / 6.13 s, portable 0.61 s / 1.485 s, kernels 0.71 s / 0.52 s
+- `dat-2-x4` load / first call: original 2.04 s / 5.516 s, portable 0.61 s / 1.311 s, kernels 0.71 s / 0.474 s
+- `dat-light-x4` load / first call: original 3.48 s / 2.721 s, portable 0.36 s / 0.611 s, kernels 0.66 s / 0.215 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -235,9 +235,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>797<br>560<br>618<br>731 | 3359 / 3944<br>1624 / 3546<br>1537 / 1640<br>1938 / 2348<br>9684 / 9728 |
-| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1553<br>1088<br>1210<br>1412 | 5574 / 6926<br>1691 / 3610<br>1591 / 1694<br>2005 / 2410<br>2031 / 2060 |
-| `drct-l-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>379<br>–<br>289 | –<br>643 / 1104<br>–<br>559 / 560 |
+| `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>797<br>377<br>618<br>731 | 3359 / 3944<br>1624 / 1928<br>642 / 816<br>1938 / 2348<br>9684 / 9728 |
+| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1554<br>735<br>1210<br>1412 | 5574 / 6926<br>1692 / 1992<br>758 / 968<br>2005 / 2410<br>2031 / 2060 |
+| `drct-l-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>379<br>–<br>289 | –<br>643 / 694<br>–<br>559 / 560 |
 
 <details><summary>Details</summary>
 
@@ -256,9 +256,9 @@ Commercial use: yes.
 - `drct-l-x4` 256x256, first call: TensorRT fp16 222 s (ONNX + engine).
 - `drct-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream drct_model.py test, float32, no tile
 - `drct-l-x4` original 512x512: torch.autocast(float16) around the call; upstream drct_model.py test, float32, no tile
-- `drct-x4` load / first call: original 1.88 s / 8.657 s, portable 0.39 s / 1.018 s, kernels 1.32 s / 0.773 s
-- `drct-l-x4` load / first call: original 2.09 s / 15.382 s, portable 0.79 s / 1.698 s, kernels 1.84 s / 1.454 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `drct-x4` load / first call: original 1.88 s / 8.657 s, portable 0.48 s / 0.852 s, kernels 0.63 s / 0.409 s
+- `drct-l-x4` load / first call: original 2.09 s / 15.382 s, portable 0.65 s / 0.411 s (256x256), kernels 0.77 s / 0.753 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -293,7 +293,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gfpgan-v1.4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>20.5<br>11.4<br>12.5<br>15.8 | 563 / 670<br>432 / 546<br>335 / 418<br>360 / 428<br>609 / 644 |
+| `gfpgan-v1.4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>20.4<br>8.87<br>12.5<br>15.8 | 563 / 670<br>429 / 466<br>336 / 410<br>360 / 428<br>609 / 644 |
 
 <details><summary>Details</summary>
 
@@ -310,8 +310,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gfpgan-v1.4` 512x512 (0.5 GiB peak allocated, 0.6 reserved)
 - `gfpgan-v1.4` 512x512, first call: portable + torch.compile 27 s (cold Inductor cache), TensorRT fp16 115 s (ONNX + engine).
 - `gfpgan-v1.4` original 512x512: .half() on 1 modules, fp16 inputs; upstream GFPGANer.enhance on the aligned face, float32, random noise per call
-- `gfpgan-v1.4` load / first call: original 0.86 s / 0.333 s, portable 1.04 s / 0.254 s, kernels 0.78 s / 0.073 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `gfpgan-v1.4` load / first call: original 0.86 s / 0.333 s, portable 0.83 s / 0.212 s, kernels 0.57 s / 0.052 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -347,12 +347,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1183<br>733<br>1185<br>962 | 5318 / 6106<br>1379 / 3112<br>1055 / 1086<br>1811 / 2750<br>2515 / 2540 |
-| `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>430 / 802<br>–<br>681 / 682 |
-| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>862<br>517<br>750<br>604 | 5018 / 5644<br>1177 / 2592<br>825 / 836<br>2352 / 3068<br>1915 / 1940 |
-| `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>208<br>–<br>141 | –<br>361 / 788<br>–<br>533 / 534 |
-| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1184<br>745<br>1185<br>961 | 5318 / 6106<br>1379 / 3112<br>1053 / 1164<br>1811 / 2750<br>2515 / 2540 |
-| `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>430 / 802<br>–<br>681 / 682 |
+| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1185<br>398<br>1185<br>962 | 5318 / 6106<br>1380 / 1732<br>949 / 982<br>1811 / 2750<br>2515 / 2540 |
+| `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>428 / 512<br>–<br>681 / 682 |
+| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>862<br>277<br>750<br>604 | 5018 / 5644<br>1177 / 1510<br>717 / 732<br>2352 / 3068<br>1915 / 1940 |
+| `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>208<br>–<br>141 | –<br>361 / 510<br>–<br>533 / 534 |
+| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1185<br>398<br>1185<br>961 | 5318 / 6106<br>1380 / 1732<br>949 / 980<br>1811 / 2750<br>2515 / 2540 |
+| `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>428 / 512<br>–<br>681 / 682 |
 
 <details><summary>Details</summary>
 
@@ -377,10 +377,10 @@ Commercial use: yes.
 - `hat-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `hat-s-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `real-hat-gan-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
-- `hat-x4` load / first call: original 1.75 s / 5.422 s, portable 0.47 s / 1.809 s, kernels 1.36 s / 1.569 s
-- `hat-s-x4` load / first call: original 3.14 s / 4.407 s, portable 0.35 s / 1.268 s, kernels 1.58 s / 1.068 s
-- `real-hat-gan-x4` load / first call: original 1.96 s / 5.412 s, portable 1.24 s / 1.769 s, kernels 1.49 s / 1.562 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `hat-x4` load / first call: original 1.75 s / 5.422 s, portable 0.64 s / 0.518 s (256x256), kernels 0.66 s / 0.481 s
+- `hat-s-x4` load / first call: original 3.14 s / 4.407 s, portable 0.61 s / 0.4 s (256x256), kernels 0.66 s / 0.343 s
+- `real-hat-gan-x4` load / first call: original 1.96 s / 5.412 s, portable 0.6 s / 0.514 s (256x256), kernels 0.66 s / 0.466 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -419,8 +419,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nafnet-gopro` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 63.7<br>59.9<br>28.3<br>37.3<br>52.6 | 484 / 612<br>440 / 506<br>312 / 344<br>422 / 470<br>722 / 734 |
-| `nafnet-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.6<br>60.1<br>22.1<br>32.3<br>24.5 | 608 / 730<br>563 / 632<br>438 / 504<br>450 / 488<br>650 / 668 |
+| `nafnet-gopro` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 63.7<br>60.0<br>15.5<br>37.3<br>52.6 | 484 / 612<br>439 / 472<br>281 / 352<br>422 / 470<br>722 / 734 |
+| `nafnet-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.6<br>60.3<br>17.7<br>32.3<br>24.5 | 608 / 730<br>563 / 610<br>405 / 470<br>450 / 488<br>650 / 668 |
 
 <details><summary>Details</summary>
 
@@ -440,9 +440,9 @@ Commercial use: yes.
 - `nafnet-sidd` 512x512, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 34 s (ONNX + engine).
 - `nafnet-gopro` original 512x512: .half() on 1 modules, fp16 inputs; upstream ImageRestorationModel.test, float32, NAFNetLocal (TLC)
 - `nafnet-sidd` original 512x512: .half() on 1 modules, fp16 inputs; upstream ImageRestorationModel.test, float32
-- `nafnet-gopro` load / first call: original 1.5 s / 0.386 s, portable 0.35 s / 0.278 s, kernels 0.64 s / 0.232 s
-- `nafnet-sidd` load / first call: original 1.16 s / 0.291 s, portable 0.79 s / 0.369 s, kernels 0.7 s / 0.243 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `nafnet-gopro` load / first call: original 1.5 s / 0.386 s, portable 0.31 s / 0.256 s, kernels 0.39 s / 0.039 s
+- `nafnet-sidd` load / first call: original 1.16 s / 0.291 s, portable 0.44 s / 0.247 s, kernels 0.43 s / 0.048 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -476,7 +476,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realesr-general-x4v3` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.1<br>29.7<br>11.7<br>22.6<br>11.9 | 157 / 206<br>80 / 160<br>77 / 136<br>125 / 144<br>220 / 228 |
+| `realesr-general-x4v3` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.1<br>29.9<br>11.8<br>22.6<br>11.9 | 157 / 206<br>80 / 124<br>77 / 84<br>125 / 144<br>220 / 228 |
+| `realesr-general-wdn-x4v3` | synthetic (512x512) | original<br>portable<br>kernels | –<br>29.9<br>11.8 | –<br>80 / 124<br>77 / 84 |
+| `realesr-animevideov3` | synthetic (512x512) | original<br>portable<br>kernels | –<br>16.0<br>6.34 | –<br>79 / 122<br>76 / 82 |
 
 <details><summary>Details</summary>
 
@@ -493,9 +495,10 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `realesr-general-x4v3` 512x512 (0.1 GiB peak allocated, 0.2 reserved); `realesr-general-wdn-x4v3` 3000x4000 (3.5 GiB peak allocated, 6.5 reserved); `realesr-animevideov3` 3000x4000 (3.5 GiB peak allocated, 6.5 reserved)
 - `realesr-general-x4v3` 512x512, first call: portable + torch.compile 4 s (cold Inductor cache), TensorRT fp16 15 s (ONNX + engine).
 - `realesr-general-x4v3` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, -dn 1, on the float image, half (the default)
-- `realesr-general-x4v3` load / first call: original 0.16 s / 0.201 s, portable 0.4 s / 0.29 s, kernels 0.31 s / 0.049 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Speed and memory not measured for: `realesr-general-wdn-x4v3`, `realesr-animevideov3`.
+- `realesr-general-x4v3` load / first call: original 0.16 s / 0.201 s, portable 0.15 s / 0.133 s, kernels 0.16 s / 0.093 s
+- `realesr-general-wdn-x4v3` load / first call: portable 0.15 s / 0.128 s, kernels 0.14 s / 0.09 s
+- `realesr-animevideov3` load / first call: portable 0.14 s / 0.114 s, kernels 0.15 s / 0.099 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -509,7 +512,7 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 60534e1d, 
 
 ### Parity
 
-CPU, float32: max |diff| <= 1e-06 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00093 and p99 <= 0.004 (absolute error of the output `image`).
+CPU, float32: max |diff| <= 5e-06 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00093 and p99 <= 0.004 (absolute error of the output `image`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -529,9 +532,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realesrgan-x4plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 631<br>473<br>211<br>354<br>273 | 2266 / 2496<br>293 / 502<br>293 / 310<br>1091 / 1394<br>1546 / 1594 |
-| `realesrgan-x2plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>97.8<br>52.8<br>85.2<br>59.7 | 592 / 656<br>184 / 270<br>184 / 298<br>323 / 394<br>476 / 500 |
-| `realesrgan-x4plus-anime-6b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>157<br>68.0<br>114<br>83.1 | 2243 / 2472<br>269 / 478<br>269 / 286<br>1068 / 1370<br>1505 / 1552 |
+| `realesrgan-x4plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 631<br>472<br>177<br>354<br>273 | 2266 / 2496<br>292 / 354<br>293 / 314<br>1091 / 1394<br>1546 / 1594 |
+| `realesrgan-x2plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>97.3<br>44.4<br>85.2<br>59.7 | 592 / 656<br>184 / 214<br>172 / 194<br>323 / 394<br>476 / 500 |
+| `realesrgan-x4plus-anime-6b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>157<br>56.2<br>114<br>83.1 | 2243 / 2472<br>269 / 330<br>269 / 290<br>1068 / 1370<br>1505 / 1552 |
 
 <details><summary>Details</summary>
 
@@ -552,10 +555,10 @@ Commercial use: yes.
 - `realesrgan-x4plus` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, on the float image, half (the default)
 - `realesrgan-x2plus` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, on the float image, half (the default)
 - `realesrgan-x4plus-anime-6b` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, on the float image, half (the default)
-- `realesrgan-x4plus` load / first call: original 1.62 s / 1.641 s, portable 0.2 s / 0.624 s, kernels 2.43 s / 0.435 s
-- `realesrgan-x2plus` load / first call: original 1.54 s / 0.417 s, portable 0.25 s / 0.259 s, kernels 1.26 s / 0.106 s
-- `realesrgan-x4plus-anime-6b` load / first call: original 1.3 s / 0.497 s, portable 0.1 s / 0.232 s, kernels 1.3 s / 0.148 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `realesrgan-x4plus` load / first call: original 1.62 s / 1.641 s, portable 0.25 s / 0.518 s, kernels 0.52 s / 0.192 s
+- `realesrgan-x2plus` load / first call: original 1.54 s / 0.417 s, portable 0.25 s / 0.143 s, kernels 0.51 s / 0.065 s
+- `realesrgan-x4plus-anime-6b` load / first call: original 1.3 s / 0.497 s, portable 0.15 s / 0.267 s, kernels 0.29 s / 0.078 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -571,7 +574,7 @@ Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 
 
 ### Parity
 
-CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.0026 and p99 <= 0.011 (absolute error of the output `image`).
+CPU, float32: max |diff| <= 8e-05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.0026 and p99 <= 0.011 (absolute error of the output `image`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -591,7 +594,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realplksr-nomoswebphoto-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 267<br>182<br>109<br>154<br>247 | 244 / 320<br>179 / 260<br>179 / 260<br>179 / 196<br>358 / 366 |
+| `realplksr-nomoswebphoto-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 267<br>183<br>85.0<br>154<br>247 | 244 / 320<br>179 / 216<br>147 / 156<br>179 / 196<br>358 / 366 |
 
 <details><summary>Details</summary>
 
@@ -607,8 +610,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `realplksr-nomoswebphoto-x4` 512x512 (0.2 GiB peak allocated, 0.3 reserved)
 - `realplksr-nomoswebphoto-x4` 512x512, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 26 s (ONNX + engine).
 - `realplksr-nomoswebphoto-x4` original 512x512: .half() on 1 modules, fp16 inputs; neosr realplksr eval mode, float32, net(lq) clamped
-- `realplksr-nomoswebphoto-x4` load / first call: original 0.21 s / 0.759 s, portable 0.18 s / 0.414 s, kernels 0.56 s / 0.253 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `realplksr-nomoswebphoto-x4` load / first call: original 0.21 s / 0.759 s, portable 0.17 s / 0.41 s, kernels 0.25 s / 0.211 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -622,7 +625,7 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 60534e1d, 
 
 ### Parity
 
-CPU, float32: max |diff| <= 1.4e-06 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00047 and p99 <= 0.0018 (absolute error of the output `image`).
+CPU, float32: max |diff| <= 4e-06 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00047 and p99 <= 0.0018 (absolute error of the output `image`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -640,9 +643,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `restormer-deblur` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>97.3<br>143<br>162 | 1221 / 1418<br>724 / 1014<br>719 / 1080<br>660 / 778<br>757 / 774 |
-| `restormer-derain` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>97.3<br>144<br>162 | 1221 / 1418<br>724 / 1014<br>719 / 1080<br>660 / 778<br>757 / 774 |
-| `restormer-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>181<br>97.3<br>142<br>162 | 1221 / 1416<br>724 / 1008<br>719 / 1080<br>660 / 778<br>757 / 774 |
+| `restormer-deblur` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>76.2<br>143<br>162 | 1221 / 1418<br>724 / 740<br>607 / 682<br>660 / 778<br>757 / 774 |
+| `restormer-derain` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>76.4<br>144<br>162 | 1221 / 1418<br>724 / 740<br>607 / 682<br>660 / 778<br>757 / 774 |
+| `restormer-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>181<br>76.2<br>142<br>162 | 1221 / 1416<br>724 / 740<br>607 / 682<br>660 / 778<br>757 / 774 |
 
 <details><summary>Details</summary>
 
@@ -665,10 +668,10 @@ Commercial use: yes.
 - `restormer-deblur` original 512x512: .half() on 1 modules, fp16 inputs; upstream test.py, float32, no tile
 - `restormer-derain` original 512x512: .half() on 1 modules, fp16 inputs; upstream test.py, float32, no tile
 - `restormer-sidd` original 512x512: .half() on 1 modules, fp16 inputs; upstream test.py, float32, no tile
-- `restormer-deblur` load / first call: original 0.36 s / 0.897 s, portable 0.28 s / 0.712 s, kernels 0.6 s / 0.528 s
-- `restormer-derain` load / first call: original 0.34 s / 0.898 s, portable 0.29 s / 0.721 s, kernels 0.58 s / 0.527 s
-- `restormer-sidd` load / first call: original 0.34 s / 0.886 s, portable 0.29 s / 0.891 s, kernels 0.59 s / 0.529 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `restormer-deblur` load / first call: original 0.36 s / 0.897 s, portable 0.27 s / 0.622 s, kernels 0.36 s / 0.122 s
+- `restormer-derain` load / first call: original 0.34 s / 0.898 s, portable 0.27 s / 0.623 s, kernels 0.35 s / 0.121 s
+- `restormer-sidd` load / first call: original 0.34 s / 0.886 s, portable 0.26 s / 0.649 s, kernels 0.34 s / 0.121 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -709,9 +712,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `seedvr2-3b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 13150<br>2178<br>1349<br>1941<br>2280 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | 7598 / 15268<br>3471 / 6168<br>2890 / 4376<br>5237 / 8144<br>9068 / 9284 |
+| `seedvr2-3b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 13150<br>2180<br>939<br>1941<br>2280 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | 7598 / 15268<br>3441 / 4212<br>1895 / 2208<br>5237 / 8144<br>9068 / 9284 |
 | `seedvr2-3b` | synthetic (64x64) | original<br>portable<br>kernels<br>TensorRT bf16 | –<br>–<br>–<br>46.8 | –<br>–<br>–<br>7662 / 7664 |
-| `seedvr2-7b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | OOM<br>2646<br>1810<br>2471 (VAE only, standalone compile)<br>2696 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | –<br>3733 / 7124<br>3153 / 4698<br>5522 / 9042<br>9369 / 9860 |
+| `seedvr2-7b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | OOM<br>2645<br>1404<br>2471 (VAE only, standalone compile)<br>2696 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | –<br>3703 / 3814<br>2157 / 2590<br>5522 / 9042<br>9369 / 9860 |
 
 ### Weight streaming
 
@@ -740,9 +743,10 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `seedvr2-3b` 64x64, first call: TensorRT bf16 324 s (ONNX + engine).
 - `seedvr2-7b` 512x512, first call: portable + torch.compile 52 s (cold Inductor cache), TensorRT bf16 271 s (ONNX + engine).
 - `seedvr2-3b` original 512x512: load: the authors' fp32 .pth files from the page cache (read once before)
-- `seedvr2-3b` load / first call: original 96.2 s / 13.89 s, portable 2.65 s / 2.454 s, kernels 3.27 s / 2.462 s
-- `seedvr2-7b` load / first call: portable 222.77 s / 3.174 s, kernels 118.43 s / 3.176 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `seedvr2-3b` load / first call: original 96.2 s / 13.89 s, portable 3.52 s / 2.337 s, kernels 3.77 s / 1.059 s
+- `seedvr2-7b` load / first call: portable 30.8 s / 2.935 s, kernels 8.08 s / 1.544 s
+- Protocol, `seedvr2-3b`: Median of five synchronized calls after one warm-up
+- Protocol, `seedvr2-7b`: first call, median of five warm calls
 
 ### Measured
 
@@ -799,8 +803,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `span-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>17.6<br>7.59<br>13.2<br>8.28 | 611 / 648<br>487 / 550<br>173 / 190<br>204 / 222<br>319 / 346 |
-| `span-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>17.0<br>7.12<br>13.2<br>7.98 | 611 / 648<br>487 / 550<br>173 / 190<br>204 / 222<br>243 / 266 |
+| `span-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>17.6<br>5.61<br>13.2<br>8.28 | 611 / 648<br>487 / 522<br>173 / 182<br>204 / 222<br>319 / 346 |
+| `span-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>17.0<br>5.24<br>13.2<br>7.98 | 611 / 648<br>487 / 522<br>173 / 182<br>204 / 222<br>243 / 266 |
 
 <details><summary>Details</summary>
 
@@ -818,9 +822,9 @@ Commercial use: yes.
 - `span-x2` 512x512, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 10 s (ONNX + engine).
 - `span-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream SPAN eval mode, float32, net(lq) clamped
 - `span-x2` original 512x512: .half() on 1 modules, fp16 inputs; upstream SPAN eval mode, float32, net(lq) clamped
-- `span-x4` load / first call: original 0.45 s / 0.585 s, portable 0.1 s / 0.264 s, kernels 1.11 s / 0.048 s
-- `span-x2` load / first call: original 0.23 s / 0.322 s, portable 0.1 s / 0.258 s, kernels 2.88 s / 0.102 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `span-x4` load / first call: original 0.45 s / 0.585 s, portable 0.24 s / 0.07 s, kernels 0.27 s / 0.072 s
+- `span-x2` load / first call: original 0.23 s / 0.322 s, portable 0.15 s / 0.132 s, kernels 0.18 s / 0.045 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -854,9 +858,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swin2sr-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2922<br>869<br>425<br>496<br>556 | 1488 / 2160<br>1464 / 2766<br>1234 / 1746<br>1308 / 1556<br>5410 / 5470 |
-| `swin2sr-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2565<br>844<br>401<br>482<br>547 | 1488 / 1578<br>1464 / 1706<br>1178 / 1364<br>1308 / 1516<br>4941 / 4997 |
-| `swin2sr-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2527<br>882<br>433<br>508<br>562 | 2321 / 2660<br>1464 / 1706<br>1178 / 1366<br>1308 / 1556<br>5409 / 5468 |
+| `swin2sr-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2922<br>874<br>249<br>496<br>556 | 1488 / 2160<br>1459 / 1736<br>1166 / 1594<br>1308 / 1556<br>5410 / 5470 |
+| `swin2sr-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2565<br>844<br>239<br>482<br>547 | 1488 / 1578<br>1459 / 1636<br>547 / 692<br>1308 / 1516<br>4941 / 4997 |
+| `swin2sr-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2527<br>882<br>250<br>508<br>562 | 2321 / 2660<br>1459 / 1636<br>547 / 754<br>1308 / 1556<br>5409 / 5468 |
 
 <details><summary>Details</summary>
 
@@ -876,10 +880,10 @@ Commercial use: yes.
 - `swin2sr-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swin2sr.py, float32, no tile
 - `swin2sr-x2` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swin2sr.py, float32, no tile
 - `swin2sr-x4-real` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swin2sr.py, float32, no tile
-- `swin2sr-x4` load / first call: original 1.63 s / 3.583 s, portable 0.48 s / 1.16 s, kernels 0.57 s / 1.023 s
-- `swin2sr-x2` load / first call: original 1.81 s / 4.125 s, portable 0.49 s / 1.154 s, kernels 0.62 s / 0.863 s
-- `swin2sr-x4-real` load / first call: original 1.89 s / 3.754 s, portable 0.47 s / 1.179 s, kernels 0.57 s / 0.882 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `swin2sr-x4` load / first call: original 1.63 s / 3.583 s, portable 0.34 s / 1.156 s, kernels 0.62 s / 0.314 s
+- `swin2sr-x2` load / first call: original 1.81 s / 4.125 s, portable 0.35 s / 1.15 s, kernels 0.64 s / 0.312 s
+- `swin2sr-x4-real` load / first call: original 1.89 s / 3.754 s, portable 0.34 s / 1.172 s, kernels 0.71 s / 0.312 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -915,10 +919,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swinir-m-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3497<br>679<br>360<br>795<br>727 | 1500 / 2058<br>1192 / 2500<br>947 / 966<br>1684 / 1796<br>5525 / 5604 |
-| `swinir-m-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3252<br>652<br>342<br>781<br>719 | 1500 / 1818<br>1191 / 1440<br>947 / 966<br>1683 / 1796<br>5088 / 5144 |
-| `swinir-m-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2462<br>692<br>374<br>807<br>733 | 2321 / 2978<br>1191 / 1440<br>947 / 966<br>1683 / 1796<br>5427 / 5506 |
-| `swinir-l-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3709<br>1072<br>667<br>1426<br>1118 | 2357 / 2746<br>1602 / 1926<br>1286 / 1358<br>2153 / 2876<br>9182 / 9282 |
+| `swinir-m-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3497<br>679<br>236<br>795<br>727 | 1500 / 2058<br>1191 / 1336<br>531 / 660<br>1684 / 1796<br>5525 / 5604 |
+| `swinir-m-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3252<br>655<br>226<br>781<br>719 | 1500 / 1818<br>1191 / 1336<br>530 / 658<br>1683 / 1796<br>5088 / 5144 |
+| `swinir-m-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2462<br>691<br>237<br>807<br>733 | 2321 / 2978<br>1191 / 1336<br>531 / 660<br>1683 / 1796<br>5427 / 5506 |
+| `swinir-l-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3709<br>1072<br>478<br>1426<br>1118 | 2357 / 2746<br>1600 / 1914<br>716 / 832<br>2153 / 2876<br>9182 / 9282 |
 
 <details><summary>Details</summary>
 
@@ -942,11 +946,11 @@ Commercial use: yes.
 - `swinir-m-x2` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swinir.py, float32, no tile
 - `swinir-m-x4-real` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swinir.py, float32, no tile
 - `swinir-l-x4-real` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swinir.py, float32, no tile
-- `swinir-m-x4` load / first call: original 2.07 s / 3.272 s, portable 0.44 s / 1.36 s, kernels 1.28 s / 0.646 s
-- `swinir-m-x2` load / first call: original 2.95 s / 4.489 s, portable 0.67 s / 0.848 s, kernels 0.43 s / 0.629 s
-- `swinir-m-x4-real` load / first call: original 2.06 s / 3.326 s, portable 0.4 s / 1.386 s, kernels 1.31 s / 0.697 s
-- `swinir-l-x4-real` load / first call: original 2.15 s / 5.945 s, portable 0.7 s / 2.188 s, kernels 1.46 s / 1.103 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `swinir-m-x4` load / first call: original 2.07 s / 3.272 s, portable 0.36 s / 0.822 s, kernels 0.65 s / 0.268 s
+- `swinir-m-x2` load / first call: original 2.95 s / 4.489 s, portable 0.34 s / 0.796 s, kernels 0.66 s / 0.251 s
+- `swinir-m-x4-real` load / first call: original 2.06 s / 3.326 s, portable 0.35 s / 0.841 s, kernels 0.68 s / 0.266 s
+- `swinir-l-x4-real` load / first call: original 2.15 s / 5.945 s, portable 0.64 s / 1.174 s, kernels 0.71 s / 0.531 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -985,7 +989,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.96<br>1.32<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>36 / 62<br>35 / 66<br>61 / 80<br>70 / 82 |
+| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.96<br>1.26<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>35 / 60<br>37 / 66<br>61 / 80<br>70 / 82 |
 
 <details><summary>Details</summary>
 
@@ -1002,8 +1006,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `uvdoc` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
 - `uvdoc` 512x512, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 19 s (ONNX + engine).
 - `uvdoc` original (fp32) 512x512, original 512x512: torch 2.14.1+cu130; original code, authors' host-side pre/post-processing
-- `uvdoc` load / first call: original 0.28 s / 0.38 s, portable 0.16 s / 0.251 s, kernels 0.29 s / 0.118 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `uvdoc` load / first call: original 0.28 s / 0.38 s, portable 0.16 s / 0.225 s, kernels 0.26 s / 0.091 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Parity
 

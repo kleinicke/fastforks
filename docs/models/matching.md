@@ -12,27 +12,27 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- MegaDepth-1500 pose AUC@5 deg (%): [`xfeat`](#xfeat) (6.6 ms, 26.2), [`xfeat-lighterglue`](#xfeat) (19.8 ms, 39.1), [`aliked-lightglue`](#lightglue) (35.1 ms, 50.7), [`loma-b64`](#loma) (84.8 ms, 55.1), [`romav1`](#romav1) (200.9 ms, 62.4), [`romav2`](#romav2) (327.2 ms, 62.9).
+- MegaDepth-1500 pose AUC@5 deg (%): [`xfeat`](#xfeat) (4.5 ms, 26.2), [`aliked-lightglue`](#lightglue) (6.8 ms, 50.7), [`loma-b64`](#loma) (47.8 ms, 55.1), [`romav1`](#romav1) (110.5 ms, 62.4), [`romav2`](#romav2) (167.6 ms, 62.9).
 
 | model | commercial | MegaDepth-1500 pose AUC@5 deg (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`aliked-flexglue`](#flexglue) | yes | – | 112, 3.1x | 896, 0.47x |
-| [`aliked-lightglue`](#lightglue) | yes | 50.7 | 35.1, 1.2x | 1324, 0.97x |
-| [`dedode-v2-b`](#dedode) | yes | – | 189, 1.7x | 1246, 0.63x |
-| [`dedode-v2-g`](#dedode) | yes | – | 332, 2.0x | 1984, 0.8x |
-| [`disk-lightglue`](#lightglue) | yes | – | 49.2, 2.4x | 778, 0.32x |
-| [`loftr-indoor`](#loftr) | yes | – | 61.3, 3.9x | 878, 0.46x |
-| [`loftr-outdoor`](#loftr) | yes | 50.6 | 61.2, 3.9x | 878, 0.47x |
-| [`loma-b`](#loma) | yes | 54.0 | 183, 2.1x | 1230, 0.35x |
-| [`loma-b128`](#loma) | yes | 55.3 | 93.8, 2.4x | 546, 0.32x |
-| [`loma-b64`](#loma) | yes | 55.1 | 84.8, 2.3x | 542, 0.42x |
-| [`loma-g`](#loma) | yes | 54.3 | 229, 1.9x | 1566, 0.38x |
-| [`loma-l`](#loma) | yes | 55.0 | 193, 2.0x | 1282, 0.35x |
-| [`loma-r`](#loma) | yes | 53.2 | 183, 2.1x | 1230, 0.35x |
-| [`romav1`](#romav1) | yes | 62.4 | 201, 1.9x | 1738, 0.42x |
-| [`romav2`](#romav2) | yes | 62.9 | 327, 2.3x | 1696, 0.17x |
-| [`xfeat`](#xfeat) | yes | 26.2 | 6.59, 1.3x | 152, 0.87x |
-| [`xfeat-lighterglue`](#xfeat) | yes | 39.1 | 19.8, 1.2x | 478, 1.0x |
+| [`aliked-flexglue`](#flexglue) | yes | – | 52.1, 6.7x | 568, 0.3x |
+| [`aliked-lightglue`](#lightglue) | yes | 50.7 | 6.82, 6.1x | 260, 0.19x |
+| [`dedode-v2-b`](#dedode) | yes | – | 79.1, 4.0x | 568, 0.29x |
+| [`dedode-v2-g`](#dedode) | yes | – | 164, 4.1x | 1148, 0.46x |
+| [`disk-lightglue`](#lightglue) | yes | – | 27.6, 4.2x | 596, 0.25x |
+| [`loftr-indoor`](#loftr) | yes | – | 42.9, 5.6x | 786, 0.41x |
+| [`loftr-outdoor`](#loftr) | yes | 50.6 | 42.6, 5.7x | 706, 0.38x |
+| [`loma-b`](#loma) | yes | 54.0 | 141, 2.7x | 1130, 0.32x |
+| [`loma-b128`](#loma) | yes | 55.3 | 55.3, 4.0x | 468, 0.28x |
+| [`loma-b64`](#loma) | yes | 55.1 | 47.8, 4.1x | 444, 0.35x |
+| [`loma-g`](#loma) | yes | 54.3 | 174, 2.5x | 1466, 0.36x |
+| [`loma-l`](#loma) | yes | 55.0 | 149, 2.6x | 1200, 0.33x |
+| [`loma-r`](#loma) | yes | 53.2 | 141, 2.7x | 1128, 0.32x |
+| [`romav1`](#romav1) | yes | 62.4 | 110, 3.5x | 1358, 0.33x |
+| [`romav2`](#romav2) | yes | 62.9 | 168, 4.4x | 1636, 0.16x |
+| [`xfeat`](#xfeat) | yes | 26.2 | 4.49, 2.0x | 174, 1.0x |
+| [`xfeat-lighterglue`](#xfeat) | yes | 39.1 | 13.4, 1.8x | 202, 0.42x |
 
 <a id="flexglue"></a>
 
@@ -44,7 +44,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `aliked-flexglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 348<br>121<br>112<br>96.1<br>328 (dense descriptor with eager ALIKED and matching) | 1801 / 1892<br>1463 / 1554<br>549 / 896<br>1762 / 1826<br>2225 / 2410 |
+| `aliked-flexglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 348<br>121<br>52.1<br>96.1<br>328 (dense descriptor with eager ALIKED and matching) | 1801 / 1892<br>1457 / 1546<br>465 / 568<br>1762 / 1826<br>2225 / 2410 |
 
 <details><summary>Details</summary>
 
@@ -62,8 +62,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `aliked-flexglue` 3000x4000 (2.0 GiB peak allocated, 2.5 reserved)
 - `aliked-flexglue` 768x1024, first call: portable + torch.compile 79 s (cold Inductor cache), TensorRT fp32 22 s (ONNX + engine).
 - `aliked-flexglue` original 768x1024: upstream FlexGlue(mp=None).match_pair(sparse=True) + ALIKED(origin=corner), 2048 keypoints
-- `aliked-flexglue` load / first call: original 4.5 s / 1.661 s, portable 0.92 s / 1.199 s, kernels 0.97 s / 1.063 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `aliked-flexglue` load / first call: original 4.5 s / 1.661 s, portable 0.41 s / 0.741 s, kernels 0.68 s / 0.364 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -104,8 +104,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `aliked-lightglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 41.8<br>40.6<br>35.1<br>29.5<br>65.2 (standalone ALIKED encoder with eager keypoint selection and LightGlue) | 1305 / 1364<br>1300 / 1404<br>1238 / 1324<br>1653 / 1680<br>1520 / 1652 |
-| `disk-lightglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 117<br>116<br>49.2<br>113<br>public API unavailable | 1955 / 2412<br>1950 / 2400<br>736 / 778<br>1375 / 1502<br>– |
+| `aliked-lightglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 41.8<br>39.6<br>6.82<br>29.5<br>65.2 (standalone ALIKED encoder with eager keypoint selection and LightGlue) | 1305 / 1364<br>1300 / 1406<br>233 / 260<br>1653 / 1680<br>1520 / 1652 |
+| `disk-lightglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 117<br>116<br>27.6<br>113<br>public API unavailable | 1955 / 2412<br>1950 / 2400<br>542 / 596<br>1375 / 1502<br>– |
 
 <details><summary>Details</summary>
 
@@ -126,10 +126,9 @@ Commercial use: yes.
 - `disk-lightglue` 768x1024, first call: portable + torch.compile 21 s (cold Inductor cache).
 - `aliked-lightglue` original 768x1024: the authors' mixed-precision option (float16); upstream match_pair aliked + LightGlue, resize 1024
 - `disk-lightglue` original 768x1024: the authors' mixed-precision option (float16); upstream match_pair disk + LightGlue, resize 1024
-- `disk-lightglue` portable 768x1024, kernels 768x1024: Reuse the detected indices and cast only the selected descriptors. In matched FP16 runs, the synthetic and three MegaDepth outputs matched bitwise.
-- `aliked-lightglue` load / first call: original 1.49 s / 0.732 s, portable 0.17 s / 0.79 s, kernels 1.46 s / 0.902 s
-- `disk-lightglue` load / first call: original 1.43 s / 0.642 s, portable 0.2 s / 0.633 s, kernels 0.57 s / 0.301 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `aliked-lightglue` load / first call: original 1.49 s / 0.732 s, portable 0.15 s / 0.782 s, kernels 0.36 s / 0.402 s
+- `disk-lightglue` load / first call: original 1.43 s / 0.642 s, portable 0.16 s / 0.692 s, kernels 0.33 s / 0.299 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -176,8 +175,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dedode-v2-b` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 318<br>236<br>189<br>164<br>494 (FP32 public builder probe) | 1734 / 1992<br>1160 / 1292<br>1197 / 1246<br>1893 / 2434<br>3354 / 3378 |
-| `dedode-v2-g` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 666<br>379<br>332<br>330<br>1197 (FP32 descriptor and bilinear sampling with eager detector, keypoint order and matching) | 2335 / 2472<br>1761 / 2114<br>1787 / 1984<br>2881 / 3316<br>5282 / 6458 |
+| `dedode-v2-b` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 318<br>236<br>79.1<br>164<br>494 (FP32 public builder probe) | 1734 / 1992<br>1010 / 1212<br>531 / 568<br>1893 / 2434<br>3354 / 3378 |
+| `dedode-v2-g` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 666<br>381<br>164<br>330<br>1197 (FP32 descriptor and bilinear sampling with eager detector, keypoint order and matching) | 2335 / 2472<br>1610 / 2134<br>1121 / 1148<br>2881 / 3316<br>5282 / 6458 |
 
 <details><summary>Details</summary>
 
@@ -200,9 +199,9 @@ Commercial use: yes.
 - `dedode-v2-g` 768x1024, first call: portable + torch.compile 86 s (cold Inductor cache), TensorRT fp32 72 s (ONNX + engine).
 - `dedode-v2-b` original 768x1024: the authors' mixed-precision option (float16); upstream DeDoDe-L v2 + descriptor B, 10000 keypoints
 - `dedode-v2-g` original 768x1024: the authors' mixed-precision option (float16); upstream DeDoDe-L v2 + descriptor G, 10000 keypoints
-- `dedode-v2-b` load / first call: original 3.73 s / 1.099 s, portable 0.67 s / 0.753 s, kernels 0.55 s / 0.84 s
-- `dedode-v2-g` load / first call: original 6.36 s / 1.509 s, portable 1.12 s / 1.038 s, kernels 3.01 s / 0.675 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `dedode-v2-b` load / first call: original 3.73 s / 1.099 s, portable 0.34 s / 0.648 s, kernels 0.6 s / 0.392 s
+- `dedode-v2-g` load / first call: original 6.36 s / 1.509 s, portable 0.72 s / 0.753 s, kernels 0.68 s / 0.437 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -248,8 +247,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loftr-outdoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 241<br>110<br>61.2<br>176<br>199 (ResNetFPN with eager coarse and fine matching) | 1739 / 1870<br>733 / 1396<br>645 / 878<br>1149 / 1232<br>2206 / 2958 |
-| `loftr-indoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 242<br>110<br>61.3<br>71.0<br>199 (ResNetFPN with eager coarse and fine matching) | 1751 / 1910<br>740 / 1396<br>651 / 878<br>634 / 684<br>2218 / 2962 |
+| `loftr-outdoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 241<br>110<br>42.6<br>176<br>199 (ResNetFPN with eager coarse and fine matching) | 1739 / 1870<br>733 / 944<br>557 / 706<br>1149 / 1232<br>2206 / 2958 |
+| `loftr-indoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 242<br>110<br>42.9<br>71.0<br>199 (ResNetFPN with eager coarse and fine matching) | 1751 / 1910<br>740 / 944<br>561 / 786<br>634 / 684<br>2218 / 2962 |
 
 <details><summary>Details</summary>
 
@@ -270,9 +269,9 @@ Commercial use: yes.
 - `loftr-indoor` 768x1024, first call: portable + torch.compile 30 s (cold Inductor cache), TensorRT fp32 26 s (ONNX + engine).
 - `loftr-outdoor` original 768x1024: upstream LoFTR default_cfg, temp_bug_fix False, long side 840
 - `loftr-indoor` original 768x1024: upstream LoFTR default_cfg, temp_bug_fix True, long side 840
-- `loftr-outdoor` load / first call: original 0.35 s / 0.242 s, portable 0.24 s / 0.578 s, kernels 0.67 s / 0.369 s
-- `loftr-indoor` load / first call: original 1.49 s / 0.693 s, portable 0.32 s / 0.53 s, kernels 0.54 s / 0.429 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `loftr-outdoor` load / first call: original 0.35 s / 0.242 s, portable 0.16 s / 0.728 s, kernels 0.33 s / 0.382 s
+- `loftr-indoor` load / first call: original 1.49 s / 0.693 s, portable 0.16 s / 0.715 s, kernels 0.34 s / 0.39 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -318,12 +317,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loma-b` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1039<br>383<br>308<br>183<br>287<br>326 (standalone build) | 4174 / 4992<br>1853 / 3494<br>1547 / 2546<br>1139 / 1230<br>2870 / 3258<br>1986 / 2010 |
-| `loma-b64` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 316<br>196<br>129<br>84.8<br>102<br>109 | 1322 / 1730<br>938 / 1276<br>854 / 1210<br>472 / 542<br>1230 / 1356<br>1010 / 1034 |
-| `loma-b128` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 369<br>222<br>150<br>93.8<br>124<br>144 | 2001 / 2534<br>962 / 1696<br>879 / 1232<br>484 / 546<br>1398 / 1800<br>1062 / 1066 |
-| `loma-l` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1088<br>393<br>318<br>193<br>298<br>336 (standalone build) | 4314 / 5132<br>1993 / 3628<br>1685 / 2680<br>1207 / 1282<br>3006 / 3194<br>2042 / 2066 |
-| `loma-g` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1238<br>433<br>357<br>229<br>331<br>366 | 4851 / 5732<br>2529 / 4076<br>2223 / 3204<br>1477 / 1566<br>3547 / 3890<br>2298 / 2322 |
-| `loma-r` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1036<br>383<br>308<br>183<br>287<br>326 | 4174 / 4992<br>1853 / 3494<br>1547 / 2546<br>1139 / 1230<br>2870 / 3256<br>1986 / 2010 |
+| `loma-b` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1039<br>383<br>309<br>141<br>287<br>326 (standalone build) | 4174 / 4992<br>1853 / 3494<br>1542 / 1818<br>1041 / 1130<br>2870 / 3258<br>1986 / 2010 |
+| `loma-b64` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 316<br>196<br>129<br>47.8<br>102<br>109 | 1322 / 1730<br>938 / 1276<br>854 / 942<br>361 / 444<br>1230 / 1356<br>1010 / 1034 |
+| `loma-b128` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 369<br>222<br>150<br>55.3<br>124<br>144 | 2001 / 2534<br>962 / 1696<br>878 / 964<br>382 / 468<br>1398 / 1800<br>1062 / 1066 |
+| `loma-l` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1088<br>393<br>319<br>149<br>298<br>336 (standalone build) | 4314 / 5132<br>1993 / 3628<br>1678 / 1972<br>1109 / 1200<br>3006 / 3194<br>2042 / 2066 |
+| `loma-g` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1238<br>433<br>358<br>174<br>331<br>366 | 4851 / 5732<br>2529 / 4076<br>2219 / 2506<br>1379 / 1466<br>3547 / 3890<br>2298 / 2322 |
+| `loma-r` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1036<br>383<br>308<br>141<br>287<br>326 | 4174 / 4992<br>1853 / 3494<br>1542 / 1818<br>1041 / 1128<br>2870 / 3256<br>1986 / 2010 |
 
 <details><summary>Details</summary>
 
@@ -347,35 +346,23 @@ Commercial use: yes.
 - `loma-r` 768x1024, first call: portable + torch.compile 142 s (cold Inductor cache), TensorRT bf16 175 s (ONNX + engine).
 - `loma-b` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-b` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-b` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
-- `loma-b` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-b64` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-b64` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-b64` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
-- `loma-b64` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-b128` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-b128` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-b128` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
-- `loma-b128` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-l` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-l` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-l` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
-- `loma-l` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-g` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-g` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-g` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
-- `loma-g` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-r` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-r` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-r` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
-- `loma-r` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
-- `loma-b` load / first call: original 8.0709 s / 0.7796 s, portable 2.53 s / 1.269 s, kernels 1.61 s / 0.757 s
-- `loma-b64` load / first call: original 3.5803 s / 0.9006 s, portable 0.28 s / 0.759 s, kernels 0.91 s / 0.651 s
-- `loma-b128` load / first call: original 3.7091 s / 0.9045 s, portable 0.52 s / 0.636 s, kernels 0.85 s / 0.662 s
-- `loma-l` load / first call: original 8.2423 s / 0.7863 s, portable 1.49 s / 0.69 s, kernels 3.06 s / 0.758 s
-- `loma-g` load / first call: original 9.9204 s / 0.8636 s, portable 2.36 s / 0.8 s, kernels 2.19 s / 0.677 s
-- `loma-r` load / first call: original 8.0216 s / 0.7804 s, portable 2.8 s / 0.733 s, kernels 1.93 s / 0.809 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `loma-b` load / first call: original 8.0709 s / 0.7796 s, portable 0.85 s / 0.721 s, kernels 0.91 s / 0.407 s
+- `loma-b64` load / first call: original 3.5803 s / 0.9006 s, portable 0.36 s / 0.776 s, kernels 0.59 s / 0.353 s
+- `loma-b128` load / first call: original 3.7091 s / 0.9045 s, portable 0.35 s / 0.795 s, kernels 0.59 s / 0.357 s
+- `loma-l` load / first call: original 8.2423 s / 0.7863 s, portable 0.91 s / 0.689 s, kernels 0.92 s / 0.432 s
+- `loma-g` load / first call: original 9.9204 s / 0.8636 s, portable 0.96 s / 0.723 s, kernels 1.0 s / 0.408 s
+- `loma-r` load / first call: original 8.0216 s / 0.7804 s, portable 0.93 s / 0.715 s, kernels 0.9 s / 0.405 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -442,7 +429,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `romav1` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>377<br>201<br>247<br>public API unavailable | 3887 / 4094<br>1597 / 1738<br>1601 / 1738<br>1348 / 1476<br>– |
+| `romav1` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>378<br>110<br>247<br>public API unavailable | 3887 / 4094<br>1395 / 1538<br>1266 / 1358<br>1348 / 1476<br>– |
 
 <details><summary>Details</summary>
 
@@ -461,9 +448,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `romav1` 3000x4000 (1.9 GiB peak allocated, 2.2 reserved)
 - `romav1` 768x1024, first call: portable + torch.compile 698 s (cold Inductor cache).
 - `romav1` original 768x1024: the authors' mixed-precision option (float16); upstream RoMa v1 match, one direction; local correlation: upstream's plain-torch path (use_custom_corr off)
-- `romav1` portable 768x1024: The matched portable and kernels runs each save 122 MiB peak allocation. Warp and certainty match bitwise on synthetic input and four MegaDepth stress pairs.
-- `romav1` load / first call: original 6.28 s / 2.57 s, portable 2.34 s / 0.918 s, kernels 3.17 s / 1.026 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `romav1` load / first call: original 6.28 s / 2.57 s, portable 0.72 s / 0.817 s, kernels 0.7 s / 0.456 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -504,7 +490,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `romav2` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1412<br>741<br>550<br>327<br>723<br>353 | 11159 / 11606<br>9881 / 10124<br>1989 / 2476<br>1582 / 1696<br>3030 / 3144<br>6694 / 6740 |
+| `romav2` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1412<br>741<br>532<br>168<br>723<br>353 | 11159 / 11606<br>9881 / 10124<br>1990 / 2394<br>1455 / 1636<br>3030 / 3144<br>6694 / 6740 |
 
 <details><summary>Details</summary>
 
@@ -523,8 +509,8 @@ Commercial use: yes.
 - `romav2` 768x1024, first call: portable + torch.compile 360 s (cold Inductor cache), TensorRT fp16 185 s (ONNX + engine).
 - `romav2` original (fp32) 768x1024: upstream RoMaV2.match; local correlation: upstream's plain-torch path (no fused-local-corr)
 - `romav2` original 768x1024: the authors' mixed-precision option (bfloat16); upstream RoMaV2.match; local correlation: upstream's plain-torch path (no fused-local-corr)
-- `romav2` load / first call: original 5.45 s / 2.091 s, portable 0.85 s / 0.913 s, kernels 0.96 s / 0.62 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `romav2` load / first call: original 5.45 s / 2.091 s, portable 1.16 s / 0.933 s, kernels 1.36 s / 0.305 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -563,8 +549,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>8.14<br>6.59<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>132 / 152<br>186 / 212<br>268 / 416 |
-| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.8<br>19.8<br>16.2<br>public API unavailable | 448 / 478<br>445 / 508<br>445 / 478<br>262 / 278<br>– |
+| `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>15.9<br>4.49<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>296 / 354<br>107 / 174<br>186 / 212<br>268 / 416 |
+| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>28.9<br>13.4<br>16.2<br>public API unavailable | 448 / 478<br>300 / 338<br>153 / 202<br>262 / 278<br>– |
 
 <details><summary>Details</summary>
 
@@ -585,9 +571,9 @@ Commercial use: yes.
 - `xfeat-lighterglue` 768x1024, first call: portable + torch.compile 40 s (cold Inductor cache).
 - `xfeat` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + mnn, top_k 4096
 - `xfeat-lighterglue` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + lighterglue, top_k 4096
-- `xfeat` load / first call: original 1.51 s / 0.629 s, portable 0.16 s / 0.74 s, kernels 0.17 s / 0.638 s
-- `xfeat-lighterglue` load / first call: original 1.46 s / 0.692 s, portable 0.25 s / 0.681 s, kernels 0.16 s / 0.727 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `xfeat` load / first call: original 1.51 s / 0.629 s, portable 0.14 s / 0.625 s, kernels 0.25 s / 0.481 s
+- `xfeat-lighterglue` load / first call: original 1.46 s / 0.692 s, portable 0.15 s / 0.686 s, kernels 0.24 s / 0.549 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

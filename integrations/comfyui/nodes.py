@@ -1035,7 +1035,7 @@ class Depth(_Node):
         maps = convert.Batch(image.shape[0], _out_device())
         raw = convert.Batch(image.shape[0], _out_device(), clamp=False)
 
-        def add(r: Any, k: int) -> None:  # noqa: ANN401 - a depth result
+        def add(r: Any, k: int | None) -> None:  # noqa: ANN401 - a depth result
             depth, inverse = at(r.depth, k), at(r.inverse_depth, k)
             maps.add(convert.depth_image(depth, inverse, kind=r.kind))
             raw.add(torch.as_tensor(inverse if depth is None else depth))

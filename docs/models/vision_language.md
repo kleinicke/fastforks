@@ -12,10 +12,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`florence-2-base`](#florence2) | yes | 58.1, 1.7x | 864, 1.3x |
-| [`florence-2-base-ft`](#florence2) | yes | – | – |
-| [`florence-2-large`](#florence2) | yes | – | – |
-| [`florence-2-large-ft`](#florence2) | yes | – | – |
+| [`florence-2-base`](#florence2) | yes | 24.5, 4.0x | 684, 1.0x |
+| [`florence-2-base-ft`](#florence2) | yes | 23.6 | 684 |
+| [`florence-2-large`](#florence2) | yes | 59.1 | 1790 |
+| [`florence-2-large-ft`](#florence2) | yes | 62.9 | 1770 |
 
 <a id="florence2"></a>
 
@@ -27,7 +27,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `florence-2-base` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 129<br>99.0<br>99.5<br>58.1 | 1148 / 1326<br>656 / 674<br>662 / 706<br>787 / 864 |
+| `florence-2-base` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 129<br>99.0<br>93.5<br>24.5 | 1148 / 1326<br>656 / 674<br>679 / 746<br>615 / 684 |
+| `florence-2-base-ft` | synthetic (480x640) | original<br>portable<br>kernels | –<br>88.0<br>23.6 | –<br>679 / 746<br>615 / 684 |
+| `florence-2-large` | synthetic (480x640) | original<br>portable<br>kernels | –<br>163<br>59.1 | –<br>1845 / 1872<br>1730 / 1790 |
+| `florence-2-large-ft` | synthetic (480x640) | original<br>portable<br>kernels | –<br>177<br>62.9 | –<br>1833 / 1852<br>1718 / 1770 |
 
 <details><summary>Details</summary>
 
@@ -44,9 +47,11 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `florence-2-base` 3000x4000 (0.9 GiB peak allocated, 0.9 reserved); `florence-2-base-ft` 3000x4000 (0.9 GiB peak allocated, 0.9 reserved); `florence-2-large` 3000x4000 (2.0 GiB peak allocated, 2.0 reserved); `florence-2-large-ft` 3000x4000 (2.0 GiB peak allocated, 2.0 reserved)
 - `florence-2-base` original (fp32) 480x640: Transformers 5.19.0, three-beam caption, preprocessing through decoding
 - `florence-2-base` original 480x640: Transformers 5.19.0, default caption with three beams, including preprocessing and decoding
-- `florence-2-base` load / first call: original 0.868 s / 1.589 s, portable 2.93 s / 1.073 s, kernels 2.93 s / 1.116 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Speed and memory not measured for: `florence-2-base-ft`, `florence-2-large`, `florence-2-large-ft`.
+- `florence-2-base` load / first call: original 0.868 s / 1.589 s, portable 2.96 s / 1.22 s, kernels 3.04 s / 0.39 s
+- `florence-2-base-ft` load / first call: portable 2.94 s / 1.083 s, kernels 3.0 s / 0.378 s
+- `florence-2-large` load / first call: portable 3.19 s / 1.138 s, kernels 3.21 s / 0.426 s
+- `florence-2-large-ft` load / first call: portable 3.18 s / 1.14 s, kernels 3.22 s / 0.438 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Parity
 

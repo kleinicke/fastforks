@@ -96,7 +96,7 @@ def test_golden_can_fail(ref):
     want = outputs(ref, golden(ref))
     others = {"scores"} if "pairs" in want else set(want) - {primary(ref, want)}
     for mode in ("portable", "kernels"):
-        bounded = {k for k, *_ in tolerance(ref, mode).get("gpu_extra", [])}
+        bounded = {k for k, *_ in tolerance(ref, mode).get("gpu_extra", [])}  # ty: ignore[not-iterable] - rows, not a number
         assert others <= bounded, f"no `gpu_extra` row for {sorted(others - bounded)}"
     if "pairs" in want or want[primary(ref, want)].size < PLACES:
         return

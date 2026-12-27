@@ -12,117 +12,117 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- ImageNet top-1 (%): [`mobilenetv1_100`](#mobilenetv1) (0.5 ms, 76.5), [`mobilenetv4_conv_medium`](#mobilenetv4) (0.8 ms, 80.8), [`tiny_vit_21m_224.dist_in22k_ft_in1k`](#tinyvit) (1.2 ms, 86.0), [`tiny_vit_21m_384`](#tinyvit) (1.9 ms, 87.0), [`coatnet_rmlp_2_rw_384`](#coatnet) (4.1 ms, 87.8), [`eva02_large_patch14_448`](#eva02) (14.1 ms, 90.5).
+- ImageNet top-1 (%): [`hgnetv2_b0`](#hgnetv2) (0.4 ms, 78.6), [`tiny_vit_11m_224.dist_in22k_ft_in1k`](#tinyvit) (0.7 ms, 84.2), [`tiny_vit_21m_384`](#tinyvit) (1.3 ms, 87.0), [`eva02_base_patch14_448`](#eva02) (4.3 ms, 89.0), [`eva02_large_patch14_448`](#eva02) (12.8 ms, 90.5).
 
 Other labels: `wd-*-tagger-v3` (tags of drawings), `falconsai-nsfw-vit`, `pplcnet-doc-ori` (which way up a page is), `docling-figure-classifier-v2.5`.
 
 | model | commercial | ImageNet top-1 (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`alexnet`](#alexnet) | yes | 57.8 | 0.723, 1.6x | 276, 0.97x |
-| [`coatnet_0_rw_224`](#coatnet) | yes | 83.4 | 1.39, 5.5x | 166, 0.92x |
-| [`coatnet_1_rw_224`](#coatnet) | yes | 84.4 | 2.12, 5.8x | 258, 1.0x |
-| [`coatnet_2_rw_224`](#coatnet) | yes | 87.2 | 3.40, 4.3x | 294, 0.72x |
-| [`coatnet_nano_rw_224`](#coatnet) | yes | 82.6 | 1.25, 6.3x | 138, 1.2x |
-| [`coatnet_rmlp_1_rw2_224`](#coatnet) | yes | 85.3 | 2.06, 6.7x | 260, 1.0x |
-| [`coatnet_rmlp_1_rw_224`](#coatnet) | yes | 84.5 | 2.09, 6.7x | 230, 0.98x |
-| [`coatnet_rmlp_2_rw_224`](#coatnet) | yes | 87.0 | 3.41, 4.5x | 332, 0.81x |
-| [`coatnet_rmlp_2_rw_224.sw_in1k`](#coatnet) | yes | 85.2 | 2.40, 6.4x | 330, 0.8x |
-| [`coatnet_rmlp_2_rw_384`](#coatnet) | yes | 87.8 | 4.13, 4.3x (384x384) | 758, 1.4x |
-| [`coatnet_rmlp_nano_rw_224`](#coatnet) | yes | 82.4 | 1.28, 7.0x | 138, 0.95x |
-| [`convnext_base.fb_in1k`](#convnext) | yes | 84.5 | 2.00, 3.9x | 236, 0.59x |
-| [`convnext_base`](#convnext) | yes | 86.3 | 2.01, 3.9x | 236, 0.59x |
-| [`convnext_base.fb_in22k_ft_in1k_384`](#convnext) | yes | 87.3 | 3.05, 3.7x | 232, 0.53x |
-| [`convnext_large.fb_in1k`](#convnext) | yes | 85.6 | 3.28, 3.2x | 434, 0.51x |
-| [`convnext_large`](#convnext) | yes | 87.4 | 3.28, 3.2x | 434, 0.51x |
-| [`convnext_large.fb_in22k_ft_in1k_384`](#convnext) | yes | 88.1 | 5.21, 2.2x | 454, 0.51x |
-| [`convnext_small.fb_in1k`](#convnext) | yes | 83.7 | 1.84, 4.1x | 152, 0.6x |
-| [`convnext_small.fb_in22k_ft_in1k`](#convnext) | yes | 85.0 | 1.84, 4.1x | 152, 0.6x |
-| [`convnext_small.fb_in22k_ft_in1k_384`](#convnext) | yes | 86.2 | 2.53, 3.2x | 152, 0.52x |
-| [`convnext_tiny.fb_in1k`](#convnext) | yes | 82.3 | 1.15, 3.5x | 110, 0.65x |
-| [`convnext_tiny.fb_in22k_ft_in1k`](#convnext) | yes | 83.4 | 1.15, 3.6x | 110, 0.64x |
-| [`convnext_tiny.fb_in22k_ft_in1k_384`](#convnext) | yes | 84.9 | 1.56, 2.9x | 110, 0.52x |
-| [`convnextv2_base`](#convnextv2) | no | 87.1 | 3.05, 3.5x | 326, 0.78x |
-| [`davit_base`](#davit) | yes | 85.6 | 2.09, 6.4x | 244, 0.59x |
-| [`davit_small`](#davit) | yes | 85.2 | 1.88, 6.9x | 168, 0.64x |
-| [`davit_tiny`](#davit) | yes | 83.9 | 1.27, 5.4x | 172, 0.99x |
-| [`deit_base_patch16_224`](#deit) | yes | 83.2 | 1.47, 3.7x | 240, 0.62x |
-| [`densenet121`](#densenet) | yes | 75.7 | 1.39, 7.7x | 110, 1.2x |
-| [`dinov2_vitl14_lc`](#dinov2_linear_cls) | yes | 86.7 | 4.88, 2.2x | 684, 0.56x |
-| [`docling-figure-classifier-v2.5`](#document_figure) | yes | – | 0.856, 8.2x | 80, 1.2x |
-| [`efficientformer_l1`](#efficientformer) | yes | 81.1 | 0.762, 6.4x | 212, 2.2x |
-| [`efficientformer_l3`](#efficientformer) | yes | 83.2 | 1.24, 6.8x | 234, 1.4x |
-| [`efficientformer_l7`](#efficientformer) | yes | 84.4 | 2.00, 6.2x | 374, 0.99x |
-| [`efficientformerv2_l`](#efficientformerv2) | yes | 84.1 | 1.90, 10.5x | 178, 1.1x |
-| [`efficientformerv2_s0`](#efficientformerv2) | yes | 77.3 | 0.857, 9.5x | 70, 1.1x |
-| [`efficientformerv2_s1`](#efficientformerv2) | yes | 80.8 | 0.984, 10.3x | 80, 1.1x |
-| [`efficientformerv2_s2`](#efficientformerv2) | yes | 83.3 | 1.38, 11.0x | 90, 0.78x |
-| [`efficientnet_b0`](#efficientnet) | yes | 78.6 | 0.884, 6.4x | 94, 1.2x |
-| [`efficientnet_b4`](#efficientnet) | yes | 84.0 | 2.02, 5.5x | 118, 0.68x |
-| [`efficientnet_v2_s`](#efficientnetv2) | yes | 84.9 | 1.91, 6.3x | 132, 0.84x |
-| [`efficientvit_b2`](#efficientvit) | yes | 84.3 | 1.21, 8.8x | 142, 0.89x |
-| [`eva02_base_patch14_448`](#eva02) | yes | 89.0 | – | – |
-| [`eva02_large_patch14_448`](#eva02) | yes | 90.5 | 14.1, 2.3x | 786, 0.61x |
-| [`falconsai-nsfw-vit`](#nsfw_vit) | yes | – | 1.43, 4.0x | 240, 1.1x |
-| [`fastvit_sa24`](#fastvit) | yes | 83.8 | 1.51, 4.7x (256x256) | 140, 0.99x |
-| [`fastvit_t12.apple_dist_in1k`](#fastvit) | yes | 81.1 | 0.884, 4.1x (256x256) | 88, 1.1x |
-| [`fastvit_t8.apple_dist_in1k`](#fastvit) | yes | 78.7 | 0.807, 3.8x (256x256) | 88, 1.2x |
-| [`focalnet_base_lrf`](#focalnet) | yes | 84.6 | 3.29, 5.5x | 302, 0.73x |
-| [`focalnet_base_srf`](#focalnet) | yes | 84.2 | 2.81, 6.1x | 300, 0.72x |
-| [`focalnet_small_lrf`](#focalnet) | yes | 84.3 | 3.02, 5.6x | 216, 0.85x |
-| [`focalnet_small_srf`](#focalnet) | yes | 84.4 | 2.54, 6.3x | 212, 0.84x |
-| [`focalnet_tiny_lrf`](#focalnet) | yes | 82.9 | 1.83, 4.9x | 154, 0.86x |
-| [`focalnet_tiny_srf`](#focalnet) | yes | 82.8 | 1.59, 5.3x | 154, 0.87x |
-| [`freepik-nsfw-eva02-base`](#eva02) | yes | – | – | – |
-| [`hgnetv2_b0`](#hgnetv2) | yes | 78.6 | 0.650, 6.8x | 84, 1.2x |
-| [`hgnetv2_b1`](#hgnetv2) | yes | 80.1 | 0.690, 6.6x | 84, 0.91x |
-| [`hgnetv2_b2`](#hgnetv2) | yes | 82.5 | 0.854, 7.3x | 100, 0.88x |
-| [`hgnetv2_b3`](#hgnetv2) | yes | 83.6 | 1.02, 7.0x | 108, 0.81x |
-| [`hgnetv2_b4`](#hgnetv2) | yes | 84.0 | 0.955, 7.4x | 126, 0.9x |
-| [`hgnetv2_b5`](#hgnetv2) | yes | 85.6 | 1.38, 8.3x | 174, 0.78x |
-| [`hgnetv2_b6`](#hgnetv2) | yes | 86.7 | 2.19, 7.5x | 238, 0.63x |
-| [`inception_v3`](#inception_v3) | yes | 78.0 | 1.38, 5.7x | 184, 1.0x |
-| [`mobilenet_v2`](#mobilenetv2) | yes | 73.9 | 0.555, 6.5x | 64, 0.91x |
-| [`mobilenet_v3_large`](#mobilenetv3) | yes | 76.2 | 0.661, 6.6x | 68, 0.87x |
-| [`mobilenetv1_100`](#mobilenetv1) | yes | 76.5 | 0.487, 4.5x | 64, 0.89x |
-| [`mobilenetv4_conv_medium`](#mobilenetv4) | yes | 80.8 | 0.752, 7.7x | 76, 0.81x |
-| [`pplcnet-doc-ori`](#pplcnet) | yes | – | 0.476, 6.1x ‡ | 62, 1.0x |
-| [`regnety_160`](#regnet) | yes | 83.7 | 1.94, 6.2x | 376, 0.9x |
-| [`repvit_m0_9`](#repvit) | yes | 79.4 | 0.882, 9.6x | 50, 0.64x |
-| [`repvit_m0_9.dist_450e_in1k`](#repvit) | yes | 79.5 | 0.876, 9.8x | 50, 0.64x |
-| [`repvit_m1_0`](#repvit) | yes | 81.1 | 0.899, 9.8x | 52, 0.63x |
-| [`repvit_m1_0.dist_450e_in1k`](#repvit) | yes | 81.1 | 0.899, 9.8x | 52, 0.63x |
-| [`repvit_m1_1`](#repvit) | yes | 81.3 | 0.864, 9.4x | 56, 0.65x |
-| [`repvit_m1_1.dist_450e_in1k`](#repvit) | yes | 82.2 | 0.859, 9.4x | 56, 0.65x |
-| [`repvit_m1_5`](#repvit) | yes | 83.0 | 1.28, 10.9x | 68, 0.68x |
-| [`repvit_m1_5.dist_450e_in1k`](#repvit) | yes | 83.2 | 1.29, 10.8x | 68, 0.68x |
-| [`repvit_m2_3`](#repvit) | yes | 84.2 | 1.76, 10.2x | 112, 0.72x |
-| [`repvit_m2_3.dist_450e_in1k`](#repvit) | yes | 84.2 | 1.76, 10.4x | 112, 0.72x |
-| [`resnet152`](#resnet) | yes | 82.9 | 1.94, 6.6x | 246, 0.85x |
-| [`resnet18`](#resnet) | yes | 70.7 | 0.570, 3.4x | 142, 1.1x |
-| [`resnet50`](#resnet) | yes | 82.0 | 0.927, 5.1x | 126, 0.78x |
-| [`shufflenet_v2_x1_0`](#shufflenetv2) | yes | 71.1 | 0.967, 5.0x | 66, 1.4x |
-| [`shvit_s1`](#shvit) | yes | 74.3 | 0.888, 9.5x | 56, 0.85x |
-| [`shvit_s2`](#shvit) | yes | 76.8 | 0.976, 8.6x | 82, 0.8x |
-| [`shvit_s3`](#shvit) | yes | 78.0 | 0.995, 9.4x | 88, 0.8x |
-| [`shvit_s4`](#shvit) | yes | 80.4 | 1.17, 9.8x (256x256) | 92, 0.78x |
-| [`squeezenet1_1`](#squeezenet) | yes | 59.2 | 0.472, 3.6x | 12, 0.43x |
-| [`starnet_s1`](#starnet) | yes | 74.5 | 0.683, 6.7x | 56, 0.97x |
-| [`starnet_s2`](#starnet) | yes | 75.9 | 0.578, 6.3x | 58, 0.91x |
-| [`starnet_s3`](#starnet) | yes | 78.1 | 0.715, 6.9x | 64, 0.84x |
-| [`starnet_s4`](#starnet) | yes | 79.9 | 0.912, 7.5x | 72, 0.84x |
-| [`swin_base_patch4_window7_224`](#swin) | yes | 86.2 | 2.10, 7.1x | 250, 0.6x |
-| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 84.2 | 0.994, 6.0x | 94, 0.84x |
-| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 86.0 | 1.23, 4.9x | 120, 0.76x |
-| [`tiny_vit_21m_384`](#tinyvit) | yes | 87.0 | 1.91, 3.1x (384x384) | 172, 0.59x |
-| [`tiny_vit_21m_512`](#tinyvit) | yes | 87.1 | 3.34, 2.4x (512x512) | 278, 0.49x |
-| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 82.2 | 0.940, 6.3x | 90, 1.1x |
-| [`vgg16`](#vgg) | yes | 73.0 | 1.50, 2.4x | 388, 0.62x |
-| [`vit_base_patch16_224`](#vit) | yes | 85.9 | 1.48, 3.7x | 240, 0.62x |
-| [`vit_so400m_patch14_siglip_378`](#siglip) | yes | 90.0 | 13.1, 2.0x | 916, 0.53x |
-| [`wd-convnext-tagger-v3`](#wd_tagger) | yes | – | 4.57, 2.1x (448x448) | 324, 1.1x |
-| [`wd-eva02-large-tagger-v3`](#wd_tagger) | yes | – | 14.1, 1.9x (448x448) | 826, 1.2x |
-| [`wd-vit-large-tagger-v3`](#wd_tagger) | yes | – | 12.8, 1.6x (448x448) | 676, 0.99x |
-| [`wd-vit-tagger-v3`](#wd_tagger) | yes | – | 4.18, 1.4x (448x448) | 250, 1.0x |
+| [`alexnet`](#alexnet) | yes | 57.8 | 0.695, 1.7x | 186, 0.65x |
+| [`coatnet_0_rw_224`](#coatnet) | yes | 83.4 | 1.04, 7.3x | 134, 0.74x |
+| [`coatnet_1_rw_224`](#coatnet) | yes | 84.4 | 1.50, 8.2x | 180, 0.71x |
+| [`coatnet_2_rw_224`](#coatnet) | yes | 87.2 | 1.92, 7.6x | 260, 0.63x |
+| [`coatnet_nano_rw_224`](#coatnet) | yes | 82.6 | 0.862, 9.1x | 112, 0.98x |
+| [`coatnet_rmlp_1_rw2_224`](#coatnet) | yes | 85.3 | 1.45, 9.6x | 182, 0.72x |
+| [`coatnet_rmlp_1_rw_224`](#coatnet) | yes | 84.5 | 1.49, 9.4x | 180, 0.77x |
+| [`coatnet_rmlp_2_rw_224`](#coatnet) | yes | 87.0 | 2.00, 7.7x | 286, 0.7x |
+| [`coatnet_rmlp_2_rw_224.sw_in1k`](#coatnet) | yes | 85.2 | 1.75, 8.8x | 284, 0.69x |
+| [`coatnet_rmlp_2_rw_384`](#coatnet) | yes | 87.8 | 4.30, 4.2x (384x384) | 464, 0.88x |
+| [`coatnet_rmlp_nano_rw_224`](#coatnet) | yes | 82.4 | 0.881, 10.2x | 112, 0.77x |
+| [`convnext_base.fb_in1k`](#convnext) | yes | 84.5 | 1.56, 5.0x | 234, 0.59x |
+| [`convnext_base`](#convnext) | yes | 86.3 | 1.56, 5.0x | 234, 0.59x |
+| [`convnext_base.fb_in22k_ft_in1k_384`](#convnext) | yes | 87.3 | 2.27, 4.9x | 252, 0.58x |
+| [`convnext_large.fb_in1k`](#convnext) | yes | 85.6 | 2.54, 4.2x | 450, 0.53x |
+| [`convnext_large`](#convnext) | yes | 87.4 | 2.53, 4.2x | 450, 0.53x |
+| [`convnext_large.fb_in22k_ft_in1k_384`](#convnext) | yes | 88.1 | 4.15, 2.8x | 472, 0.53x |
+| [`convnext_small.fb_in1k`](#convnext) | yes | 83.7 | 1.36, 5.5x | 170, 0.67x |
+| [`convnext_small.fb_in22k_ft_in1k`](#convnext) | yes | 85.0 | 1.36, 5.5x | 170, 0.67x |
+| [`convnext_small.fb_in22k_ft_in1k_384`](#convnext) | yes | 86.2 | 1.74, 4.6x | 190, 0.65x |
+| [`convnext_tiny.fb_in1k`](#convnext) | yes | 82.3 | 0.889, 4.6x | 128, 0.75x |
+| [`convnext_tiny.fb_in22k_ft_in1k`](#convnext) | yes | 83.4 | 0.889, 4.6x | 128, 0.74x |
+| [`convnext_tiny.fb_in22k_ft_in1k_384`](#convnext) | yes | 84.9 | 1.14, 4.0x | 150, 0.71x |
+| [`convnextv2_base`](#convnextv2) | no | 87.1 | 2.02, 5.3x | 238, 0.57x |
+| [`davit_base`](#davit) | yes | 85.6 | 1.83, 7.3x | 242, 0.58x |
+| [`davit_small`](#davit) | yes | 85.2 | 1.55, 8.4x | 172, 0.66x |
+| [`davit_tiny`](#davit) | yes | 83.9 | 0.984, 7.0x | 118, 0.68x |
+| [`deit_base_patch16_224`](#deit) | yes | 83.2 | 1.32, 4.1x | 228, 0.59x |
+| [`densenet121`](#densenet) | yes | 75.7 | 0.912, 11.8x | 92, 1.0x |
+| [`dinov2_vitl14_lc`](#dinov2_linear_cls) | yes | 86.7 | 3.90, 2.8x | 668, 0.55x |
+| [`docling-figure-classifier-v2.5`](#document_figure) | yes | – | 0.626, 11.2x | 58, 0.88x |
+| [`efficientformer_l1`](#efficientformer) | yes | 81.1 | 0.578, 8.4x | 126, 1.3x |
+| [`efficientformer_l3`](#efficientformer) | yes | 83.2 | 0.938, 8.9x | 176, 1.0x |
+| [`efficientformer_l7`](#efficientformer) | yes | 84.4 | 1.61, 7.6x | 322, 0.85x |
+| [`efficientformerv2_l`](#efficientformerv2) | yes | 84.1 | 1.32, 15.1x | 162, 0.96x |
+| [`efficientformerv2_s0`](#efficientformerv2) | yes | 77.3 | 0.635, 12.9x | 66, 1.1x |
+| [`efficientformerv2_s1`](#efficientformerv2) | yes | 80.8 | 0.709, 14.2x | 70, 0.97x |
+| [`efficientformerv2_s2`](#efficientformerv2) | yes | 83.3 | 0.952, 16.0x | 82, 0.71x |
+| [`efficientnet_b0`](#efficientnet) | yes | 78.6 | 0.639, 8.8x | 78, 1.0x |
+| [`efficientnet_b4`](#efficientnet) | yes | 84.0 | 1.47, 7.6x | 138, 0.79x |
+| [`efficientnet_v2_s`](#efficientnetv2) | yes | 84.9 | 1.36, 8.9x | 108, 0.68x |
+| [`efficientvit_b2`](#efficientvit) | yes | 84.3 | 0.866, 12.3x | 144, 0.9x |
+| [`eva02_base_patch14_448`](#eva02) | yes | 89.0 | 4.30 | 266 |
+| [`eva02_large_patch14_448`](#eva02) | yes | 90.5 | 12.8, 2.5x | 766, 0.6x |
+| [`falconsai-nsfw-vit`](#nsfw_vit) | yes | – | 1.30, 4.4x | 228, 1.0x |
+| [`fastvit_sa24`](#fastvit) | yes | 83.8 | 0.953, 7.5x (256x256) | 132, 0.93x |
+| [`fastvit_t12.apple_dist_in1k`](#fastvit) | yes | 81.1 | 0.581, 6.2x (256x256) | 96, 1.2x |
+| [`fastvit_t8.apple_dist_in1k`](#fastvit) | yes | 78.7 | 0.521, 5.9x (256x256) | 74, 1.0x |
+| [`focalnet_base_lrf`](#focalnet) | yes | 84.6 | 2.27, 7.9x | 284, 0.68x |
+| [`focalnet_base_srf`](#focalnet) | yes | 84.2 | 2.07, 8.2x | 280, 0.68x |
+| [`focalnet_small_lrf`](#focalnet) | yes | 84.3 | 2.00, 8.4x | 182, 0.72x |
+| [`focalnet_small_srf`](#focalnet) | yes | 84.4 | 1.79, 8.9x | 182, 0.72x |
+| [`focalnet_tiny_lrf`](#focalnet) | yes | 82.9 | 1.23, 7.2x | 140, 0.78x |
+| [`focalnet_tiny_srf`](#focalnet) | yes | 82.8 | 1.12, 7.5x | 142, 0.8x |
+| [`freepik-nsfw-eva02-base`](#eva02) | yes | – | 4.27 | 266 |
+| [`hgnetv2_b0`](#hgnetv2) | yes | 78.6 | 0.442, 10.1x | 70, 1.0x |
+| [`hgnetv2_b1`](#hgnetv2) | yes | 80.1 | 0.478, 9.6x | 92, 1.0x |
+| [`hgnetv2_b2`](#hgnetv2) | yes | 82.5 | 0.549, 11.4x | 92, 0.81x |
+| [`hgnetv2_b3`](#hgnetv2) | yes | 83.6 | 0.644, 11.1x | 96, 0.72x |
+| [`hgnetv2_b4`](#hgnetv2) | yes | 84.0 | 0.724, 9.8x | 98, 0.7x |
+| [`hgnetv2_b5`](#hgnetv2) | yes | 85.6 | 1.05, 10.9x | 132, 0.59x |
+| [`hgnetv2_b6`](#hgnetv2) | yes | 86.7 | 1.73, 9.5x | 206, 0.55x |
+| [`inception_v3`](#inception_v3) | yes | 78.0 | 0.930, 8.5x | 116, 0.64x |
+| [`mobilenet_v2`](#mobilenetv2) | yes | 73.9 | 0.457, 7.9x | 72, 1.0x |
+| [`mobilenet_v3_large`](#mobilenetv3) | yes | 76.2 | 0.524, 8.3x | 92, 1.2x |
+| [`mobilenetv1_100`](#mobilenetv1) | yes | 76.5 | 0.398, 5.5x | 72, 1.0x |
+| [`mobilenetv4_conv_medium`](#mobilenetv4) | yes | 80.8 | 0.547, 10.6x | 84, 0.89x |
+| [`pplcnet-doc-ori`](#pplcnet) | yes | – | 0.396, 7.3x ‡ | 68, 1.1x |
+| [`regnety_160`](#regnet) | yes | 83.7 | 1.70, 7.1x | 274, 0.66x |
+| [`repvit_m0_9`](#repvit) | yes | 79.4 | 0.629, 13.4x | 56, 0.72x |
+| [`repvit_m0_9.dist_450e_in1k`](#repvit) | yes | 79.5 | 0.632, 13.5x | 56, 0.72x |
+| [`repvit_m1_0`](#repvit) | yes | 81.1 | 0.656, 13.4x | 58, 0.71x |
+| [`repvit_m1_0.dist_450e_in1k`](#repvit) | yes | 81.1 | 0.659, 13.4x | 58, 0.71x |
+| [`repvit_m1_1`](#repvit) | yes | 81.3 | 0.638, 12.8x | 62, 0.72x |
+| [`repvit_m1_1.dist_450e_in1k`](#repvit) | yes | 82.2 | 0.637, 12.7x | 62, 0.72x |
+| [`repvit_m1_5`](#repvit) | yes | 83.0 | 0.882, 15.8x | 74, 0.74x |
+| [`repvit_m1_5.dist_450e_in1k`](#repvit) | yes | 83.2 | 0.887, 15.7x | 74, 0.74x |
+| [`repvit_m2_3`](#repvit) | yes | 84.2 | 1.25, 14.3x | 124, 0.79x |
+| [`repvit_m2_3.dist_450e_in1k`](#repvit) | yes | 84.2 | 1.25, 14.7x | 124, 0.79x |
+| [`resnet152`](#resnet) | yes | 82.9 | 1.33, 9.6x | 222, 0.77x |
+| [`resnet18`](#resnet) | yes | 70.7 | 0.449, 4.3x | 88, 0.68x |
+| [`resnet50`](#resnet) | yes | 82.0 | 0.705, 6.7x | 142, 0.88x |
+| [`shufflenet_v2_x1_0`](#shufflenetv2) | yes | 71.1 | 0.453, 10.6x | 28, 0.58x |
+| [`shvit_s1`](#shvit) | yes | 74.3 | 0.663, 12.7x | 62, 0.94x |
+| [`shvit_s2`](#shvit) | yes | 76.8 | 0.727, 11.5x | 88, 0.86x |
+| [`shvit_s3`](#shvit) | yes | 78.0 | 0.749, 12.6x | 92, 0.84x |
+| [`shvit_s4`](#shvit) | yes | 80.4 | 0.887, 13.0x (256x256) | 98, 0.83x |
+| [`squeezenet1_1`](#squeezenet) | yes | 59.2 | 0.380, 4.5x | 10, 0.36x |
+| [`starnet_s1`](#starnet) | yes | 74.5 | 0.581, 7.9x | 12, 0.21x |
+| [`starnet_s2`](#starnet) | yes | 75.9 | 0.521, 7.0x | 20, 0.31x |
+| [`starnet_s3`](#starnet) | yes | 78.1 | 0.609, 8.1x | 28, 0.37x |
+| [`starnet_s4`](#starnet) | yes | 79.9 | 0.741, 9.2x | 30, 0.35x |
+| [`swin_base_patch4_window7_224`](#swin) | yes | 86.2 | 1.69, 8.9x | 256, 0.62x |
+| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 84.2 | 0.666, 8.9x | 120, 1.1x |
+| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 86.0 | 0.862, 7.0x | 144, 0.91x |
+| [`tiny_vit_21m_384`](#tinyvit) | yes | 87.0 | 1.26, 4.6x (384x384) | 178, 0.61x |
+| [`tiny_vit_21m_512`](#tinyvit) | yes | 87.1 | 1.96, 4.1x (512x512) | 318, 0.56x |
+| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 82.2 | 0.622, 9.5x | 98, 1.2x |
+| [`vgg16`](#vgg) | yes | 73.0 | 1.49, 2.4x | 346, 0.55x |
+| [`vit_base_patch16_224`](#vit) | yes | 85.9 | 1.31, 4.2x | 228, 0.59x |
+| [`vit_so400m_patch14_siglip_378`](#siglip) | yes | 90.0 | 11.6, 2.2x | 904, 0.52x |
+| [`wd-convnext-tagger-v3`](#wd_tagger) | yes | – | 3.10, 3.1x (448x448) | 276, 0.95x |
+| [`wd-eva02-large-tagger-v3`](#wd_tagger) | yes | – | 12.9, 2.1x (448x448) | 784, 1.1x |
+| [`wd-vit-large-tagger-v3`](#wd_tagger) | yes | – | 11.2, 1.8x (448x448) | 682, 1.0x |
+| [`wd-vit-tagger-v3`](#wd_tagger) | yes | – | 3.46, 1.7x (448x448) | 262, 1.1x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
@@ -136,7 +136,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `alexnet.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1.17<br>1.82<br>0.970<br>0.723<br>0.824<br>0.401 | 271 / 284<br>383 / 404<br>151 / 224<br>153 / 276<br>183 / 204<br>278 / 312 |
+| `alexnet.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1.17<br>1.82<br>0.788<br>0.695<br>0.824<br>0.401 | 271 / 284<br>383 / 404<br>183 / 206<br>151 / 186<br>183 / 204<br>278 / 312 |
 
 <details><summary>Details</summary>
 
@@ -152,8 +152,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `alexnet.tv_in1k` 224x224 (0.1 GiB peak allocated, 0.3 reserved)
 - `alexnet.tv_in1k` 224x224, first call: portable + torch.compile 4 s (cold Inductor cache), TensorRT fp16 13 s (ONNX + engine).
 - `alexnet.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `alexnet.tv_in1k` load / first call: original 2.51 s / 0.811 s, portable 1.3 s / 0.016 s, kernels 1.4 s / 0.055 s
-- Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `alexnet.tv_in1k` load / first call: original 2.51 s / 0.811 s, portable 0.39 s / 0.085 s, kernels 0.6 s / 0.038 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -185,16 +185,16 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `coatnet_nano_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.88<br>10.6<br>7.23<br>1.25<br>4.71<br>0.709 | 105 / 114<br>124 / 146<br>74 / 86<br>72 / 138<br>96 / 126<br>102 / 124 |
-| `coatnet_rmlp_nano_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.95<br>12.1<br>8.09<br>1.28<br>9.89<br>0.868 | 121 / 154<br>124 / 146<br>78 / 106<br>72 / 138<br>110 / 126<br>122 / 144 |
-| `coatnet_0_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.64<br>9.59<br>6.49<br>1.39<br>3.59<br>0.849 | 156 / 180<br>194 / 210<br>102 / 124<br>98 / 166<br>120 / 142<br>158 / 170 |
-| `coatnet_1_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.3<br>15.7<br>10.7<br>2.12<br>5.58<br>1.38 | 225 / 254<br>277 / 294<br>132 / 158<br>136 / 258<br>149 / 176<br>231 / 250 |
-| `coatnet_rmlp_1_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.0<br>18.4<br>12.4<br>2.09<br>6.54<br>1.47 | 213 / 234<br>278 / 296<br>131 / 156<br>136 / 230<br>155 / 176<br>243 / 262 |
-| `coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>18.3<br>12.3<br>2.06<br>6.63<br>1.55 | 226 / 254<br>278 / 296<br>132 / 158<br>136 / 260<br>162 / 176<br>257 / 276 |
-| `coatnet_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>15.7<br>11.9<br>3.40<br>5.53<br>1.73 | 376 / 410<br>466 / 470<br>207 / 240<br>211 / 294<br>211 / 240<br>374 / 416 |
-| `coatnet_rmlp_2_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>10.6<br>2.40<br>6.34<br>1.92 | 376 / 410<br>466 / 472<br>239 / 260<br>219 / 330<br>238 / 260<br>404 / 446 |
-| `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>10.5<br>3.41<br>6.52<br>1.87 | 376 / 410<br>466 / 470<br>239 / 260<br>219 / 332<br>238 / 260<br>402 / 444 |
-| `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` | synthetic (384x384) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.9<br>17.9<br>14.0<br>4.13<br>6.92<br>3.69 | 520 / 566<br>516 / 528<br>309 / 358<br>392 / 758<br>326 / 370<br>464 / 500 |
+| `coatnet_nano_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.88<br>10.6<br>1.45<br>0.862<br>4.71<br>0.709 | 105 / 114<br>124 / 146<br>100 / 130<br>74 / 112<br>96 / 126<br>102 / 124 |
+| `coatnet_rmlp_nano_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.95<br>12.1<br>1.50<br>0.881<br>9.89<br>0.868 | 121 / 154<br>124 / 146<br>101 / 130<br>74 / 112<br>110 / 126<br>122 / 144 |
+| `coatnet_0_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.64<br>9.59<br>1.70<br>1.04<br>3.59<br>0.849 | 156 / 180<br>194 / 210<br>127 / 152<br>104 / 134<br>120 / 142<br>158 / 170 |
+| `coatnet_1_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.3<br>15.7<br>2.71<br>1.50<br>5.58<br>1.38 | 225 / 254<br>277 / 294<br>163 / 202<br>138 / 180<br>149 / 176<br>231 / 250 |
+| `coatnet_rmlp_1_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.0<br>18.4<br>2.74<br>1.49<br>6.54<br>1.47 | 213 / 234<br>278 / 296<br>163 / 202<br>138 / 180<br>155 / 176<br>243 / 262 |
+| `coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>18.3<br>2.72<br>1.45<br>6.63<br>1.55 | 226 / 254<br>278 / 296<br>163 / 202<br>138 / 182<br>162 / 176<br>257 / 276 |
+| `coatnet_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>15.7<br>3.34<br>1.92<br>5.53<br>1.73 | 376 / 410<br>466 / 470<br>228 / 284<br>207 / 260<br>211 / 240<br>374 / 416 |
+| `coatnet_rmlp_2_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>3.42<br>1.75<br>6.34<br>1.92 | 376 / 410<br>466 / 472<br>228 / 284<br>207 / 284<br>238 / 260<br>404 / 446 |
+| `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>3.47<br>2.00<br>6.52<br>1.87 | 376 / 410<br>466 / 470<br>228 / 284<br>207 / 286<br>238 / 260<br>402 / 444 |
+| `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` | synthetic (384x384) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.9<br>17.9<br>7.62<br>4.30<br>6.92<br>3.69 | 520 / 566<br>516 / 528<br>443 / 522<br>368 / 464<br>326 / 370<br>464 / 500 |
 
 <details><summary>Details</summary>
 
@@ -235,18 +235,17 @@ Commercial use: yes.
 - `coatnet_rmlp_2_rw_224.sw_in1k` original 224x224: torch.autocast(float16) around the call
 - `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` original 224x224: torch.autocast(float16) around the call
 - `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` original 384x384: torch.autocast(float16) around the call
-- `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` portable 384x384: Full classification API at the checkpoint's native input crop.
-- `coatnet_nano_rw_224.sw_in1k` load / first call: original 0.28 s / 0.539 s, portable 1.37 s / 0.422 s, kernels 2.25 s / 0.45 s
-- `coatnet_rmlp_nano_rw_224.sw_in1k` load / first call: original 0.26 s / 0.187 s, portable 1.36 s / 0.393 s, kernels 2.04 s / 0.311 s
-- `coatnet_0_rw_224.sw_in1k` load / first call: original 0.38 s / 0.312 s, portable 1.37 s / 0.378 s, kernels 1.94 s / 0.285 s
-- `coatnet_1_rw_224.sw_in1k` load / first call: original 0.47 s / 0.15 s, portable 1.44 s / 0.366 s, kernels 2.45 s / 0.284 s
-- `coatnet_rmlp_1_rw_224.sw_in1k` load / first call: original 0.47 s / 0.022 s, portable 1.47 s / 0.373 s, kernels 2.46 s / 0.291 s
-- `coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k` load / first call: original 0.47 s / 0.022 s, portable 1.49 s / 0.366 s, kernels 2.82 s / 0.291 s
-- `coatnet_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.314 s, portable 1.52 s / 0.505 s, kernels 2.88 s / 0.441 s
-- `coatnet_rmlp_2_rw_224.sw_in1k` load / first call: original 0.71 s / 0.022 s, portable 2.51 s / 0.491 s, kernels 2.58 s / 0.434 s
-- `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.71 s / 0.022 s, portable 2.04 s / 0.483 s, kernels 2.61 s / 0.43 s
-- `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.053 s (384x384), portable 2.27 s / 0.426 s (384x384), kernels 2.41 s / 0.395 s (384x384)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `coatnet_nano_rw_224.sw_in1k` load / first call: original 0.28 s / 0.539 s, portable 1.3 s / 0.334 s, kernels 2.0 s / 0.063 s
+- `coatnet_rmlp_nano_rw_224.sw_in1k` load / first call: original 0.26 s / 0.187 s, portable 1.35 s / 0.329 s, kernels 1.88 s / 0.048 s
+- `coatnet_0_rw_224.sw_in1k` load / first call: original 0.38 s / 0.312 s, portable 1.33 s / 0.339 s, kernels 1.87 s / 0.048 s
+- `coatnet_1_rw_224.sw_in1k` load / first call: original 0.47 s / 0.15 s, portable 1.37 s / 0.321 s, kernels 2.1 s / 0.048 s
+- `coatnet_rmlp_1_rw_224.sw_in1k` load / first call: original 0.47 s / 0.022 s, portable 1.38 s / 0.322 s, kernels 2.11 s / 0.049 s
+- `coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k` load / first call: original 0.47 s / 0.022 s, portable 1.4 s / 0.317 s, kernels 2.11 s / 0.048 s
+- `coatnet_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.314 s, portable 1.4 s / 0.394 s, kernels 1.98 s / 0.061 s
+- `coatnet_rmlp_2_rw_224.sw_in1k` load / first call: original 0.71 s / 0.022 s, portable 1.42 s / 0.391 s, kernels 2.18 s / 0.049 s
+- `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.71 s / 0.022 s, portable 1.44 s / 0.393 s, kernels 2.09 s / 0.061 s
+- `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.053 s (384x384), portable 1.46 s / 0.549 s (384x384), kernels 2.04 s / 0.201 s (384x384)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -296,18 +295,18 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `convnext_tiny.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.05<br>6.14<br>3.31<br>1.15<br>2.09<br>0.682 | 155 / 170<br>198 / 216<br>94 / 110<br>92 / 110<br>150 / 170<br>184 / 200 |
-| `convnext_small.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.44<br>11.3<br>5.97<br>1.84<br>3.47<br>1.16 | 238 / 252<br>321 / 338<br>136 / 150<br>134 / 152<br>211 / 230<br>278 / 294 |
-| `convnext_base.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.77<br>11.2<br>5.84<br>2.00<br>3.37<br>1.45 | 390 / 398<br>541 / 566<br>211 / 234<br>208 / 236<br>323 / 334<br>482 / 494 |
-| `convnext_large.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>11.5<br>5.81<br>3.28<br>3.45<br>2.50 | 828 / 854<br>1166 / 1180<br>423 / 432<br>419 / 434<br>642 / 652<br>986 / 1006 |
-| `convnext_tiny.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.11<br>6.13<br>3.34<br>1.15<br>2.08<br>0.687 | 155 / 172<br>198 / 216<br>94 / 110<br>92 / 110<br>150 / 170<br>184 / 200 |
-| `convnext_small.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.51<br>11.3<br>5.84<br>1.84<br>3.50<br>1.17 | 238 / 252<br>321 / 338<br>136 / 150<br>134 / 152<br>211 / 230<br>278 / 294 |
-| `convnext_base.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.78<br>11.3<br>5.84<br>2.01<br>3.37<br>1.45 | 390 / 398<br>541 / 566<br>211 / 234<br>208 / 236<br>323 / 334<br>482 / 494 |
-| `convnext_large.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>11.5<br>5.88<br>3.28<br>3.44<br>2.50 | 828 / 854<br>1166 / 1180<br>423 / 432<br>419 / 434<br>642 / 652<br>986 / 1006 |
-| `convnext_tiny.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.59<br>6.05<br>3.30<br>1.56<br>2.05<br>0.970 | 182 / 210<br>204 / 216<br>108 / 132<br>96 / 110<br>162 / 170<br>192 / 226 |
-| `convnext_small.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.04<br>11.2<br>5.82<br>2.53<br>3.36<br>1.68 | 264 / 292<br>328 / 338<br>150 / 172<br>138 / 152<br>223 / 232<br>317 / 350 |
-| `convnext_base.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.6<br>11.2<br>5.79<br>3.05<br>3.41<br>2.31 | 423 / 436<br>549 / 562<br>229 / 252<br>213 / 232<br>336 / 354<br>493 / 522 |
-| `convnext_large.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.9<br>11.5<br>6.11<br>5.21<br>5.80<br>4.23 | 864 / 894<br>1177 / 1260<br>449 / 492<br>426 / 454<br>654 / 672<br>1001 / 1040 |
+| `convnext_tiny.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.05<br>6.14<br>1.22<br>0.889<br>2.09<br>0.682 | 155 / 170<br>198 / 216<br>127 / 152<br>93 / 128<br>150 / 170<br>184 / 200 |
+| `convnext_small.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.44<br>11.3<br>1.91<br>1.36<br>3.47<br>1.16 | 238 / 252<br>321 / 338<br>168 / 192<br>134 / 170<br>211 / 230<br>278 / 294 |
+| `convnext_base.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.77<br>11.2<br>2.11<br>1.56<br>3.37<br>1.45 | 390 / 398<br>541 / 566<br>243 / 258<br>209 / 234<br>323 / 334<br>482 / 494 |
+| `convnext_large.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>11.5<br>3.42<br>2.54<br>3.45<br>2.50 | 828 / 854<br>1166 / 1180<br>456 / 494<br>421 / 450<br>642 / 652<br>986 / 1006 |
+| `convnext_tiny.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.11<br>6.13<br>1.23<br>0.889<br>2.08<br>0.687 | 155 / 172<br>198 / 216<br>127 / 152<br>93 / 128<br>150 / 170<br>184 / 200 |
+| `convnext_small.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.51<br>11.3<br>1.91<br>1.36<br>3.50<br>1.17 | 238 / 252<br>321 / 338<br>168 / 192<br>134 / 170<br>211 / 230<br>278 / 294 |
+| `convnext_base.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.78<br>11.3<br>2.12<br>1.56<br>3.37<br>1.45 | 390 / 398<br>541 / 566<br>243 / 258<br>209 / 234<br>323 / 334<br>482 / 494 |
+| `convnext_large.fb_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>11.5<br>3.42<br>2.53<br>3.44<br>2.50 | 828 / 854<br>1166 / 1180<br>456 / 494<br>421 / 450<br>642 / 652<br>986 / 1006 |
+| `convnext_tiny.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.59<br>6.05<br>1.83<br>1.14<br>2.05<br>0.970 | 182 / 210<br>204 / 216<br>142 / 194<br>101 / 150<br>162 / 170<br>192 / 226 |
+| `convnext_small.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.04<br>11.2<br>2.87<br>1.74<br>3.36<br>1.68 | 264 / 292<br>328 / 338<br>183 / 234<br>143 / 190<br>223 / 232<br>317 / 350 |
+| `convnext_base.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.6<br>11.2<br>3.60<br>2.27<br>3.41<br>2.31 | 423 / 436<br>549 / 562<br>263 / 336<br>220 / 252<br>336 / 354<br>493 / 522 |
+| `convnext_large.fb_in22k_ft_in1k_384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.9<br>11.5<br>6.25<br>4.15<br>5.80<br>4.23 | 864 / 894<br>1177 / 1260<br>483 / 554<br>436 / 472<br>654 / 672<br>1001 / 1040 |
 
 <details><summary>Details</summary>
 
@@ -363,19 +362,19 @@ Commercial use: yes.
 - `convnext_base.fb_in22k_ft_in1k_384` original 224x224: torch.autocast(fp16) around the call; timm 1.0.30 network, bicubic resize + centre crop + normalisation on the GPU inside the timed call
 - `convnext_large.fb_in22k_ft_in1k_384` original (fp32) 224x224: timm 1.0.30 network, bicubic resize + centre crop + normalisation on the GPU inside the timed call
 - `convnext_large.fb_in22k_ft_in1k_384` original 224x224: torch.autocast(fp16) around the call; timm 1.0.30 network, bicubic resize + centre crop + normalisation on the GPU inside the timed call
-- `convnext_tiny.fb_in1k` load / first call: original 0.41 s / 0.491 s, portable 1.48 s / 0.242 s, kernels 1.5 s / 0.245 s
-- `convnext_small.fb_in1k` load / first call: original 0.65 s / 0.014 s, portable 1.81 s / 0.219 s, kernels 1.59 s / 0.186 s
-- `convnext_base.fb_in1k` load / first call: original 0.95 s / 0.015 s, portable 1.91 s / 0.25 s, kernels 1.99 s / 0.27 s
-- `convnext_large.fb_in1k` load / first call: original 1.89 s / 0.016 s, portable 2.79 s / 0.251 s, kernels 2.58 s / 0.244 s
-- `convnext_tiny.fb_in22k_ft_in1k` load / first call: original 0.35 s / 0.008 s, portable 1.49 s / 0.241 s, kernels 1.45 s / 0.237 s
-- `convnext_small.fb_in22k_ft_in1k` load / first call: original 0.52 s / 0.013 s, portable 1.67 s / 0.222 s, kernels 1.93 s / 0.206 s
-- `convnext_base.fb_in22k_ft_in1k` load / first call: original 0.89 s / 0.014 s, portable 2.07 s / 0.251 s, kernels 1.97 s / 0.261 s
-- `convnext_large.fb_in22k_ft_in1k` load / first call: original 1.91 s / 0.015 s, portable 2.55 s / 0.25 s, kernels 2.62 s / 0.278 s
-- `convnext_tiny.fb_in22k_ft_in1k_384` load / first call: original 0.35 s / 0.01 s, portable 1.57 s / 0.243 s, kernels 1.48 s / 0.242 s
-- `convnext_small.fb_in22k_ft_in1k_384` load / first call: original 0.52 s / 0.013 s, portable 1.7 s / 0.217 s, kernels 1.81 s / 0.364 s
-- `convnext_base.fb_in22k_ft_in1k_384` load / first call: original 0.87 s / 0.014 s, portable 2.54 s / 0.248 s, kernels 1.91 s / 0.257 s
-- `convnext_large.fb_in22k_ft_in1k_384` load / first call: original 1.75 s / 0.016 s, portable 2.58 s / 0.253 s, kernels 2.51 s / 0.251 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `convnext_tiny.fb_in1k` load / first call: original 0.41 s / 0.491 s, portable 1.3 s / 0.234 s, kernels 1.19 s / 0.017 s
+- `convnext_small.fb_in1k` load / first call: original 0.65 s / 0.014 s, portable 1.36 s / 0.216 s, kernels 1.23 s / 0.019 s
+- `convnext_base.fb_in1k` load / first call: original 0.95 s / 0.015 s, portable 1.43 s / 0.19 s, kernels 1.3 s / 0.019 s
+- `convnext_large.fb_in1k` load / first call: original 1.89 s / 0.016 s, portable 1.59 s / 0.182 s, kernels 1.49 s / 0.019 s
+- `convnext_tiny.fb_in22k_ft_in1k` load / first call: original 0.35 s / 0.008 s, portable 1.28 s / 0.23 s, kernels 1.22 s / 0.017 s
+- `convnext_small.fb_in22k_ft_in1k` load / first call: original 0.52 s / 0.013 s, portable 1.34 s / 0.214 s, kernels 1.23 s / 0.019 s
+- `convnext_base.fb_in22k_ft_in1k` load / first call: original 0.89 s / 0.014 s, portable 1.44 s / 0.188 s, kernels 1.3 s / 0.019 s
+- `convnext_large.fb_in22k_ft_in1k` load / first call: original 1.91 s / 0.015 s, portable 1.61 s / 0.184 s, kernels 1.51 s / 0.019 s
+- `convnext_tiny.fb_in22k_ft_in1k_384` load / first call: original 0.35 s / 0.01 s, portable 1.32 s / 0.231 s, kernels 1.19 s / 0.017 s
+- `convnext_small.fb_in22k_ft_in1k_384` load / first call: original 0.52 s / 0.013 s, portable 1.37 s / 0.216 s, kernels 1.24 s / 0.019 s
+- `convnext_base.fb_in22k_ft_in1k_384` load / first call: original 0.87 s / 0.014 s, portable 1.41 s / 0.191 s, kernels 1.29 s / 0.019 s
+- `convnext_large.fb_in22k_ft_in1k_384` load / first call: original 1.75 s / 0.016 s, portable 1.62 s / 0.183 s, kernels 1.56 s / 0.019 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -429,7 +428,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `convnextv2_base.fcmae_ft_in22k_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>14.6<br>10.2<br>3.05<br>3.85<br>2.13 | 395 / 418<br>542 / 566<br>220 / 234<br>206 / 326<br>324 / 356<br>486 / 518 |
+| `convnextv2_base.fcmae_ft_in22k_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>14.6<br>2.79<br>2.02<br>3.85<br>2.13 | 395 / 418<br>542 / 566<br>252 / 278<br>212 / 238<br>324 / 356<br>486 / 518 |
 
 <details><summary>Details</summary>
 
@@ -445,8 +444,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `convnextv2_base.fcmae_ft_in22k_in1k` 224x224 (0.3 GiB peak allocated, 0.4 reserved)
 - `convnextv2_base.fcmae_ft_in22k_in1k` 224x224, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 35 s (ONNX + engine).
 - `convnextv2_base.fcmae_ft_in22k_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `convnextv2_base.fcmae_ft_in22k_in1k` load / first call: original 2.7 s / 0.631 s, portable 2.09 s / 0.331 s, kernels 2.12 s / 0.158 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `convnextv2_base.fcmae_ft_in22k_in1k` load / first call: original 2.7 s / 0.631 s, portable 1.49 s / 0.254 s, kernels 1.78 s / 0.033 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -478,9 +477,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `davit_tiny.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.93<br>9.88<br>6.33<br>1.27<br>3.10<br>1.03 | 158 / 174<br>196 / 204<br>96 / 116<br>97 / 172<br>125 / 136<br>159 / 166 |
-| `davit_small.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>18.8<br>12.8<br>1.88<br>5.54<br>1.92 | 239 / 262<br>319 / 324<br>136 / 150<br>134 / 168<br>166 / 190<br>234 / 254 |
-| `davit_base.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.4<br>20.0<br>11.7<br>2.09<br>5.48<br>2.28 | 390 / 416<br>537 / 548<br>212 / 224<br>209 / 244<br>242 / 262<br>403 / 422 |
+| `davit_tiny.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.93<br>9.88<br>1.28<br>0.984<br>3.10<br>1.03 | 158 / 174<br>196 / 204<br>128 / 140<br>92 / 118<br>125 / 136<br>159 / 166 |
+| `davit_small.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>18.8<br>2.00<br>1.55<br>5.54<br>1.92 | 239 / 262<br>319 / 324<br>169 / 194<br>133 / 172<br>166 / 190<br>234 / 254 |
+| `davit_base.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.4<br>20.0<br>2.26<br>1.83<br>5.48<br>2.28 | 390 / 416<br>537 / 548<br>244 / 286<br>207 / 242<br>242 / 262<br>403 / 422 |
 
 <details><summary>Details</summary>
 
@@ -499,13 +498,11 @@ Commercial use: yes.
 - `davit_base.msft_in1k` 224x224, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 71 s (ONNX + engine).
 - `davit_tiny.msft_in1k` original 224x224: torch.autocast(float16) around the call
 - `davit_small.msft_in1k` original 224x224: torch.autocast(float16) around the call
-- `davit_small.msft_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `davit_base.msft_in1k` original 224x224: torch.autocast(float16) around the call
-- `davit_base.msft_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
-- `davit_tiny.msft_in1k` load / first call: original 0.39 s / 0.85 s, portable 1.47 s / 0.254 s, kernels 2.35 s / 0.117 s
-- `davit_small.msft_in1k` load / first call: original 0.53 s / 0.021 s, portable 1.6 s / 0.235 s, kernels 2.91 s / 0.079 s
-- `davit_base.msft_in1k` load / first call: original 0.99 s / 0.565 s, portable 1.84 s / 0.265 s, kernels 3.74 s / 0.081 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `davit_tiny.msft_in1k` load / first call: original 0.39 s / 0.85 s, portable 1.29 s / 0.222 s, kernels 1.64 s / 0.043 s
+- `davit_small.msft_in1k` load / first call: original 0.53 s / 0.021 s, portable 1.36 s / 0.218 s, kernels 1.98 s / 0.055 s
+- `davit_base.msft_in1k` load / first call: original 0.99 s / 0.565 s, portable 1.41 s / 0.198 s, kernels 2.06 s / 0.039 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -541,7 +538,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `deit_base_patch16_224.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.39<br>5.46<br>2.89<br>1.47<br>2.09<br>1.12 | 371 / 386<br>531 / 548<br>203 / 226<br>210 / 240<br>238 / 266<br>394 / 420 |
+| `deit_base_patch16_224.fb_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.39<br>5.46<br>1.48<br>1.32<br>2.09<br>1.12 | 371 / 386<br>531 / 548<br>235 / 268<br>204 / 228<br>238 / 266<br>394 / 420 |
 
 <details><summary>Details</summary>
 
@@ -557,8 +554,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `deit_base_patch16_224.fb_in1k` 224x224 (0.2 GiB peak allocated, 0.3 reserved)
 - `deit_base_patch16_224.fb_in1k` 224x224, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 28 s (ONNX + engine).
 - `deit_base_patch16_224.fb_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `deit_base_patch16_224.fb_in1k` load / first call: original 2.52 s / 0.309 s, portable 1.97 s / 0.101 s, kernels 1.96 s / 0.067 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `deit_base_patch16_224.fb_in1k` load / first call: original 2.52 s / 0.309 s, portable 1.38 s / 0.038 s, kernels 1.44 s / 0.027 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -590,7 +587,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `densenet121.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>13.6<br>9.68<br>1.39<br>5.49<br>0.686 | 78 / 92<br>80 / 102<br>53 / 70<br>51 / 110<br>89 / 112<br>85 / 106 |
+| `densenet121.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>13.6<br>1.51<br>0.912<br>5.49<br>0.686 | 78 / 92<br>80 / 102<br>81 / 112<br>53 / 92<br>89 / 112<br>85 / 106 |
 
 <details><summary>Details</summary>
 
@@ -606,8 +603,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `densenet121.tv_in1k` 224x224 (0.1 GiB peak allocated, 0.1 reserved)
 - `densenet121.tv_in1k` 224x224, first call: portable + torch.compile 20 s (cold Inductor cache), TensorRT fp16 34 s (ONNX + engine).
 - `densenet121.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `densenet121.tv_in1k` load / first call: original 1.22 s / 0.556 s, portable 1.71 s / 0.165 s, kernels 2.01 s / 0.044 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `densenet121.tv_in1k` load / first call: original 1.22 s / 0.556 s, portable 0.93 s / 0.09 s, kernels 1.1 s / 0.035 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -639,7 +636,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov2_vitl14_lc` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.4<br>10.8<br>5.43<br>4.88<br>5.09<br>4.22 | 1210 / 1224<br>1782 / 1806<br>623 / 1228<br>626 / 684<br>660 / 688<br>1233 / 1262 |
+| `dinov2_vitl14_lc` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.4<br>10.8<br>5.01<br>3.90<br>5.09<br>4.22 | 1210 / 1224<br>1782 / 1806<br>656 / 708<br>624 / 668<br>660 / 688<br>1233 / 1262 |
 
 <details><summary>Details</summary>
 
@@ -655,8 +652,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `dinov2_vitl14_lc` 224x224 (0.6 GiB peak allocated, 0.7 reserved)
 - `dinov2_vitl14_lc` 224x224, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `dinov2_vitl14_lc` original 224x224: torch.autocast(fp16) around the forward
-- `dinov2_vitl14_lc` load / first call: original 5.8 s / 0.323 s, portable 3.34 s / 0.017 s, kernels 3.94 s / 0.095 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `dinov2_vitl14_lc` load / first call: original 5.8 s / 0.323 s, portable 1.83 s / 0.052 s, kernels 1.94 s / 0.035 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -688,7 +685,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `docling-figure-classifier-v2.5` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.98<br>7.73<br>4.92<br>0.856<br>5.47<br>0.537 | 61 / 70<br>47 / 66<br>46 / 70<br>42 / 80<br>78 / 94<br>79 / 92 |
+| `docling-figure-classifier-v2.5` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.98<br>7.73<br>1.07<br>0.626<br>5.47<br>0.537 | 61 / 70<br>47 / 66<br>74 / 98<br>46 / 58<br>78 / 94<br>79 / 92 |
 
 <details><summary>Details</summary>
 
@@ -705,8 +702,8 @@ Commercial use: yes.
 - `docling-figure-classifier-v2.5` 224x224, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
 - `docling-figure-classifier-v2.5` original (fp32) 224x224: original default fp32 (HF EfficientNetForImageClassification)
 - `docling-figure-classifier-v2.5` original 224x224: .half() on 1 modules, fp16 inputs
-- `docling-figure-classifier-v2.5` load / first call: original 0.09 s / 0.008 s, portable 0.15 s / 0.006 s, kernels 1.76 s / 0.001 s (1543x679)
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
+- `docling-figure-classifier-v2.5` load / first call: original 0.09 s / 0.008 s, portable 1.64 s / 0.676 s, kernels 1.73 s / 0.045 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Parity
 
@@ -733,9 +730,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `efficientformer_l1.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.87<br>6.40<br>3.72<br>0.762<br>1.69<br>0.335 | 87 / 98<br>104 / 124<br>93 / 104<br>92 / 212<br>125 / 144<br>128 / 142 |
-| `efficientformer_l3.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.39<br>11.0<br>6.37<br>1.24<br>2.57<br>0.750 | 164 / 172<br>214 / 236<br>161 / 216<br>161 / 234<br>193 / 216<br>227 / 286 |
-| `efficientformer_l7.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.3<br>15.9<br>9.65<br>2.00<br>3.69<br>1.40 | 363 / 378<br>505 / 522<br>300 / 324<br>309 / 374<br>332 / 364<br>460 / 490 |
+| `efficientformer_l1.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.87<br>6.40<br>0.899<br>0.578<br>1.69<br>0.335 | 87 / 98<br>104 / 124<br>90 / 166<br>58 / 126<br>125 / 144<br>128 / 142 |
+| `efficientformer_l3.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.39<br>11.0<br>1.44<br>0.938<br>2.57<br>0.750 | 164 / 172<br>214 / 236<br>126 / 220<br>95 / 176<br>193 / 216<br>227 / 286 |
+| `efficientformer_l7.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.3<br>15.9<br>2.81<br>1.61<br>3.69<br>1.40 | 363 / 378<br>505 / 522<br>224 / 364<br>193 / 322<br>332 / 364<br>460 / 490 |
 
 <details><summary>Details</summary>
 
@@ -755,10 +752,10 @@ Commercial use: yes.
 - `efficientformer_l1.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
 - `efficientformer_l3.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
 - `efficientformer_l7.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
-- `efficientformer_l1.snap_dist_in1k` load / first call: original 0.22 s / 0.219 s, portable 1.71 s / 0.071 s, kernels 1.99 s / 0.072 s
-- `efficientformer_l3.snap_dist_in1k` load / first call: original 0.37 s / 0.029 s, portable 1.86 s / 0.076 s, kernels 2.28 s / 0.055 s
-- `efficientformer_l7.snap_dist_in1k` load / first call: original 0.93 s / 0.03 s, portable 2.27 s / 0.074 s, kernels 2.87 s / 0.057 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `efficientformer_l1.snap_dist_in1k` load / first call: original 0.22 s / 0.219 s, portable 1.67 s / 0.058 s, kernels 1.76 s / 0.04 s
+- `efficientformer_l3.snap_dist_in1k` load / first call: original 0.37 s / 0.029 s, portable 1.76 s / 0.062 s, kernels 1.86 s / 0.043 s
+- `efficientformer_l7.snap_dist_in1k` load / first call: original 0.93 s / 0.03 s, portable 1.93 s / 0.061 s, kernels 2.07 s / 0.044 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -794,10 +791,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `efficientformerv2_s0.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.16<br>11.8<br>7.62<br>0.857<br>3.27<br>0.545 | 55 / 62<br>55 / 64<br>44 / 64<br>44 / 70<br>77 / 100<br>unknown |
-| `efficientformerv2_s1.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.1<br>14.9<br>8.91<br>0.984<br>3.91<br>0.632 | 65 / 72<br>70 / 80<br>50 / 88<br>51 / 80<br>82 / 108<br>86 / 126 |
-| `efficientformerv2_s2.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.2<br>21.8<br>13.9<br>1.38<br>5.67<br>0.924 | 91 / 116<br>108 / 116<br>64 / 104<br>66 / 90<br>98 / 120<br>unknown |
-| `efficientformerv2_l.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.9<br>29.0<br>17.1<br>1.90<br>7.43<br>1.21 | 145 / 168<br>186 / 198<br>93 / 144<br>100 / 178<br>132 / 206<br>unknown |
+| `efficientformerv2_s0.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.16<br>11.8<br>1.23<br>0.635<br>3.27<br>0.545 | 55 / 62<br>55 / 64<br>74 / 106<br>42 / 66<br>77 / 100<br>unknown |
+| `efficientformerv2_s1.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.1<br>14.9<br>1.42<br>0.709<br>3.91<br>0.632 | 65 / 72<br>70 / 80<br>79 / 110<br>47 / 70<br>82 / 108<br>86 / 126 |
+| `efficientformerv2_s2.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.2<br>21.8<br>2.25<br>0.952<br>5.67<br>0.924 | 91 / 116<br>108 / 116<br>91 / 122<br>60 / 82<br>98 / 120<br>unknown |
+| `efficientformerv2_l.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.9<br>29.0<br>3.16<br>1.32<br>7.43<br>1.21 | 145 / 168<br>186 / 198<br>117 / 182<br>86 / 162<br>132 / 206<br>unknown |
 
 <details><summary>Details</summary>
 
@@ -816,11 +813,11 @@ Commercial use: yes.
 - `efficientformerv2_s1.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
 - `efficientformerv2_s2.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
 - `efficientformerv2_l.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
-- `efficientformerv2_s0.snap_dist_in1k` load / first call: original 0.17 s / 1.757 s, portable 1.88 s / 0.502 s, kernels 2.03 s / 0.084 s
-- `efficientformerv2_s1.snap_dist_in1k` load / first call: original 0.19 s / 0.586 s, portable 1.96 s / 0.433 s, kernels 2.14 s / 0.085 s
-- `efficientformerv2_s2.snap_dist_in1k` load / first call: original 0.24 s / 0.861 s, portable 2.68 s / 0.438 s, kernels 2.53 s / 0.087 s
-- `efficientformerv2_l.snap_dist_in1k` load / first call: original 0.32 s / 0.73 s, portable 2.74 s / 0.432 s, kernels 2.91 s / 0.089 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `efficientformerv2_s0.snap_dist_in1k` load / first call: original 0.17 s / 1.757 s, portable 1.76 s / 0.403 s, kernels 1.84 s / 0.042 s
+- `efficientformerv2_s1.snap_dist_in1k` load / first call: original 0.19 s / 0.586 s, portable 1.81 s / 0.396 s, kernels 1.9 s / 0.042 s
+- `efficientformerv2_s2.snap_dist_in1k` load / first call: original 0.24 s / 0.861 s, portable 1.99 s / 0.395 s, kernels 2.1 s / 0.046 s
+- `efficientformerv2_l.snap_dist_in1k` load / first call: original 0.32 s / 0.73 s, portable 2.14 s / 0.395 s, kernels 2.31 s / 0.048 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -858,8 +855,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `efficientnet_b0.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.64<br>7.91<br>4.98<br>0.884<br>2.88<br>0.536 | 64 / 78<br>64 / 84<br>48 / 96<br>46 / 94<br>80 / 96<br>81 / 92 |
-| `efficientnet_b4.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.1<br>15.7<br>9.93<br>2.02<br>5.39<br>1.63 | 156 / 190<br>147 / 174<br>89 / 114<br>90 / 118<br>124 / 154<br>157 / 200 |
+| `efficientnet_b0.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.64<br>7.91<br>1.12<br>0.639<br>2.88<br>0.536 | 64 / 78<br>64 / 84<br>76 / 98<br>48 / 78<br>80 / 96<br>81 / 92 |
+| `efficientnet_b4.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.1<br>15.7<br>3.14<br>1.47<br>5.39<br>1.63 | 156 / 190<br>147 / 174<br>106 / 154<br>90 / 138<br>124 / 154<br>157 / 200 |
 
 <details><summary>Details</summary>
 
@@ -879,10 +876,9 @@ Commercial use: yes.
 - `efficientnet_b4.tv_in1k` 224x224, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 35 s (ONNX + engine).
 - `efficientnet_b0.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
 - `efficientnet_b4.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `efficientnet_b0.tv_in1k` load / first call: original 1.25 s / 2.863 s, portable 0.17 s / 0.378 s, kernels 1.53 s / 0.063 s
-- `efficientnet_b4.tv_in1k` load / first call: original 0.41 s / 1.72 s, portable 1.83 s / 0.948 s, kernels 2.11 s / 0.09 s
-- Protocol, `efficientnet_b0.tv_in1k`: median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
-- Protocol, `efficientnet_b4.tv_in1k`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `efficientnet_b0.tv_in1k` load / first call: original 1.25 s / 2.863 s, portable 0.81 s / 0.561 s, kernels 0.91 s / 0.066 s
+- `efficientnet_b4.tv_in1k` load / first call: original 0.41 s / 1.72 s, portable 1.02 s / 0.78 s, kernels 1.14 s / 0.048 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -916,7 +912,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `efficientnet_v2_s.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>16.6<br>10.2<br>1.91<br>5.39<br>1.35 | 137 / 158<br>159 / 176<br>81 / 126<br>81 / 132<br>116 / 146<br>149 / 198 |
+| `efficientnet_v2_s.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>16.6<br>2.60<br>1.36<br>5.39<br>1.35 | 137 / 158<br>159 / 176<br>110 / 148<br>81 / 108<br>116 / 146<br>149 / 198 |
 
 <details><summary>Details</summary>
 
@@ -932,8 +928,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `efficientnet_v2_s.tv_in1k` 384x384 (0.1 GiB peak allocated, 0.1 reserved)
 - `efficientnet_v2_s.tv_in1k` 224x224, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 32 s (ONNX + engine).
 - `efficientnet_v2_s.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `efficientnet_v2_s.tv_in1k` load / first call: original 1.48 s / 0.969 s, portable 1.78 s / 0.424 s, kernels 2.11 s / 0.057 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `efficientnet_v2_s.tv_in1k` load / first call: original 1.48 s / 0.969 s, portable 0.97 s / 0.405 s, kernels 1.07 s / 0.047 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -965,7 +961,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `efficientvit_b2.r288_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>14.7<br>12.9<br>1.21<br>6.91<br>0.790 | 144 / 160<br>173 / 194<br>85 / 144<br>88 / 142<br>120 / 164<br>154 / 216 |
+| `efficientvit_b2.r288_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>14.7<br>1.95<br>0.866<br>6.91<br>0.790 | 144 / 160<br>173 / 194<br>118 / 188<br>85 / 144<br>120 / 164<br>154 / 216 |
 
 <details><summary>Details</summary>
 
@@ -981,8 +977,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `efficientvit_b2.r288_in1k` 288x288 (0.1 GiB peak allocated, 0.1 reserved)
 - `efficientvit_b2.r288_in1k` 224x224, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 35 s (ONNX + engine).
 - `efficientvit_b2.r288_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `efficientvit_b2.r288_in1k` load / first call: original 1.84 s / 1.888 s, portable 2.31 s / 0.726 s, kernels 2.43 s / 0.072 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `efficientvit_b2.r288_in1k` load / first call: original 1.84 s / 1.888 s, portable 1.83 s / 0.579 s, kernels 1.81 s / 0.045 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1018,7 +1014,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 83.7<br>32.1<br>18.2<br>14.1<br>14.9<br>12.4 | 1260 / 1284<br>1819 / 1864<br>648 / 664<br>652 / 786<br>674 / 684<br>1259 / 1286 |
+| `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 83.7<br>32.1<br>18.4<br>12.8<br>14.9<br>12.4 | 1260 / 1284<br>1819 / 1864<br>682 / 746<br>654 / 766<br>674 / 684<br>1259 / 1286 |
+| `eva02_base_patch14_448.mim_in22k_ft_in22k_in1k` | synthetic (224x224) | original<br>portable<br>kernels | –<br>6.24<br>4.30 | –<br>259 / 306<br>228 / 266 |
+| `freepik-nsfw-eva02-base` | synthetic (224x224) | original<br>portable<br>kernels | –<br>6.25<br>4.27 | –<br>257 / 306<br>227 / 266 |
 
 <details><summary>Details</summary>
 
@@ -1036,9 +1034,10 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` 448x448 (0.7 GiB peak allocated, 0.8 reserved); `eva02_base_patch14_448.mim_in22k_ft_in22k_in1k` 448x448 (0.3 GiB peak allocated, 0.4 reserved); `freepik-nsfw-eva02-base` 448x448 (0.3 GiB peak allocated, 0.4 reserved)
 - `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` 224x224, first call: portable + torch.compile 21 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` load / first call: original 6.98 s / 0.389 s, portable 4.54 s / 0.173 s, kernels 5.89 s / 0.165 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Speed and memory not measured for: `eva02_base_patch14_448.mim_in22k_ft_in22k_in1k`, `freepik-nsfw-eva02-base`.
+- `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` load / first call: original 6.98 s / 0.389 s, portable 1.98 s / 0.064 s, kernels 1.92 s / 0.041 s
+- `eva02_base_patch14_448.mim_in22k_ft_in22k_in1k` load / first call: portable 1.42 s / 0.061 s, kernels 1.48 s / 0.038 s
+- `freepik-nsfw-eva02-base` load / first call: portable 1.41 s / 0.057 s, kernels 1.44 s / 0.032 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1078,7 +1077,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `falconsai-nsfw-vit` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.76<br>5.74<br>2.83<br>1.43<br>2.02<br>1.12 | 367 / 388<br>200 / 226<br>201 / 226<br>209 / 240<br>236 / 266<br>393 / 420 |
+| `falconsai-nsfw-vit` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.76<br>5.74<br>1.44<br>1.30<br>2.02<br>1.12 | 367 / 388<br>200 / 226<br>234 / 288<br>203 / 228<br>236 / 266<br>393 / 420 |
 
 <details><summary>Details</summary>
 
@@ -1094,8 +1093,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `falconsai-nsfw-vit` 224x224 (0.2 GiB peak allocated, 0.3 reserved)
 - `falconsai-nsfw-vit` 224x224, first call: portable + torch.compile 8 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).
 - `falconsai-nsfw-vit` original 224x224: .half() on 1 modules, fp16 inputs
-- `falconsai-nsfw-vit` load / first call: original 2.95 s / 0.273 s, portable 2.63 s / 0.094 s, kernels 2.42 s / 0.085 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `falconsai-nsfw-vit` load / first call: original 2.95 s / 0.273 s, portable 1.36 s / 0.033 s, kernels 1.41 s / 0.031 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1133,9 +1132,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `fastvit_sa24.apple_dist_in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.10<br>10.9<br>6.36<br>1.51<br>3.97<br>0.818 | 129 / 142<br>157 / 176<br>85 / 118<br>82 / 140<br>113 / 148<br>148 / 200 |
-| `fastvit_t8.apple_dist_in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.07<br>4.91<br>3.44<br>0.807<br>2.55<br>0.368 | 56 / 72<br>57 / 76<br>45 / 118<br>45 / 88<br>77 / 92<br>78 / 108 |
-| `fastvit_t12.apple_dist_in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.61<br>5.66<br>3.36<br>0.884<br>2.32<br>0.431 | 74 / 80<br>77 / 84<br>55 / 66<br>54 / 88<br>86 / 94<br>89 / 114 |
+| `fastvit_sa24.apple_dist_in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.10<br>10.9<br>1.68<br>0.953<br>3.97<br>0.818 | 129 / 142<br>157 / 176<br>108 / 154<br>78 / 132<br>113 / 148<br>148 / 200 |
+| `fastvit_t8.apple_dist_in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.07<br>4.91<br>0.887<br>0.521<br>2.55<br>0.368 | 56 / 72<br>57 / 76<br>74 / 94<br>43 / 74<br>77 / 92<br>78 / 108 |
+| `fastvit_t12.apple_dist_in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.61<br>5.66<br>0.991<br>0.581<br>2.32<br>0.431 | 74 / 80<br>77 / 84<br>81 / 118<br>51 / 96<br>86 / 94<br>89 / 114 |
 
 <details><summary>Details</summary>
 
@@ -1155,17 +1154,14 @@ Commercial use: yes.
 - `fastvit_t12.apple_dist_in1k` 256x256, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 40 s (ONNX + engine).
 - `fastvit_sa24.apple_dist_in1k` original (fp32) 256x256: timm FastViT with authors' reparameterized inference recipe; fusion is outside the timed call
 - `fastvit_sa24.apple_dist_in1k` original 256x256: torch.autocast(float16) around the call; timm FastViT with authors' reparameterized inference recipe; fusion is outside the timed call
-- `fastvit_sa24.apple_dist_in1k` portable 256x256: Full classification API at the checkpoint's native input crop.
 - `fastvit_t8.apple_dist_in1k` original (fp32) 256x256: timm FastViT with authors' reparameterized inference recipe; fusion is outside the timed call
 - `fastvit_t8.apple_dist_in1k` original 256x256: torch.autocast(float16) around the call; timm FastViT with authors' reparameterized inference recipe; fusion is outside the timed call
-- `fastvit_t8.apple_dist_in1k` portable 256x256: Full classification API at the checkpoint's native input crop.
 - `fastvit_t12.apple_dist_in1k` original (fp32) 256x256: timm FastViT with authors' reparameterized inference recipe; fusion is outside the timed call
 - `fastvit_t12.apple_dist_in1k` original 256x256: torch.autocast(float16) around the call; timm FastViT with authors' reparameterized inference recipe; fusion is outside the timed call
-- `fastvit_t12.apple_dist_in1k` portable 256x256: Full classification API at the checkpoint's native input crop.
-- `fastvit_sa24.apple_dist_in1k` load / first call: original 0.31 s / 0.028 s (256x256), portable 2.45 s / 0.818 s (256x256), kernels 2.77 s / 0.046 s (256x256)
-- `fastvit_t8.apple_dist_in1k` load / first call: original 0.21 s / 0.976 s (256x256), portable 2.1 s / 0.851 s (256x256), kernels 1.83 s / 0.047 s (256x256)
-- `fastvit_t12.apple_dist_in1k` load / first call: original 0.14 s / 0.708 s (256x256), portable 1.81 s / 0.406 s (256x256), kernels 2.01 s / 0.044 s (256x256)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `fastvit_sa24.apple_dist_in1k` load / first call: original 0.31 s / 0.028 s (256x256), portable 1.85 s / 0.408 s (256x256), kernels 1.95 s / 0.045 s (256x256)
+- `fastvit_t8.apple_dist_in1k` load / first call: original 0.21 s / 0.976 s (256x256), portable 1.71 s / 0.528 s (256x256), kernels 1.72 s / 0.043 s (256x256)
+- `fastvit_t12.apple_dist_in1k` load / first call: original 0.14 s / 0.708 s (256x256), portable 1.68 s / 0.387 s (256x256), kernels 1.76 s / 0.043 s (256x256)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1201,12 +1197,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `focalnet_tiny_srf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.39<br>10.4<br>7.36<br>1.59<br>3.72<br>0.864 | 157 / 178<br>197 / 206<br>95 / 118<br>91 / 154<br>120 / 136<br>159 / 188 |
-| `focalnet_small_srf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>20.1<br>14.0<br>2.54<br>6.90<br>1.49 | 239 / 252<br>320 / 336<br>136 / 152<br>134 / 212<br>161 / 190<br>234 / 256 |
-| `focalnet_base_srf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>20.0<br>14.2<br>2.81<br>6.94<br>1.74 | 390 / 414<br>542 / 558<br>211 / 234<br>217 / 300<br>234 / 272<br>401 / 430 |
-| `focalnet_tiny_lrf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.92<br>11.4<br>8.07<br>1.83<br>3.94<br>0.952 | 158 / 180<br>199 / 208<br>95 / 118<br>92 / 154<br>120 / 138<br>158 / 186 |
-| `focalnet_small_lrf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.8<br>22.0<br>15.8<br>3.02<br>7.28<br>1.70 | 241 / 254<br>323 / 338<br>136 / 152<br>136 / 216<br>162 / 192<br>265 / 286 |
-| `focalnet_base_lrf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.0<br>22.1<br>15.5<br>3.29<br>7.47<br>2.08 | 393 / 416<br>546 / 560<br>212 / 234<br>219 / 302<br>235 / 274<br>404 / 432 |
+| `focalnet_tiny_srf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.39<br>10.4<br>2.42<br>1.12<br>3.72<br>0.864 | 157 / 178<br>197 / 206<br>120 / 160<br>93 / 142<br>120 / 136<br>159 / 188 |
+| `focalnet_small_srf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>20.1<br>4.25<br>1.79<br>6.90<br>1.49 | 239 / 252<br>320 / 336<br>161 / 194<br>134 / 182<br>161 / 190<br>234 / 256 |
+| `focalnet_base_srf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>20.0<br>5.77<br>2.07<br>6.94<br>1.74 | 390 / 414<br>542 / 558<br>234 / 278<br>210 / 280<br>234 / 272<br>401 / 430 |
+| `focalnet_tiny_lrf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.92<br>11.4<br>2.58<br>1.23<br>3.94<br>0.952 | 158 / 180<br>199 / 208<br>121 / 162<br>93 / 140<br>120 / 138<br>158 / 186 |
+| `focalnet_small_lrf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.8<br>22.0<br>4.56<br>2.00<br>7.28<br>1.70 | 241 / 254<br>323 / 338<br>162 / 196<br>136 / 182<br>162 / 192<br>265 / 286 |
+| `focalnet_base_lrf.ms_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.0<br>22.1<br>6.18<br>2.27<br>7.47<br>2.08 | 393 / 416<br>546 / 560<br>235 / 278<br>212 / 284<br>235 / 274<br>404 / 432 |
 
 <details><summary>Details</summary>
 
@@ -1232,13 +1228,13 @@ Commercial use: yes.
 - `focalnet_tiny_lrf.ms_in1k` original 224x224: torch.autocast(float16) around the call
 - `focalnet_small_lrf.ms_in1k` original 224x224: torch.autocast(float16) around the call
 - `focalnet_base_lrf.ms_in1k` original 224x224: torch.autocast(float16) around the call
-- `focalnet_tiny_srf.ms_in1k` load / first call: original 0.4 s / 0.445 s, portable 1.49 s / 0.495 s, kernels 2.61 s / 0.139 s
-- `focalnet_small_srf.ms_in1k` load / first call: original 0.54 s / 0.023 s, portable 1.73 s / 0.49 s, kernels 3.08 s / 0.124 s
-- `focalnet_base_srf.ms_in1k` load / first call: original 0.89 s / 0.052 s, portable 1.92 s / 0.487 s, kernels 3.27 s / 0.139 s
-- `focalnet_tiny_lrf.ms_in1k` load / first call: original 0.36 s / 0.154 s, portable 2.56 s / 0.771 s, kernels 2.86 s / 0.138 s
-- `focalnet_small_lrf.ms_in1k` load / first call: original 0.54 s / 0.025 s, portable 1.86 s / 0.687 s, kernels 3.29 s / 0.124 s
-- `focalnet_base_lrf.ms_in1k` load / first call: original 0.91 s / 0.033 s, portable 1.89 s / 0.616 s, kernels 3.85 s / 0.14 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `focalnet_tiny_srf.ms_in1k` load / first call: original 0.4 s / 0.445 s, portable 1.29 s / 0.446 s, kernels 1.59 s / 0.05 s
+- `focalnet_small_srf.ms_in1k` load / first call: original 0.54 s / 0.023 s, portable 1.35 s / 0.426 s, kernels 1.91 s / 0.063 s
+- `focalnet_base_srf.ms_in1k` load / first call: original 0.89 s / 0.052 s, portable 1.43 s / 0.41 s, kernels 1.98 s / 0.049 s
+- `focalnet_tiny_lrf.ms_in1k` load / first call: original 0.36 s / 0.154 s, portable 1.33 s / 0.583 s, kernels 1.61 s / 0.049 s
+- `focalnet_small_lrf.ms_in1k` load / first call: original 0.54 s / 0.025 s, portable 1.38 s / 0.559 s, kernels 1.94 s / 0.062 s
+- `focalnet_base_lrf.ms_in1k` load / first call: original 0.91 s / 0.033 s, portable 1.44 s / 0.544 s, kernels 2.04 s / 0.047 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1280,13 +1276,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hgnetv2_b0.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.45<br>5.89<br>3.46<br>0.650<br>1.78<br>0.334 | 65 / 70<br>68 / 72<br>48 / 70<br>46 / 84<br>78 / 110<br>77 / 100 |
-| `hgnetv2_b1.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.57<br>6.17<br>3.47<br>0.690<br>1.84<br>0.307 | 66 / 94<br>70 / 92<br>50 / 68<br>47 / 84<br>80 / 108<br>81 / 104 |
-| `hgnetv2_b2.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.25<br>7.98<br>4.55<br>0.854<br>2.33<br>0.383 | 89 / 114<br>98 / 118<br>59 / 94<br>57 / 100<br>89 / 134<br>91 / 128 |
-| `hgnetv2_b3.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.16<br>9.30<br>5.22<br>1.02<br>2.55<br>0.436 | 112 / 134<br>127 / 140<br>76 / 114<br>67 / 108<br>99 / 152<br>100 / 150 |
-| `hgnetv2_b4.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.06<br>8.41<br>4.53<br>0.955<br>2.66<br>0.463 | 131 / 140<br>147 / 166<br>82 / 116<br>73 / 126<br>107 / 134<br>139 / 182 |
-| `hgnetv2_b5.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.4<br>13.8<br>7.04<br>1.38<br>4.13<br>0.758 | 213 / 222<br>260 / 280<br>114 / 150<br>115 / 174<br>146 / 190<br>209 / 250 |
-| `hgnetv2_b6.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.5<br>17.9<br>9.44<br>2.19<br>5.44<br>1.42 | 354 / 376<br>465 / 490<br>198 / 224<br>189 / 238<br>217 / 264<br>347 / 394 |
+| `hgnetv2_b0.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.45<br>5.89<br>0.660<br>0.442<br>1.78<br>0.334 | 65 / 70<br>68 / 72<br>77 / 90<br>46 / 70<br>78 / 110<br>77 / 100 |
+| `hgnetv2_b1.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.57<br>6.17<br>0.698<br>0.478<br>1.84<br>0.307 | 66 / 94<br>70 / 92<br>78 / 114<br>48 / 92<br>80 / 108<br>81 / 104 |
+| `hgnetv2_b2.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.25<br>7.98<br>0.916<br>0.549<br>2.33<br>0.383 | 89 / 114<br>98 / 118<br>87 / 116<br>57 / 92<br>89 / 134<br>91 / 128 |
+| `hgnetv2_b3.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.16<br>9.30<br>1.04<br>0.644<br>2.55<br>0.436 | 112 / 134<br>127 / 140<br>97 / 138<br>67 / 96<br>99 / 152<br>100 / 150 |
+| `hgnetv2_b4.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.06<br>8.41<br>1.10<br>0.724<br>2.66<br>0.463 | 131 / 140<br>147 / 166<br>104 / 138<br>74 / 98<br>107 / 134<br>139 / 182 |
+| `hgnetv2_b5.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.4<br>13.8<br>1.65<br>1.05<br>4.13<br>0.758 | 213 / 222<br>260 / 280<br>141 / 172<br>113 / 132<br>146 / 190<br>209 / 250 |
+| `hgnetv2_b6.ssld_stage2_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.5<br>17.9<br>2.77<br>1.73<br>5.44<br>1.42 | 354 / 376<br>465 / 490<br>209 / 246<br>185 / 206<br>217 / 264<br>347 / 394 |
 
 <details><summary>Details</summary>
 
@@ -1314,14 +1310,14 @@ Commercial use: yes.
 - `hgnetv2_b4.ssld_stage2_ft_in1k` original 224x224: torch.autocast(float16) around the call
 - `hgnetv2_b5.ssld_stage2_ft_in1k` original 224x224: torch.autocast(float16) around the call
 - `hgnetv2_b6.ssld_stage2_ft_in1k` original 224x224: torch.autocast(float16) around the call
-- `hgnetv2_b0.ssld_stage2_ft_in1k` load / first call: original 0.19 s / 1.357 s, portable 1.67 s / 0.735 s, kernels 1.74 s / 0.05 s
-- `hgnetv2_b1.ssld_stage2_ft_in1k` load / first call: original 0.31 s / 0.313 s, portable 1.87 s / 0.396 s, kernels 1.73 s / 0.052 s
-- `hgnetv2_b2.ssld_stage2_ft_in1k` load / first call: original 0.23 s / 0.59 s, portable 1.79 s / 0.39 s, kernels 1.89 s / 0.053 s
-- `hgnetv2_b3.ssld_stage2_ft_in1k` load / first call: original 0.27 s / 0.165 s, portable 1.81 s / 0.395 s, kernels 1.96 s / 0.054 s
-- `hgnetv2_b4.ssld_stage2_ft_in1k` load / first call: original 0.32 s / 0.297 s, portable 1.74 s / 0.389 s, kernels 2.11 s / 0.05 s
-- `hgnetv2_b5.ssld_stage2_ft_in1k` load / first call: original 0.49 s / 0.305 s, portable 1.95 s / 0.4 s, kernels 2.17 s / 0.053 s
-- `hgnetv2_b6.ssld_stage2_ft_in1k` load / first call: original 0.86 s / 0.453 s, portable 2.21 s / 0.46 s, kernels 2.65 s / 0.053 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `hgnetv2_b0.ssld_stage2_ft_in1k` load / first call: original 0.19 s / 1.357 s, portable 1.61 s / 0.364 s, kernels 1.66 s / 0.038 s
+- `hgnetv2_b1.ssld_stage2_ft_in1k` load / first call: original 0.31 s / 0.313 s, portable 1.61 s / 0.361 s, kernels 1.69 s / 0.042 s
+- `hgnetv2_b2.ssld_stage2_ft_in1k` load / first call: original 0.23 s / 0.59 s, portable 1.71 s / 0.385 s, kernels 1.78 s / 0.041 s
+- `hgnetv2_b3.ssld_stage2_ft_in1k` load / first call: original 0.27 s / 0.165 s, portable 1.73 s / 0.389 s, kernels 1.83 s / 0.041 s
+- `hgnetv2_b4.ssld_stage2_ft_in1k` load / first call: original 0.32 s / 0.297 s, portable 1.64 s / 0.361 s, kernels 1.75 s / 0.042 s
+- `hgnetv2_b5.ssld_stage2_ft_in1k` load / first call: original 0.49 s / 0.305 s, portable 1.77 s / 0.364 s, kernels 1.9 s / 0.041 s
+- `hgnetv2_b6.ssld_stage2_ft_in1k` load / first call: original 0.86 s / 0.453 s, portable 1.93 s / 0.364 s, kernels 2.08 s / 0.042 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1365,7 +1361,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `inception_v3.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.88<br>10.3<br>5.13<br>1.38<br>3.03<br>0.685 | 155 / 180<br>185 / 206<br>120 / 164<br>119 / 184<br>152 / 184<br>184 / 234 |
+| `inception_v3.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.88<br>10.3<br>1.46<br>0.930<br>3.03<br>0.685 | 155 / 180<br>185 / 206<br>113 / 156<br>84 / 116<br>152 / 184<br>184 / 234 |
 
 <details><summary>Details</summary>
 
@@ -1381,8 +1377,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `inception_v3.tv_in1k` 299x299 (0.1 GiB peak allocated, 0.2 reserved)
 - `inception_v3.tv_in1k` 224x224, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 22 s (ONNX + engine).
 - `inception_v3.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `inception_v3.tv_in1k` load / first call: original 1.62 s / 0.403 s, portable 1.7 s / 0.096 s, kernels 2.1 s / 0.048 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `inception_v3.tv_in1k` load / first call: original 1.62 s / 0.403 s, portable 0.93 s / 0.078 s, kernels 1.08 s / 0.038 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1414,7 +1410,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mobilenet_v2.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.60<br>5.14<br>2.95<br>0.555<br>1.82<br>0.261 | 57 / 70<br>54 / 72<br>43 / 70<br>42 / 64<br>77 / 92<br>76 / 84 |
+| `mobilenet_v2.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.60<br>5.14<br>0.697<br>0.457<br>1.82<br>0.261 | 57 / 70<br>54 / 72<br>73 / 92<br>43 / 72<br>77 / 92<br>76 / 84 |
 
 <details><summary>Details</summary>
 
@@ -1430,8 +1426,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mobilenet_v2.tv2_in1k` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
 - `mobilenet_v2.tv2_in1k` 224x224, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 16 s (ONNX + engine).
 - `mobilenet_v2.tv2_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `mobilenet_v2.tv2_in1k` load / first call: original 1.23 s / 1.647 s, portable 0.11 s / 0.026 s, kernels 1.51 s / 0.051 s
-- Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `mobilenet_v2.tv2_in1k` load / first call: original 1.23 s / 1.647 s, portable 0.74 s / 0.35 s, kernels 0.8 s / 0.039 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1463,7 +1459,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mobilenet_v3_large.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.33<br>6.20<br>3.80<br>0.661<br>2.19<br>0.393 | 61 / 78<br>65 / 80<br>46 / 76<br>46 / 68<br>79 / 90<br>80 / 106 |
+| `mobilenet_v3_large.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.33<br>6.20<br>0.736<br>0.524<br>2.19<br>0.393 | 61 / 78<br>65 / 80<br>76 / 112<br>46 / 92<br>79 / 90<br>80 / 106 |
 
 <details><summary>Details</summary>
 
@@ -1479,8 +1475,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mobilenet_v3_large.tv2_in1k` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
 - `mobilenet_v3_large.tv2_in1k` 224x224, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 36 s (ONNX + engine).
 - `mobilenet_v3_large.tv2_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `mobilenet_v3_large.tv2_in1k` load / first call: original 1.25 s / 1.966 s, portable 0.34 s / 0.034 s, kernels 1.46 s / 0.052 s
-- Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `mobilenet_v3_large.tv2_in1k` load / first call: original 1.25 s / 1.966 s, portable 0.77 s / 0.531 s, kernels 0.83 s / 0.04 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1512,7 +1508,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mobilenetv1_100.ra4_e3600_r224_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.19<br>2.96<br>1.77<br>0.487<br>1.21<br>0.176 | 59 / 72<br>58 / 74<br>44 / 70<br>43 / 64<br>77 / 90<br>77 / 106 |
+| `mobilenetv1_100.ra4_e3600_r224_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.19<br>2.96<br>0.540<br>0.398<br>1.21<br>0.176 | 59 / 72<br>58 / 74<br>74 / 94<br>44 / 72<br>77 / 90<br>77 / 106 |
 
 <details><summary>Details</summary>
 
@@ -1528,8 +1524,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mobilenetv1_100.ra4_e3600_r224_in1k` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
 - `mobilenetv1_100.ra4_e3600_r224_in1k` 224x224, first call: portable + torch.compile 5 s (cold Inductor cache), TensorRT fp16 14 s (ONNX + engine).
 - `mobilenetv1_100.ra4_e3600_r224_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `mobilenetv1_100.ra4_e3600_r224_in1k` load / first call: original 1.34 s / 1.502 s, portable 1.8 s / 0.35 s, kernels 2.22 s / 0.052 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `mobilenetv1_100.ra4_e3600_r224_in1k` load / first call: original 1.34 s / 1.502 s, portable 1.48 s / 0.335 s, kernels 1.54 s / 0.038 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1561,7 +1557,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mobilenetv4_conv_medium.e500_r256_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.78<br>7.77<br>3.91<br>0.752<br>2.48<br>0.345 | 81 / 94<br>90 / 106<br>54 / 86<br>55 / 76<br>87 / 102<br>88 / 116 |
+| `mobilenetv4_conv_medium.e500_r256_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.78<br>7.77<br>1.05<br>0.547<br>2.48<br>0.345 | 81 / 94<br>90 / 106<br>85 / 126<br>23 / 84<br>87 / 102<br>88 / 116 |
 
 <details><summary>Details</summary>
 
@@ -1577,8 +1573,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mobilenetv4_conv_medium.e500_r256_in1k` 256x256 (0.1 GiB peak allocated, 0.1 reserved)
 - `mobilenetv4_conv_medium.e500_r256_in1k` 224x224, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
 - `mobilenetv4_conv_medium.e500_r256_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `mobilenetv4_conv_medium.e500_r256_in1k` load / first call: original 1.56 s / 2.286 s, portable 0.36 s / 0.035 s, kernels 1.89 s / 0.051 s
-- Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `mobilenetv4_conv_medium.e500_r256_in1k` load / first call: original 1.56 s / 2.286 s, portable 1.61 s / 0.503 s, kernels 1.69 s / 0.018 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1610,7 +1606,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pplcnet-doc-ori` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.90<br>3.21<br>2.06<br>0.476<br>1.51<br>0.269 | 68 / 68<br>62 / 62<br>38 / 48<br>38 / 62<br>70 / 88<br>68 / 78 |
+| `pplcnet-doc-ori` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.90<br>3.21<br>0.529<br>0.396<br>1.51<br>0.269 | 68 / 68<br>62 / 62<br>69 / 88<br>38 / 68<br>70 / 88<br>68 / 78 |
 
 <details><summary>Details</summary>
 
@@ -1626,8 +1622,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pplcnet-doc-ori` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
 - `pplcnet-doc-ori` 224x224, first call: portable + torch.compile 6 s (cold Inductor cache), TensorRT fp16 32 s (ONNX + engine).
 - `pplcnet-doc-ori` original (fp32) 224x224, original 224x224: paddlepaddle 3.3.1 paddle.inference GPU; original code, authors' host-side pre/post-processing; memory = this process' NVML GPU memory above the idle CUDA context (the predictor's own pools)
-- `pplcnet-doc-ori` load / first call: original 0.61 s / 0.63 s, portable 1.89 s / 0.609 s, kernels 1.82 s / 0.099 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `pplcnet-doc-ori` load / first call: original 0.61 s / 0.63 s, portable 1.6 s / 0.538 s, kernels 1.58 s / 0.032 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Parity
 
@@ -1654,7 +1650,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `regnety_160.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>12.2<br>8.08<br>1.94<br>5.42<br>1.78 | 385 / 418<br>512 / 524<br>208 / 250<br>200 / 376<br>236 / 290<br>364 / 420 |
+| `regnety_160.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>12.2<br>2.63<br>1.70<br>5.42<br>1.78 | 385 / 418<br>512 / 524<br>225 / 312<br>201 / 274<br>236 / 290<br>364 / 420 |
 
 <details><summary>Details</summary>
 
@@ -1670,8 +1666,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `regnety_160.tv2_in1k` 224x224 (0.3 GiB peak allocated, 0.3 reserved)
 - `regnety_160.tv2_in1k` 224x224, first call: portable + torch.compile 8 s (cold Inductor cache), TensorRT fp16 28 s (ONNX + engine).
 - `regnety_160.tv2_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `regnety_160.tv2_in1k` load / first call: original 3.07 s / 0.484 s, portable 2.94 s / 0.237 s, kernels 2.74 s / 0.054 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `regnety_160.tv2_in1k` load / first call: original 3.07 s / 0.484 s, portable 1.34 s / 0.177 s, kernels 1.46 s / 0.045 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1703,16 +1699,16 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `repvit_m0_9.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.45<br>12.7<br>5.35<br>0.882<br>3.30<br>0.509 | 59 / 78<br>65 / 84<br>45 / 76<br>45 / 50<br>77 / 96<br>75 / 108 |
-| `repvit_m0_9.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.55<br>12.6<br>5.41<br>0.876<br>3.34<br>0.489 | 59 / 78<br>65 / 84<br>45 / 76<br>45 / 50<br>77 / 96<br>77 / 110 |
-| `repvit_m1_0.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.79<br>12.6<br>5.29<br>0.899<br>3.33<br>0.503 | 66 / 82<br>75 / 92<br>48 / 78<br>48 / 52<br>80 / 118<br>78 / 110 |
-| `repvit_m1_0.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.80<br>12.6<br>5.44<br>0.899<br>3.21<br>0.477 | 66 / 82<br>75 / 92<br>48 / 78<br>48 / 52<br>80 / 118<br>80 / 112 |
-| `repvit_m1_1.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.14<br>11.7<br>5.03<br>0.864<br>6.12<br>0.470 | 73 / 86<br>84 / 98<br>51 / 62<br>51 / 56<br>83 / 102<br>83 / 96 |
-| `repvit_m1_1.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.07<br>11.7<br>4.99<br>0.859<br>6.07<br>0.478 | 73 / 86<br>84 / 98<br>51 / 62<br>51 / 56<br>83 / 102<br>83 / 96 |
-| `repvit_m1_5.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>20.4<br>8.55<br>1.28<br>4.89<br>0.766 | 95 / 100<br>118 / 124<br>62 / 94<br>62 / 68<br>94 / 114<br>96 / 130 |
-| `repvit_m1_5.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>20.5<br>8.71<br>1.29<br>4.93<br>0.760 | 95 / 100<br>118 / 124<br>62 / 94<br>62 / 68<br>94 / 114<br>94 / 128 |
-| `repvit_m2_3.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.9<br>26.1<br>11.1<br>1.76<br>6.51<br>1.03 | 132 / 156<br>170 / 184<br>80 / 128<br>80 / 112<br>112 / 148<br>149 / 200 |
-| `repvit_m2_3.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.2<br>26.1<br>10.9<br>1.76<br>6.49<br>1.03 | 132 / 156<br>170 / 184<br>80 / 128<br>80 / 112<br>112 / 148<br>149 / 200 |
+| `repvit_m0_9.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.45<br>12.7<br>0.933<br>0.629<br>3.30<br>0.509 | 59 / 78<br>65 / 84<br>76 / 98<br>44 / 56<br>77 / 96<br>75 / 108 |
+| `repvit_m0_9.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.55<br>12.6<br>0.938<br>0.632<br>3.34<br>0.489 | 59 / 78<br>65 / 84<br>76 / 98<br>44 / 56<br>77 / 96<br>77 / 110 |
+| `repvit_m1_0.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.79<br>12.6<br>0.966<br>0.656<br>3.33<br>0.503 | 66 / 82<br>75 / 92<br>79 / 100<br>48 / 58<br>80 / 118<br>78 / 110 |
+| `repvit_m1_0.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.80<br>12.6<br>0.970<br>0.659<br>3.21<br>0.477 | 66 / 82<br>75 / 92<br>79 / 100<br>48 / 58<br>80 / 118<br>80 / 112 |
+| `repvit_m1_1.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.14<br>11.7<br>0.927<br>0.638<br>6.12<br>0.470 | 73 / 86<br>84 / 98<br>82 / 104<br>51 / 62<br>83 / 102<br>83 / 96 |
+| `repvit_m1_1.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.07<br>11.7<br>0.929<br>0.637<br>6.07<br>0.478 | 73 / 86<br>84 / 98<br>82 / 104<br>51 / 62<br>83 / 102<br>83 / 96 |
+| `repvit_m1_5.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>20.4<br>1.42<br>0.882<br>4.89<br>0.766 | 95 / 100<br>118 / 124<br>93 / 116<br>62 / 74<br>94 / 114<br>96 / 130 |
+| `repvit_m1_5.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>20.5<br>1.42<br>0.887<br>4.93<br>0.760 | 95 / 100<br>118 / 124<br>93 / 116<br>62 / 74<br>94 / 114<br>94 / 128 |
+| `repvit_m2_3.dist_300e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.9<br>26.1<br>2.10<br>1.25<br>6.51<br>1.03 | 132 / 156<br>170 / 184<br>110 / 146<br>79 / 124<br>112 / 148<br>149 / 200 |
+| `repvit_m2_3.dist_450e_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.2<br>26.1<br>2.10<br>1.25<br>6.49<br>1.03 | 132 / 156<br>170 / 184<br>110 / 146<br>79 / 124<br>112 / 148<br>149 / 200 |
 
 <details><summary>Details</summary>
 
@@ -1746,17 +1742,17 @@ Commercial use: yes.
 - `repvit_m1_5.dist_450e_in1k` original 224x224: torch.autocast(float16) around the call
 - `repvit_m2_3.dist_300e_in1k` original 224x224: torch.autocast(float16) around the call
 - `repvit_m2_3.dist_450e_in1k` original 224x224: torch.autocast(float16) around the call
-- `repvit_m0_9.dist_300e_in1k` load / first call: original 0.2 s / 2.43 s, portable 1.65 s / 0.283 s, kernels 2.01 s / 0.081 s
-- `repvit_m0_9.dist_450e_in1k` load / first call: original 0.19 s / 0.014 s, portable 1.65 s / 0.265 s, kernels 1.96 s / 0.052 s
-- `repvit_m1_0.dist_300e_in1k` load / first call: original 0.2 s / 1.436 s, portable 1.64 s / 0.277 s, kernels 2.0 s / 0.052 s
-- `repvit_m1_0.dist_450e_in1k` load / first call: original 0.2 s / 0.014 s, portable 1.74 s / 0.271 s, kernels 1.96 s / 0.051 s
-- `repvit_m1_1.dist_300e_in1k` load / first call: original 0.2 s / 1.365 s, portable 1.86 s / 0.281 s, kernels 1.97 s / 0.057 s
-- `repvit_m1_1.dist_450e_in1k` load / first call: original 0.21 s / 0.013 s, portable 1.89 s / 0.266 s, kernels 2.35 s / 0.054 s
-- `repvit_m1_5.dist_300e_in1k` load / first call: original 0.26 s / 0.023 s, portable 1.84 s / 0.268 s, kernels 2.63 s / 0.053 s
-- `repvit_m1_5.dist_450e_in1k` load / first call: original 0.25 s / 0.023 s, portable 1.86 s / 0.275 s, kernels 2.21 s / 0.053 s
-- `repvit_m2_3.dist_300e_in1k` load / first call: original 0.33 s / 1.536 s, portable 2.0 s / 0.275 s, kernels 2.41 s / 0.053 s
-- `repvit_m2_3.dist_450e_in1k` load / first call: original 0.34 s / 0.033 s, portable 2.01 s / 0.274 s, kernels 2.64 s / 0.057 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `repvit_m0_9.dist_300e_in1k` load / first call: original 0.2 s / 2.43 s, portable 1.52 s / 0.273 s, kernels 1.7 s / 0.055 s
+- `repvit_m0_9.dist_450e_in1k` load / first call: original 0.19 s / 0.014 s, portable 1.5 s / 0.27 s, kernels 1.6 s / 0.055 s
+- `repvit_m1_0.dist_300e_in1k` load / first call: original 0.2 s / 1.436 s, portable 1.52 s / 0.272 s, kernels 1.69 s / 0.056 s
+- `repvit_m1_0.dist_450e_in1k` load / first call: original 0.2 s / 0.014 s, portable 1.51 s / 0.272 s, kernels 1.64 s / 0.056 s
+- `repvit_m1_1.dist_300e_in1k` load / first call: original 0.2 s / 1.365 s, portable 1.5 s / 0.286 s, kernels 1.59 s / 0.054 s
+- `repvit_m1_1.dist_450e_in1k` load / first call: original 0.21 s / 0.013 s, portable 1.5 s / 0.268 s, kernels 1.63 s / 0.054 s
+- `repvit_m1_5.dist_300e_in1k` load / first call: original 0.26 s / 0.023 s, portable 1.61 s / 0.274 s, kernels 1.73 s / 0.057 s
+- `repvit_m1_5.dist_450e_in1k` load / first call: original 0.25 s / 0.023 s, portable 1.63 s / 0.273 s, kernels 1.76 s / 0.057 s
+- `repvit_m2_3.dist_300e_in1k` load / first call: original 0.33 s / 1.536 s, portable 1.7 s / 0.277 s, kernels 1.85 s / 0.06 s
+- `repvit_m2_3.dist_450e_in1k` load / first call: original 0.34 s / 0.033 s, portable 1.7 s / 0.276 s, kernels 1.81 s / 0.059 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1810,9 +1806,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `resnet18.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1.91<br>2.44<br>1.44<br>0.570<br>1.04<br>0.220 | 94 / 130<br>105 / 130<br>59 / 88<br>58 / 142<br>91 / 108<br>89 / 120 |
-| `resnet50.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.74<br>5.84<br>3.15<br>0.927<br>2.10<br>0.466 | 148 / 162<br>180 / 192<br>89 / 142<br>85 / 126<br>119 / 138<br>152 / 166 |
-| `resnet152.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.8<br>16.3<br>8.51<br>1.94<br>4.55<br>1.09 | 280 / 288<br>378 / 390<br>153 / 200<br>153 / 246<br>185 / 240<br>282 / 334 |
+| `resnet18.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1.91<br>2.44<br>0.620<br>0.449<br>1.04<br>0.220 | 94 / 130<br>105 / 130<br>88 / 110<br>58 / 88<br>91 / 108<br>89 / 120 |
+| `resnet50.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.74<br>5.84<br>1.00<br>0.705<br>2.10<br>0.466 | 148 / 162<br>180 / 192<br>115 / 160<br>86 / 142<br>119 / 138<br>152 / 166 |
+| `resnet152.tv2_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.8<br>16.3<br>1.98<br>1.33<br>4.55<br>1.09 | 280 / 288<br>378 / 390<br>181 / 242<br>152 / 222<br>185 / 240<br>282 / 334 |
 
 <details><summary>Details</summary>
 
@@ -1834,11 +1830,10 @@ Commercial use: yes.
 - `resnet18.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
 - `resnet50.tv2_in1k` original 224x224: torch.autocast(fp16) around the forward
 - `resnet152.tv2_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `resnet18.tv_in1k` load / first call: original 0.27 s / 0.004 s, portable 1.25 s / 0.059 s, kernels 1.4 s / 0.042 s
-- `resnet50.tv2_in1k` load / first call: original 0.51 s / 0.007 s, portable 0.16 s / 0.003 s, kernels 1.48 s / 0.041 s
-- `resnet152.tv2_in1k` load / first call: original 2.34 s / 0.243 s, portable 2.01 s / 0.089 s, kernels 2.33 s / 0.039 s
-- Protocol, `resnet18.tv_in1k`, `resnet152.tv2_in1k`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Protocol, `resnet50.tv2_in1k`: median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `resnet18.tv_in1k` load / first call: original 0.27 s / 0.004 s, portable 0.71 s / 0.045 s, kernels 0.74 s / 0.035 s
+- `resnet50.tv2_in1k` load / first call: original 0.51 s / 0.007 s, portable 0.77 s / 0.055 s, kernels 0.8 s / 0.036 s
+- `resnet152.tv2_in1k` load / first call: original 2.34 s / 0.243 s, portable 0.91 s / 0.051 s, kernels 0.94 s / 0.032 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1875,7 +1870,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `shufflenet_v2_x1_0.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.79<br>6.53<br>3.72<br>0.967<br>1.98<br>0.329 | 45 / 68<br>47 / 48<br>39 / 48<br>54 / 66<br>71 / 88<br>70 / 80 |
+| `shufflenet_v2_x1_0.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.79<br>6.53<br>0.580<br>0.453<br>1.98<br>0.329 | 45 / 68<br>47 / 48<br>70 / 110<br>7 / 28<br>71 / 88<br>70 / 80 |
 
 <details><summary>Details</summary>
 
@@ -1891,8 +1886,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `shufflenet_v2_x1_0.tv_in1k` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
 - `shufflenet_v2_x1_0.tv_in1k` 224x224, first call: portable + torch.compile 8 s (cold Inductor cache), TensorRT fp16 17 s (ONNX + engine).
 - `shufflenet_v2_x1_0.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `shufflenet_v2_x1_0.tv_in1k` load / first call: original 1.13 s / 1.146 s, portable 1.44 s / 0.36 s, kernels 1.3 s / 0.106 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `shufflenet_v2_x1_0.tv_in1k` load / first call: original 1.13 s / 1.146 s, portable 0.82 s / 0.323 s, kernels 0.39 s / 0.03 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1928,10 +1923,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `shvit_s1.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.41<br>11.1<br>6.75<br>0.888<br>3.11<br>0.510 | 60 / 66<br>70 / 76<br>47 / 58<br>47 / 56<br>78 / 98<br>77 / 90 |
-| `shvit_s2.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.37<br>11.1<br>6.76<br>0.976<br>3.90<br>0.533 | 80 / 102<br>99 / 120<br>56 / 88<br>57 / 82<br>88 / 128<br>87 / 120 |
-| `shvit_s3.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.40<br>12.5<br>8.11<br>0.995<br>3.64<br>0.575 | 92 / 110<br>115 / 134<br>62 / 112<br>62 / 88<br>94 / 132<br>92 / 144 |
-| `shvit_s4.in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.5<br>14.6<br>9.13<br>1.17<br>4.11<br>0.658 | 103 / 118<br>129 / 146<br>67 / 90<br>68 / 92<br>99 / 138<br>101 / 154 |
+| `shvit_s1.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.41<br>11.1<br>0.893<br>0.663<br>3.11<br>0.510 | 60 / 66<br>70 / 76<br>78 / 102<br>46 / 62<br>78 / 98<br>77 / 90 |
+| `shvit_s2.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.37<br>11.1<br>1.04<br>0.727<br>3.90<br>0.533 | 80 / 102<br>99 / 120<br>88 / 108<br>56 / 88<br>88 / 128<br>87 / 120 |
+| `shvit_s3.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.40<br>12.5<br>1.09<br>0.749<br>3.64<br>0.575 | 92 / 110<br>115 / 134<br>93 / 112<br>61 / 92<br>94 / 132<br>92 / 144 |
+| `shvit_s4.in1k` | synthetic (256x256) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.5<br>14.6<br>1.86<br>0.887<br>4.11<br>0.658 | 103 / 118<br>129 / 146<br>99 / 120<br>67 / 98<br>99 / 138<br>101 / 154 |
 
 <details><summary>Details</summary>
 
@@ -1955,12 +1950,11 @@ Commercial use: yes.
 - `shvit_s2.in1k` original 224x224: torch.autocast(float16) around the call
 - `shvit_s3.in1k` original 224x224: torch.autocast(float16) around the call
 - `shvit_s4.in1k` original 256x256: torch.autocast(float16) around the call
-- `shvit_s4.in1k` portable 256x256: Full classification API at the checkpoint's native input crop.
-- `shvit_s1.in1k` load / first call: original 0.31 s / 0.921 s, portable 2.16 s / 0.412 s, kernels 2.91 s / 0.401 s
-- `shvit_s2.in1k` load / first call: original 0.2 s / 0.299 s, portable 2.32 s / 0.478 s, kernels 2.31 s / 0.454 s
-- `shvit_s3.in1k` load / first call: original 0.21 s / 0.566 s, portable 2.8 s / 0.544 s, kernels 2.22 s / 0.452 s
-- `shvit_s4.in1k` load / first call: original 0.23 s / 0.307 s (256x256), portable 2.49 s / 0.436 s (256x256), kernels 2.38 s / 0.402 s (256x256)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `shvit_s1.in1k` load / first call: original 0.31 s / 0.921 s, portable 1.56 s / 0.448 s, kernels 1.63 s / 0.106 s
+- `shvit_s2.in1k` load / first call: original 0.2 s / 0.299 s, portable 1.52 s / 0.507 s, kernels 1.6 s / 0.092 s
+- `shvit_s3.in1k` load / first call: original 0.21 s / 0.566 s, portable 1.59 s / 0.502 s, kernels 1.63 s / 0.093 s
+- `shvit_s4.in1k` load / first call: original 0.23 s / 0.307 s (256x256), portable 1.58 s / 0.45 s (256x256), kernels 1.71 s / 0.088 s (256x256)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1998,7 +1992,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `squeezenet1_1.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1.72<br>2.63<br>1.78<br>0.472<br>1.13<br>0.214 | 11 / 28<br>10 / 30<br>7 / 28<br>8 / 12<br>39 / 48<br>38 / 40 |
+| `squeezenet1_1.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1.72<br>2.63<br>0.522<br>0.380<br>1.13<br>0.214 | 11 / 28<br>10 / 30<br>8 / 32<br>7 / 10<br>39 / 48<br>38 / 40 |
 
 <details><summary>Details</summary>
 
@@ -2014,8 +2008,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `squeezenet1_1.tv_in1k` 224x224 (0.0 GiB peak allocated, 0.0 reserved)
 - `squeezenet1_1.tv_in1k` 224x224, first call: portable + torch.compile 4 s (cold Inductor cache), TensorRT fp16 9 s (ONNX + engine).
 - `squeezenet1_1.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `squeezenet1_1.tv_in1k` load / first call: original 1.09 s / 0.374 s, portable 1.19 s / 0.059 s, kernels 1.33 s / 0.081 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `squeezenet1_1.tv_in1k` load / first call: original 1.09 s / 0.374 s, portable 0.29 s / 0.095 s, kernels 0.37 s / 0.017 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2047,10 +2041,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `starnet_s1.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.57<br>7.29<br>3.88<br>0.683<br>2.41<br>0.774 | 51 / 58<br>51 / 60<br>41 / 52<br>41 / 56<br>73 / 92<br>73 / 86 |
-| `starnet_s2.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.64<br>5.63<br>3.02<br>0.578<br>1.96<br>0.622 | 56 / 80<br>55 / 64<br>43 / 54<br>43 / 58<br>75 / 94<br>74 / 88 |
-| `starnet_s3.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.96<br>7.67<br>4.19<br>0.715<br>2.60<br>0.878 | 64 / 88<br>67 / 76<br>47 / 60<br>47 / 64<br>79 / 100<br>80 / 96 |
-| `starnet_s4.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.84<br>11.3<br>5.63<br>0.912<br>3.37<br>1.18 | 71 / 94<br>77 / 86<br>50 / 66<br>51 / 72<br>82 / 106<br>85 / 104 |
+| `starnet_s1.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.57<br>7.29<br>0.877<br>0.581<br>2.41<br>0.774 | 51 / 58<br>51 / 60<br>72 / 96<br>9 / 12<br>73 / 92<br>73 / 86 |
+| `starnet_s2.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.64<br>5.63<br>0.765<br>0.521<br>1.96<br>0.622 | 56 / 80<br>55 / 64<br>73 / 100<br>11 / 20<br>75 / 94<br>74 / 88 |
+| `starnet_s3.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.96<br>7.67<br>0.949<br>0.609<br>2.60<br>0.878 | 64 / 88<br>67 / 76<br>77 / 108<br>15 / 28<br>79 / 100<br>80 / 96 |
+| `starnet_s4.in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.84<br>11.3<br>1.21<br>0.741<br>3.37<br>1.18 | 71 / 94<br>77 / 86<br>80 / 110<br>19 / 30<br>82 / 106<br>85 / 104 |
 
 <details><summary>Details</summary>
 
@@ -2072,11 +2066,11 @@ Commercial use: yes.
 - `starnet_s2.in1k` original 224x224: torch.autocast(float16) around the call
 - `starnet_s3.in1k` original 224x224: torch.autocast(float16) around the call
 - `starnet_s4.in1k` original 224x224: torch.autocast(float16) around the call
-- `starnet_s1.in1k` load / first call: original 0.18 s / 0.26 s, portable 1.6 s / 0.241 s, kernels 2.2 s / 0.214 s
-- `starnet_s2.in1k` load / first call: original 0.17 s / 0.021 s, portable 1.62 s / 0.24 s, kernels 1.86 s / 0.06 s
-- `starnet_s3.in1k` load / first call: original 0.3 s / 0.01 s, portable 1.6 s / 0.239 s, kernels 1.82 s / 0.052 s
-- `starnet_s4.in1k` load / first call: original 0.21 s / 0.013 s, portable 1.66 s / 0.245 s, kernels 2.0 s / 0.051 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `starnet_s1.in1k` load / first call: original 0.18 s / 0.26 s, portable 1.55 s / 0.217 s, kernels 1.61 s / 0.018 s
+- `starnet_s2.in1k` load / first call: original 0.17 s / 0.021 s, portable 1.52 s / 0.219 s, kernels 1.58 s / 0.017 s
+- `starnet_s3.in1k` load / first call: original 0.3 s / 0.01 s, portable 1.55 s / 0.219 s, kernels 1.6 s / 0.018 s
+- `starnet_s4.in1k` load / first call: original 0.21 s / 0.013 s, portable 1.58 s / 0.221 s, kernels 1.68 s / 0.019 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2114,7 +2108,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swin_base_patch4_window7_224.ms_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.0<br>19.1<br>10.8<br>2.10<br>4.19<br>1.48 | 389 / 416<br>538 / 550<br>211 / 230<br>221 / 250<br>243 / 270<br>404 / 432 |
+| `swin_base_patch4_window7_224.ms_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.0<br>19.1<br>2.32<br>1.69<br>4.19<br>1.48 | 389 / 416<br>538 / 550<br>244 / 298<br>222 / 256<br>243 / 270<br>404 / 432 |
 
 <details><summary>Details</summary>
 
@@ -2130,8 +2124,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `swin_base_patch4_window7_224.ms_in22k_ft_in1k` 224x224 (0.2 GiB peak allocated, 0.3 reserved)
 - `swin_base_patch4_window7_224.ms_in22k_ft_in1k` 224x224, first call: portable + torch.compile 27 s (cold Inductor cache), TensorRT fp16 64 s (ONNX + engine).
 - `swin_base_patch4_window7_224.ms_in22k_ft_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `swin_base_patch4_window7_224.ms_in22k_ft_in1k` load / first call: original 2.71 s / 0.414 s, portable 2.03 s / 0.138 s, kernels 2.28 s / 0.087 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `swin_base_patch4_window7_224.ms_in22k_ft_in1k` load / first call: original 2.71 s / 0.414 s, portable 1.45 s / 0.059 s, kernels 1.49 s / 0.031 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2163,11 +2157,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tiny_vit_5m_224.dist_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.92<br>8.54<br>5.00<br>0.940<br>2.92<br>0.514 | 71 / 84<br>71 / 90<br>52 / 74<br>48 / 90<br>81 / 102<br>86 / 118 |
-| `tiny_vit_11m_224.dist_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.95<br>8.27<br>4.89<br>0.994<br>2.92<br>0.513 | 95 / 112<br>106 / 122<br>65 / 78<br>61 / 94<br>93 / 130<br>98 / 128 |
-| `tiny_vit_21m_224.dist_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.05<br>8.37<br>4.90<br>1.23<br>2.95<br>0.714 | 143 / 158<br>168 / 188<br>89 / 140<br>83 / 120<br>114 / 166<br>153 / 216 |
-| `tiny_vit_21m_384.dist_in22k_ft_in1k` | synthetic (384x384) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.84<br>7.95<br>4.62<br>1.91<br>2.79<br>1.31 | 275 / 298<br>270 / 290<br>160 / 194<br>133 / 172<br>174 / 204<br>255 / 298 |
-| `tiny_vit_21m_512.dist_in22k_ft_in1k` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.2<br>8.13<br>4.62<br>3.34<br>3.14<br>2.13 | 554 / 598<br>525 / 570<br>313 / 332<br>257 / 278<br>314 / 362<br>499 / 518 |
+| `tiny_vit_5m_224.dist_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.92<br>8.54<br>0.967<br>0.622<br>2.92<br>0.514 | 71 / 84<br>71 / 90<br>83 / 104<br>79 / 98<br>81 / 102<br>86 / 118 |
+| `tiny_vit_11m_224.dist_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.95<br>8.27<br>0.990<br>0.666<br>2.92<br>0.513 | 95 / 112<br>106 / 122<br>95 / 130<br>92 / 120<br>93 / 130<br>98 / 128 |
+| `tiny_vit_21m_224.dist_in22k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.05<br>8.37<br>1.28<br>0.862<br>2.95<br>0.714 | 143 / 158<br>168 / 188<br>118 / 168<br>113 / 144<br>114 / 166<br>153 / 216 |
+| `tiny_vit_21m_384.dist_in22k_ft_in1k` | synthetic (384x384) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.84<br>7.95<br>1.96<br>1.26<br>2.79<br>1.31 | 275 / 298<br>270 / 290<br>186 / 246<br>159 / 178<br>174 / 204<br>255 / 298 |
+| `tiny_vit_21m_512.dist_in22k_ft_in1k` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.2<br>8.13<br>3.32<br>1.96<br>3.14<br>2.13 | 554 / 598<br>525 / 570<br>338 / 404<br>266 / 318<br>314 / 362<br>499 / 518 |
 
 <details><summary>Details</summary>
 
@@ -2194,12 +2188,12 @@ Commercial use: yes.
 - `tiny_vit_21m_224.dist_in22k_ft_in1k` original 224x224: torch.autocast(float16) around the call
 - `tiny_vit_21m_384.dist_in22k_ft_in1k` original 384x384: torch.autocast(float16) around the call
 - `tiny_vit_21m_512.dist_in22k_ft_in1k` original 512x512: torch.autocast(float16) around the call
-- `tiny_vit_5m_224.dist_in22k_ft_in1k` load / first call: original 0.26 s / 1.285 s, portable 2.02 s / 0.262 s, kernels 1.37 s / 0.123 s
-- `tiny_vit_11m_224.dist_in22k_ft_in1k` load / first call: original 0.56 s / 0.598 s, portable 1.83 s / 0.407 s, kernels 1.44 s / 0.109 s
-- `tiny_vit_21m_224.dist_in22k_ft_in1k` load / first call: original 0.37 s / 0.987 s, portable 1.98 s / 0.395 s, kernels 1.45 s / 0.098 s
-- `tiny_vit_21m_384.dist_in22k_ft_in1k` load / first call: original 0.69 s / 0.803 s (384x384), portable 2.26 s / 0.383 s (384x384), kernels 1.81 s / 0.068 s (384x384)
-- `tiny_vit_21m_512.dist_in22k_ft_in1k` load / first call: original 1.46 s / 0.159 s (512x512), portable 3.05 s / 0.377 s (512x512), kernels 2.72 s / 0.047 s (512x512)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `tiny_vit_5m_224.dist_in22k_ft_in1k` load / first call: original 0.26 s / 1.285 s, portable 1.42 s / 0.267 s, kernels 1.25 s / 0.047 s
+- `tiny_vit_11m_224.dist_in22k_ft_in1k` load / first call: original 0.56 s / 0.598 s, portable 1.44 s / 0.409 s, kernels 1.23 s / 0.041 s
+- `tiny_vit_21m_224.dist_in22k_ft_in1k` load / first call: original 0.37 s / 0.987 s, portable 1.43 s / 0.409 s, kernels 1.29 s / 0.036 s
+- `tiny_vit_21m_384.dist_in22k_ft_in1k` load / first call: original 0.69 s / 0.803 s (384x384), portable 1.8 s / 0.396 s (384x384), kernels 1.63 s / 0.033 s (384x384)
+- `tiny_vit_21m_512.dist_in22k_ft_in1k` load / first call: original 1.46 s / 0.159 s (512x512), portable 2.69 s / 0.393 s (512x512), kernels 2.62 s / 0.028 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2239,7 +2233,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vgg16.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.62<br>4.09<br>1.99<br>1.50<br>1.86<br>1.17 | 610 / 624<br>825 / 846<br>313 / 372<br>332 / 388<br>342 / 368<br>599 / 628 |
+| `vgg16.tv_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.62<br>4.09<br>2.01<br>1.49<br>1.86<br>1.17 | 610 / 624<br>825 / 846<br>330 / 388<br>309 / 346<br>342 / 368<br>599 / 628 |
 
 <details><summary>Details</summary>
 
@@ -2255,8 +2249,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vgg16.tv_in1k` 224x224 (0.3 GiB peak allocated, 0.7 reserved)
 - `vgg16.tv_in1k` 224x224, first call: portable + torch.compile 4 s (cold Inductor cache), TensorRT fp16 16 s (ONNX + engine).
 - `vgg16.tv_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `vgg16.tv_in1k` load / first call: original 3.22 s / 0.304 s, portable 1.74 s / 0.003 s, kernels 1.9 s / 0.056 s
-- Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `vgg16.tv_in1k` load / first call: original 3.22 s / 0.304 s, portable 1.03 s / 0.052 s, kernels 1.02 s / 0.02 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2288,7 +2282,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vit_base_patch16_224.augreg2_in21k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.33<br>5.48<br>3.02<br>1.48<br>2.10<br>1.14 | 371 / 386<br>531 / 548<br>205 / 390<br>210 / 240<br>238 / 266<br>394 / 420 |
+| `vit_base_patch16_224.augreg2_in21k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.33<br>5.48<br>1.49<br>1.31<br>2.10<br>1.14 | 371 / 386<br>531 / 548<br>235 / 268<br>204 / 228<br>238 / 266<br>394 / 420 |
 
 <details><summary>Details</summary>
 
@@ -2304,8 +2298,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vit_base_patch16_224.augreg2_in21k_ft_in1k` 224x224 (0.2 GiB peak allocated, 0.3 reserved)
 - `vit_base_patch16_224.augreg2_in21k_ft_in1k` 224x224, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 29 s (ONNX + engine).
 - `vit_base_patch16_224.augreg2_in21k_ft_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `vit_base_patch16_224.augreg2_in21k_ft_in1k` load / first call: original 2.49 s / 0.283 s, portable 0.73 s / 0.004 s, kernels 2.05 s / 0.069 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `vit_base_patch16_224.augreg2_in21k_ft_in1k` load / first call: original 2.49 s / 0.283 s, portable 1.43 s / 0.038 s, kernels 1.42 s / 0.027 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2337,7 +2331,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vit_so400m_patch14_siglip_378.webli_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.9<br>25.8<br>13.6<br>13.1<br>13.3<br>11.4 | 1710 / 1744<br>2495 / 2564<br>900 / 1052<br>889 / 916<br>909 / 944<br>1701 / 1752 |
+| `vit_so400m_patch14_siglip_378.webli_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.9<br>25.8<br>13.4<br>11.6<br>13.3<br>11.4 | 1710 / 1744<br>2495 / 2564<br>877 / 904<br>877 / 904<br>909 / 944<br>1701 / 1752 |
 
 <details><summary>Details</summary>
 
@@ -2353,8 +2347,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vit_so400m_patch14_siglip_378.webli_ft_in1k` 378x378 (0.9 GiB peak allocated, 1.0 reserved)
 - `vit_so400m_patch14_siglip_378.webli_ft_in1k` 224x224, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 61 s (ONNX + engine).
 - `vit_so400m_patch14_siglip_378.webli_ft_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `vit_so400m_patch14_siglip_378.webli_ft_in1k` load / first call: original 7.52 s / 0.346 s, portable 6.07 s / 0.12 s, kernels 5.82 s / 0.093 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `vit_so400m_patch14_siglip_378.webli_ft_in1k` load / first call: original 7.52 s / 0.346 s, portable 2.17 s / 0.053 s, kernels 2.11 s / 0.044 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -2386,10 +2380,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `wd-vit-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.0<br>5.78<br>4.08<br>4.18<br>5.33<br>3.32 | 426 / 442<br>231 / 242<br>248 / 334<br>243 / 250<br>282 / 302<br>421 / 446 |
-| `wd-convnext-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>9.60<br>6.11<br>4.57<br>4.45<br>3.10 | 481 / 516<br>259 / 292<br>262 / 308<br>241 / 324<br>380 / 392<br>521 / 548 |
-| `wd-vit-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.8<br>19.9<br>13.0<br>12.8<br>13.3<br>11.2 | 1287 / 1302<br>662 / 682<br>671 / 756<br>669 / 676<br>713 / 742<br>1266 / 1290 |
-| `wd-eva02-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 84.4<br>26.6<br>18.3<br>14.1<br>15.7<br>12.4 | 1299 / 1324<br>668 / 684<br>685 / 886<br>687 / 826<br>714 / 724<br>1280 / 1306 |
+| `wd-vit-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.0<br>5.78<br>4.15<br>3.46<br>5.33<br>3.32 | 426 / 442<br>231 / 242<br>270 / 324<br>235 / 262<br>282 / 302<br>421 / 446 |
+| `wd-convnext-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>9.60<br>4.77<br>3.10<br>4.45<br>3.10 | 481 / 516<br>259 / 292<br>294 / 336<br>249 / 276<br>380 / 392<br>521 / 548 |
+| `wd-vit-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.8<br>19.9<br>13.1<br>11.2<br>13.3<br>11.2 | 1287 / 1302<br>662 / 682<br>669 / 682<br>667 / 682<br>713 / 742<br>1266 / 1290 |
+| `wd-eva02-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 84.4<br>26.6<br>18.4<br>12.9<br>15.7<br>12.4 | 1299 / 1324<br>668 / 684<br>703 / 746<br>675 / 784<br>714 / 724<br>1280 / 1306 |
 
 <details><summary>Details</summary>
 
@@ -2409,15 +2403,13 @@ Commercial use: yes.
 - `wd-eva02-large-tagger-v3` 448x448, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 40 s (ONNX + engine).
 - `wd-vit-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
 - `wd-convnext-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
-- `wd-convnext-tagger-v3` portable 448x448: Full classification API at the checkpoint's native input crop.
 - `wd-vit-large-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
 - `wd-eva02-large-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
-- `wd-eva02-large-tagger-v3` portable 448x448, kernels 448x448: Full classification API at the checkpoint's native input crop.
-- `wd-vit-tagger-v3` load / first call: original 2.33 s / 0.318 s (448x448), portable 2.25 s / 0.088 s (448x448), kernels 2.47 s / 0.06 s (448x448)
-- `wd-convnext-tagger-v3` load / first call: original 2.92 s / 0.484 s (448x448), portable 2.34 s / 0.236 s (448x448), kernels 2.5 s / 0.066 s (448x448)
-- `wd-vit-large-tagger-v3` load / first call: original 4.74 s / 0.439 s (448x448), portable 5.56 s / 0.108 s (448x448), kernels 4.5 s / 0.07 s (448x448)
-- `wd-eva02-large-tagger-v3` load / first call: original 4.82 s / 0.352 s (448x448), portable 4.58 s / 0.147 s (448x448), kernels 4.22 s / 0.079 s (448x448)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `wd-vit-tagger-v3` load / first call: original 2.33 s / 0.318 s (448x448), portable 1.47 s / 0.047 s (448x448), kernels 1.43 s / 0.033 s (448x448)
+- `wd-convnext-tagger-v3` load / first call: original 2.92 s / 0.484 s (448x448), portable 1.59 s / 0.191 s (448x448), kernels 1.81 s / 0.05 s (448x448)
+- `wd-vit-large-tagger-v3` load / first call: original 4.74 s / 0.439 s (448x448), portable 1.77 s / 0.041 s (448x448), kernels 1.91 s / 0.039 s (448x448)
+- `wd-eva02-large-tagger-v3` load / first call: original 4.82 s / 0.352 s (448x448), portable 1.81 s / 0.059 s (448x448), kernels 1.93 s / 0.04 s (448x448)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

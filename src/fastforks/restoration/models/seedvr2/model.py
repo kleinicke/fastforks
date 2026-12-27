@@ -33,6 +33,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.model import eager_in_compile
+from fastforks._core.runner import host
 from fastforks.kernels import cudnn_hacc, group_silu, nf4
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared.host_blocks import GROUP_PIXELS, interleave
@@ -272,6 +273,7 @@ class Portable(Runner):
         """The restored frame, `scale x` the (padded) input size."""
         return {"image": self._run(image)}
 
+    @host  # a loop over the windows with the weights streamed
     def clip(self, frames: torch.Tensor, start: int, window: int) -> torch.Tensor:
         """Consecutive frames of a clip, restored together (`_clip`)."""
         return _clip(self.net, self.net.vae, frames, self.ctx.params.scale, self.noise, start, window)
@@ -309,6 +311,7 @@ class Kernels(Runner):
         self.noise = Noise(ctx.params.seed)
         self.clip_vae: ClipVAE | None = None
 
+    @host  # a loop over the windows with the weights streamed
     def clip(self, frames: torch.Tensor, start: int, window: int) -> torch.Tensor:
         """Consecutive frames of a clip, restored together (`_clip`)."""
         if self.clip_vae is None:  # the VAE of one frame has its convolutions summed over time: read them again

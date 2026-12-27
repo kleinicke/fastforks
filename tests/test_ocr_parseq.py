@@ -99,13 +99,15 @@ def test_lists_and_batches_are_read_in_chunks(images: int, calls: list[int], mon
     monkeypatch.setattr(ocr.OCRModel, "_session", lambda _self: contextlib.nullcontext())
     monkeypatch.setattr(ocr.OCRModel, "_check_outputs", lambda _self, out, _shapes: out)
     pages = [np.zeros((h, 9, 3), np.uint8) for h in range(10, 17)]
-    assert [r.texts for r in model(pages)] == [[str(h)] for h in range(10, 17)]
+    results: Any = model(pages)
+    assert [r.texts for r in results] == [[str(h)] for h in range(10, 17)]
     assert reader.calls == calls
     assert model(pages[0]).texts == ["10"]
     reader.calls.clear()
-    assert [r.texts for r in model(np.zeros((7, 5, 9, 3), np.uint8))] == [["5"]] * 7
+    results = model(np.zeros((7, 5, 9, 3), np.uint8))
+    assert [r.texts for r in list(results)] == [["5"]] * 7
     assert reader.calls == calls
-    nested = model([pages[0], np.zeros((2, 5, 9, 3), np.uint8)])
+    nested: Any = model([pages[0], np.zeros((2, 5, 9, 3), np.uint8)])
     assert [len(r) if isinstance(r, list) else r.texts for r in nested] == [["10"], 2]
     with pytest.raises(InputError, match="empty list"):
         model([])

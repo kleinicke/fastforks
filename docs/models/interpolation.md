@@ -12,20 +12,20 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- DAVIS PSNR (dB): [`rife-4.26`](#rife) (18.3 ms, 27.24), [`ema-vfi-small-t`](#ema_vfi) (47.5 ms, 28.65), [`ema-vfi-t`](#ema_vfi) (125.5 ms, 29.07).
+- DAVIS PSNR (dB): [`rife-4.26`](#rife) (6.2 ms, 27.24), [`ema-vfi-small-t`](#ema_vfi) (45.6 ms, 28.65), [`ema-vfi-t`](#ema_vfi) (121.7 ms, 29.07).
 
 | model | commercial | DAVIS PSNR (dB) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`ema-vfi`](#ema_vfi) | yes | 27.67 | 125, 2.4x | 2560, 0.6x |
-| [`ema-vfi-small`](#ema_vfi) | yes | 27.44 | 47.5, 2.6x | 1638, 0.69x |
-| [`ema-vfi-small-t`](#ema_vfi) | yes | 28.65 | 47.5, 2.4x | 1638, 0.69x |
-| [`ema-vfi-t`](#ema_vfi) | yes | 29.07 | 126, 2.3x | 2560, 0.6x |
-| [`film`](#film) | yes | 27.63 | 181, 2.6x | 2612, 0.73x |
-| [`gimm-vfi-r`](#gimm_vfi) | no | 28.94 | 850 | 4956 |
-| [`gimm-vfi-r-p`](#gimm_vfi) | no | 28.81 | 851 | 4956 |
-| [`rife-4.25`](#rife) | yes | 27.13 | 18.3, 1.3x | 686, 0.59x |
-| [`rife-4.25-lite`](#rife) | yes | 26.81 | 14.6, 1.5x | 656, 0.54x |
-| [`rife-4.26`](#rife) | yes | 27.24 | 18.3, 1.3x | 686, 0.59x |
+| [`ema-vfi`](#ema_vfi) | yes | 27.67 | 122, 2.4x | 1804, 0.42x |
+| [`ema-vfi-small`](#ema_vfi) | yes | 27.44 | 45.7, 2.7x | 1134, 0.48x |
+| [`ema-vfi-small-t`](#ema_vfi) | yes | 28.65 | 45.6, 2.5x | 1134, 0.48x |
+| [`ema-vfi-t`](#ema_vfi) | yes | 29.07 | 122, 2.4x | 1804, 0.42x |
+| [`film`](#film) | yes | 27.63 | 160, 2.9x | 2332, 0.66x |
+| [`gimm-vfi-r`](#gimm_vfi) | no | 28.94 | 747 | 3374 |
+| [`gimm-vfi-r-p`](#gimm_vfi) | no | 28.81 | 749 | 3372 |
+| [`rife-4.25`](#rife) | yes | 27.13 | 6.23, 3.9x | 414, 0.36x |
+| [`rife-4.25-lite`](#rife) | yes | 26.81 | 5.09, 4.2x | 438, 0.36x |
+| [`rife-4.26`](#rife) | yes | 27.24 | 6.24, 3.9x | 414, 0.36x |
 
 <a id="ema_vfi"></a>
 
@@ -37,10 +37,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>225<br>125<br>165<br>124 | 3940 / 4290<br>1681 / 3300<br>1610 / 2560<br>3325 / 3542<br>1719 / 1786 |
-| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>85.8<br>47.5<br>59.6<br>43.7 | 2272 / 2384<br>1022 / 1904<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
-| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>225<br>126<br>165<br>125 | 3940 / 4290<br>1681 / 3300<br>1610 / 2560<br>3325 / 3702<br>1719 / 1766 |
-| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>85.7<br>47.5<br>59.8<br>43.4 | 2272 / 2384<br>1022 / 1904<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>225<br>122<br>165<br>124 | 3940 / 4290<br>1673 / 2084<br>1559 / 1804<br>3325 / 3542<br>1719 / 1786 |
+| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>85.9<br>45.7<br>59.6<br>43.7 | 2272 / 2384<br>1018 / 1254<br>994 / 1134<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>225<br>122<br>165<br>125 | 3940 / 4290<br>1673 / 2084<br>1559 / 1804<br>3325 / 3702<br>1719 / 1766 |
+| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>85.8<br>45.6<br>59.8<br>43.4 | 2272 / 2384<br>1018 / 1254<br>994 / 1134<br>1809 / 1890<br>1018 / 1110 |
 
 <details><summary>Details</summary>
 
@@ -63,11 +63,11 @@ Commercial use: yes.
 - `ema-vfi-small` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-small-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
-- `ema-vfi` load / first call: original 2.69 s / 0.5 s, portable 0.83 s / 0.43 s (480x854), kernels 0.81 s / 0.364 s (480x854)
-- `ema-vfi-small` load / first call: original 0.36 s / 0.179 s, portable 0.27 s / 0.478 s (480x854), kernels 0.56 s / 0.357 s (480x854)
-- `ema-vfi-t` load / first call: original 2.77 s / 0.495 s, portable 0.73 s / 0.398 s (480x854), kernels 1.18 s / 0.359 s (480x854)
-- `ema-vfi-small-t` load / first call: original 1.05 s / 0.175 s, portable 0.28 s / 0.437 s (480x854), kernels 0.56 s / 0.348 s (480x854)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `ema-vfi` load / first call: original 2.69 s / 0.5 s, portable 0.67 s / 0.397 s (480x854), kernels 0.65 s / 0.126 s (480x854)
+- `ema-vfi-small` load / first call: original 0.36 s / 0.179 s, portable 0.26 s / 0.404 s (480x854), kernels 0.36 s / 0.135 s (480x854)
+- `ema-vfi-t` load / first call: original 2.77 s / 0.495 s, portable 0.64 s / 0.391 s (480x854), kernels 0.65 s / 0.122 s (480x854)
+- `ema-vfi-small-t` load / first call: original 1.05 s / 0.175 s, portable 0.27 s / 0.401 s (480x854), kernels 0.35 s / 0.136 s (480x854)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -109,7 +109,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>181<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1961 / 2612<br>2666 / 3192<br>2658 / 2658 |
+| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>381<br>160<br>332<br>189 | 2953 / 3556<br>2397 / 2720<br>1826 / 2332<br>2666 / 3192<br>2658 / 2658 |
 
 <details><summary>Details</summary>
 
@@ -126,9 +126,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `film` 1988x2880 (13.0 GiB peak allocated, 15.3 reserved)
 - `film` 1080x1920, first call: portable + torch.compile 41 s (cold Inductor cache), TensorRT fp16 203 s (ONNX + engine).
 - `film` original 1080x1920: the authors' mixed-precision option (float16); the TorchScript release as inference.py, dt 0.5, zero pad to 64 (centred), --fp16: model.half()
-- `film` portable 1080x1920: FP16 native path with compact CUDA tap indices and shorter warp and fusion buffer lifetimes. Synthetic, three labeled DAVIS clips and an odd two-item input matched the previous output bitwise.
-- `film` load / first call: original 0.29 s / 0.946 s, portable 0.43 s / 0.418 s, kernels 0.65 s / 0.334 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `film` load / first call: original 0.29 s / 0.946 s, portable 0.32 s / 0.246 s (480x854), kernels 0.33 s / 0.068 s (480x854)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -161,9 +160,9 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2509<br>850<br>1498<br>public API unavailable | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (reduction) that the TensorRT 11 ONNX parser rejects (same limit as gimm-vfi-r) | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>382<br>164<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1330 / 2282<br>1253 / 1690<br>3592 / 6000 |
+| `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2512<br>747<br>1498<br>public API unavailable | –<br>4414 / 5138<br>3195 / 3374<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2512<br>749<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (reduction) that the TensorRT 11 ONNX parser rejects (same limit as gimm-vfi-r) | –<br>4414 / 5138<br>3195 / 3372<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>384<br>138<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1317 / 1474<br>1183 / 1290<br>3592 / 6000 |
 
 <details><summary>Details</summary>
 
@@ -183,9 +182,9 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - `gimm-vfi-r-p` 1080x1920, first call: portable + torch.compile 307 s (cold Inductor cache).
 - `gimm-vfi-r-p` 480x854, first call: TensorRT fp32 17 s (ONNX + engine).
 - `gimm-vfi-r-p` original 480x854: torch.autocast(float16) around the call; upstream GIMMVFI_R forward as video_Nx.py, time 0.5, ds_factor 1.0, replicate pad to 32, cupy softsplat
-- `gimm-vfi-r` load / first call: original 2.05 s / 1.336 s (480x854), portable 0.27 s / 2.622 s, kernels 0.59 s / 1.631 s
-- `gimm-vfi-r-p` load / first call: original 2.96 s / 1.438 s (480x854), portable 0.27 s / 0.997 s (480x854), kernels 0.58 s / 0.684 s (480x854)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `gimm-vfi-r` load / first call: original 2.05 s / 1.336 s (480x854), portable 0.27 s / 0.896 s (480x854), kernels 0.67 s / 0.331 s (480x854)
+- `gimm-vfi-r-p` load / first call: original 2.96 s / 1.438 s (480x854), portable 0.26 s / 0.88 s (480x854), kernels 0.59 s / 0.326 s (480x854)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -227,9 +226,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rife-4.25` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.5<br>23.4<br>18.3<br>44.9<br>17.6 | 987 / 1154<br>610 / 654<br>581 / 686<br>1094 / 1234<br>696 / 714 |
-| `rife-4.26` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.2<br>23.4<br>18.3<br>44.5<br>17.6 | 1004 / 1154<br>610 / 654<br>581 / 686<br>1094 / 1234<br>696 / 714 |
-| `rife-4.25-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.3<br>19.0<br>14.6<br>42.3<br>14.1 | 1012 / 1214<br>576 / 624<br>564 / 656<br>1061 / 1374<br>696 / 714 |
+| `rife-4.25` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.5<br>23.0<br>6.23<br>44.9<br>17.6 | 987 / 1154<br>589 / 676<br>386 / 414<br>1094 / 1234<br>696 / 714 |
+| `rife-4.26` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.2<br>23.0<br>6.24<br>44.5<br>17.6 | 1004 / 1154<br>589 / 676<br>386 / 414<br>1094 / 1234<br>696 / 714 |
+| `rife-4.25-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.3<br>18.6<br>5.09<br>42.3<br>14.1 | 1012 / 1214<br>573 / 636<br>385 / 438<br>1061 / 1374<br>696 / 714 |
 
 <details><summary>Details</summary>
 
@@ -250,10 +249,10 @@ Commercial use: yes.
 - `rife-4.25` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
 - `rife-4.26` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
 - `rife-4.25-lite` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.25` load / first call: original 1.42 s / 0.265 s, portable 0.16 s / 0.447 s, kernels 1.5 s / 0.203 s
-- `rife-4.26` load / first call: original 0.18 s / 0.046 s, portable 0.16 s / 0.334 s, kernels 0.29 s / 0.215 s
-- `rife-4.25-lite` load / first call: original 0.18 s / 0.12 s, portable 0.24 s / 0.273 s, kernels 0.6 s / 0.195 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `rife-4.25` load / first call: original 1.42 s / 0.265 s, portable 0.15 s / 0.293 s, kernels 0.24 s / 0.051 s
+- `rife-4.26` load / first call: original 0.18 s / 0.046 s, portable 0.15 s / 0.285 s, kernels 0.16 s / 0.11 s
+- `rife-4.25-lite` load / first call: original 0.18 s / 0.12 s, portable 0.15 s / 0.297 s, kernels 0.16 s / 0.118 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

@@ -15,8 +15,8 @@ Every model has two backends; kernels run only where the GPU and driver fit (oth
 - **kernels**: the same network with our CUDA kernels (NVIDIA RTX 20 series or newer, Linux or Windows x86-64) and, for 19 families, Metal
   kernels on Apple silicon.
   <!-- gain:begin (tools/gen_docs.py, from docs/data/speed.jsonl) -->
-  On an RTX 5060 Ti the median of 621 models is 2.1x faster than portable, a quarter
-  are 2.9x or more, the best 11x ([benchmarks](https://fastforks.dev/benchmarks)).
+  On an RTX 5060 Ti the median of 642 models is 2.3x faster than portable, a quarter
+  are 3.2x or more, the best 9x ([benchmarks](https://fastforks.dev/benchmarks)).
   <!-- gain:end -->
 
 By default (`mode="auto"`) fastforks uses kernels where they can run and the recorded measurements prefer them, and portable everywhere else.

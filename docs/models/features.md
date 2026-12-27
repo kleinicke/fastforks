@@ -12,74 +12,74 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- ImageNet 20-nearest-neighbour top-1 (%): [`convnext_tiny.fb_in22k`](#convnext_features) (1.1 ms, 66.8), [`convnext_base.fb_in22k`](#convnext_features) (2.0 ms, 73.0), [`dinov3-vitl16`](#dinov3) (3.1 ms, 75.9), [`dinov3-vith16plus`](#dinov3) (7.8 ms, 79.5).
+- ImageNet 20-nearest-neighbour top-1 (%): [`convnext_tiny.fb_in22k`](#convnext_features) (0.9 ms, 66.8), [`convnext_base.fb_in22k`](#convnext_features) (1.5 ms, 73.0), [`dinov3-vitl16`](#dinov3) (3.2 ms, 75.9), [`dinov3-vith16plus`](#dinov3) (8.4 ms, 79.5).
 
 The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense tasks (matching, depth, segmentation) take `dinov3-*` or `dinov2-*`. Animals and plants: `bioclip*`.
 
 | model | commercial | ImageNet 20-nearest-neighbour top-1 (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`bioclip`](#bioclip) | yes | 33.3 | 1.41, 3.7x | 242, 0.58x |
-| [`bioclip-2`](#bioclip) | yes | 56.6 | 6.11, 1.7x | 660, 0.54x |
-| [`c-radio-v3-b`](#c_radio) | yes | 57.7 | 1.36, 4.2x | 248, 0.53x |
-| [`c-radio-v3-g`](#c_radio) | yes | 71.0 | 10.7, 2.8x | 2310, 0.51x |
-| [`c-radio-v3-h`](#c_radio) | yes | 69.6 | 7.43, 2.3x | 1308, 0.49x |
-| [`c-radio-v3-l`](#c_radio) | yes | 67.1 | 3.28, 3.3x | 706, 0.55x |
-| [`c-radio-v4-h`](#c_radio) | yes | 71.4 | 7.40, 2.3x | 1308, 0.21x |
-| [`c-radio-v4-so400m`](#c_radio) | yes | 70.0 | 4.14, 2.8x | 908, 0.22x |
-| [`clip-b16-laion2b`](#clip) | yes | 54.2 | 1.36, 3.9x | 230, 0.55x |
-| [`clip-b16-openai`](#clip) | yes | 52.0 | 1.36, 4.2x | 250, 0.6x |
-| [`clip-h14-378-dfn5b`](#clip) | no | 65.0 | 8.24, 2.4x | 1312, 0.5x |
-| [`clip-h14-dfn5b`](#clip) | no | 68.9 | 8.54, 2.3x | 1292, 0.5x |
-| [`clip-h14-laion2b`](#clip) | yes | 62.6 | 8.27, 2.3x | 1272, 0.49x |
-| [`clip-l14-336-openai`](#clip) | yes | 58.9 | 4.76, 2.3x | 668, 0.54x |
-| [`clip-l14-datacompxl`](#clip) | yes | 62.4 | 4.76, 2.1x | 670, 0.55x |
-| [`clip-l14-dfn2b`](#clip) | no | 66.8 | 4.76, 2.2x | 690, 0.57x |
-| [`clip-l14-laion2b`](#clip) | yes | 59.3 | 4.76, 2.1x | 670, 0.55x |
-| [`clip-l14-openai`](#clip) | yes | 58.6 | 4.76, 2.3x | 690, 0.57x |
-| [`convnext_base.fb_in22k`](#convnext_features) | yes | 73.0 | 1.96, 3.9x | 216, 0.54x |
-| [`convnext_large.fb_in22k`](#convnext_features) | yes | 75.2 | 3.23, 3.3x | 434, 0.52x |
-| [`convnext_small.fb_in22k`](#convnext_features) | yes | 71.7 | 1.79, 4.2x | 150, 0.6x |
-| [`convnext_tiny.fb_in22k`](#convnext_features) | yes | 66.8 | 1.10, 3.5x | 110, 0.65x |
-| [`dinov2-vitb14`](#dinov2) | yes | 67.8 | 1.59, 2.8x | 240, 0.62x |
-| [`dinov2-vitb14-reg`](#dinov2) | yes | 69.2 | 1.62, 2.6x | 240, 0.62x |
-| [`dinov2-vitg14`](#dinov2) | yes | 70.7 | 12.5, 2.7x | 2400, 0.54x |
-| [`dinov2-vitg14-reg`](#dinov2) | yes | 72.6 | 12.6, 2.7x | 2402, 0.55x |
-| [`dinov2-vitl14`](#dinov2) | yes | 72.1 | 4.71, 2.1x | 680, 0.56x |
-| [`dinov2-vitl14-reg`](#dinov2) | yes | 73.1 | 4.70, 2.3x | 680, 0.55x |
-| [`dinov2-vits14`](#dinov2) | yes | 59.3 | 0.933, 3.5x | 94, 0.71x |
-| [`dinov2-vits14-reg`](#dinov2) | yes | 60.0 | 0.937, 4.4x | 94, 0.71x |
-| [`dinov3-convnext-base`](#dinov3_convnext) | yes | 69.9 | 2.19, 3.0x | 214, 0.92x |
-| [`dinov3-convnext-large`](#dinov3_convnext) | yes | 73.3 | 3.61, 1.9x | 452, 1.1x |
-| [`dinov3-convnext-small`](#dinov3_convnext) | yes | 67.2 | 1.98 | 132, 0.79x |
-| [`dinov3-convnext-tiny`](#dinov3_convnext) | yes | 62.4 | 1.22 | 110, 0.86x |
-| [`dinov3-vitb16`](#dinov3) | yes | 66.5 | 1.35, 5.0x | 194, 0.94x |
-| [`dinov3-vith16plus`](#dinov3) | yes | 79.5 | 7.83, 2.0x | 1668, 0.92x |
-| [`dinov3-vitl16`](#dinov3) | yes | 75.9 | 3.12, 3.6x | 640, 1.0x |
-| [`dinov3-vits16`](#dinov3) | yes | 55.4 | 0.863, 7.5x | 50, 0.42x |
-| [`pe-core-b16-224`](#perception_encoder) | yes | 58.5 | 1.47, 4.9x | 268, 0.61x |
-| [`pe-core-g14-448`](#perception_encoder) | yes | 60.5 | 17.0, 3.1x | 3696, 0.49x |
-| [`pe-core-l14-336`](#perception_encoder) | yes | 66.3 | 4.97, 3.6x | 672, 0.53x |
-| [`pe-core-s16-384`](#perception_encoder) | yes | 45.4 | 1.05, 6.7x | 96, 0.66x |
-| [`pe-core-t16-384`](#perception_encoder) | yes | 33.2 | 0.782, 8.6x | 50, 0.71x |
-| [`pe-spatial-b16-512`](#perception_encoder) | yes | 13.6 | 1.40, 5.0x | 248, 0.59x |
-| [`pe-spatial-g14-448`](#perception_encoder) | yes | 16.3 | 16.9, 3.1x | 3676, 0.5x |
-| [`pe-spatial-l14-448`](#perception_encoder) | yes | 17.1 | 4.87, 3.5x | 672, 0.55x |
-| [`pe-spatial-s16-512`](#perception_encoder) | yes | 8.0 | 1.02, 6.6x | 96, 0.67x |
-| [`pe-spatial-t16-512`](#perception_encoder) | yes | 5.5 | 0.771, 8.5x | 50, 0.74x |
-| [`siglip2-b16-256`](#siglip2) | yes | 53.8 | 1.43, 4.3x | 248, 0.57x |
-| [`siglip2-b16-512`](#siglip2) | yes | 26.5 | 1.44, 4.2x | 268, 0.61x |
-| [`siglip2-g16-256`](#siglip2) | yes | 68.0 | 10.7, 2.9x | 2312, 0.51x |
-| [`siglip2-g16-384`](#siglip2) | yes | 69.1 | 10.7, 2.9x | 2312, 0.51x |
-| [`siglip2-l16-256`](#siglip2) | yes | 64.6 | 3.36, 3.3x | 670, 0.53x |
-| [`siglip2-l16-512`](#siglip2) | yes | 65.1 | 3.35, 3.3x | 670, 0.53x |
-| [`siglip2-so400m14-224`](#siglip2) | yes | 66.1 | 4.32, 2.9x | 892, 0.49x |
-| [`siglip2-so400m14-378`](#siglip2) | yes | 59.9 | 4.33, 2.9x | 912, 0.5x |
-| [`siglip2-so400m16-256`](#siglip2) | yes | 59.5 | 4.21, 3.0x | 890, 0.49x |
-| [`siglip2-so400m16-512`](#siglip2) | yes | 67.2 | 4.21, 2.9x | 910, 0.5x |
-| [`tipsv2-b14`](#tipsv2) | yes | 59.2 | 1.58, 4.5x | 238, 0.62x |
-| [`tipsv2-l14`](#tipsv2) | yes | 63.4 | 5.35, 2.7x | 658, 0.54x |
-| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 45.4 | 14.2, 7.3x | 2140, 0.47x |
-| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 33.3 | 5.32, 12.2x | 658, 0.46x |
+| [`bioclip`](#bioclip) | yes | 33.3 | 1.32, 3.9x | 210, 0.5x |
+| [`bioclip-2`](#bioclip) | yes | 56.6 | 3.86, 2.6x | 628, 0.52x |
+| [`c-radio-v3-b`](#c_radio) | yes | 57.7 | 1.31, 4.4x | 246, 0.53x |
+| [`c-radio-v3-g`](#c_radio) | yes | 71.0 | 10.5, 2.8x | 2290, 0.5x |
+| [`c-radio-v3-h`](#c_radio) | yes | 69.6 | 6.75, 2.5x | 1308, 0.49x |
+| [`c-radio-v3-l`](#c_radio) | yes | 67.1 | 3.08, 3.5x | 686, 0.54x |
+| [`c-radio-v4-h`](#c_radio) | yes | 71.4 | 6.72, 2.5x | 1308, 0.21x |
+| [`c-radio-v4-so400m`](#c_radio) | yes | 70.0 | 3.98, 2.9x | 888, 0.21x |
+| [`clip-b16-laion2b`](#clip) | yes | 54.2 | 1.32, 4.0x | 210, 0.5x |
+| [`clip-b16-openai`](#clip) | yes | 52.0 | 1.31, 4.3x | 230, 0.55x |
+| [`clip-h14-378-dfn5b`](#clip) | no | 65.0 | 7.92, 2.5x | 1270, 0.49x |
+| [`clip-h14-dfn5b`](#clip) | no | 68.9 | 7.87, 2.5x | 1272, 0.49x |
+| [`clip-h14-laion2b`](#clip) | yes | 62.6 | 7.94, 2.4x | 1252, 0.49x |
+| [`clip-l14-336-openai`](#clip) | yes | 58.9 | 3.90, 2.8x | 648, 0.52x |
+| [`clip-l14-datacompxl`](#clip) | yes | 62.4 | 3.89, 2.6x | 628, 0.52x |
+| [`clip-l14-dfn2b`](#clip) | no | 66.8 | 3.91, 2.7x | 628, 0.52x |
+| [`clip-l14-laion2b`](#clip) | yes | 59.3 | 3.88, 2.6x | 628, 0.52x |
+| [`clip-l14-openai`](#clip) | yes | 58.6 | 3.89, 2.8x | 628, 0.52x |
+| [`convnext_base.fb_in22k`](#convnext_features) | yes | 73.0 | 1.55, 5.0x | 214, 0.54x |
+| [`convnext_large.fb_in22k`](#convnext_features) | yes | 75.2 | 2.52, 4.2x | 430, 0.52x |
+| [`convnext_small.fb_in22k`](#convnext_features) | yes | 71.7 | 1.35, 5.6x | 150, 0.6x |
+| [`convnext_tiny.fb_in22k`](#convnext_features) | yes | 66.8 | 0.882, 4.4x | 108, 0.64x |
+| [`dinov2-vitb14`](#dinov2) | yes | 67.8 | 1.45, 3.1x | 228, 0.59x |
+| [`dinov2-vitb14-reg`](#dinov2) | yes | 69.2 | 1.46, 2.9x | 228, 0.59x |
+| [`dinov2-vitg14`](#dinov2) | yes | 70.7 | 12.3, 2.8x | 2250, 0.51x |
+| [`dinov2-vitg14-reg`](#dinov2) | yes | 72.6 | 12.3, 2.8x | 2250, 0.51x |
+| [`dinov2-vitl14`](#dinov2) | yes | 72.1 | 3.88, 2.5x | 628, 0.51x |
+| [`dinov2-vitl14-reg`](#dinov2) | yes | 73.1 | 3.89, 2.8x | 628, 0.51x |
+| [`dinov2-vits14`](#dinov2) | yes | 59.3 | 0.847, 3.9x | 80, 0.61x |
+| [`dinov2-vits14-reg`](#dinov2) | yes | 60.0 | 0.845, 4.9x | 80, 0.61x |
+| [`dinov3-convnext-base`](#dinov3_convnext) | yes | 69.9 | 1.55, 4.3x | 214, 0.92x |
+| [`dinov3-convnext-large`](#dinov3_convnext) | yes | 73.3 | 2.52, 2.7x | 432, 1.0x |
+| [`dinov3-convnext-small`](#dinov3_convnext) | yes | 67.2 | 1.35 | 152, 0.9x |
+| [`dinov3-convnext-tiny`](#dinov3_convnext) | yes | 62.4 | 0.878 | 110, 0.86x |
+| [`dinov3-vitb16`](#dinov3) | yes | 66.5 | 1.35, 5.0x | 210, 1.0x |
+| [`dinov3-vith16plus`](#dinov3) | yes | 79.5 | 8.39, 1.9x | 1648, 0.91x |
+| [`dinov3-vitl16`](#dinov3) | yes | 75.9 | 3.19, 3.5x | 628, 0.98x |
+| [`dinov3-vits16`](#dinov3) | yes | 55.4 | 0.821, 7.9x | 68, 0.58x |
+| [`pe-core-b16-224`](#perception_encoder) | yes | 58.5 | 1.41, 5.1x | 248, 0.56x |
+| [`pe-core-g14-448`](#perception_encoder) | yes | 60.5 | 17.2, 3.0x | 3652, 0.49x |
+| [`pe-core-l14-336`](#perception_encoder) | yes | 66.3 | 4.07, 4.3x | 672, 0.53x |
+| [`pe-core-s16-384`](#perception_encoder) | yes | 45.4 | 0.853, 8.2x | 124, 0.85x |
+| [`pe-core-t16-384`](#perception_encoder) | yes | 33.2 | 0.630, 10.7x | 58, 0.83x |
+| [`pe-spatial-b16-512`](#perception_encoder) | yes | 13.6 | 1.34, 5.2x | 208, 0.5x |
+| [`pe-spatial-g14-448`](#perception_encoder) | yes | 16.3 | 17.0, 3.1x | 3632, 0.49x |
+| [`pe-spatial-l14-448`](#perception_encoder) | yes | 17.1 | 3.99, 4.3x | 632, 0.52x |
+| [`pe-spatial-s16-512`](#perception_encoder) | yes | 8.0 | 0.827, 8.1x | 62, 0.43x |
+| [`pe-spatial-t16-512`](#perception_encoder) | yes | 5.5 | 0.611, 10.7x | 18, 0.26x |
+| [`siglip2-b16-256`](#siglip2) | yes | 53.8 | 1.38, 4.4x | 250, 0.57x |
+| [`siglip2-b16-512`](#siglip2) | yes | 26.5 | 1.38, 4.4x | 250, 0.57x |
+| [`siglip2-g16-256`](#siglip2) | yes | 68.0 | 10.7, 2.9x | 2290, 0.5x |
+| [`siglip2-g16-384`](#siglip2) | yes | 69.1 | 10.7, 2.9x | 2290, 0.5x |
+| [`siglip2-l16-256`](#siglip2) | yes | 64.6 | 3.16, 3.5x | 670, 0.53x |
+| [`siglip2-l16-512`](#siglip2) | yes | 65.1 | 3.17, 3.5x | 670, 0.53x |
+| [`siglip2-so400m14-224`](#siglip2) | yes | 66.1 | 4.13, 3.0x | 890, 0.49x |
+| [`siglip2-so400m14-378`](#siglip2) | yes | 59.9 | 4.15, 3.0x | 890, 0.49x |
+| [`siglip2-so400m16-256`](#siglip2) | yes | 59.5 | 4.08, 3.1x | 890, 0.49x |
+| [`siglip2-so400m16-512`](#siglip2) | yes | 67.2 | 4.08, 3.0x | 890, 0.49x |
+| [`tipsv2-b14`](#tipsv2) | yes | 59.2 | 1.41, 5.0x | 206, 0.53x |
+| [`tipsv2-l14`](#tipsv2) | yes | 63.4 | 3.87, 3.7x | 626, 0.51x |
+| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 45.4 | 9.68, 10.7x | 2028, 0.45x |
+| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 33.3 | 3.15, 20.5x | 668, 0.47x |
 
 <a id="bioclip"></a>
 
@@ -91,8 +91,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `bioclip` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.21<br>5.21<br>3.17<br>1.41<br>2.47<br>1.13 (image to final tokens, no pooling) | 369 / 418<br>544 / 578<br>213 / 340<br>210 / 242<br>247 / 372<br>199 / 200 |
-| `bioclip-2` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.2<br>6.04<br>6.11<br>6.28<br>4.18 (image to final tokens, no pooling) | 1205 / 1212<br>1779 / 1812<br>623 / 724<br>623 / 660<br>659 / 756<br>622 / 642 |
+| `bioclip` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.21<br>5.21<br>2.26<br>1.32<br>2.47<br>1.13 (image to final tokens, no pooling) | 369 / 418<br>544 / 578<br>235 / 270<br>172 / 210<br>247 / 372<br>199 / 200 |
+| `bioclip-2` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.2<br>6.09<br>3.86<br>6.28<br>4.18 (image to final tokens, no pooling) | 1205 / 1212<br>1779 / 1812<br>654 / 688<br>591 / 628<br>659 / 756<br>622 / 642 |
 
 <details><summary>Details</summary>
 
@@ -112,9 +112,9 @@ Commercial use: yes.
 - `bioclip-2` 224x224, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 32 s (ONNX + engine).
 - `bioclip` original (fp32) 224x224, original 224x224: timm CLIP ViT pooled features before projection
 - `bioclip-2` original (fp32) 224x224, original 224x224: timm CLIP ViT pooled features before projection
-- `bioclip` load / first call: original 1.21 s / 0.061 s, portable 1.35 s / 0.047 s, kernels 1.53 s / 0.086 s
-- `bioclip-2` load / first call: original 3.29 s / 0.068 s, portable 1.81 s / 0.05 s, kernels 1.87 s / 0.047 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `bioclip` load / first call: original 1.21 s / 0.061 s, portable 1.58 s / 0.025 s, kernels 1.6 s / 0.022 s
+- `bioclip-2` load / first call: original 3.29 s / 0.068 s, portable 1.66 s / 0.025 s, kernels 1.72 s / 0.025 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -154,12 +154,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `c-radio-v3-b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.31<br>5.75<br>3.04<br>1.36<br>7.33<br>1.19 | 415 / 466<br>589 / 626<br>217 / 246<br>214 / 248<br>278 / 306<br>427 / 454 |
-| `c-radio-v3-l` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.8<br>10.7<br>5.53<br>3.28<br>11.8<br>3.06 | 1263 / 1278<br>1838 / 1878<br>648 / 686<br>645 / 706<br>710 / 746<br>1297 / 1350 |
-| `c-radio-v3-h` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 34.5<br>17.0<br>8.90<br>7.43<br>18.1<br>6.62 | 2595 / 2666<br>3810 / 4110<br>1289 / 1308<br>1286 / 1308<br>1350 / 1386<br>2558 / 2586 |
-| `c-radio-v3-g` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 58.0<br>29.5<br>14.6<br>10.7<br>25.5<br>10.3 | 4514 / 4554<br>6672 / 6804<br>2266 / 2308<br>2263 / 2310<br>2329 / 2368<br>4483 / 4530 |
-| `c-radio-v4-so400m` | synthetic (224x224) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.5<br>6.22<br>4.14<br>14.2<br>3.75 | 4115 / 4150<br>861 / 906<br>861 / 908<br>927 / 966<br>1695 / 1740 |
-| `c-radio-v4-h` | synthetic (224x224) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>8.91<br>7.40<br>17.9<br>6.64 | 6214 / 6250<br>1286 / 1308<br>1286 / 1308<br>1351 / 1388<br>2558 / 2586 |
+| `c-radio-v3-b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.31<br>5.75<br>2.27<br>1.31<br>7.33<br>1.19 | 415 / 466<br>589 / 626<br>234 / 308<br>216 / 246<br>278 / 306<br>427 / 454 |
+| `c-radio-v3-l` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.8<br>10.7<br>4.80<br>3.08<br>11.8<br>3.06 | 1263 / 1278<br>1838 / 1878<br>651 / 688<br>647 / 686<br>710 / 746<br>1297 / 1350 |
+| `c-radio-v3-h` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 34.5<br>17.0<br>9.05<br>6.75<br>18.1<br>6.62 | 2595 / 2666<br>3810 / 4110<br>1286 / 1348<br>1289 / 1308<br>1350 / 1386<br>2558 / 2586 |
+| `c-radio-v3-g` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 58.0<br>29.5<br>14.8<br>10.5<br>25.5<br>10.3 | 4514 / 4554<br>6672 / 6804<br>2263 / 2308<br>2267 / 2290<br>2329 / 2368<br>4483 / 4530 |
+| `c-radio-v4-so400m` | synthetic (224x224) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.5<br>6.33<br>3.98<br>14.2<br>3.75 | 4115 / 4150<br>861 / 910<br>864 / 888<br>927 / 966<br>1695 / 1740 |
+| `c-radio-v4-h` | synthetic (224x224) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>9.07<br>6.72<br>17.9<br>6.64 | 6214 / 6250<br>1286 / 1348<br>1289 / 1308<br>1351 / 1388<br>2558 / 2586 |
 
 <details><summary>Details</summary>
 
@@ -191,13 +191,13 @@ Commercial use: yes.
 - `c-radio-v3-g` original 224x224: torch.autocast(fp16) around the forward; hf_model.RADIOModel (trust_remote_code) summary, transformers 5.19.0
 - `c-radio-v4-so400m` original 224x224: NVIDIA RADIOModel (trust_remote_code) summary
 - `c-radio-v4-h` original 224x224: NVIDIA RADIOModel (trust_remote_code) summary
-- `c-radio-v3-b` load / first call: original – s / 0.145 s, portable – s / 0.083 s, kernels – s / 0.06 s
-- `c-radio-v3-l` load / first call: original – s / 0.154 s, portable – s / 0.071 s, kernels – s / 0.038 s
-- `c-radio-v3-h` load / first call: original – s / 0.164 s, portable – s / 0.07 s, kernels – s / 0.071 s
-- `c-radio-v3-g` load / first call: original – s / 0.171 s, portable – s / 0.079 s, kernels – s / 0.075 s
-- `c-radio-v4-so400m` load / first call: original 3.42 s / 0.201 s, portable 2.43 s / 0.067 s, kernels 2.52 s / 0.072 s
-- `c-radio-v4-h` load / first call: original 5.55 s / 0.195 s, portable 6.43 s / 0.071 s, kernels 2.77 s / 0.072 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `c-radio-v3-b` load / first call: original – s / 0.145 s, portable 1.2 s / 0.075 s, kernels 1.34 s / 0.058 s
+- `c-radio-v3-l` load / first call: original – s / 0.154 s, portable 1.39 s / 0.08 s, kernels 1.39 s / 0.059 s
+- `c-radio-v3-h` load / first call: original – s / 0.164 s, portable 1.57 s / 0.064 s, kernels 1.52 s / 0.068 s
+- `c-radio-v3-g` load / first call: original – s / 0.171 s, portable 1.84 s / 0.073 s, kernels 1.74 s / 0.069 s
+- `c-radio-v4-so400m` load / first call: original 3.42 s / 0.201 s, portable 1.5 s / 0.06 s, kernels 1.48 s / 0.063 s
+- `c-radio-v4-h` load / first call: original 5.55 s / 0.195 s, portable 1.63 s / 0.064 s, kernels 1.56 s / 0.061 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -249,16 +249,16 @@ Commercial use: `clip-b16-openai`, `clip-l14-openai`, `clip-l14-336-openai`, `cl
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `clip-b16-openai` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.28<br>5.65<br>3.35<br>1.36<br>2.39<br>1.11 | 371 / 418<br>544 / 580<br>204 / 226<br>203 / 250<br>237 / 266<br>394 / 422 |
-| `clip-l14-openai` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.0<br>10.8<br>6.16<br>4.76<br>6.17<br>4.14 | 1210 / 1214<br>1779 / 1812<br>623 / 666<br>622 / 690<br>658 / 686<br>1230 / 1280 |
-| `clip-l14-336-openai` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.1<br>10.8<br>6.16<br>4.76<br>6.36<br>4.25 | 1211 / 1236<br>1779 / 1814<br>625 / 646<br>622 / 668<br>658 / 686<br>1235 / 1264 |
-| `clip-b16-laion2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.22<br>5.29<br>3.09<br>1.36<br>2.41<br>1.12 | 369 / 418<br>544 / 580<br>202 / 226<br>203 / 230<br>237 / 266<br>394 / 422 |
-| `clip-l14-laion2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.1<br>5.98<br>4.76<br>6.19<br>4.19 | 1205 / 1214<br>1779 / 1812<br>621 / 666<br>622 / 670<br>658 / 686<br>1232 / 1282 |
-| `clip-h14-laion2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.2<br>19.3<br>11.2<br>8.27<br>11.6<br>7.84 | 2524 / 2580<br>3720 / 4032<br>1249 / 1268<br>1250 / 1272<br>1289 / 1310<br>2467 / 2492 |
-| `clip-l14-datacompxl` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.1<br>5.99<br>4.76<br>6.24<br>4.19 | 1205 / 1214<br>1779 / 1812<br>621 / 666<br>622 / 670<br>658 / 686<br>1232 / 1282 |
-| `clip-l14-dfn2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.0<br>10.6<br>6.16<br>4.76<br>6.16<br>4.14 | 1210 / 1214<br>1779 / 1812<br>623 / 666<br>622 / 690<br>658 / 686<br>1230 / 1280 |
-| `clip-h14-dfn5b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.5<br>19.4<br>11.4<br>8.54<br>11.5<br>7.76 | 2529 / 2600<br>3720 / 4038<br>1252 / 1268<br>1250 / 1292<br>1289 / 1310<br>2465 / 2490 |
-| `clip-h14-378-dfn5b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.9<br>19.5<br>11.4<br>8.24<br>11.8<br>7.85 | 2530 / 2600<br>3722 / 4038<br>1254 / 1288<br>1251 / 1312<br>1290 / 1328<br>2468 / 2510 |
+| `clip-b16-openai` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.28<br>5.65<br>2.31<br>1.31<br>2.39<br>1.11 | 371 / 418<br>544 / 580<br>236 / 270<br>172 / 230<br>237 / 266<br>394 / 422 |
+| `clip-l14-openai` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.0<br>10.8<br>6.28<br>3.89<br>6.17<br>4.14 | 1210 / 1214<br>1779 / 1812<br>656 / 688<br>591 / 628<br>658 / 686<br>1230 / 1280 |
+| `clip-l14-336-openai` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.1<br>10.8<br>6.27<br>3.90<br>6.36<br>4.25 | 1211 / 1236<br>1779 / 1814<br>656 / 688<br>591 / 648<br>658 / 686<br>1235 / 1264 |
+| `clip-b16-laion2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.22<br>5.29<br>2.26<br>1.32<br>2.41<br>1.12 | 369 / 418<br>544 / 580<br>235 / 270<br>172 / 210<br>237 / 266<br>394 / 422 |
+| `clip-l14-laion2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.1<br>6.11<br>3.88<br>6.19<br>4.19 | 1205 / 1214<br>1779 / 1812<br>654 / 688<br>591 / 628<br>658 / 686<br>1232 / 1282 |
+| `clip-h14-laion2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.2<br>19.3<br>11.4<br>7.94<br>11.6<br>7.84 | 2524 / 2580<br>3720 / 4032<br>1282 / 1310<br>1219 / 1252<br>1289 / 1310<br>2467 / 2492 |
+| `clip-l14-datacompxl` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.1<br>6.11<br>3.89<br>6.24<br>4.19 | 1205 / 1214<br>1779 / 1812<br>654 / 688<br>591 / 628<br>658 / 686<br>1232 / 1282 |
+| `clip-l14-dfn2b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.0<br>10.6<br>6.26<br>3.91<br>6.16<br>4.14 | 1210 / 1214<br>1779 / 1812<br>656 / 688<br>591 / 628<br>658 / 686<br>1230 / 1280 |
+| `clip-h14-dfn5b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.5<br>19.4<br>11.6<br>7.87<br>11.5<br>7.76 | 2529 / 2600<br>3720 / 4038<br>1284 / 1330<br>1219 / 1272<br>1289 / 1310<br>2465 / 2490 |
+| `clip-h14-378-dfn5b` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.9<br>19.5<br>11.6<br>7.92<br>11.8<br>7.85 | 2530 / 2600<br>3722 / 4038<br>1285 / 1330<br>1221 / 1270<br>1290 / 1328<br>2468 / 2510 |
 
 <details><summary>Details</summary>
 
@@ -316,17 +316,17 @@ Commercial use: `clip-b16-openai`, `clip-l14-openai`, `clip-l14-336-openai`, `cl
 - `clip-h14-dfn5b` original 224x224: torch.autocast(fp16) around the forward; timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
 - `clip-h14-378-dfn5b` original (fp32) 224x224: timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
 - `clip-h14-378-dfn5b` original 224x224: torch.autocast(fp16) around the forward; timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
-- `clip-b16-openai` load / first call: original 16.66 s / 0.088 s, portable – s / 0.075 s, kernels – s / 0.055 s
-- `clip-l14-openai` load / first call: original 41.72 s / 0.07 s, portable – s / 0.057 s, kernels – s / 0.034 s
-- `clip-l14-336-openai` load / first call: original 30.98 s / 0.165 s, portable – s / 0.056 s, kernels – s / 0.034 s
-- `clip-b16-laion2b` load / first call: original 13.69 s / 0.158 s, portable – s / 0.06 s, kernels – s / 0.053 s
-- `clip-l14-laion2b` load / first call: original 39.4 s / 0.168 s, portable – s / 0.04 s, kernels – s / 0.031 s
-- `clip-h14-laion2b` load / first call: original 78.69 s / 0.183 s, portable – s / 0.065 s, kernels – s / 0.065 s
-- `clip-l14-datacompxl` load / first call: original 39.6 s / 0.166 s, portable – s / 0.04 s, kernels – s / 0.031 s
-- `clip-l14-dfn2b` load / first call: original 39.79 s / 0.166 s, portable – s / 0.058 s, kernels – s / 0.035 s
-- `clip-h14-dfn5b` load / first call: original 79.37 s / 0.177 s, portable – s / 0.088 s, kernels – s / 0.062 s
-- `clip-h14-378-dfn5b` load / first call: original 78.39 s / 0.178 s, portable – s / 0.081 s, kernels – s / 0.06 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `clip-b16-openai` load / first call: original 16.66 s / 0.088 s, portable 1.29 s / 0.029 s, kernels 1.34 s / 0.017 s
+- `clip-l14-openai` load / first call: original 41.72 s / 0.07 s, portable 1.39 s / 0.066 s, kernels 1.51 s / 0.04 s
+- `clip-l14-336-openai` load / first call: original 30.98 s / 0.165 s, portable 1.38 s / 0.067 s, kernels 1.45 s / 0.04 s
+- `clip-b16-laion2b` load / first call: original 13.69 s / 0.158 s, portable 1.28 s / 0.022 s, kernels 1.31 s / 0.021 s
+- `clip-l14-laion2b` load / first call: original 39.4 s / 0.168 s, portable 1.4 s / 0.05 s, kernels 1.45 s / 0.05 s
+- `clip-h14-laion2b` load / first call: original 78.69 s / 0.183 s, portable 1.6 s / 0.056 s, kernels 1.6 s / 0.051 s
+- `clip-l14-datacompxl` load / first call: original 39.6 s / 0.166 s, portable 1.42 s / 0.05 s, kernels 1.42 s / 0.051 s
+- `clip-l14-dfn2b` load / first call: original 39.79 s / 0.166 s, portable 1.41 s / 0.068 s, kernels 1.46 s / 0.039 s
+- `clip-h14-dfn5b` load / first call: original 79.37 s / 0.177 s, portable 1.6 s / 0.071 s, kernels 1.99 s / 0.041 s
+- `clip-h14-378-dfn5b` load / first call: original 78.39 s / 0.178 s, portable 1.56 s / 0.072 s, kernels 1.7 s / 0.041 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -384,10 +384,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `convnext_tiny.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.89<br>5.91<br>3.26<br>1.10<br>2.08<br>0.726 | 151 / 170<br>194 / 214<br>93 / 108<br>88 / 110<br>148 / 170<br>183 / 200 |
-| `convnext_small.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.51<br>11.2<br>5.92<br>1.79<br>3.36<br>1.16 | 234 / 252<br>318 / 336<br>134 / 150<br>130 / 150<br>210 / 230<br>277 / 292 |
-| `convnext_base.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.68<br>11.2<br>5.80<br>1.96<br>3.21<br>1.51 | 386 / 398<br>537 / 544<br>209 / 214<br>204 / 216<br>321 / 334<br>480 / 494 |
-| `convnext_large.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.5<br>11.5<br>5.82<br>3.23<br>3.34<br>2.50 | 822 / 834<br>1160 / 1180<br>420 / 430<br>413 / 434<br>639 / 650<br>983 / 1006 |
+| `convnext_tiny.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.89<br>5.91<br>3.45<br>0.882<br>2.08<br>0.726 | 151 / 170<br>194 / 214<br>93 / 108<br>59 / 108<br>148 / 170<br>183 / 200 |
+| `convnext_small.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.51<br>11.2<br>6.16<br>1.35<br>3.36<br>1.16 | 234 / 252<br>318 / 336<br>134 / 150<br>100 / 150<br>210 / 230<br>277 / 292 |
+| `convnext_base.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.68<br>11.2<br>5.93<br>1.55<br>3.21<br>1.51 | 386 / 398<br>537 / 544<br>209 / 214<br>174 / 214<br>321 / 334<br>480 / 494 |
+| `convnext_large.fb_in22k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.5<br>11.5<br>5.96<br>2.52<br>3.34<br>2.50 | 822 / 834<br>1160 / 1180<br>420 / 430<br>383 / 430<br>639 / 650<br>983 / 1006 |
 
 <details><summary>Details</summary>
 
@@ -409,11 +409,11 @@ Commercial use: yes.
 - `convnext_small.fb_in22k` original (fp32) 224x224, original 224x224: timm num_classes=0 (pooled, head norm)
 - `convnext_base.fb_in22k` original (fp32) 224x224, original 224x224: timm num_classes=0 (pooled, head norm)
 - `convnext_large.fb_in22k` original (fp32) 224x224, original 224x224: timm num_classes=0 (pooled, head norm)
-- `convnext_tiny.fb_in22k` load / first call: original 0.4 s / 0.275 s, portable 1.66 s / 0.23 s, kernels 1.57 s / 0.221 s
-- `convnext_small.fb_in22k` load / first call: original 0.65 s / 0.014 s, portable 1.93 s / 0.209 s, kernels 1.73 s / 0.18 s
-- `convnext_base.fb_in22k` load / first call: original 0.9 s / 0.019 s, portable 2.18 s / 0.237 s, kernels 2.05 s / 0.244 s
-- `convnext_large.fb_in22k` load / first call: original 2.17 s / 0.02 s, portable 2.71 s / 0.238 s, kernels 2.78 s / 0.232 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `convnext_tiny.fb_in22k` load / first call: original 0.4 s / 0.275 s, portable 1.22 s / 0.224 s, kernels 1.22 s / 0.027 s
+- `convnext_small.fb_in22k` load / first call: original 0.65 s / 0.014 s, portable 1.28 s / 0.2 s, kernels 1.25 s / 0.026 s
+- `convnext_base.fb_in22k` load / first call: original 0.9 s / 0.019 s, portable 1.34 s / 0.178 s, kernels 1.35 s / 0.026 s
+- `convnext_large.fb_in22k` load / first call: original 2.17 s / 0.02 s, portable 1.54 s / 0.185 s, kernels 1.55 s / 0.026 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -456,14 +456,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov2-vits14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.30<br>4.40<br>2.95<br>0.933<br>2.02<br>0.601 | 121 / 132<br>160 / 166<br>79 / 98<br>81 / 94<br>111 / 140<br>141 / 160 |
-| `dinov2-vits14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.11<br>5.59<br>2.98<br>0.937<br>2.19<br>0.614 | 121 / 132<br>160 / 168<br>80 / 98<br>81 / 94<br>111 / 118<br>145 / 164 |
-| `dinov2-vitb14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.90<br>4.50<br>2.92<br>1.59<br>2.20<br>1.30 | 371 / 386<br>530 / 548<br>205 / 226<br>215 / 240<br>240 / 266<br>367 / 384 |
-| `dinov2-vitb14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.00<br>4.30<br>2.94<br>1.62<br>2.30<br>1.33 | 371 / 386<br>530 / 548<br>207 / 226<br>215 / 240<br>240 / 246<br>399 / 402 |
-| `dinov2-vitl14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>9.80<br>6.13<br>4.71<br>6.03<br>4.25 | 1205 / 1224<br>1777 / 1784<br>622 / 644<br>629 / 680<br>661 / 666<br>1235 / 1262 |
-| `dinov2-vitl14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.5<br>10.7<br>6.38<br>4.70<br>6.17<br>4.27 | 1205 / 1226<br>1777 / 1786<br>624 / 646<br>629 / 680<br>661 / 666<br>1237 / 1242 |
-| `dinov2-vitg14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.4<br>33.9<br>18.9<br>12.5<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6548<br>2216 / 2230<br>2237 / 2400<br>2267 / 2290<br>4392 / 4410 |
-| `dinov2-vitg14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.6<br>34.2<br>18.7<br>12.6<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6568<br>2217 / 2228<br>2237 / 2402<br>2267 / 2290<br>4400 / 4418 |
+| `dinov2-vits14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.30<br>4.40<br>1.33<br>0.847<br>2.02<br>0.601 | 121 / 132<br>160 / 166<br>111 / 140<br>48 / 80<br>111 / 140<br>141 / 160 |
+| `dinov2-vits14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.11<br>5.59<br>1.37<br>0.845<br>2.19<br>0.614 | 121 / 132<br>160 / 168<br>111 / 140<br>49 / 80<br>111 / 118<br>145 / 164 |
+| `dinov2-vitb14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.90<br>4.50<br>2.27<br>1.45<br>2.20<br>1.30 | 371 / 386<br>530 / 548<br>237 / 268<br>175 / 228<br>240 / 266<br>367 / 384 |
+| `dinov2-vitb14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.00<br>4.30<br>2.34<br>1.46<br>2.30<br>1.33 | 371 / 386<br>530 / 548<br>237 / 268<br>178 / 228<br>240 / 246<br>399 / 402 |
+| `dinov2-vitl14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>9.80<br>6.24<br>3.88<br>6.03<br>4.25 | 1205 / 1224<br>1777 / 1784<br>654 / 688<br>594 / 628<br>661 / 666<br>1235 / 1262 |
+| `dinov2-vitl14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.5<br>10.7<br>6.31<br>3.89<br>6.17<br>4.27 | 1205 / 1226<br>1777 / 1786<br>655 / 688<br>597 / 628<br>661 / 666<br>1237 / 1242 |
+| `dinov2-vitg14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.4<br>33.9<br>18.9<br>12.3<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6548<br>2248 / 2288<br>2186 / 2250<br>2267 / 2290<br>4392 / 4410 |
+| `dinov2-vitg14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.6<br>34.2<br>18.9<br>12.3<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6568<br>2217 / 2228<br>2191 / 2250<br>2267 / 2290<br>4400 / 4418 |
 
 <details><summary>Details</summary>
 
@@ -494,16 +494,15 @@ Commercial use: yes.
 - `dinov2-vitl14-reg` original (fp32) 224x224, original 224x224: dinov2 forward_features CLS
 - `dinov2-vitg14` original 224x224: torch.autocast(fp16) around the forward
 - `dinov2-vitg14-reg` original (fp32) 224x224, original 224x224: dinov2 forward_features CLS
-- `dinov2-vits14` load / first call: original 0.41 s / 0.174 s, portable 0.07 s / 0.118 s, kernels 0.07 s / 0.153 s
-- `dinov2-vits14-reg` load / first call: original 1.32 s / 0.107 s, portable 0.21 s / 0.126 s, kernels 0.08 s / 0.167 s
-- `dinov2-vitb14` load / first call: original 1.51 s / 0.006 s, portable 0.27 s / 0.205 s, kernels 0.19 s / 0.191 s
-- `dinov2-vitb14-reg` load / first call: original 1.71 s / 0.035 s, portable 0.59 s / 0.042 s, kernels 0.21 s / 0.205 s
-- `dinov2-vitl14` load / first call: original 7.06 s / 0.013 s, portable 2.3 s / 0.094 s, kernels 2.31 s / 0.123 s
-- `dinov2-vitl14-reg` load / first call: original 4.6 s / 0.068 s, portable 2.08 s / 0.093 s, kernels 2.11 s / 0.123 s
-- `dinov2-vitg14` load / first call: original 19.29 s / 0.046 s, portable 4.37 s / 0.104 s, kernels 2.22 s / 0.162 s
-- `dinov2-vitg14-reg` load / first call: original 14.67 s / 0.089 s, portable 4.32 s / 0.033 s, kernels 15.39 s / 0.149 s
-- Protocol, `dinov2-vits14`, `dinov2-vits14-reg`, `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vitg14`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Protocol, `dinov2-vitg14-reg`: median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `dinov2-vits14` load / first call: original 0.41 s / 0.174 s, portable 0.76 s / 0.082 s, kernels 0.81 s / 0.072 s
+- `dinov2-vits14-reg` load / first call: original 1.32 s / 0.107 s, portable 0.75 s / 0.082 s, kernels 0.82 s / 0.072 s
+- `dinov2-vitb14` load / first call: original 1.51 s / 0.006 s, portable 0.81 s / 0.079 s, kernels 0.86 s / 0.051 s
+- `dinov2-vitb14-reg` load / first call: original 1.71 s / 0.035 s, portable 0.8 s / 0.078 s, kernels 0.87 s / 0.051 s
+- `dinov2-vitl14` load / first call: original 7.06 s / 0.013 s, portable 1.0 s / 0.083 s, kernels 1.08 s / 0.078 s
+- `dinov2-vitl14-reg` load / first call: original 4.6 s / 0.068 s, portable 1.01 s / 0.081 s, kernels 1.08 s / 0.077 s
+- `dinov2-vitg14` load / first call: original 19.29 s / 0.046 s, portable 1.28 s / 0.109 s, kernels 1.52 s / 0.056 s
+- `dinov2-vitg14-reg` load / first call: original 14.67 s / 0.089 s, portable 3.89 s / 0.369 s, kernels 1.3 s / 0.055 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -554,10 +553,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov3-convnext-tiny` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.96<br>3.60<br>3.04<br>1.22<br>1.96<br>0.681 | 151 / 162<br>91 / 128<br>93 / 108<br>59 / 110<br>123 / 148<br>126 / 158 |
-| `dinov3-convnext-small` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.97<br>6.62<br>5.42<br>1.98<br>3.41<br>1.17 | 233 / 274<br>133 / 168<br>134 / 150<br>100 / 132<br>165 / 188<br>232 / 252 |
-| `dinov3-convnext-base` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.38<br>6.62<br>5.71<br>2.19<br>3.41<br>1.45 | 384 / 394<br>207 / 232<br>208 / 232<br>174 / 214<br>241 / 252<br>400 / 430 |
-| `dinov3-convnext-large` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.5<br>6.72<br>5.45<br>3.61<br>4.30<br>2.50 | 819 / 898<br>418 / 430<br>419 / 430<br>409 / 452<br>459 / 470<br>804 / 824 |
+| `dinov3-convnext-tiny` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.96<br>3.60<br>3.15<br>0.878<br>1.96<br>0.681 | 151 / 162<br>91 / 128<br>92 / 108<br>59 / 110<br>123 / 148<br>126 / 158 |
+| `dinov3-convnext-small` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.97<br>6.62<br>5.50<br>1.35<br>3.41<br>1.17 | 233 / 274<br>133 / 168<br>133 / 148<br>101 / 152<br>165 / 188<br>232 / 252 |
+| `dinov3-convnext-base` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.38<br>6.62<br>5.54<br>1.55<br>3.41<br>1.45 | 384 / 394<br>207 / 232<br>208 / 232<br>175 / 214<br>241 / 252<br>400 / 430 |
+| `dinov3-convnext-large` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.5<br>6.72<br>5.63<br>2.52<br>4.30<br>2.50 | 819 / 898<br>418 / 430<br>419 / 430<br>385 / 432<br>459 / 470<br>804 / 824 |
 
 <details><summary>Details</summary>
 
@@ -580,11 +579,11 @@ Commercial use: yes.
 - `dinov3-convnext-small` original 224x224: Transformers FP16 weights and inputs, pooler output; full kNN accuracy checked
 - `dinov3-convnext-base` original 224x224: Transformers FP16 weights and inputs, pooler output; full kNN accuracy checked
 - `dinov3-convnext-large` original 224x224: Transformers FP16 weights and inputs, pooler output; full kNN accuracy checked
-- `dinov3-convnext-tiny` load / first call: original 0.43 s / 1.034 s, portable 0.48 s / 0.417 s, kernels 0.08 s / 0.124 s
-- `dinov3-convnext-small` load / first call: original 0.27 s / 0.01 s, portable 0.25 s / 0.334 s, kernels 0.11 s / 0.074 s
-- `dinov3-convnext-base` load / first call: original 0.42 s / 0.015 s, portable 0.43 s / 0.27 s, kernels 0.19 s / 0.104 s
-- `dinov3-convnext-large` load / first call: original 1.64 s / 0.017 s, portable 0.85 s / 0.241 s, kernels 0.38 s / 0.2 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `dinov3-convnext-tiny` load / first call: original 0.43 s / 1.034 s, portable 0.16 s / 0.321 s, kernels 0.15 s / 0.059 s
+- `dinov3-convnext-small` load / first call: original 0.27 s / 0.01 s, portable 0.16 s / 0.317 s, kernels 0.16 s / 0.059 s
+- `dinov3-convnext-base` load / first call: original 0.42 s / 0.015 s, portable 0.18 s / 0.321 s, kernels 0.17 s / 0.059 s
+- `dinov3-convnext-large` load / first call: original 1.64 s / 0.017 s, portable 0.23 s / 0.325 s, kernels 0.3 s / 0.061 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -622,10 +621,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov3-vits16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.47<br>6.45<br>5.19<br>0.863<br>3.24<br>0.564 | 119 / 132<br>76 / 118<br>76 / 84<br>45 / 50<br>109 / 124<br>107 / 120 |
-| `dinov3-vitb16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.95<br>6.72<br>4.76<br>1.35<br>2.85<br>1.14 | 367 / 390<br>200 / 206<br>200 / 206<br>167 / 194<br>236 / 244<br>393 / 480 |
-| `dinov3-vitl16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.2<br>11.2<br>10.2<br>3.12<br>6.88<br>2.98 | 1199 / 1212<br>617 / 640<br>616 / 626<br>615 / 640<br>655 / 666<br>1226 / 1418 |
-| `dinov3-vith16plus` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.0<br>16.0<br>14.1<br>7.83<br>13.6<br>7.86 | 3255 / 3276<br>1645 / 1816<br>1646 / 1666<br>1643 / 1668<br>1699 / 1726<br>3280 / 3628 |
+| `dinov3-vits16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.47<br>6.45<br>1.20<br>0.821<br>3.24<br>0.564 | 119 / 132<br>76 / 118<br>109 / 128<br>44 / 68<br>109 / 124<br>107 / 120 |
+| `dinov3-vitb16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.95<br>6.72<br>2.47<br>1.35<br>2.85<br>1.14 | 367 / 390<br>200 / 206<br>233 / 248<br>167 / 210<br>236 / 244<br>393 / 480 |
+| `dinov3-vitl16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.2<br>11.2<br>5.24<br>3.19<br>6.88<br>2.98 | 1199 / 1212<br>617 / 640<br>649 / 688<br>583 / 628<br>655 / 666<br>1226 / 1418 |
+| `dinov3-vith16plus` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.0<br>16.0<br>12.6<br>8.39<br>13.6<br>7.86 | 3255 / 3276<br>1645 / 1816<br>1679 / 1730<br>1609 / 1648<br>1699 / 1726<br>3280 / 3628 |
 
 ### Weight streaming
 
@@ -657,11 +656,11 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `dinov3-vitb16` original 224x224: Transformers FP16 weights, FP16 inputs; original adapter casting hooks; full kNN accuracy checked
 - `dinov3-vitl16` original 224x224: Transformers BF16 weights and inputs (not IEEE FP16); full kNN accuracy checked; timing uses direct load without adapter hooks
 - `dinov3-vith16plus` original 224x224: Transformers BF16 weights and inputs (not IEEE FP16); full kNN accuracy checked; timing uses direct load without adapter hooks
-- `dinov3-vits16` load / first call: original 0.48 s / 0.947 s, portable 0.07 s / 0.271 s, kernels 0.06 s / 0.259 s
-- `dinov3-vitb16` load / first call: original 0.68 s / 0.012 s, portable 0.38 s / 0.198 s, kernels 0.16 s / 0.291 s
-- `dinov3-vitl16` load / first call: original 2.37 s / 0.023 s, portable 0.54 s / 0.18 s, kernels 0.52 s / 0.246 s
-- `dinov3-vith16plus` load / first call: original 5.95 s / 0.046 s, portable 2.02 s / 0.099 s, kernels 1.4 s / 0.202 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `dinov3-vits16` load / first call: original 0.48 s / 0.947 s, portable 0.16 s / 0.21 s, kernels 0.17 s / 0.103 s
+- `dinov3-vitb16` load / first call: original 0.68 s / 0.012 s, portable 0.18 s / 0.214 s, kernels 0.18 s / 0.085 s
+- `dinov3-vitl16` load / first call: original 2.37 s / 0.023 s, portable 0.39 s / 0.189 s, kernels 0.45 s / 0.089 s
+- `dinov3-vith16plus` load / first call: original 5.95 s / 0.046 s, portable 0.82 s / 0.077 s, kernels 1.07 s / 0.082 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -707,16 +706,16 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pe-core-t16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.74<br>9.04<br>4.68<br>0.782<br>2.29<br>0.432 | 58 / 80<br>68 / 70<br>48 / 56<br>47 / 50<br>78 / 96<br>79 / 88 |
-| `pe-core-s16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>9.28<br>4.80<br>1.05<br>2.39<br>0.581 | 128 / 146<br>171 / 180<br>83 / 102<br>83 / 96<br>113 / 122<br>145 / 166 |
-| `pe-core-b16-224` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.14<br>9.35<br>4.97<br>1.47<br>2.50<br>1.17 | 397 / 440<br>584 / 620<br>218 / 266<br>218 / 268<br>251 / 286<br>409 / 460 |
-| `pe-core-l14-336` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.3<br>17.7<br>9.09<br>4.97<br>6.53<br>4.34 | 1255 / 1266<br>1848 / 1888<br>650 / 668<br>648 / 672<br>683 / 706<br>1260 / 1286 |
-| `pe-core-g14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 97.7<br>52.4<br>25.7<br>17.0<br>24.5<br>15.0 | 7286 / 7490<br>10848 / 11330<br>3640 / 3670<br>3640 / 3696<br>3667 / 3690<br>7189 / 7230 |
-| `pe-spatial-t16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.56<br>8.73<br>4.48<br>0.771<br>2.12<br>0.426 | 56 / 78<br>66 / 68<br>49 / 56<br>46 / 50<br>77 / 96<br>78 / 88 |
-| `pe-spatial-s16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.70<br>8.79<br>4.51<br>1.02<br>2.67<br>0.580 | 121 / 144<br>161 / 178<br>81 / 100<br>79 / 96<br>110 / 120<br>142 / 144 |
-| `pe-spatial-b16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>8.79<br>4.74<br>1.40<br>2.67<br>1.20 | 369 / 418<br>544 / 580<br>207 / 226<br>204 / 248<br>237 / 266<br>397 / 422 |
-| `pe-spatial-l14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.0<br>17.2<br>8.84<br>4.87<br>6.59<br>4.35 | 1206 / 1216<br>1780 / 1816<br>626 / 668<br>623 / 672<br>658 / 686<br>1235 / 1284 |
-| `pe-spatial-g14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 97.9<br>52.7<br>25.7<br>16.9<br>24.3<br>14.9 | 7171 / 7380<br>10688 / 11178<br>3582 / 3592<br>3583 / 3676<br>3608 / 3630<br>7136 / 7156 |
+| `pe-core-t16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.74<br>9.04<br>0.922<br>0.630<br>2.29<br>0.432 | 58 / 80<br>68 / 70<br>79 / 98<br>47 / 58<br>78 / 96<br>79 / 88 |
+| `pe-core-s16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>9.28<br>1.30<br>0.853<br>2.39<br>0.581 | 128 / 146<br>171 / 180<br>114 / 144<br>82 / 124<br>113 / 122<br>145 / 166 |
+| `pe-core-b16-224` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.14<br>9.35<br>2.58<br>1.41<br>2.50<br>1.17 | 397 / 440<br>584 / 620<br>251 / 288<br>218 / 248<br>251 / 286<br>409 / 460 |
+| `pe-core-l14-336` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.3<br>17.7<br>6.80<br>4.07<br>6.53<br>4.34 | 1255 / 1266<br>1848 / 1888<br>681 / 708<br>648 / 672<br>683 / 706<br>1260 / 1286 |
+| `pe-core-g14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 97.7<br>52.4<br>26.3<br>17.2<br>24.5<br>15.0 | 7286 / 7490<br>10848 / 11330<br>3672 / 3712<br>3639 / 3652<br>3667 / 3690<br>7189 / 7230 |
+| `pe-spatial-t16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.56<br>8.73<br>0.907<br>0.611<br>2.12<br>0.426 | 56 / 78<br>66 / 68<br>78 / 96<br>15 / 18<br>77 / 96<br>78 / 88 |
+| `pe-spatial-s16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.70<br>8.79<br>1.25<br>0.827<br>2.67<br>0.580 | 121 / 144<br>161 / 178<br>111 / 122<br>48 / 62<br>110 / 120<br>142 / 144 |
+| `pe-spatial-b16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>8.79<br>2.52<br>1.34<br>2.67<br>1.20 | 369 / 418<br>544 / 580<br>237 / 268<br>176 / 208<br>237 / 266<br>397 / 422 |
+| `pe-spatial-l14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.0<br>17.2<br>6.71<br>3.99<br>6.59<br>4.35 | 1206 / 1216<br>1780 / 1816<br>656 / 688<br>594 / 632<br>658 / 686<br>1235 / 1284 |
+| `pe-spatial-g14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 97.9<br>52.7<br>26.3<br>17.0<br>24.3<br>14.9 | 7171 / 7380<br>10688 / 11178<br>3615 / 3652<br>3552 / 3632<br>3608 / 3630<br>7136 / 7156 |
 
 <details><summary>Details</summary>
 
@@ -761,17 +760,17 @@ Commercial use: yes.
 - `pe-spatial-l14-448` original 224x224: torch.autocast(fp16) around the forward; timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
 - `pe-spatial-g14-448` original (fp32) 224x224: timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
 - `pe-spatial-g14-448` original 224x224: torch.autocast(fp16) around the forward; timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
-- `pe-core-t16-384` load / first call: original 3.2 s / 0.194 s, portable – s / 0.124 s, kernels – s / 0.065 s
-- `pe-core-s16-384` load / first call: original 5.7 s / 0.184 s, portable – s / 0.096 s, kernels – s / 0.044 s
-- `pe-core-b16-224` load / first call: original 14.55 s / 0.191 s, portable – s / 0.292 s, kernels – s / 0.07 s
-- `pe-core-l14-336` load / first call: original 41.39 s / 0.205 s, portable – s / 0.113 s, kernels – s / 0.051 s
-- `pe-core-g14-448` load / first call: original 232.98 s / 0.281 s, portable 27.16 s / 0.564 s, kernels 15.98 s / 0.115 s
-- `pe-spatial-t16-512` load / first call: original 3.09 s / 0.157 s, portable – s / 0.1 s, kernels – s / 0.077 s
-- `pe-spatial-s16-512` load / first call: original 5.4 s / 0.163 s, portable – s / 0.084 s, kernels – s / 0.057 s
-- `pe-spatial-b16-512` load / first call: original 13.65 s / 0.158 s, portable – s / 0.095 s, kernels – s / 0.071 s
-- `pe-spatial-l14-448` load / first call: original 44.48 s / 0.17 s, portable – s / 0.089 s, kernels – s / 0.06 s
-- `pe-spatial-g14-448` load / first call: original 227.9 s / 0.358 s, portable 21.43 s / 0.229 s, kernels 18.93 s / 0.172 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `pe-core-t16-384` load / first call: original 3.2 s / 0.194 s, portable 1.26 s / 0.1 s, kernels 1.61 s / 0.089 s
+- `pe-core-s16-384` load / first call: original 5.7 s / 0.184 s, portable 1.2 s / 0.083 s, kernels 1.25 s / 0.07 s
+- `pe-core-b16-224` load / first call: original 14.55 s / 0.191 s, portable 1.3 s / 0.055 s, kernels 1.36 s / 0.042 s
+- `pe-core-l14-336` load / first call: original 41.39 s / 0.205 s, portable 1.43 s / 0.121 s, kernels 1.45 s / 0.093 s
+- `pe-core-g14-448` load / first call: original 232.98 s / 0.281 s, portable 2.25 s / 0.136 s, kernels 3.19 s / 0.1 s
+- `pe-spatial-t16-512` load / first call: original 3.09 s / 0.157 s, portable 1.2 s / 0.089 s, kernels 1.19 s / 0.076 s
+- `pe-spatial-s16-512` load / first call: original 5.4 s / 0.163 s, portable 1.2 s / 0.072 s, kernels 1.25 s / 0.06 s
+- `pe-spatial-b16-512` load / first call: original 13.65 s / 0.158 s, portable 1.27 s / 0.04 s, kernels 1.31 s / 0.036 s
+- `pe-spatial-l14-448` load / first call: original 44.48 s / 0.17 s, portable 1.43 s / 0.095 s, kernels 1.41 s / 0.082 s
+- `pe-spatial-g14-448` load / first call: original 227.9 s / 0.358 s, portable 2.7 s / 0.132 s, kernels 2.32 s / 0.083 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -829,16 +828,16 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `siglip2-b16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.29<br>6.11<br>3.28<br>1.43<br>2.53<br>1.13 | 394 / 438<br>583 / 620<br>216 / 248<br>216 / 248<br>250 / 266<br>407 / 440 |
-| `siglip2-b16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.32<br>5.99<br>3.31<br>1.44<br>2.75<br>1.14 | 396 / 438<br>583 / 618<br>219 / 266<br>217 / 268<br>251 / 286<br>408 / 460 |
-| `siglip2-l16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>11.1<br>5.71<br>3.36<br>5.15<br>2.93 | 1249 / 1270<br>1843 / 1890<br>643 / 668<br>643 / 670<br>679 / 708<br>1253 / 1282 |
-| `siglip2-l16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.5<br>11.1<br>5.70<br>3.35<br>5.38<br>2.91 | 1251 / 1268<br>1846 / 1888<br>647 / 666<br>644 / 670<br>681 / 706<br>1252 / 1278 |
-| `siglip2-so400m14-224` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.9<br>12.4<br>6.38<br>4.32<br>6.71<br>3.77 | 1700 / 1812<br>2515 / 2632<br>858 / 868<br>858 / 892<br>887 / 908<br>1659 / 1674 |
-| `siglip2-so400m14-378` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.9<br>12.5<br>6.38<br>4.33<br>6.98<br>3.79 | 1702 / 1812<br>2516 / 2632<br>861 / 908<br>860 / 912<br>888 / 926<br>1660 / 1712 |
-| `siglip2-so400m16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>12.6<br>6.42<br>4.21<br>6.62<br>3.60 | 1696 / 1816<br>2515 / 2636<br>857 / 868<br>857 / 890<br>894 / 908<br>1657 / 1672 |
-| `siglip2-so400m16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>12.4<br>6.40<br>4.21<br>7.02<br>3.61 | 1700 / 1816<br>2518 / 2636<br>861 / 906<br>858 / 910<br>896 / 928<br>1658 / 1712 |
-| `siglip2-g16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 59.8<br>30.9<br>14.7<br>10.7<br>15.3<br>9.99 | 4528 / 4568<br>6733 / 6854<br>2261 / 2288<br>2262 / 2312<br>2307 / 2348<br>4441 / 4474 |
-| `siglip2-g16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 59.9<br>31.0<br>14.7<br>10.7<br>16.9<br>10.2 | 4529 / 4568<br>6735 / 6854<br>2262 / 2288<br>2263 / 2312<br>2308 / 2348<br>4442 / 4474 |
+| `siglip2-b16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.29<br>6.11<br>2.33<br>1.38<br>2.53<br>1.13 | 394 / 438<br>583 / 620<br>248 / 288<br>217 / 250<br>250 / 266<br>407 / 440 |
+| `siglip2-b16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.32<br>5.99<br>2.33<br>1.38<br>2.75<br>1.14 | 396 / 438<br>583 / 618<br>249 / 288<br>218 / 250<br>251 / 286<br>408 / 460 |
+| `siglip2-l16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>11.1<br>4.83<br>3.16<br>5.15<br>2.93 | 1249 / 1270<br>1843 / 1890<br>675 / 708<br>644 / 670<br>679 / 708<br>1253 / 1282 |
+| `siglip2-l16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.5<br>11.1<br>4.83<br>3.17<br>5.38<br>2.91 | 1251 / 1268<br>1846 / 1888<br>676 / 708<br>645 / 670<br>681 / 706<br>1252 / 1278 |
+| `siglip2-so400m14-224` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.9<br>12.4<br>6.51<br>4.13<br>6.71<br>3.77 | 1700 / 1812<br>2515 / 2632<br>891 / 910<br>859 / 890<br>887 / 908<br>1659 / 1674 |
+| `siglip2-so400m14-378` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.9<br>12.5<br>6.51<br>4.15<br>6.98<br>3.79 | 1702 / 1812<br>2516 / 2632<br>892 / 928<br>860 / 890<br>888 / 926<br>1660 / 1712 |
+| `siglip2-so400m16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>12.6<br>6.43<br>4.08<br>6.62<br>3.60 | 1696 / 1816<br>2515 / 2636<br>889 / 930<br>858 / 890<br>894 / 908<br>1657 / 1672 |
+| `siglip2-so400m16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>12.4<br>6.41<br>4.08<br>7.02<br>3.61 | 1700 / 1816<br>2518 / 2636<br>891 / 930<br>860 / 890<br>896 / 928<br>1658 / 1712 |
+| `siglip2-g16-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 59.8<br>30.9<br>14.8<br>10.7<br>15.3<br>9.99 | 4528 / 4568<br>6733 / 6854<br>2294 / 2330<br>2264 / 2290<br>2307 / 2348<br>4441 / 4474 |
+| `siglip2-g16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 59.9<br>31.0<br>14.8<br>10.7<br>16.9<br>10.2 | 4529 / 4568<br>6735 / 6854<br>2295 / 2330<br>2265 / 2290<br>2308 / 2348<br>4442 / 4474 |
 
 <details><summary>Details</summary>
 
@@ -883,17 +882,17 @@ Commercial use: yes.
 - `siglip2-g16-256` original 224x224: torch.autocast(fp16) around the forward; timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
 - `siglip2-g16-384` original (fp32) 224x224: timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
 - `siglip2-g16-384` original 224x224: torch.autocast(fp16) around the forward; timm 1.0.30 create_model(dynamic_img_size=True), forward_head(pre_logits=True)
-- `siglip2-b16-256` load / first call: original 14.2 s / 0.182 s, portable – s / 0.075 s, kernels – s / 0.054 s
-- `siglip2-b16-512` load / first call: original 14.17 s / 0.178 s, portable – s / 0.07 s, kernels – s / 0.051 s
-- `siglip2-l16-256` load / first call: original 40.91 s / 0.189 s, portable – s / 0.054 s, kernels – s / 0.031 s
-- `siglip2-l16-512` load / first call: original 41.54 s / 0.185 s, portable – s / 0.052 s, kernels – s / 0.032 s
-- `siglip2-so400m14-224` load / first call: original 54.4 s / 0.201 s, portable – s / 0.083 s, kernels – s / 0.073 s
-- `siglip2-so400m14-378` load / first call: original 54.79 s / 0.198 s, portable – s / 0.082 s, kernels – s / 0.069 s
-- `siglip2-so400m16-256` load / first call: original 54.53 s / 0.2 s, portable – s / 0.084 s, kernels – s / 0.07 s
-- `siglip2-so400m16-512` load / first call: original 54.67 s / 0.196 s, portable – s / 0.079 s, kernels – s / 0.067 s
-- `siglip2-g16-256` load / first call: original 140.56 s / 0.218 s, portable 13.75 s / 0.111 s, kernels 10.31 s / 0.131 s
-- `siglip2-g16-384` load / first call: original 139.99 s / 0.217 s, portable 9.63 s / 0.092 s, kernels 9.84 s / 0.08 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `siglip2-b16-256` load / first call: original 14.2 s / 0.182 s, portable 1.31 s / 0.031 s, kernels 1.31 s / 0.033 s
+- `siglip2-b16-512` load / first call: original 14.17 s / 0.178 s, portable 1.28 s / 0.031 s, kernels 1.34 s / 0.033 s
+- `siglip2-l16-256` load / first call: original 40.91 s / 0.189 s, portable 1.39 s / 0.067 s, kernels 1.52 s / 0.075 s
+- `siglip2-l16-512` load / first call: original 41.54 s / 0.185 s, portable 1.4 s / 0.067 s, kernels 1.42 s / 0.074 s
+- `siglip2-so400m14-224` load / first call: original 54.4 s / 0.201 s, portable 1.47 s / 0.073 s, kernels 1.54 s / 0.073 s
+- `siglip2-so400m14-378` load / first call: original 54.79 s / 0.198 s, portable 1.46 s / 0.075 s, kernels 1.53 s / 0.074 s
+- `siglip2-so400m16-256` load / first call: original 54.53 s / 0.2 s, portable 1.44 s / 0.076 s, kernels 1.85 s / 0.074 s
+- `siglip2-so400m16-512` load / first call: original 54.67 s / 0.196 s, portable 1.51 s / 0.076 s, kernels 1.56 s / 0.077 s
+- `siglip2-g16-256` load / first call: original 140.56 s / 0.218 s, portable 1.84 s / 0.083 s, kernels 2.22 s / 0.08 s
+- `siglip2-g16-384` load / first call: original 139.99 s / 0.217 s, portable 1.87 s / 0.08 s, kernels 2.01 s / 0.08 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -949,8 +948,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tipsv2-b14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.03<br>7.21<br>2.93<br>1.58<br>2.18<br>1.33 | 373 / 386<br>529 / 548<br>204 / 224<br>212 / 238<br>239 / 266<br>398 / 422 |
-| `tipsv2-l14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>14.2<br>6.15<br>5.35<br>6.04<br>4.28 | 1207 / 1226<br>1776 / 1786<br>621 / 624<br>625 / 658<br>659 / 666<br>1236 / 1264 |
+| `tipsv2-b14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.03<br>7.21<br>2.23<br>1.41<br>2.18<br>1.33 | 373 / 386<br>529 / 548<br>235 / 268<br>175 / 206<br>239 / 266<br>398 / 422 |
+| `tipsv2-l14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>14.2<br>6.24<br>3.87<br>6.04<br>4.28 | 1207 / 1226<br>1776 / 1786<br>653 / 686<br>593 / 626<br>659 / 666<br>1236 / 1264 |
 
 ### Weight streaming
 
@@ -978,9 +977,9 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `tipsv2-l14` 224x224, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 48 s (ONNX + engine).
 - `tipsv2-b14` original (fp32) 224x224, original 224x224: tips image_encoder first cls token
 - `tipsv2-l14` original (fp32) 224x224, original 224x224: tips image_encoder first cls token
-- `tipsv2-b14` load / first call: original 0.9 s / 0.066 s, portable 0.2 s / 0.182 s, kernels 1.42 s / 0.085 s
-- `tipsv2-l14` load / first call: original 3.1 s / 0.019 s, portable 2.91 s / 0.083 s, kernels 1.44 s / 0.108 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `tipsv2-b14` load / first call: original 0.9 s / 0.066 s, portable 0.8 s / 0.068 s, kernels 0.85 s / 0.041 s
+- `tipsv2-l14` load / first call: original 3.1 s / 0.019 s, portable 0.99 s / 0.07 s, kernels 1.18 s / 0.067 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1022,8 +1021,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>5.32<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>618 / 658<br>656 / 666<br>1228 / 1238 |
-| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>14.2<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>1987 / 2142<br>1983 / 2140<br>2017 / 2026<br>3931 / 3950 |
+| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>5.27<br>3.15<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>652 / 668<br>649 / 668<br>656 / 666<br>1228 / 1238 |
+| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.3<br>9.68<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2006 / 2030<br>2001 / 2028<br>2017 / 2026<br>3931 / 3950 |
 
 <details><summary>Details</summary>
 
@@ -1044,9 +1043,9 @@ Commercial use: yes.
 - `vjepa2-vitl-fpc64-256` original 224x224: torch.autocast(float16) around the HF transformers VJEPA2Model forward (sdpa)
 - `vjepa2-vitg-fpc64-256` original (fp32) 224x224: original default fp32 (HF transformers VJEPA2Model, sdpa)
 - `vjepa2-vitg-fpc64-256` original 224x224: torch.autocast(float16) around the HF transformers VJEPA2Model forward (sdpa)
-- `vjepa2-vitl-fpc64-256` load / first call: original 1.37 s / 0.295 s, portable 1.02 s / 0.085 s, kernels 1.5 s / 0.162 s
-- `vjepa2-vitg-fpc64-256` load / first call: original 1.25 s / 0.263 s, portable 9.88 s / 0.145 s, kernels 2.22 s / 0.158 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
+- `vjepa2-vitl-fpc64-256` load / first call: original 1.37 s / 0.295 s, portable 0.45 s / 0.177 s, kernels 0.36 s / 0.075 s
+- `vjepa2-vitg-fpc64-256` load / first call: original 1.25 s / 0.263 s, portable 1.14 s / 0.064 s, kernels 1.13 s / 0.086 s
+- Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls; video of 64 frames at 256x256 (8192 tokens)
 
 ### Measured
 

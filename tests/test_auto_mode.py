@@ -24,7 +24,6 @@ def test_list_is_current():
 
 def test_listed_models_exist_and_have_kernels():
     listed = json.loads((ROOT / "src/fastforks/_core/auto_portable.json").read_text(encoding="utf-8"))["portable"]
-    assert listed
     for model_id in listed:
         card, _ = registry.resolve_any(model_id)
         assert "kernels" in card.modes, f"{model_id}: listed, but has no kernels backend"

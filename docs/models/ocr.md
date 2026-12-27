@@ -12,17 +12,17 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- IIIT5K words read right (%): [`parseq-tiny`](#parseq) (1.6 ms, 97.7), [`parseq`](#parseq) (2.5 ms, 98.4).
+- IIIT5K words read right (%): [`parseq`](#parseq) (1.6 ms, 98.4).
 
 | model | commercial | IIIT5K words read right (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`parseq`](#parseq) | yes | 98.4 | 2.52, 6.3x ‡ (32x128) | 126, 0.88x |
-| [`parseq-tiny`](#parseq) | yes | 97.7 | 1.56, 9.3x ‡ (32x128) | 100, 1.7x |
-| [`ppocrv5-mobile`](#ppocrv5) | yes | 89.4 | 33.8, 12.4x | 292, 0.29x |
-| [`ppocrv5-server`](#ppocrv5) | yes | 94.8 | 85.2, 8.9x | 654, 0.23x |
-| [`ppocrv6-medium`](#ppocrv6) | yes | 97.1 | 70.7, 6.9x | 402, 0.42x |
-| [`ppocrv6-small`](#ppocrv6) | yes | 96.4 | 32.0, 12.1x | 216, 0.21x |
-| [`ppocrv6-tiny`](#ppocrv6) | yes | 89.3 | 17.6, 11.5x | 146, 0.41x |
+| [`parseq`](#parseq) | yes | 98.4 | 1.64, 9.7x ‡ (32x128) | 202, 1.4x |
+| [`parseq-tiny`](#parseq) | yes | 97.7 | 1.44, 10.1x ‡ (32x128) | 116, 2.0x |
+| [`ppocrv5-mobile`](#ppocrv5) | yes | 89.4 | 24.6, 17.0x | 394, 0.39x |
+| [`ppocrv5-server`](#ppocrv5) | yes | 94.8 | 71.8, 10.6x | 672, 0.23x |
+| [`ppocrv6-medium`](#ppocrv6) | yes | 97.1 | 58.5, 8.4x | 400, 0.42x |
+| [`ppocrv6-small`](#ppocrv6) | yes | 96.4 | 24.3, 15.9x | 316, 0.31x |
+| [`ppocrv6-tiny`](#ppocrv6) | yes | 89.3 | 14.4, 14.1x | 208, 0.59x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
@@ -36,8 +36,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `parseq` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>19.6<br>8.12<br>2.52<br>8.80<br>1.67 | 125 / 144<br>126 / 144<br>84 / 90<br>84 / 126<br>111 / 118<br>148 / 168 |
-| `parseq-tiny` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>18.0<br>7.69<br>1.56<br>1.54<br>1.67 | 56 / 58<br>56 / 58<br>46 / 66<br>46 / 100<br>76 / 94<br>82 / 90 |
+| `parseq` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>19.6<br>2.60<br>1.64<br>8.80<br>1.67 | 125 / 144<br>126 / 144<br>114 / 202<br>114 / 202<br>111 / 118<br>148 / 168 |
+| `parseq-tiny` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>18.0<br>1.69<br>1.44<br>1.54<br>1.67 | 56 / 58<br>56 / 58<br>78 / 116<br>78 / 116<br>76 / 94<br>82 / 90 |
 
 <details><summary>Details</summary>
 
@@ -56,9 +56,9 @@ Commercial use: yes.
 - `parseq-tiny` 32x128, first call: portable + torch.compile 18 s (cold Inductor cache), TensorRT fp16 102 s (ONNX + engine).
 - `parseq` original (fp32) 32x128, original 32x128: baudm/parseq902db043c02 strhub PARSeq + read.py transform (PIL bicubic) + Tokenizer.decode
 - `parseq-tiny` original (fp32) 32x128, original 32x128: baudm/parseq902db043c02 strhub PARSeq + read.py transform (PIL bicubic) + Tokenizer.decode
-- `parseq` load / first call: original 0.53 s / 1.043 s (32x128), portable 1.44 s / 0.257 s (32x128), kernels 0.91 s / 0.205 s (32x128)
-- `parseq-tiny` load / first call: original 0.34 s / 0.946 s (32x128), portable 0.74 s / 0.198 s (32x128), kernels 0.76 s / 0.192 s (32x128)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `parseq` load / first call: original 0.53 s / 1.043 s (32x128), portable 0.27 s / 0.464 s (32x128), kernels 0.35 s / 0.426 s (32x128)
+- `parseq-tiny` load / first call: original 0.34 s / 0.946 s (32x128), portable 0.25 s / 0.474 s (32x128), kernels 0.36 s / 0.424 s (32x128)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -93,8 +93,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv5-server` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 762<br>241<br>85.2<br>277<br>25.1 (text detector only) | 2355 / 2901<br>617 / 1004<br>474 / 654<br>958 / 1132<br>1131 / 1146 |
-| `ppocrv5-mobile` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 619<br>418<br>102<br>33.8<br>115<br>2.68 (text detector only) | 476 / 1094<br>393 / 1005<br>303 / 526<br>233 / 292<br>292 / 448<br>241 / 268 |
+| `ppocrv5-server` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 762<br>241<br>71.8<br>277<br>25.1 (text detector only) | 2355 / 2901<br>615 / 732<br>475 / 672<br>958 / 1132<br>1131 / 1146 |
+| `ppocrv5-mobile` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 619<br>418<br>101<br>24.6<br>115<br>2.68 (text detector only) | 476 / 1094<br>393 / 1005<br>303 / 372<br>231 / 394<br>292 / 448<br>241 / 268 |
 
 <details><summary>Details</summary>
 
@@ -114,9 +114,9 @@ Commercial use: yes.
 - `ppocrv5-server` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle']), no orientation / unwarping / text-line classifier; fp32 only: PaddleOCR's float16 needs TensorRT, and Paddle Inference float16 reads no text (detector overflow)
 - `ppocrv5-mobile` original (fp32) 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle']), no orientation / unwarping / text-line classifier
 - `ppocrv5-mobile` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier
-- `ppocrv5-server` load / first call: original 2.07 s / 2.032 s, portable 0.56 s / 1.874 s, kernels 1.07 s / 1.106 s
-- `ppocrv5-mobile` load / first call: original 1.51 s / 1.82 s, portable 0.27 s / 2.819 s, kernels 0.41 s / 3.002 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `ppocrv5-server` load / first call: original 2.07 s / 2.032 s, portable 0.39 s / 1.479 s, kernels 0.63 s / 0.19 s
+- `ppocrv5-mobile` load / first call: original 1.51 s / 1.82 s, portable 0.16 s / 2.674 s, kernels 0.61 s / 0.238 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -155,9 +155,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>40.9<br>17.6<br>55.0<br>2.00 (text detector only) | 196 / 355<br>263 / 336<br>129 / 146<br>703 / 718<br>228 / 298 |
-| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>78.6<br>32.0<br>143<br>4.49 (text detector only) | 415 / 1024<br>295 / 584<br>172 / 216<br>1377 / 1394<br>224 / 270 |
-| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>215<br>70.7<br>230<br>17.4 (text detector only) | 516 / 950<br>665 / 958<br>351 / 402<br>2876 / 2904<br>505 / 526 |
+| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>40.5<br>14.4<br>55.0<br>2.00 (text detector only) | 196 / 355<br>262 / 308<br>142 / 208<br>703 / 718<br>228 / 298 |
+| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>78.2<br>24.3<br>143<br>4.49 (text detector only) | 415 / 1024<br>295 / 336<br>184 / 316<br>1377 / 1394<br>224 / 270 |
+| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>215<br>58.5<br>230<br>17.4 (text detector only) | 516 / 950<br>663 / 680<br>351 / 400<br>2876 / 2904<br>505 / 526 |
 
 <details><summary>Details</summary>
 
@@ -178,10 +178,10 @@ Commercial use: yes.
 - `ppocrv6-tiny` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-small` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-medium` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
-- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.505 s, kernels 0.15 s / 2.359 s
-- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.24 s, kernels 0.15 s / 2.106 s
-- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.26 s / 2.325 s, kernels 0.25 s / 2.154 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.542 s, kernels 0.25 s / 0.143 s
+- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.318 s, kernels 0.35 s / 0.188 s
+- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.37 s / 2.364 s, kernels 0.62 s / 0.178 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

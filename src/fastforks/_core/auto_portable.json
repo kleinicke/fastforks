@@ -1,18 +1,8 @@
 {
  "min_gain": 1.05,
- "portable": [
-  "bioclip-2",
-  "vit_so400m_patch14_siglip_378.webli_ft_in1k",
-  "wd-vit-large-tagger-v3",
-  "wd-vit-tagger-v3"
- ],
+ "portable": [],
  "windows": {
   "measured_on": "rtx-5060-ti-windows-16gb",
-  "portable": [
-   "bioclip-2",
-   "vit_so400m_patch14_siglip_378.webli_ft_in1k",
-   "wd-vit-large-tagger-v3",
-   "wd-vit-tagger-v3"
-  ]
+  "portable": []
  }
 }

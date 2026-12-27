@@ -12,38 +12,38 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- ADE20K mIoU (%): [`segnext-mscan-s-ade20k`](#segnext) (8.1 ms, 42.8), [`segnext-mscan-b-ade20k`](#segnext) (12.4 ms, 47.0), [`segnext-mscan-l-ade20k`](#segnext) (20.8 ms, 48.9), [`eomt-l-dinov2-ade20k`](#eomt) (34.9 ms, 57.4).
-  - Better at their speed, not for commercial use: [`segformer-b0-ade20k`](#segformer) (2.9 ms, 34.7).
+- ADE20K mIoU (%): [`segnext-mscan-s-ade20k`](#segnext) (3.9 ms, 42.8), [`segnext-mscan-b-ade20k`](#segnext) (6.7 ms, 47.0), [`segnext-mscan-l-ade20k`](#segnext) (11.3 ms, 48.9), [`eomt-l-dinov2-ade20k`](#eomt) (28.0 ms, 57.4).
+  - Better at their speed, not for commercial use: [`segformer-b0-ade20k`](#segformer) (1.7 ms, 34.7).
 
 Other labels: `bisenet-face-parsing` and `segformer-b5-face-parsing` (parts of a face), `segformer-b2-clothes`, `sapiens*` (body parts).
 
 | model | commercial | ADE20K mIoU (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
 | [`bisenet-face-parsing`](#bisenet) | yes | – | 2.38, 10.2x ‡ | 208, 1.0x |
-| [`deeplabv3-r101-d8-ade20k`](#mmseg) | yes | 43.6 | 20.2, 2.7x | 400, 0.19x |
-| [`deeplabv3plus-r101-d8-ade20k`](#mmseg) | yes | 44.4 | 18.0, 3.0x | 432, 0.21x |
-| [`dinov2-b-linear-ade20k`](#dinov2_linear) | yes | 45.1 | 19.8, 2.0x | 822, 0.37x |
-| [`dinov2-l-linear-ade20k`](#dinov2_linear) | yes | 45.1 | 51.5, 1.9x | 1240, 0.4x |
-| [`dinov2-s-linear-ade20k`](#dinov2_linear) | yes | 42.4 | 11.8, 2.1x | 550, 0.27x |
-| [`eomt-l-dinov2-ade20k`](#eomt) | yes | 57.4 | 34.9, 1.8x | 1304, 0.37x |
-| [`eomt-l-dinov3-ade20k`](#eomt) | yes | 57.6 | 38.8, 1.9x | 1306, 0.37x |
-| [`fcn-r101-d8-ade20k`](#mmseg) | yes | 39.4 | 16.6, 2.8x | 374, 0.18x |
-| [`hrnet-w48-fcn-ade20k`](#mmseg) | yes | 40.1 | 11.2, 4.3x | 350, 0.19x |
-| [`mask2former-swinl-ade20k`](#mask2former) | no | 53.7 | 50.2, 2.9x | 1216, 0.33x |
-| [`oneformer-swinl-ade20k`](#oneformer) | yes | 54.4 | 70.1, 2.9x | 1998, 0.26x |
-| [`pspnet-r101-d8-ade20k`](#mmseg) | yes | 44.4 | 25.0, 1.9x | 368, 0.18x |
-| [`sapiens-seg-0.3b-goliath`](#sapiens) | no | – | 83.3, 2.1x | 1600, 0.59x |
-| [`sapiens-seg-1b-goliath`](#sapiens) | no | – | 170, 2.1x | 3286, 0.56x |
-| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | – | 62.5 (2048x1536) | 1218 |
-| [`sapiens2-seg-1b`](#sapiens2) | unclear | – | 170 (2048x1536) | 3480 |
-| [`segformer-b0-ade20k`](#segformer) (resize 2048x512) | no | 34.7 | 2.94, 5.9x | 170, 0.1x |
+| [`deeplabv3-r101-d8-ade20k`](#mmseg) | yes | 43.6 | 19.9, 2.7x | 414, 0.19x |
+| [`deeplabv3plus-r101-d8-ade20k`](#mmseg) | yes | 44.4 | 17.1, 3.1x | 414, 0.2x |
+| [`dinov2-b-linear-ade20k`](#dinov2_linear) | yes | 45.1 | 18.2, 2.2x | 722, 0.32x |
+| [`dinov2-l-linear-ade20k`](#dinov2_linear) | yes | 45.1 | 49.1, 1.9x | 1122, 0.36x |
+| [`dinov2-s-linear-ade20k`](#dinov2_linear) | yes | 42.4 | 9.49, 2.6x | 556, 0.28x |
+| [`eomt-l-dinov2-ade20k`](#eomt) | yes | 57.4 | 28.0, 2.3x | 1024, 0.29x |
+| [`eomt-l-dinov3-ade20k`](#eomt) | yes | 57.6 | 28.0, 2.6x | 1044, 0.3x |
+| [`fcn-r101-d8-ade20k`](#mmseg) | yes | 39.4 | 16.4, 2.9x | 394, 0.19x |
+| [`hrnet-w48-fcn-ade20k`](#mmseg) | yes | 40.1 | 8.99, 5.3x | 406, 0.22x |
+| [`mask2former-swinl-ade20k`](#mask2former) | no | 53.7 | 33.6, 4.3x | 1020, 0.28x |
+| [`oneformer-swinl-ade20k`](#oneformer) | yes | 54.4 | 41.2, 5.0x | 886, 0.11x |
+| [`pspnet-r101-d8-ade20k`](#mmseg) | yes | 44.4 | 15.9, 3.0x | 414, 0.2x |
+| [`sapiens-seg-0.3b-goliath`](#sapiens) | no | – | 75.9, 2.3x | 1402, 0.51x |
+| [`sapiens-seg-1b-goliath`](#sapiens) | no | – | 162, 2.2x | 3022, 0.51x |
+| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | – | 61.7 (2048x1536) | 1200 |
+| [`sapiens2-seg-1b`](#sapiens2) | unclear | – | 173 (2048x1536) | 3228 |
+| [`segformer-b0-ade20k`](#segformer) (resize 2048x512) | no | 34.7 | 1.70, 10.1x | 198, 0.12x |
 | [`segformer-b2-clothes`](#segformer) (resize 512x512) | no | – | 3.85, 3.8x | 214, 0.45x |
-| [`segformer-b5-ade20k`](#segformer) (resize 2048x640) | no | 48.3 | 25.6, 2.8x | 474, 0.19x |
+| [`segformer-b5-ade20k`](#segformer) (resize 2048x640) | no | 48.3 | 17.3, 4.2x | 428, 0.17x |
 | [`segformer-b5-face-parsing`](#segformer) (resize 512x512) | no | – | 9.53, 3.9x | 338, 0.57x |
-| [`segnext-mscan-b-ade20k`](#segnext) | yes | 47.0 | 12.4, 2.7x | 230, 0.13x |
-| [`segnext-mscan-l-ade20k`](#segnext) | yes | 48.9 | 20.8, 2.5x | 312, 0.17x |
-| [`segnext-mscan-s-ade20k`](#segnext) | yes | 42.8 | 8.12, 2.9x | 206, 0.12x |
-| [`segnext-mscan-t-ade20k`](#segnext) | yes | 39.9 | 5.82, 3.6x | 166, 0.1x |
+| [`segnext-mscan-b-ade20k`](#segnext) | yes | 47.0 | 6.71, 5.0x | 264, 0.15x |
+| [`segnext-mscan-l-ade20k`](#segnext) | yes | 48.9 | 11.3, 4.6x | 360, 0.2x |
+| [`segnext-mscan-s-ade20k`](#segnext) | yes | 42.8 | 3.90, 6.0x | 222, 0.13x |
+| [`segnext-mscan-t-ade20k`](#segnext) | yes | 39.9 | 2.84, 7.4x | 158, 0.097x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
@@ -58,7 +58,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `bisenet-face-parsing` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.0<br>24.3<br>3.19<br>2.38<br>2.09<br>1.40 (full-resolution logits engine) | 267 / 332<br>155 / 202<br>151 / 202<br>162 / 208<br>151 / 190<br>269 / 332 |
-| `bisenet-face-parsing` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.94<br>2.49<br>1.67<br>1.34<br>0.678 | 69 / 94<br>51 / 72<br>62 / 92<br>76 / 110<br>85 / 110 |
+| `bisenet-face-parsing` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.94<br>2.54<br>1.15<br>1.34<br>0.678 | 69 / 94<br>51 / 72<br>61 / 94<br>76 / 110<br>85 / 110 |
 
 <details><summary>Details</summary>
 
@@ -77,8 +77,8 @@ Commercial use: yes.
 - `bisenet-face-parsing` original (fp32) 1024x2048, original 1024x2048: Original BiSeNet test protocol converts CUDA RGB to CPU uint8 for its PIL resize and uploads the resized image. Includes resize to 512×512, ImageNet normalization, model, 1024×2048 logits resize and GPU argmax.
 - `bisenet-face-parsing` portable 1024x2048, kernels 1024x2048: Full API on CUDA RGB. Includes default resize and normalization at 512×512 and full-size argmax. Returns 1024×2048 labels on the GPU. This path keeps the image on the GPU.
 - `bisenet-face-parsing` original 512x512: .half() on 1 modules, fp16 inputs; face-parsing.PyTorch test.py: PIL resize 512 x 512 on the CPU, Normalize, net(x)[0], float32
-- `bisenet-face-parsing` load / first call: original 0.1553 s / 0.4685 s, portable 0.2 s / 0.275 s (512x512), kernels 0.61 s / 0.083 s (512x512)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `bisenet-face-parsing` load / first call: original 0.1553 s / 0.4685 s, portable 0.17 s / 0.247 s (512x512), kernels 0.27 s / 0.068 s (512x512)
+- Protocol, Separate process per mode with synchronized calls. Median of the last three repeats. Peak over the first and timed calls. Load excludes benchmark startup and CUDA initialization.
 
 ### Measured
 
@@ -114,11 +114,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `fcn-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 94.2<br>47.0<br>41.1<br>16.6<br>35.6<br>27.4 | 1799 / 2074<br>1925 / 2102<br>329 / 568<br>292 / 374<br>414 / 472<br>1656 / 1714 |
-| `pspnet-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 92.5<br>47.2<br>49.1<br>25.0<br>41.3<br>29.8 | 1797 / 2074<br>1922 / 2222<br>352 / 582<br>338 / 368<br>414 / 472<br>1859 / 1898 |
-| `deeplabv3-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 108<br>54.8<br>48.2<br>20.2<br>42.1<br>30.6 | 1870 / 2134<br>2031 / 2162<br>413 / 644<br>358 / 400<br>450 / 512<br>1764 / 1806 |
-| `deeplabv3plus-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>53.4<br>47.5<br>18.0<br>44.6<br>30.9 | 1776 / 2036<br>1891 / 2024<br>398 / 628<br>359 / 432<br>410 / 432<br>1683 / 1732 |
-| `hrnet-w48-fcn-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.1<br>54.8<br>27.6<br>11.2<br>23.9<br>20.9 | 1789 / 1870<br>1915 / 2010<br>334 / 540<br>268 / 350<br>421 / 448<br>1662 / 1692 |
+| `fcn-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 94.2<br>47.0<br>41.2<br>16.4<br>35.6<br>27.4 | 1799 / 2074<br>1925 / 2102<br>327 / 392<br>288 / 394<br>414 / 472<br>1656 / 1714 |
+| `pspnet-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 92.5<br>47.2<br>49.1<br>15.9<br>41.3<br>29.8 | 1797 / 2074<br>1922 / 2222<br>350 / 412<br>335 / 414<br>414 / 472<br>1859 / 1898 |
+| `deeplabv3-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 108<br>54.8<br>48.4<br>19.9<br>42.1<br>30.6 | 1870 / 2134<br>2031 / 2162<br>411 / 452<br>356 / 414<br>450 / 512<br>1764 / 1806 |
+| `deeplabv3plus-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>53.4<br>47.6<br>17.1<br>44.6<br>30.9 | 1776 / 2036<br>1891 / 2024<br>396 / 452<br>355 / 414<br>410 / 432<br>1683 / 1732 |
+| `hrnet-w48-fcn-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.1<br>54.8<br>27.3<br>8.99<br>23.9<br>20.9 | 1789 / 1870<br>1915 / 2010<br>333 / 368<br>268 / 406<br>421 / 448<br>1662 / 1692 |
 
 <details><summary>Details</summary>
 
@@ -142,12 +142,12 @@ Commercial use: yes.
 - `deeplabv3-r101-d8-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
 - `deeplabv3plus-r101-d8-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
 - `hrnet-w48-fcn-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
-- `fcn-r101-d8-ade20k` load / first call: original 4.72 s / 0.393 s (512x512), portable 1.42 s / 0.102 s (512x512), kernels 4.35 s / 0.02 s (512x512)
-- `pspnet-r101-d8-ade20k` load / first call: original 1.35 s / 0.092 s (512x512), portable 1.42 s / 0.296 s (512x512), kernels 1.59 s / 0.041 s (512x512)
-- `deeplabv3-r101-d8-ade20k` load / first call: original 1.64 s / 0.031 s (512x512), portable 2.28 s / 0.112 s (512x512), kernels 1.92 s / 0.033 s (512x512)
-- `deeplabv3plus-r101-d8-ade20k` load / first call: original 4.72 s / 0.662 s (512x512), portable 1.11 s / 0.111 s (512x512), kernels 1.15 s / 0.022 s (512x512)
-- `hrnet-w48-fcn-ade20k` load / first call: original 1.48 s / 0.079 s (512x512), portable 1.18 s / 0.107 s (512x512), kernels 1.52 s / 0.025 s (512x512)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `fcn-r101-d8-ade20k` load / first call: original 4.72 s / 0.393 s (512x512), portable 0.8 s / 0.157 s (512x512), kernels 0.69 s / 0.024 s (512x512)
+- `pspnet-r101-d8-ade20k` load / first call: original 1.35 s / 0.092 s (512x512), portable 0.8 s / 0.174 s (512x512), kernels 0.76 s / 0.041 s (512x512)
+- `deeplabv3-r101-d8-ade20k` load / first call: original 1.64 s / 0.031 s (512x512), portable 0.8 s / 0.151 s (512x512), kernels 0.76 s / 0.039 s (512x512)
+- `deeplabv3plus-r101-d8-ade20k` load / first call: original 4.72 s / 0.662 s (512x512), portable 0.71 s / 0.106 s (512x512), kernels 0.7 s / 0.026 s (512x512)
+- `hrnet-w48-fcn-ade20k` load / first call: original 1.48 s / 0.079 s (512x512), portable 0.67 s / 0.086 s (512x512), kernels 0.66 s / 0.026 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -187,9 +187,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov2-s-linear-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 55.8<br>24.7<br>18.8<br>11.8<br>20.7<br>40.3 | 1653 / 2010<br>1694 / 2046<br>493 / 558<br>496 / 550<br>1331 / 1376<br>3084 / 3130 |
-| `dinov2-b-linear-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 115<br>40.1<br>33.8<br>19.8<br>35.8<br>49.5 | 1899 / 2224<br>2063 / 2426<br>623 / 808<br>630 / 822<br>1455 / 1504<br>3367 / 3424 |
-| `dinov2-l-linear-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 332<br>95.7<br>85.2<br>51.5<br>84.5<br>82.1 | 2730 / 3124<br>3308 / 3726<br>1030 / 1294<br>1038 / 1240<br>1870 / 1904<br>4257 / 4318 |
+| `dinov2-s-linear-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 55.8<br>24.7<br>17.4<br>9.49<br>20.7<br>40.3 | 1653 / 2010<br>1694 / 2046<br>479 / 516<br>488 / 556<br>1331 / 1376<br>3084 / 3130 |
+| `dinov2-b-linear-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 115<br>40.1<br>32.5<br>18.2<br>35.8<br>49.5 | 1899 / 2224<br>2063 / 2426<br>602 / 722<br>608 / 722<br>1455 / 1504<br>3367 / 3424 |
+| `dinov2-l-linear-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 332<br>95.7<br>83.7<br>49.1<br>84.5<br>82.1 | 2730 / 3124<br>3308 / 3726<br>1018 / 1062<br>1026 / 1122<br>1870 / 1904<br>4257 / 4318 |
 
 <details><summary>Details</summary>
 
@@ -210,10 +210,10 @@ Commercial use: yes.
 - `dinov2-s-linear-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
 - `dinov2-b-linear-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
 - `dinov2-l-linear-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
-- `dinov2-s-linear-ade20k` load / first call: original 4.02 s / 0.303 s (512x512), portable 0.12 s / 0.09 s, kernels 1.0 s / 0.06 s
-- `dinov2-b-linear-ade20k` load / first call: original 12.01 s / 0.016 s (512x512), portable 0.27 s / 0.105 s, kernels 1.11 s / 0.067 s
-- `dinov2-l-linear-ade20k` load / first call: original 7.86 s / 0.382 s (512x512), portable 0.81 s / 0.156 s, kernels 1.83 s / 0.1 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5 (tools/speed_check.py), synthetic CUDA input (bench_inputs); peak = max over the first call and the timed calls
+- `dinov2-s-linear-ade20k` load / first call: original 4.02 s / 0.303 s (512x512), portable 0.17 s / 0.152 s (512x512), kernels 0.16 s / 0.119 s (512x512)
+- `dinov2-b-linear-ade20k` load / first call: original 12.01 s / 0.016 s (512x512), portable 0.17 s / 0.153 s (512x512), kernels 0.26 s / 0.041 s (512x512)
+- `dinov2-l-linear-ade20k` load / first call: original 7.86 s / 0.382 s (512x512), portable 0.31 s / 0.093 s (512x512), kernels 0.38 s / 0.051 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -249,8 +249,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `eomt-l-dinov2-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 178<br>63.7<br>51.2<br>34.9<br>49.4<br>54.3 | 3376 / 3526<br>3827 / 4086<br>1358 / 1678<br>960 / 1304<br>1585 / 1624<br>3475 / 3500 |
-| `eomt-l-dinov3-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 186<br>72.1<br>55.0<br>38.8<br>50.0<br>61.9 | 3372 / 3528<br>3822 / 4086<br>1356 / 1680<br>959 / 1306<br>1584 / 1624<br>3475 / 3522 |
+| `eomt-l-dinov2-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 178<br>63.7<br>49.9<br>28.0<br>49.4<br>54.3 | 3376 / 3526<br>3827 / 4086<br>1357 / 1484<br>961 / 1024<br>1585 / 1624<br>3475 / 3500 |
+| `eomt-l-dinov3-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 186<br>72.1<br>53.5<br>28.0<br>50.0<br>61.9 | 3372 / 3528<br>3822 / 4086<br>1355 / 1484<br>960 / 1044<br>1584 / 1624<br>3475 / 3522 |
 
 <details><summary>Details</summary>
 
@@ -271,9 +271,9 @@ Commercial use: yes.
 - `eomt-l-dinov3-ade20k` 1024x2048, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 58 s (ONNX + engine).
 - `eomt-l-dinov2-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
 - `eomt-l-dinov3-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
-- `eomt-l-dinov2-ade20k` load / first call: original 4.8 s / 0.537 s (512x512), portable 3.13 s / 0.053 s, kernels 2.83 s / 0.247 s
-- `eomt-l-dinov3-ade20k` load / first call: original 1.83 s / 0.065 s (512x512), portable 3.2 s / 0.078 s, kernels 2.92 s / 0.227 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5 (tools/speed_check.py), synthetic CUDA input (bench_inputs); peak = max over the first call and the timed calls
+- `eomt-l-dinov2-ade20k` load / first call: original 4.8 s / 0.537 s (512x512), portable 3.02 s / 0.182 s (512x512), kernels 3.18 s / 0.068 s (512x512)
+- `eomt-l-dinov3-ade20k` load / first call: original 1.83 s / 0.065 s (512x512), portable 2.92 s / 0.26 s (512x512), kernels 2.83 s / 0.065 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -307,7 +307,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mask2former-swinl-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>145<br>101<br>50.2<br>94.2<br>55.6 | 2966 / 3660<br>3572 / 3878<br>1077 / 1656<br>926 / 1216<br>1485 / 1514<br>3051 / 3090 |
+| `mask2former-swinl-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>145<br>101<br>33.6<br>94.2<br>55.6 | 2966 / 3660<br>3572 / 3878<br>1058 / 1220<br>771 / 1020<br>1485 / 1514<br>3051 / 3090 |
 
 <details><summary>Details</summary>
 
@@ -323,8 +323,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mask2former-swinl-ade20k` 3000x4000 (14.1 GiB peak allocated, 15.1 reserved)
 - `mask2former-swinl-ade20k` 1024x2048, first call: portable + torch.compile 101 s (cold Inductor cache), TensorRT fp16 129 s (ONNX + engine).
 - `mask2former-swinl-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
-- `mask2former-swinl-ade20k` load / first call: original 4.86 s / 0.763 s (512x512), portable 3.03 s / 0.127 s, kernels 2.82 s / 0.315 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5 (tools/speed_check.py), synthetic CUDA input (bench_inputs); peak = max over the first call and the timed calls
+- `mask2former-swinl-ade20k` load / first call: original 4.86 s / 0.763 s (512x512), portable 2.84 s / 0.245 s (512x512), kernels 2.91 s / 0.185 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -357,7 +357,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `oneformer-swinl-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 307<br>205<br>136<br>70.1<br>182<br>83.3 | 6853 / 7808<br>7395 / 7792<br>1781 / 2384<br>1687 / 1998<br>2372 / 2426<br>4524 / 4576 |
+| `oneformer-swinl-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 307<br>205<br>137<br>41.2<br>182<br>83.3 | 6853 / 7808<br>7395 / 7792<br>1765 / 1896<br>798 / 886<br>2372 / 2426<br>4524 / 4576 |
 
 <details><summary>Details</summary>
 
@@ -373,8 +373,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `oneformer-swinl-ade20k` 1988x2880 (8.4 GiB peak allocated, 14.9 reserved)
 - `oneformer-swinl-ade20k` 1024x2048, first call: portable + torch.compile 86 s (cold Inductor cache), TensorRT fp16 140 s (ONNX + engine).
 - `oneformer-swinl-ade20k` original 1024x2048: torch.autocast(fp16) around the forward
-- `oneformer-swinl-ade20k` load / first call: original 5.08 s / 0.805 s (512x512), portable 6.95 s / 0.502 s, kernels 4.46 s / 0.494 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5 (tools/speed_check.py), synthetic CUDA input (bench_inputs); peak = max over the first call and the timed calls
+- `oneformer-swinl-ade20k` load / first call: original 5.08 s / 0.805 s (512x512), portable 2.94 s / 0.269 s (512x512), kernels 2.97 s / 0.178 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -407,8 +407,8 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens-seg-0.3b-goliath` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 466<br>173<br>133<br>83.3<br>118<br>156 | 3673 / 4104<br>2520 / 2724<br>1281 / 1624<br>1281 / 1600<br>1373 / 1462<br>2465 / 2526 |
-| `sapiens-seg-1b-goliath` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1189<br>354<br>277<br>170<br>263<br>244 | 6874 / 7284<br>5721 / 5906<br>2883 / 3362<br>2883 / 3286<br>2986 / 3084<br>5694 / 5742 |
+| `sapiens-seg-0.3b-goliath` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 466<br>173<br>133<br>75.9<br>118<br>156 | 3673 / 4104<br>2520 / 2724<br>1289 / 1422<br>1259 / 1402<br>1373 / 1462<br>2465 / 2526 |
+| `sapiens-seg-1b-goliath` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1189<br>354<br>278<br>162<br>263<br>244 | 6874 / 7284<br>5721 / 5906<br>2889 / 3024<br>2861 / 3022<br>2986 / 3084<br>5694 / 5742 |
 
 <details><summary>Details</summary>
 
@@ -427,9 +427,9 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - `sapiens-seg-1b-goliath` 1024x2048, first call: portable + torch.compile 19 s (cold Inductor cache), TensorRT fp16 85 s (ONNX + engine).
 - `sapiens-seg-0.3b-goliath` original 1024x2048: torch.autocast(fp16) around the forward
 - `sapiens-seg-1b-goliath` original 1024x2048: torch.autocast(fp16) around the forward
-- `sapiens-seg-0.3b-goliath` load / first call: original 4.92 s / 1.024 s (512x512), portable 1.28 s / 0.297 s, kernels 0.76 s / 0.218 s
-- `sapiens-seg-1b-goliath` load / first call: original 11.33 s / 0.569 s (512x512), portable 0.8 s / 0.469 s, kernels 1.03 s / 0.29 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5 (tools/speed_check.py), synthetic CUDA input (bench_inputs); peak = max over the first call and the timed calls
+- `sapiens-seg-0.3b-goliath` load / first call: original 4.92 s / 1.024 s (512x512), portable 0.32 s / 0.293 s (512x512), kernels 0.42 s / 0.159 s (512x512)
+- `sapiens-seg-1b-goliath` load / first call: original 11.33 s / 0.569 s (512x512), portable 0.78 s / 0.427 s (512x512), kernels 0.84 s / 0.244 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -468,10 +468,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-seg-0.4b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 479 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>137 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>123 (synthetic)<br>62.5 (synthetic)<br>97.0 (synthetic)<br>292 (synthetic) | 2181 / 3206<br>2670 / 3206<br>1073 / 1200<br>1014 / 1218<br>1069 / 1162<br>2252 / 2278 |
-| `sapiens2-seg-0.4b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>135 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>120 (synthetic)<br>59.4 (synthetic)<br>95.0 (synthetic)<br>291 (synthetic) | 2181 / 2598<br>2672 / 2858<br>1047 / 1250<br>986 / 1218<br>1044 / 1142<br>1928 / 1958 |
-| `sapiens2-seg-1b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1520 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>396 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>336 (synthetic)<br>170 (synthetic)<br>284 (synthetic)<br>405 (synthetic) | 6246 / 9664<br>8766 / 9664<br>3102 / 3442<br>3044 / 3480<br>3099 / 3186<br>6278 / 6340 |
-| `sapiens2-seg-1b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>394 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>332 (synthetic)<br>167 (synthetic)<br>282 (synthetic)<br>403 (synthetic) | 6246 / 6970<br>8766 / 9316<br>3075 / 3412<br>3017 / 3476<br>3074 / 3148<br>5974 / 6020 |
+| `sapiens2-seg-0.4b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 479 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>137 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>123 (synthetic)<br>61.7 (synthetic)<br>97.0 (synthetic)<br>292 (synthetic) | 2181 / 3206<br>2670 / 3206<br>1072 / 1180<br>1016 / 1200<br>1069 / 1162<br>2252 / 2278 |
+| `sapiens2-seg-0.4b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>135 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>120 (synthetic)<br>59.0 (synthetic)<br>95.0 (synthetic)<br>291 (synthetic) | 2181 / 2598<br>2672 / 2858<br>1045 / 1140<br>989 / 1160<br>1044 / 1142<br>1928 / 1958 |
+| `sapiens2-seg-1b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1520 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>396 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>337 (synthetic)<br>173 (synthetic)<br>284 (synthetic)<br>405 (synthetic) | 6246 / 9664<br>8766 / 9664<br>3102 / 3206<br>3047 / 3228<br>3099 / 3186<br>6278 / 6340 |
+| `sapiens2-seg-1b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>394 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>334 (synthetic)<br>169 (synthetic)<br>282 (synthetic)<br>403 (synthetic) | 6246 / 6970<br>8766 / 9316<br>3075 / 3166<br>3020 / 3168<br>3074 / 3148<br>5974 / 6020 |
 
 <details><summary>Details</summary>
 
@@ -494,9 +494,9 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-seg-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-seg-1b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-seg-1b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-seg-0.4b` load / first call: original 4.17 s / 0.274 s (2048x1536), portable 1.69 s / 0.31 s (1024x768), kernels 1.21 s / 0.183 s (1024x768)
-- `sapiens2-seg-1b` load / first call: original 4.78 s / 0.536 s (2048x1536), portable 37.48 s / 0.542 s (1024x768), kernels 33.16 s / 0.495 s (1024x768)
-- Protocol, median of 20 after 3 warm-ups, batch 1, labels (argmax at the image size); upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
+- `sapiens2-seg-0.4b` load / first call: original 4.17 s / 0.274 s (2048x1536), portable 0.34 s / 0.291 s (1024x768), kernels 0.45 s / 0.114 s (1024x768)
+- `sapiens2-seg-1b` load / first call: original 4.78 s / 0.536 s (2048x1536), portable 54.5 s / 0.598 s (1024x768), kernels 7.46 s / 0.204 s (1024x768)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -536,12 +536,12 @@ Commercial use: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clot
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `segformer-b0-ade20k` (resize 2048x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>17.4<br>11.8<br>2.94<br>9.27<br>5.51 | 1583 / 1638<br>1590 / 1766<br>248 / 278<br>121 / 170<br>336 / 356<br>1480 / 1522 |
-| `segformer-b5-ade20k` (resize 2048x640) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132<br>72.0<br>39.3<br>25.6<br>31.4<br>22.8 | 2529 / 2538<br>2531 / 2620<br>445 / 632<br>361 / 474<br>543 / 630<br>2069 / 2110 |
+| `segformer-b0-ade20k` (resize 2048x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>17.4<br>11.7<br>1.70<br>9.27<br>5.51 | 1583 / 1638<br>1590 / 1766<br>248 / 276<br>137 / 198<br>336 / 356<br>1480 / 1522 |
+| `segformer-b5-ade20k` (resize 2048x640) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132<br>72.0<br>39.2<br>17.3<br>31.4<br>22.8 | 2529 / 2538<br>2531 / 2620<br>444 / 470<br>336 / 428<br>543 / 630<br>2069 / 2110 |
 | `segformer-b2-clothes` (resize 512x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.0<br>14.7<br>8.81<br>3.85<br>4.85<br>3.33 (full-resolution logits engine) | 854 / 940<br>451 / 480<br>205 / 270<br>156 / 214<br>204 / 228<br>459 / 508 |
-| `segformer-b2-clothes` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.9<br>14.1<br>8.17<br>2.85<br>4.38<br>2.68 | 829 / 902<br>425 / 488<br>153 / 188<br>126 / 190<br>182 / 228<br>312 / 328 |
+| `segformer-b2-clothes` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.9<br>14.1<br>8.10<br>2.31<br>4.38<br>2.68 | 829 / 902<br>425 / 488<br>152 / 188<br>97 / 174<br>182 / 228<br>312 / 328 |
 | `segformer-b5-face-parsing` (resize 512x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.9<br>37.0<br>23.4<br>9.53<br>13.3<br>7.03 (full-resolution logits engine) | 1072 / 1178<br>561 / 590<br>332 / 398<br>279 / 338<br>331 / 352<br>722 / 766 |
-| `segformer-b5-face-parsing` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.8<br>34.2<br>21.8<br>7.08<br>14.1<br>6.33 | 1163 / 1284<br>647 / 758<br>276 / 312<br>264 / 328<br>305 / 352<br>538 / 552 |
+| `segformer-b5-face-parsing` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.8<br>34.2<br>21.6<br>5.50<br>14.1<br>6.33 | 1163 / 1284<br>647 / 758<br>275 / 310<br>235 / 310<br>305 / 352<br>538 / 552 |
 
 <details><summary>Details</summary>
 
@@ -574,12 +574,12 @@ Commercial use: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clot
 - `segformer-b5-face-parsing` portable 1024x2048, kernels 1024x2048: Full API on CUDA RGB. Includes default resize and normalization at 512×512 and full-size argmax. Returns 1024×2048 labels on the GPU. This path keeps the image on the GPU.
 - `segformer-b5-face-parsing` original (fp32) 512x512: transformers SegformerForSemanticSegmentation, logits upsampled bilinear + argmax, float32; pinned transformers checkpoint
 - `segformer-b5-face-parsing` original 512x512: transformers SegformerForSemanticSegmentation, logits upsampled bilinear + argmax, .half(); pinned transformers checkpoint
-- `segformer-b0-ade20k` load / first call: original 4.83 s / 2.232 s (512x512), portable 2.55 s / 0.082 s, kernels 2.92 s / 0.009 s
-- `segformer-b5-ade20k` load / first call: original 1.24 s / 0.501 s (512x512), portable 3.09 s / 0.077 s, kernels 3.43 s / 0.032 s
-- `segformer-b2-clothes` load / first call: original 2.7974 s / 1.2313 s, portable 3.72 s / 0.245 s (512x512), kernels 3.65 s / 0.062 s (512x512)
-- `segformer-b5-face-parsing` load / first call: original 3.224 s / 1.0003 s, portable 4.16 s / 0.228 s (512x512), kernels 4.87 s / 0.093 s (512x512)
-- Protocol, `segformer-b0-ade20k`, `segformer-b5-ade20k`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5 (tools/speed_check.py), synthetic CUDA input (bench_inputs); peak = max over the first call and the timed calls
-- Protocol, `segformer-b2-clothes`, `segformer-b5-face-parsing`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `segformer-b0-ade20k` load / first call: original 4.83 s / 2.232 s (512x512), portable 2.47 s / 0.211 s (512x512), kernels 2.34 s / 0.059 s (512x512)
+- `segformer-b5-ade20k` load / first call: original 1.24 s / 0.501 s (512x512), portable 2.75 s / 0.196 s (512x512), kernels 2.82 s / 0.05 s (512x512)
+- `segformer-b2-clothes` load / first call: original 2.7974 s / 1.2313 s, portable 2.49 s / 0.206 s (512x512), kernels 2.5 s / 0.053 s (512x512)
+- `segformer-b5-face-parsing` load / first call: original 3.224 s / 1.0003 s, portable 2.69 s / 0.196 s (512x512), kernels 2.73 s / 0.05 s (512x512)
+- Protocol, `segformer-b0-ade20k`, `segformer-b5-ade20k`: first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
+- Protocol, `segformer-b2-clothes`, `segformer-b5-face-parsing`: Separate process per mode with synchronized calls. Median of the last three repeats. Peak over the first and timed calls. Load excludes benchmark startup and CUDA initialization.
 
 ### Measured
 
@@ -618,10 +618,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `segnext-mscan-t-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.1<br>23.8<br>16.2<br>5.82<br>16.6<br>16.0 | 1585 / 1622<br>1593 / 1648<br>242 / 280<br>118 / 166<br>446 / 480<br>1476 / 1498 |
-| `segnext-mscan-s-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.6<br>23.3<br>18.9<br>8.12<br>24.9<br>18.0 | 1622 / 1672<br>1649 / 1700<br>260 / 322<br>167 / 206<br>465 / 482<br>1493 / 1544 |
-| `segnext-mscan-b-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 44.8<br>33.9<br>28.6<br>12.4<br>40.7<br>23.3 | 1674 / 1728<br>1727 / 1838<br>287 / 344<br>193 / 230<br>491 / 526<br>1553 / 1622 |
-| `segnext-mscan-l-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 69.7<br>52.2<br>43.3<br>20.8<br>63.6<br>32.3 | 1756 / 1810<br>1849 / 1894<br>328 / 430<br>279 / 312<br>532 / 578<br>1634 / 1694 |
+| `segnext-mscan-t-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.1<br>23.8<br>16.1<br>2.84<br>16.6<br>16.0 | 1585 / 1622<br>1593 / 1648<br>241 / 278<br>110 / 158<br>446 / 480<br>1476 / 1498 |
+| `segnext-mscan-s-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.6<br>23.3<br>18.9<br>3.90<br>24.9<br>18.0 | 1622 / 1672<br>1649 / 1700<br>259 / 282<br>164 / 222<br>465 / 482<br>1493 / 1544 |
+| `segnext-mscan-b-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 44.8<br>33.9<br>28.7<br>6.71<br>40.7<br>23.3 | 1674 / 1728<br>1727 / 1838<br>285 / 324<br>190 / 264<br>491 / 526<br>1553 / 1622 |
+| `segnext-mscan-l-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 69.7<br>52.2<br>43.5<br>11.3<br>63.6<br>32.3 | 1756 / 1810<br>1849 / 1894<br>326 / 358<br>277 / 360<br>532 / 578<br>1634 / 1694 |
 
 <details><summary>Details</summary>
 
@@ -647,11 +647,11 @@ Commercial use: yes.
 - `segnext-mscan-b-ade20k` original 1024x2048: torch.autocast(float16) around the call; mmsegmentation 1.2.2 encode_decode, NMF start bases seeded (0) on every call
 - `segnext-mscan-l-ade20k` original (fp32) 1024x2048: mmsegmentation 1.2.2 encode_decode, NMF start bases seeded (0) on every call
 - `segnext-mscan-l-ade20k` original 1024x2048: torch.autocast(float16) around the call; mmsegmentation 1.2.2 encode_decode, NMF start bases seeded (0) on every call
-- `segnext-mscan-t-ade20k` load / first call: original 0.19 s / 0.335 s, portable 0.13 s / 0.649 s (512x512), kernels 1.26 s / 0.199 s (512x512)
-- `segnext-mscan-s-ade20k` load / first call: original 0.23 s / 0.316 s, portable 0.15 s / 0.722 s (512x512), kernels 1.29 s / 0.187 s (512x512)
-- `segnext-mscan-b-ade20k` load / first call: original 0.37 s / 0.186 s, portable 0.26 s / 0.578 s (512x512), kernels 1.34 s / 0.18 s (512x512)
-- `segnext-mscan-l-ade20k` load / first call: original 0.57 s / 0.063 s, portable 0.57 s / 0.409 s (512x512), kernels 1.51 s / 0.099 s (512x512)
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `segnext-mscan-t-ade20k` load / first call: original 0.19 s / 0.335 s, portable 0.3 s / 0.623 s (512x512), kernels 0.25 s / 0.206 s (512x512)
+- `segnext-mscan-s-ade20k` load / first call: original 0.23 s / 0.316 s, portable 0.26 s / 0.619 s (512x512), kernels 0.26 s / 0.191 s (512x512)
+- `segnext-mscan-b-ade20k` load / first call: original 0.37 s / 0.186 s, portable 0.36 s / 0.511 s (512x512), kernels 0.37 s / 0.098 s (512x512)
+- `segnext-mscan-l-ade20k` load / first call: original 0.57 s / 0.063 s, portable 0.62 s / 0.395 s (512x512), kernels 0.64 s / 0.081 s (512x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

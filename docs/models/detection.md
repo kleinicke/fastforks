@@ -12,84 +12,84 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- COCO box AP: [`deim-n-coco`](#dfine) (1.8 ms, 44.4), [`rf-detr-s-coco`](#rfdetr) (3.0 ms, 52.5), [`rtdetrv4-l-coco`](#dfine) (4.6 ms, 55.3), [`rtdetrv4-x-coco`](#dfine) (6.8 ms, 57.9).
-- Instance masks, COCO mask AP: [`rf-detr-seg-s-coco`](#rfdetr) (4.0 ms, 42.8), [`rf-detr-seg-l-coco`](#rfdetr) (6.2 ms, 46.0), [`rf-detr-seg-xl-coco`](#rfdetr) (9.8 ms, 48.1), [`rf-detr-seg-2xl-coco`](#rfdetr) (15.5 ms, 49.4).
-- People only, COCO box AP: [`rtmdet-nano-person`](#rtmdet) (1.4 ms, 36.9), [`rtmdet-m-person`](#rtmdet) (3.4 ms, 60.2).
+- COCO box AP: [`deim-n-coco`](#dfine) (1.4 ms, 44.4), [`rf-detr-s-coco`](#rfdetr) (2.1 ms, 52.5), [`rf-detr-l-coco`](#rfdetr) (3.2 ms, 56.4), [`dfine-x-obj2coco`](#dfine) (5.5 ms, 59.4).
+- Instance masks, COCO mask AP: [`rf-detr-seg-s-coco`](#rfdetr) (2.3 ms, 42.8), [`rf-detr-seg-l-coco`](#rfdetr) (3.5 ms, 46.0), [`rf-detr-seg-xl-coco`](#rfdetr) (5.4 ms, 48.1), [`rf-detr-seg-2xl-coco`](#rfdetr) (8.5 ms, 49.4).
+- People only, COCO box AP: [`rtmdet-nano-person`](#rtmdet) (1.1 ms, 36.9), [`rtmdet-m-person`](#rtmdet) (2.5 ms, 60.2).
 
 Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `cellpose-sam`; trees and birds from the air: `deepforest-*`; tables: `tatr-*`. `lw-detr-*` and `yolox-*` were measured on fewer images: their AP (under each model) cannot be compared with this list.
 
 | model | commercial | COCO box AP ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`cellpose-sam`](#cellpose_sam) | yes | – | 1454 (2048x2048) | 1820 |
-| [`deepforest-bird`](#deepforest) | yes | – | 9.75, 3.6x | 220, 0.41x |
-| [`deepforest-tree`](#deepforest) | yes | – | 10.2, 3.5x | 220, 0.41x |
-| [`deim-l-coco`](#dfine) | yes | 54.7 | 4.55, 7.9x ‡ | 194, 0.6x |
-| [`deim-m-coco`](#dfine) | yes | 52.4 | 3.48, 9.0x ‡ | 152, 0.61x |
-| [`deim-n-coco`](#dfine) | yes | 44.4 | 1.78, 13.8x ‡ | 98, 0.79x |
-| [`deim-s-coco`](#dfine) | yes | 49.5 | 2.44, 10.8x ‡ | 130, 0.72x |
-| [`deim-x-coco`](#dfine) | yes | 56.9 | 6.85, 6.0x ‡ | 280, 0.56x |
-| [`detr-r101-coco`](#detr) | yes | 44.0 | 8.76, 9.0x ‡ | 326, 0.51x |
-| [`detr-r50-coco`](#detr) | yes | 43.6 | 7.00, 7.9x ‡ | 290, 0.54x |
-| [`dfine-l-coco`](#dfine) | yes | 54.2 | 4.54, 8.2x ‡ | 194, 0.59x |
-| [`dfine-l-obj2coco`](#dfine) | yes | 56.1 | – | – |
-| [`dfine-m-coco`](#dfine) | yes | 52.0 | 3.47, 8.9x ‡ | 152, 0.59x |
-| [`dfine-m-obj2coco`](#dfine) | yes | 55.9 | – | – |
-| [`dfine-n-coco`](#dfine) | yes | 43.0 | 1.78, 13.7x ‡ | 98, 0.8x |
-| [`dfine-s-coco`](#dfine) | yes | 49.9 | 2.44, 10.5x ‡ | 130, 0.71x |
-| [`dfine-s-obj2coco`](#dfine) | yes | 50.8 | – | – |
-| [`dfine-x-coco`](#dfine) | yes | 56.3 | 6.83, 6.6x ‡ | 280, 0.57x |
-| [`dfine-x-obj2coco`](#dfine) | yes | 59.4 | – | – |
-| [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 41.6 | 13.3, 3.1x | 392, 0.55x |
-| [`grounding-dino-base`](#grounding_dino) | yes | 57.1 | 94.3, 2.4x ‡ | 1122, 0.36x |
-| [`grounding-dino-tiny`](#grounding_dino) | yes | 51.0 | 72.1, 2.8x ‡ | 926, 0.34x |
-| [`llmdet-base`](#grounding_dino) | yes | – | 103, 2.2x ‡ | 1564, 0.49x |
-| [`llmdet-large`](#grounding_dino) | yes | – | 308, 2.8x ‡ | 2168, 0.2x |
-| [`llmdet-tiny`](#grounding_dino) | yes | – | 80.5, 2.5x ‡ | 1324, 0.48x |
-| [`lw-detr-large-coco`](#lwdetr) | yes | – | 5.63, 4.0x ‡ | 278, 0.73x |
-| [`lw-detr-medium-coco`](#lwdetr) | yes | – | 3.82, 6.1x ‡ | 192, 0.7x |
-| [`lw-detr-small-coco`](#lwdetr) | yes | – | 2.80, 7.1x ‡ | 154, 0.93x |
-| [`lw-detr-tiny-coco`](#lwdetr) | yes | – | 2.20, 7.5x ‡ | 144, 1.1x |
-| [`lw-detr-xlarge-coco`](#lwdetr) | yes | – | 9.47, 2.7x ‡ | 412, 0.48x |
-| [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 42.1 | 14.9, 2.9x | 412, 0.63x |
-| [`mm-grounding-dino-base`](#grounding_dino) | yes | 53.0 | 103, 2.3x ‡ | 1564, 0.51x |
-| [`mm-grounding-dino-large`](#grounding_dino) | yes | – | 343, 2.5x ‡ | 3624, 0.34x |
-| [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 51.5 | 72.1, 2.8x ‡ | 928, 0.34x |
-| [`owlv2-b16`](#owlv2) | yes | 46.1 | 23.8, 3.9x ‡ | 488, 0.51x |
-| [`owlv2-l14`](#owlv2) | yes | 47.9 | 110, 1.9x ‡ | 1170, 0.45x |
-| [`rf-detr-l-coco`](#rfdetr) | yes | 56.4 | 4.85, 2.4x | 198, 0.82x |
-| [`rf-detr-m-coco`](#rfdetr) | yes | 54.4 | 3.46, 3.4x | 168, 0.97x |
-| [`rf-detr-n-coco`](#rfdetr) | yes | 48.2 | 2.08, 5.0x | 154, 0.96x |
-| [`rf-detr-s-coco`](#rfdetr) | yes | 52.5 | 2.96, 3.8x | 162, 0.68x |
-| [`rf-detr-seg-2xl-coco`](#rfdetr) | yes | 57.5 | 15.5, 1.6x | 400, 1.1x |
-| [`rf-detr-seg-l-coco`](#rfdetr) | yes | 54.8 | 6.17, 2.5x | 178, 0.36x |
-| [`rf-detr-seg-m-coco`](#rfdetr) | yes | 53.5 | 5.01, 2.9x | 190, 0.45x |
-| [`rf-detr-seg-n-coco`](#rfdetr) | yes | 48.4 | 3.40, 3.8x | 158, 0.53x |
-| [`rf-detr-seg-s-coco`](#rfdetr) | yes | 51.1 | 3.96, 3.3x | 170, 0.45x |
-| [`rf-detr-seg-xl-coco`](#rfdetr) | yes | 56.9 | 9.85, 1.9x | 236, 0.95x |
-| [`rtdetrv2-l-coco`](#rtdetrv2) | yes | 54.5 | 4.55, 6.7x ‡ | 224, 0.54x |
-| [`rtdetrv2-m-coco`](#rtdetrv2) | yes | 49.8 | 3.23, 5.3x ‡ | 210, 0.83x |
-| [`rtdetrv2-ms-coco`](#rtdetrv2) | yes | 52.0 | 3.77, 6.0x ‡ | 212, 0.59x |
-| [`rtdetrv2-s-coco`](#rtdetrv2) | yes | 49.3 | 2.58, 5.5x ‡ | 184, 0.84x |
-| [`rtdetrv2-x-coco`](#rtdetrv2) | yes | 55.5 | 6.78, 5.4x ‡ | 320, 0.54x |
-| [`rtdetrv4-l-coco`](#dfine) | yes | 55.3 | 4.56, 6.2x ‡ | 194, 0.62x |
-| [`rtdetrv4-m-coco`](#dfine) | yes | 53.6 | 3.49, 7.1x ‡ | 152, 0.6x |
-| [`rtdetrv4-s-coco`](#dfine) | yes | 51.5 | 2.46, 8.6x ‡ | 130, 0.67x |
-| [`rtdetrv4-x-coco`](#dfine) | yes | 57.9 | 6.85, 5.0x ‡ | 280, 0.53x |
-| [`rtmdet-l-coco`](#rtmdet) | yes | 52.4 | 4.82, 4.0x ‡ | 302, 0.96x |
-| [`rtmdet-m-coco`](#rtmdet) | yes | 49.1 | 3.73, 3.9x ‡ | 172, 0.87x |
-| [`rtmdet-m-person`](#rtmdet) | yes | – | 3.38, 4.2x ‡ | 172, 0.87x |
-| [`rtmdet-nano-person`](#rtmdet) | yes | – | 1.42, 9.1x ‡ | 44, 1.5x |
-| [`rtmdet-s-coco`](#rtmdet) | yes | 45.4 | 2.22, 5.4x ‡ | 112, 1.2x |
-| [`rtmdet-tiny-coco`](#rtmdet) | yes | 40.5 | 2.12, 5.0x ‡ | 80, 1.2x |
-| [`rtmdet-x-coco`](#rtmdet) | yes | 52.9 | 7.90, 3.1x ‡ | 300, 0.58x |
-| [`tatr-detection`](#table_transformer) | yes | – | 1.74 | 146 |
-| [`tatr-structure`](#table_transformer) | yes | – | 2.48 | 154 |
-| [`tatr-structure-v1.1`](#table_transformer) | yes | – | 2.48 | 154 |
-| [`yolox-l`](#yolox) | yes | – | 4.34, 3.5x ‡ | 250, 0.84x |
-| [`yolox-m`](#yolox) | yes | – | 2.99, 4.1x ‡ | 176, 1.1x |
-| [`yolox-s`](#yolox) | yes | – | 1.96, 5.3x ‡ | 108, 1.2x |
-| [`yolox-tiny`](#yolox) | yes | – | 1.47, 6.6x ‡ | 80, 1.4x |
-| [`yolox-x`](#yolox) | yes | – | 7.22, 2.4x ‡ | 286, 0.57x |
+| [`cellpose-sam`](#cellpose_sam) | yes | – | 1244 (2048x2048) | 1044 |
+| [`deepforest-bird`](#deepforest) | yes | – | 8.35, 4.2x | 220, 0.41x |
+| [`deepforest-tree`](#deepforest) | yes | – | 8.84, 4.0x | 198, 0.37x |
+| [`deim-l-coco`](#dfine) | yes | 54.7 | 3.57, 10.1x ‡ | 176, 0.55x |
+| [`deim-m-coco`](#dfine) | yes | 52.4 | 2.70, 11.6x ‡ | 144, 0.58x |
+| [`deim-n-coco`](#dfine) | yes | 44.4 | 1.37, 17.9x ‡ | 98, 0.79x |
+| [`deim-s-coco`](#dfine) | yes | 49.5 | 1.94, 13.6x ‡ | 132, 0.73x |
+| [`deim-x-coco`](#dfine) | yes | 56.9 | 5.46, 7.6x ‡ | 242, 0.48x |
+| [`detr-r101-coco`](#detr) | yes | 44.0 | 7.38, 10.7x ‡ | 290, 0.46x |
+| [`detr-r50-coco`](#detr) | yes | 43.6 | 5.18, 10.7x ‡ | 252, 0.47x |
+| [`dfine-l-coco`](#dfine) | yes | 54.2 | 3.56, 10.4x ‡ | 176, 0.54x |
+| [`dfine-l-obj2coco`](#dfine) | yes | 56.1 | 3.56 | 176 |
+| [`dfine-m-coco`](#dfine) | yes | 52.0 | 2.70, 11.4x ‡ | 144, 0.56x |
+| [`dfine-m-obj2coco`](#dfine) | yes | 55.9 | 2.70 | 144 |
+| [`dfine-n-coco`](#dfine) | yes | 43.0 | 1.36, 17.8x ‡ | 98, 0.8x |
+| [`dfine-s-coco`](#dfine) | yes | 49.9 | 1.90, 13.5x ‡ | 132, 0.72x |
+| [`dfine-s-obj2coco`](#dfine) | yes | 50.8 | 1.90 | 132 |
+| [`dfine-x-coco`](#dfine) | yes | 56.3 | 5.44, 8.3x ‡ | 242, 0.5x |
+| [`dfine-x-obj2coco`](#dfine) | yes | 59.4 | 5.46 | 242 |
+| [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 41.6 | 11.1, 3.7x | 342, 0.48x |
+| [`grounding-dino-base`](#grounding_dino) | yes | 57.1 | 36.7, 6.3x ‡ | 844, 0.27x |
+| [`grounding-dino-tiny`](#grounding_dino) | yes | 51.0 | 26.8, 7.4x ‡ | 698, 0.26x |
+| [`llmdet-base`](#grounding_dino) | yes | – | 37.0, 6.2x ‡ | 846, 0.27x |
+| [`llmdet-large`](#grounding_dino) | yes | – | 113, 7.5x ‡ | 1674, 0.16x |
+| [`llmdet-tiny`](#grounding_dino) | yes | – | 27.0, 7.4x ‡ | 694, 0.25x |
+| [`lw-detr-large-coco`](#lwdetr) | yes | – | 3.66, 6.2x ‡ | 238, 0.62x |
+| [`lw-detr-medium-coco`](#lwdetr) | yes | – | 2.56, 9.1x ‡ | 166, 0.61x |
+| [`lw-detr-small-coco`](#lwdetr) | yes | – | 1.92, 10.4x ‡ | 120, 0.72x |
+| [`lw-detr-tiny-coco`](#lwdetr) | yes | – | 1.53, 10.7x ‡ | 114, 0.86x |
+| [`lw-detr-xlarge-coco`](#lwdetr) | yes | – | 7.02, 3.6x ‡ | 404, 0.48x |
+| [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 42.1 | 12.3, 3.5x | 342, 0.53x |
+| [`mm-grounding-dino-base`](#grounding_dino) | yes | 53.0 | 36.8, 6.3x ‡ | 846, 0.27x |
+| [`mm-grounding-dino-large`](#grounding_dino) | yes | – | 113, 7.5x ‡ | 1674, 0.16x |
+| [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 51.5 | 26.8, 7.5x ‡ | 698, 0.26x |
+| [`owlv2-b16`](#owlv2) | yes | 46.1 | 18.0, 5.1x ‡ | 466, 0.49x |
+| [`owlv2-l14`](#owlv2) | yes | 47.9 | 87.7, 2.4x ‡ | 1062, 0.41x |
+| [`rf-detr-l-coco`](#rfdetr) | yes | 56.4 | 3.20, 3.7x | 180, 0.75x |
+| [`rf-detr-m-coco`](#rfdetr) | yes | 54.4 | 2.35, 5.0x | 182, 1.0x |
+| [`rf-detr-n-coco`](#rfdetr) | yes | 48.2 | 1.51, 6.9x | 174, 1.1x |
+| [`rf-detr-s-coco`](#rfdetr) | yes | 52.5 | 2.08, 5.4x | 178, 0.75x |
+| [`rf-detr-seg-2xl-coco`](#rfdetr) | yes | 57.5 | 8.53, 3.0x | 268, 0.76x |
+| [`rf-detr-seg-l-coco`](#rfdetr) | yes | 54.8 | 3.50, 4.4x | 222, 0.45x |
+| [`rf-detr-seg-m-coco`](#rfdetr) | yes | 53.5 | 2.77, 5.2x | 208, 0.49x |
+| [`rf-detr-seg-n-coco`](#rfdetr) | yes | 48.4 | 1.90, 6.8x | 200, 0.67x |
+| [`rf-detr-seg-s-coco`](#rfdetr) | yes | 51.1 | 2.32, 5.6x | 204, 0.53x |
+| [`rf-detr-seg-xl-coco`](#rfdetr) | yes | 56.9 | 5.39, 3.5x | 246, 0.99x |
+| [`rtdetrv2-l-coco`](#rtdetrv2) | yes | 54.5 | 3.70, 8.2x ‡ | 244, 0.59x |
+| [`rtdetrv2-m-coco`](#rtdetrv2) | yes | 49.8 | 2.75, 6.2x ‡ | 194, 0.76x |
+| [`rtdetrv2-ms-coco`](#rtdetrv2) | yes | 52.0 | 2.92, 7.7x ‡ | 204, 0.57x |
+| [`rtdetrv2-s-coco`](#rtdetrv2) | yes | 49.3 | 2.13, 6.6x ‡ | 170, 0.77x |
+| [`rtdetrv2-x-coco`](#rtdetrv2) | yes | 55.5 | 5.64, 6.4x ‡ | 320, 0.54x |
+| [`rtdetrv4-l-coco`](#dfine) | yes | 55.3 | 3.55, 8.0x ‡ | 176, 0.56x |
+| [`rtdetrv4-m-coco`](#dfine) | yes | 53.6 | 2.71, 9.2x ‡ | 144, 0.57x |
+| [`rtdetrv4-s-coco`](#dfine) | yes | 51.5 | 1.90, 11.1x ‡ | 132, 0.68x |
+| [`rtdetrv4-x-coco`](#dfine) | yes | 57.9 | 5.47, 6.3x ‡ | 242, 0.46x |
+| [`rtmdet-l-coco`](#rtmdet) | yes | 52.4 | 4.18, 4.7x ‡ | 250, 0.79x |
+| [`rtmdet-m-coco`](#rtmdet) | yes | 49.1 | 2.82, 5.2x ‡ | 212, 1.1x |
+| [`rtmdet-m-person`](#rtmdet) | yes | – | 2.47, 5.7x ‡ | 210, 1.1x |
+| [`rtmdet-nano-person`](#rtmdet) | yes | – | 1.15, 11.2x ‡ | 48, 1.6x |
+| [`rtmdet-s-coco`](#rtmdet) | yes | 45.4 | 1.87, 6.5x ‡ | 122, 1.3x |
+| [`rtmdet-tiny-coco`](#rtmdet) | yes | 40.5 | 1.61, 6.7x ‡ | 100, 1.6x |
+| [`rtmdet-x-coco`](#rtmdet) | yes | 52.9 | 6.29, 3.8x ‡ | 338, 0.65x |
+| [`tatr-detection`](#table_transformer) | yes | – | 1.71, 13.8x ‡ | 140, 0.55x |
+| [`tatr-structure`](#table_transformer) | yes | – | 2.33, 14.5x ‡ | 162, 0.54x |
+| [`tatr-structure-v1.1`](#table_transformer) | yes | – | 2.33, 11.5x ‡ | 162, 0.54x |
+| [`yolox-l`](#yolox) | yes | – | 3.73, 4.0x ‡ | 232, 0.78x |
+| [`yolox-m`](#yolox) | yes | – | 2.12, 5.8x ‡ | 194, 1.2x |
+| [`yolox-s`](#yolox) | yes | – | 1.51, 6.8x ‡ | 100, 1.1x |
+| [`yolox-tiny`](#yolox) | yes | – | 1.10, 8.9x ‡ | 118, 2.0x |
+| [`yolox-x`](#yolox) | yes | – | 5.96, 2.9x ‡ | 340, 0.67x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
@@ -103,8 +103,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cellpose-sam` | 2048x2048 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313 (Cellpose test images)<br>5948 (Cellpose test images)<br>2519 (synthetic)<br>1454 (synthetic)<br>2319 (synthetic)<br>55.4 (synthetic) (one batch of 256x256 tiles only) | 3072 / 5315<br>1577 / 2939<br>1424 / 1922<br>1418 / 1820<br>1443 / 1572<br>1372 / 1384 |
-| `cellpose-sam` | 383x512 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492 (Cellpose test images)<br>294 (Cellpose test images)<br>170 (synthetic)<br>102 (synthetic)<br>144 (synthetic)<br>fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 2570 / 5315<br>1300 / 2683<br>801 / 922<br>735 / 792<br>803 / 832<br>– |
+| `cellpose-sam` | 2048x2048 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313 (Cellpose test images)<br>5948 (Cellpose test images)<br>2493 (synthetic)<br>1244 (synthetic)<br>2319 (synthetic)<br>55.4 (synthetic) (one batch of 256x256 tiles only) | 3072 / 5315<br>1577 / 2939<br>1029 / 1098<br>940 / 1044<br>1443 / 1572<br>1372 / 1384 |
+| `cellpose-sam` | 383x512 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492 (Cellpose test images)<br>294 (Cellpose test images)<br>166 (synthetic)<br>78.3 (synthetic)<br>144 (synthetic)<br>fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 2570 / 5315<br>1300 / 2683<br>800 / 854<br>735 / 798<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 
@@ -124,8 +124,8 @@ Commercial use: yes.
 - `cellpose-sam` 383x512, first call: portable + torch.compile 199 s (cold Inductor cache).
 - `cellpose-sam` original (fp32) 2048x2048, original (fp32) 383x512: MouseLand/cellpose@a54cb48849b7 CellposeModel(use_bfloat16=False).eval, TF32 on (cellpose's own setting)
 - `cellpose-sam` original 2048x2048, original 383x512: the authors' use_bfloat16 option (their default); MouseLand/cellpose@a54cb48849b7 CellposeModel.eval
-- `cellpose-sam` load / first call: original 2.13 s / 1.08 s (2048x2048), portable 1.81 s / 0.388 s (677x677), kernels 1.32 s / 0.355 s (677x677)
-- Protocol, median of 10 (2048x2048: 5) after 1 warm-up, float CUDA input, card defaults (instances with dense masks out); peak = max over the timed calls (reserved carries over from the smaller image before); load / first call: per process, first call on gray_2D
+- `cellpose-sam` load / first call: original 2.13 s / 1.08 s (2048x2048), portable 0.31 s / 0.594 s (383x512), kernels 0.31 s / 0.482 s (383x512)
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -165,8 +165,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `deepforest-tree` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 142<br>35.8<br>22.2<br>10.2<br>14.3<br>6.99 (network only, before box decoding and NMS) | 1474 / 1720<br>402 / 536<br>224 / 328<br>174 / 220<br>163 / 250<br>174 / 194 |
-| `deepforest-bird` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 141<br>34.7<br>21.7<br>9.75<br>14.0<br>6.95 (network only, before box decoding and NMS) | 1474 / 1718<br>402 / 536<br>224 / 328<br>174 / 220<br>163 / 250<br>174 / 194 |
+| `deepforest-tree` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 142<br>35.8<br>22.3<br>8.84<br>14.3<br>6.99 (network only, before box decoding and NMS) | 1474 / 1720<br>402 / 536<br>222 / 278<br>173 / 198<br>163 / 250<br>174 / 194 |
+| `deepforest-bird` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 141<br>34.7<br>21.8<br>8.35<br>14.0<br>6.95 (network only, before box decoding and NMS) | 1474 / 1718<br>402 / 536<br>222 / 278<br>179 / 220<br>163 / 250<br>174 / 194 |
 
 <details><summary>Details</summary>
 
@@ -188,9 +188,9 @@ Commercial use: yes.
 - `deepforest-tree` original 800x1344: torch.autocast(float16) around the call; torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
 - `deepforest-bird` original (fp32) 800x1344: torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
 - `deepforest-bird` original 800x1344: torch.autocast(float16) around the call; torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
-- `deepforest-tree` load / first call: original 0.36 s / 0.162 s, portable 0.31 s / 0.393 s, kernels 0.3 s / 0.257 s
-- `deepforest-bird` load / first call: original 0.35 s / 0.155 s, portable 0.19 s / 0.385 s, kernels 0.3 s / 0.229 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `deepforest-tree` load / first call: original 0.36 s / 0.162 s, portable 0.19 s / 0.418 s, kernels 0.18 s / 0.194 s
+- `deepforest-bird` load / first call: original 0.35 s / 0.155 s, portable 0.19 s / 0.415 s, kernels 0.18 s / 0.157 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Parity
 
@@ -221,20 +221,24 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dfine-n-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.3<br>29.1<br>10.6<br>1.78<br>5.43<br>1.08 | 91 / 122<br>92 / 126<br>92 / 124<br>62 / 98<br>101 / 118<br>104 / 128 |
-| `dfine-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.7<br>31.9<br>11.7<br>2.44<br>5.63<br>1.65 | 180 / 204<br>152 / 184<br>108 / 138<br>105 / 130<br>131 / 152<br>147 / 160 |
-| `dfine-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.8<br>38.2<br>13.9<br>3.47<br>6.79<br>2.49 | 231 / 264<br>209 / 256<br>130 / 156<br>124 / 152<br>149 / 166<br>204 / 232 |
-| `dfine-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 37.1<br>44.9<br>16.8<br>4.54<br>7.91<br>3.19 | 281 / 328<br>278 / 350<br>158 / 192<br>146 / 194<br>175 / 198<br>219 / 256 |
-| `dfine-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 44.9<br>54.6<br>19.0<br>6.83<br>11.0<br>5.64 | 452 / 488<br>476 / 536<br>232 / 260<br>216 / 280<br>245 / 284<br>342 / 374 |
-| `deim-n-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>10.5<br>1.78<br>5.44<br>1.10 | 93 / 124<br>92 / 124<br>62 / 98<br>101 / 118<br>104 / 128 |
-| `deim-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.4<br>11.5<br>2.44<br>5.63<br>1.68 | 154 / 180<br>108 / 138<br>105 / 130<br>131 / 152<br>163 / 176 |
-| `deim-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.4<br>14.0<br>3.48<br>6.73<br>2.54 | 210 / 250<br>130 / 156<br>124 / 152<br>149 / 166<br>204 / 232 |
-| `deim-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 36.1<br>16.7<br>4.55<br>7.99<br>3.39 | 264 / 322<br>158 / 192<br>146 / 194<br>175 / 198<br>229 / 266 |
-| `deim-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 41.3<br>19.1<br>6.85<br>11.0<br>5.10 | 462 / 502<br>232 / 260<br>216 / 280<br>245 / 284<br>352 / 394 |
-| `rtdetrv4-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.2<br>26.3<br>11.5<br>2.46<br>5.52<br>2.06 | 184 / 234<br>155 / 194<br>108 / 136<br>105 / 130<br>134 / 152<br>151 / 174 |
-| `rtdetrv4-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.8<br>31.3<br>14.1<br>3.49<br>6.62<br>2.94 | 234 / 274<br>213 / 252<br>130 / 156<br>124 / 152<br>152 / 186<br>197 / 234 |
-| `rtdetrv4-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.5<br>36.2<br>17.3<br>4.56<br>7.98<br>3.92 | 285 / 384<br>268 / 312<br>158 / 192<br>146 / 194<br>178 / 198<br>209 / 236 |
-| `rtdetrv4-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 34.3<br>41.6<br>19.0<br>6.85<br>11.0<br>5.69 | 454 / 580<br>473 / 530<br>232 / 260<br>216 / 280<br>248 / 284<br>342 / 374 |
+| `dfine-n-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.3<br>29.1<br>9.88<br>1.36<br>5.43<br>1.08 | 91 / 122<br>92 / 126<br>67 / 96<br>61 / 98<br>101 / 118<br>104 / 128 |
+| `dfine-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.7<br>31.9<br>10.8<br>1.90<br>5.63<br>1.65 | 180 / 204<br>152 / 184<br>96 / 110<br>95 / 132<br>131 / 152<br>147 / 160 |
+| `dfine-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.8<br>38.2<br>13.3<br>2.70<br>6.79<br>2.49 | 231 / 264<br>209 / 256<br>116 / 142<br>112 / 144<br>149 / 166<br>204 / 232 |
+| `dfine-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 37.1<br>44.9<br>16.1<br>3.56<br>7.91<br>3.19 | 281 / 328<br>278 / 350<br>143 / 174<br>142 / 176<br>175 / 198<br>219 / 256 |
+| `dfine-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 44.9<br>54.6<br>18.1<br>5.44<br>11.0<br>5.64 | 452 / 488<br>476 / 536<br>218 / 238<br>212 / 242<br>245 / 284<br>342 / 374 |
+| `dfine-s-obj2coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>10.9<br>1.90 | –<br>96 / 110<br>95 / 132 |
+| `dfine-m-obj2coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>13.3<br>2.70 | –<br>116 / 142<br>112 / 144 |
+| `dfine-l-obj2coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>16.0<br>3.56 | –<br>143 / 174<br>142 / 176 |
+| `dfine-x-obj2coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>18.3<br>5.46 | –<br>218 / 238<br>212 / 242 |
+| `deim-n-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>9.85<br>1.37<br>5.44<br>1.10 | 93 / 124<br>67 / 96<br>61 / 98<br>101 / 118<br>104 / 128 |
+| `deim-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.4<br>10.9<br>1.94<br>5.63<br>1.68 | 154 / 180<br>96 / 110<br>95 / 132<br>131 / 152<br>163 / 176 |
+| `deim-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.4<br>13.2<br>2.70<br>6.73<br>2.54 | 210 / 250<br>116 / 142<br>112 / 144<br>149 / 166<br>204 / 232 |
+| `deim-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 36.1<br>15.9<br>3.57<br>7.99<br>3.39 | 264 / 322<br>143 / 172<br>142 / 176<br>175 / 198<br>229 / 266 |
+| `deim-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 41.3<br>18.4<br>5.46<br>11.0<br>5.10 | 462 / 502<br>218 / 238<br>212 / 242<br>245 / 284<br>352 / 394 |
+| `rtdetrv4-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.2<br>26.3<br>10.8<br>1.90<br>5.52<br>2.06 | 184 / 234<br>155 / 194<br>96 / 110<br>95 / 132<br>134 / 152<br>151 / 174 |
+| `rtdetrv4-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.8<br>31.3<br>13.4<br>2.71<br>6.62<br>2.94 | 234 / 274<br>213 / 252<br>116 / 142<br>112 / 144<br>152 / 186<br>197 / 234 |
+| `rtdetrv4-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.5<br>36.2<br>16.0<br>3.55<br>7.98<br>3.92 | 285 / 384<br>268 / 312<br>143 / 172<br>142 / 176<br>178 / 198<br>209 / 236 |
+| `rtdetrv4-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 34.3<br>41.6<br>18.4<br>5.47<br>11.0<br>5.69 | 454 / 580<br>473 / 530<br>218 / 238<br>212 / 242<br>248 / 284<br>342 / 374 |
 
 <details><summary>Details</summary>
 
@@ -303,22 +307,25 @@ Commercial use: yes.
 - `rtdetrv4-l-coco` original 800x1344: torch.autocast(float16) around the call; official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
 - `rtdetrv4-x-coco` original (fp32) 800x1344: official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
 - `rtdetrv4-x-coco` original 800x1344: torch.autocast(float16) around the call; official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
-- `dfine-n-coco` load / first call: original 5.24 s / 4.072 s, portable 1.25 s / 0.853 s, kernels 1.21 s / 0.621 s
-- `dfine-s-coco` load / first call: original 2.99 s / 1.443 s, portable 1.24 s / 0.697 s, kernels 1.39 s / 0.358 s
-- `dfine-m-coco` load / first call: original 3.63 s / 1.546 s, portable 1.36 s / 0.702 s, kernels 1.49 s / 0.345 s
-- `dfine-l-coco` load / first call: original 3.68 s / 1.406 s, portable 1.72 s / 0.665 s, kernels 1.56 s / 0.322 s
-- `dfine-x-coco` load / first call: original 3.88 s / 1.452 s, portable 1.65 s / 0.642 s, kernels 1.83 s / 0.294 s
-- `deim-n-coco` load / first call: original 2.39 s / 0.622 s, portable 1.61 s / 1.355 s, kernels 1.25 s / 0.583 s
-- `deim-s-coco` load / first call: original 2.08 s / 0.534 s, portable 1.29 s / 0.687 s, kernels 1.43 s / 0.352 s
-- `deim-m-coco` load / first call: original 2.24 s / 0.579 s, portable 1.38 s / 0.676 s, kernels 1.52 s / 0.346 s
-- `deim-l-coco` load / first call: original 2.34 s / 0.516 s, portable 1.51 s / 0.665 s, kernels 1.61 s / 0.321 s
-- `deim-x-coco` load / first call: original 2.63 s / 0.483 s, portable 1.72 s / 0.635 s, kernels 1.84 s / 0.286 s
-- `rtdetrv4-s-coco` load / first call: original 1.01 s / 0.785 s, portable 1.51 s / 0.771 s, kernels 0.58 s / 0.343 s
-- `rtdetrv4-m-coco` load / first call: original 1.22 s / 0.846 s, portable 0.9 s / 0.643 s, kernels 0.68 s / 0.326 s
-- `rtdetrv4-l-coco` load / first call: original 1.43 s / 0.707 s, portable 1.15 s / 0.6 s, kernels 0.83 s / 0.305 s
-- `rtdetrv4-x-coco` load / first call: original 1.95 s / 0.726 s, portable 2.84 s / 0.539 s, kernels 1.3 s / 0.228 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Speed and memory not measured for: `dfine-s-obj2coco`, `dfine-m-obj2coco`, `dfine-l-obj2coco`, `dfine-x-obj2coco`.
+- `dfine-n-coco` load / first call: original 5.24 s / 4.072 s, portable 0.24 s / 0.942 s, kernels 0.35 s / 0.304 s
+- `dfine-s-coco` load / first call: original 2.99 s / 1.443 s, portable 0.26 s / 0.83 s, kernels 0.33 s / 0.332 s
+- `dfine-m-coco` load / first call: original 3.63 s / 1.546 s, portable 0.26 s / 0.802 s, kernels 0.34 s / 0.317 s
+- `dfine-l-coco` load / first call: original 3.68 s / 1.406 s, portable 0.37 s / 0.691 s, kernels 0.38 s / 0.292 s
+- `dfine-x-coco` load / first call: original 3.88 s / 1.452 s, portable 0.44 s / 0.645 s, kernels 0.65 s / 0.22 s
+- `dfine-s-obj2coco` load / first call: portable 0.24 s / 0.834 s, kernels 0.33 s / 0.342 s
+- `dfine-m-obj2coco` load / first call: portable 0.26 s / 0.812 s, kernels 0.35 s / 0.32 s
+- `dfine-l-obj2coco` load / first call: portable 0.37 s / 0.697 s, kernels 0.37 s / 0.291 s
+- `dfine-x-obj2coco` load / first call: portable 0.44 s / 0.647 s, kernels 0.65 s / 0.221 s
+- `deim-n-coco` load / first call: original 2.39 s / 0.622 s, portable 0.26 s / 0.945 s, kernels 0.65 s / 0.275 s
+- `deim-s-coco` load / first call: original 2.08 s / 0.534 s, portable 0.27 s / 0.834 s, kernels 0.36 s / 0.345 s
+- `deim-m-coco` load / first call: original 2.24 s / 0.579 s, portable 0.37 s / 0.715 s, kernels 0.37 s / 0.331 s
+- `deim-l-coco` load / first call: original 2.34 s / 0.516 s, portable 0.61 s / 0.652 s, kernels 0.63 s / 0.269 s
+- `deim-x-coco` load / first call: original 2.63 s / 0.483 s, portable 0.67 s / 0.598 s, kernels 0.65 s / 0.209 s
+- `rtdetrv4-s-coco` load / first call: original 1.01 s / 0.785 s, portable 0.39 s / 0.777 s, kernels 0.61 s / 0.316 s
+- `rtdetrv4-m-coco` load / first call: original 1.22 s / 0.846 s, portable 0.67 s / 0.605 s, kernels 0.65 s / 0.229 s
+- `rtdetrv4-l-coco` load / first call: original 1.43 s / 0.707 s, portable 0.72 s / 0.516 s, kernels 0.73 s / 0.137 s
+- `rtdetrv4-x-coco` load / first call: original 1.95 s / 0.726 s, portable 1.05 s / 0.486 s, kernels 1.08 s / 0.135 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -390,8 +397,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `detr-r50-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 55.5<br>62.0<br>12.3<br>7.00<br>9.27<br>4.40 | 491 / 540<br>459 / 558<br>283 / 340<br>214 / 290<br>233 / 292<br>318 / 350 |
-| `detr-r101-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 78.9<br>80.8<br>18.6<br>8.76<br>14.7<br>6.60 | 564 / 634<br>531 / 650<br>320 / 376<br>251 / 326<br>272 / 330<br>377 / 440 |
+| `detr-r50-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 55.5<br>62.0<br>12.1<br>5.18<br>9.27<br>4.40 | 491 / 540<br>459 / 558<br>270 / 312<br>210 / 252<br>233 / 292<br>318 / 350 |
+| `detr-r101-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 78.9<br>80.8<br>18.4<br>7.38<br>14.7<br>6.60 | 564 / 634<br>531 / 650<br>307 / 350<br>246 / 290<br>272 / 330<br>377 / 440 |
 
 <details><summary>Details</summary>
 
@@ -412,9 +419,9 @@ Commercial use: yes.
 - `detr-r50-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU resize + host copy (official pipeline)
 - `detr-r101-coco` original (fp32) 800x1344: incl. CPU resize + host copy (official pipeline)
 - `detr-r101-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU resize + host copy (official pipeline)
-- `detr-r50-coco` load / first call: original 2.55 s / 0.827 s, portable 0.86 s / 0.207 s, kernels 0.99 s / 0.21 s
-- `detr-r101-coco` load / first call: original 0.95 s / 0.063 s, portable 1.24 s / 0.146 s, kernels 0.78 s / 0.131 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `detr-r50-coco` load / first call: original 2.55 s / 0.827 s, portable 0.31 s / 0.299 s, kernels 0.42 s / 0.114 s
+- `detr-r101-coco` load / first call: original 0.95 s / 0.063 s, portable 0.43 s / 0.136 s, kernels 0.47 s / 0.078 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -448,8 +455,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mask-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.4<br>43.5<br>23.5<br>14.9<br>21.5<br>5.34 (backbone + FPN only) | 1601 / 1918<br>604 / 650<br>357 / 428<br>357 / 412<br>333 / 358<br>444 / 496 |
-| `faster-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 83.6<br>41.4<br>21.9<br>13.3<br>18.9<br>5.35 (backbone + FPN only) | 1591 / 1898<br>626 / 708<br>347 / 428<br>346 / 392<br>413 / 438<br>439 / 494 |
+| `mask-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.4<br>43.5<br>23.4<br>12.3<br>21.5<br>5.34 (backbone + FPN only) | 1601 / 1918<br>604 / 650<br>342 / 402<br>286 / 342<br>333 / 358<br>444 / 496 |
+| `faster-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 83.6<br>41.4<br>22.0<br>11.1<br>18.9<br>5.35 (backbone + FPN only) | 1591 / 1898<br>626 / 708<br>331 / 382<br>281 / 342<br>413 / 438<br>439 / 494 |
 
 <details><summary>Details</summary>
 
@@ -469,9 +476,9 @@ Commercial use: yes.
 - `faster-rcnn-r50-fpn-3x-coco` 800x1344, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 16 s (ONNX + engine).
 - `mask-rcnn-r50-fpn-3x-coco` original 800x1344: torch.autocast(fp16) around the forward
 - `faster-rcnn-r50-fpn-3x-coco` original 800x1344: torch.autocast(fp16) around the forward
-- `mask-rcnn-r50-fpn-3x-coco` load / first call: original 0.97 s / 0.836 s, portable 2.13 s / 0.434 s, kernels 1.49 s / 0.4 s
-- `faster-rcnn-r50-fpn-3x-coco` load / first call: original 0.73 s / 0.045 s, portable 2.96 s / 0.376 s, kernels 1.63 s / 0.377 s
-- Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
+- `mask-rcnn-r50-fpn-3x-coco` load / first call: original 0.97 s / 0.836 s, portable 0.41 s / 0.442 s, kernels 0.4 s / 0.289 s
+- `faster-rcnn-r50-fpn-3x-coco` load / first call: original 0.73 s / 0.045 s, portable 0.41 s / 0.442 s, kernels 0.28 s / 0.367 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -505,18 +512,18 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 199<br>95.1<br>72.1<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>865 / 926<br>865 / 926<br>2550 / 2664<br>883 / 888 |
-| `grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.4<br>46.8<br>13.6 (network with fixed COCO prompts, standalone build) | –<br>739 / 786<br>739 / 786<br>387 / 406 |
-| `grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 230<br>118<br>94.3<br>131<br>159 (fixed 80-class text prompt) | 2895 / 3094<br>1009 / 1122<br>1009 / 1122<br>2669 / 2800<br>1153 / 1160 |
+| `grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 199<br>94.6<br>26.8<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>657 / 770<br>562 / 698<br>2550 / 2664<br>883 / 888 |
+| `grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.2<br>17.4<br>13.6 (network with fixed COCO prompts, standalone build) | –<br>538 / 650<br>479 / 592<br>387 / 406 |
+| `grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 230<br>117<br>36.7<br>131<br>159 (fixed 80-class text prompt) | 2895 / 3094<br>801 / 966<br>717 / 844<br>2669 / 2800<br>1153 / 1160 |
 | `grounding-dino-base` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.6 (fixed 80-class text prompt) | –<br>–<br>–<br>609 / 628 |
-| `mm-grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 202<br>95.1<br>72.1<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>866 / 928<br>866 / 928<br>2555 / 2666<br>883 / 890 |
-| `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.6<br>46.9<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>741 / 788<br>741 / 788<br>387 / 408 |
-| `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>125<br>103<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>1113 / 1564<br>1113 / 1564<br>2669 / 2800<br>1153 / 1160 |
+| `mm-grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 202<br>94.6<br>26.8<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>658 / 770<br>564 / 698<br>2555 / 2666<br>883 / 890 |
+| `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.3<br>17.5<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>539 / 652<br>480 / 594<br>387 / 408 |
+| `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>117<br>36.8<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>802 / 966<br>719 / 846<br>2669 / 2800<br>1153 / 1160 |
 | `mm-grounding-dino-base` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
-| `mm-grounding-dino-large` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1226<br>851<br>452<br>343<br>359<br>378 | 8849 / 10696<br>9382 / 11462<br>2508 / 3624<br>2508 / 3624<br>3285 / 3488<br>2915 / 2964 |
-| `llmdet-tiny` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>200<br>103<br>80.5<br>80.1<br>82.4 | 2313 / 2744<br>2565 / 3086<br>994 / 1324<br>994 / 1324<br>1186 / 1226<br>1113 / 1166 |
-| `llmdet-base` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 342<br>228<br>126<br>103<br>98.7<br>95.0 | 2552 / 3166<br>2923 / 3504<br>1113 / 1564<br>1113 / 1564<br>1304 / 1344<br>1339 / 1372 |
-| `llmdet-large` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1226<br>852<br>415<br>308<br>358<br>376 | 8849 / 10696<br>9382 / 11462<br>1996 / 2230<br>1996 / 2168<br>3285 / 3488<br>2915 / 2964 |
+| `mm-grounding-dino-large` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1226<br>851<br>411<br>113<br>359<br>378 | 8849 / 10696<br>9382 / 11462<br>1788 / 2112<br>1408 / 1674<br>3285 / 3488<br>2915 / 2964 |
+| `llmdet-tiny` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>200<br>94.7<br>27.0<br>80.1<br>82.4 | 2313 / 2744<br>2565 / 3086<br>658 / 790<br>560 / 694<br>1186 / 1226<br>1113 / 1166 |
+| `llmdet-base` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 342<br>228<br>117<br>37.0<br>98.7<br>95.0 | 2552 / 3166<br>2923 / 3504<br>802 / 966<br>719 / 846<br>1304 / 1344<br>1339 / 1372 |
+| `llmdet-large` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1226<br>852<br>410<br>113<br>358<br>376 | 8849 / 10696<br>9382 / 11462<br>1788 / 2112<br>1408 / 1674<br>3285 / 3488<br>2915 / 2964 |
 
 <details><summary>Details</summary>
 
@@ -560,15 +567,15 @@ Commercial use: yes.
 - `llmdet-base` original 800x1344: torch.autocast(float16) around the call; transformers MMGroundingDinoForObjectDetection + processor (CPU), coco-80 caption, text tower per call
 - `llmdet-large` original (fp32) 800x1344: transformers MMGroundingDinoForObjectDetection + processor (CPU), coco-80 caption, text tower per call
 - `llmdet-large` original 800x1344: torch.autocast(float16) around the call; transformers MMGroundingDinoForObjectDetection + processor (CPU), coco-80 caption, text tower per call
-- `grounding-dino-tiny` load / first call: original 4.06 s / 1.176 s, portable 3.01 s / 0.508 s, kernels 4.14 s / 0.422 s (320x320)
-- `grounding-dino-base` load / first call: original 4.16 s / 0.989 s, portable 3.29 s / 0.527 s, kernels 4.22 s / 0.449 s
-- `mm-grounding-dino-tiny` load / first call: original 4.17 s / 0.99 s, portable 3.26 s / 0.517 s, kernels 3.42 s / 0.43 s (320x320)
-- `mm-grounding-dino-base` load / first call: original 4.1 s / 1.029 s, portable 3.33 s / 0.527 s, kernels 4.67 s / 0.453 s
-- `mm-grounding-dino-large` load / first call: original 1.6 s / 0.987 s, portable 4.22 s / 0.781 s, kernels 3.56 s / 0.684 s
-- `llmdet-tiny` load / first call: original 1.52 s / 0.366 s, portable 5.03 s / 0.478 s, kernels 3.16 s / 0.445 s
-- `llmdet-base` load / first call: original 1.58 s / 0.368 s, portable 5.89 s / 0.495 s, kernels 3.27 s / 0.464 s
-- `llmdet-large` load / first call: original 1.67 s / 0.988 s, portable 3.51 s / 0.783 s, kernels 3.36 s / 0.666 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `grounding-dino-tiny` load / first call: original 4.06 s / 1.176 s, portable 3.34 s / 0.421 s (320x320), kernels 3.05 s / 0.358 s (320x320)
+- `grounding-dino-base` load / first call: original 4.16 s / 0.989 s, portable 2.9 s / 0.459 s, kernels 3.02 s / 0.343 s
+- `mm-grounding-dino-tiny` load / first call: original 4.17 s / 0.99 s, portable 2.82 s / 0.43 s (320x320), kernels 3.08 s / 0.367 s (320x320)
+- `mm-grounding-dino-base` load / first call: original 4.1 s / 1.029 s, portable 2.92 s / 0.467 s, kernels 3.11 s / 0.342 s
+- `mm-grounding-dino-large` load / first call: original 1.6 s / 0.987 s, portable 2.98 s / 0.74 s, kernels 3.2 s / 0.377 s
+- `llmdet-tiny` load / first call: original 1.52 s / 0.366 s, portable 2.85 s / 0.469 s, kernels 3.05 s / 0.371 s
+- `llmdet-base` load / first call: original 1.58 s / 0.368 s, portable 2.97 s / 0.483 s, kernels 3.09 s / 0.365 s
+- `llmdet-large` load / first call: original 1.67 s / 0.988 s, portable 2.99 s / 0.74 s, kernels 3.1 s / 0.38 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -635,11 +642,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lw-detr-tiny-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.4<br>7.44<br>2.20<br>2.98<br>0.999 | 114 / 132<br>95 / 120<br>100 / 144<br>112 / 130<br>116 / 128 |
-| `lw-detr-small-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.9<br>8.85<br>2.80<br>3.63<br>1.36 | 129 / 166<br>100 / 132<br>104 / 154<br>116 / 134<br>121 / 130 |
-| `lw-detr-medium-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.3<br>8.90<br>3.82<br>3.74<br>2.30 | 228 / 274<br>137 / 150<br>137 / 192<br>147 / 174<br>185 / 212 |
-| `lw-detr-large-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>10.2<br>5.63<br>5.62<br>3.45 | 355 / 382<br>213 / 252<br>201 / 278<br>195 / 208<br>270 / 296 |
-| `lw-detr-xlarge-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.5<br>12.1<br>9.47<br>10.7<br>6.58 | 762 / 850<br>360 / 388<br>349 / 412<br>339 / 358<br>544 / 566 |
+| `lw-detr-tiny-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.4<br>6.93<br>1.53<br>2.98<br>0.999 | 114 / 132<br>80 / 92<br>85 / 114<br>112 / 130<br>116 / 128 |
+| `lw-detr-small-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.9<br>8.44<br>1.92<br>3.63<br>1.36 | 129 / 166<br>85 / 118<br>90 / 120<br>116 / 134<br>121 / 130 |
+| `lw-detr-medium-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.3<br>8.59<br>2.56<br>3.74<br>2.30 | 228 / 274<br>123 / 136<br>122 / 166<br>147 / 174<br>185 / 212 |
+| `lw-detr-large-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>9.61<br>3.66<br>5.62<br>3.45 | 355 / 382<br>200 / 230<br>185 / 238<br>195 / 208<br>270 / 296 |
+| `lw-detr-xlarge-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.5<br>12.1<br>7.02<br>10.7<br>6.58 | 762 / 850<br>340 / 360<br>327 / 404<br>339 / 358<br>544 / 566 |
 
 <details><summary>Details</summary>
 
@@ -664,12 +671,12 @@ Commercial use: yes.
 - `lw-detr-medium-coco` original 800x1344: torch.autocast(float16) around the call; transformers LwDetrForObjectDetection + image processor (CPU), the authors' PostProcess (all kept)
 - `lw-detr-large-coco` original 800x1344: torch.autocast(float16) around the call; transformers LwDetrForObjectDetection + image processor (CPU), the authors' PostProcess (all kept)
 - `lw-detr-xlarge-coco` original 800x1344: torch.autocast(float16) around the call; transformers LwDetrForObjectDetection + image processor (CPU), the authors' PostProcess (all kept)
-- `lw-detr-tiny-coco` load / first call: original 3.8 s / 0.644 s, portable 2.69 s / 0.348 s, kernels 2.91 s / 0.329 s
-- `lw-detr-small-coco` load / first call: original 4.14 s / 0.634 s, portable 2.72 s / 0.351 s, kernels 2.91 s / 0.331 s
-- `lw-detr-medium-coco` load / first call: original 3.91 s / 0.642 s, portable 3.64 s / 0.344 s, kernels 3.65 s / 0.332 s
-- `lw-detr-large-coco` load / first call: original 3.82 s / 0.72 s, portable 3.2 s / 0.36 s, kernels 3.04 s / 0.338 s
-- `lw-detr-xlarge-coco` load / first call: original 4.72 s / 0.711 s, portable 3.32 s / 0.34 s, kernels 4.25 s / 0.377 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `lw-detr-tiny-coco` load / first call: original 3.8 s / 0.644 s, portable 2.47 s / 0.319 s, kernels 2.75 s / 0.294 s
+- `lw-detr-small-coco` load / first call: original 4.14 s / 0.634 s, portable 2.31 s / 0.322 s, kernels 2.41 s / 0.296 s
+- `lw-detr-medium-coco` load / first call: original 3.91 s / 0.642 s, portable 2.36 s / 0.321 s, kernels 2.41 s / 0.296 s
+- `lw-detr-large-coco` load / first call: original 3.82 s / 0.72 s, portable 2.5 s / 0.329 s, kernels 2.58 s / 0.3 s
+- `lw-detr-xlarge-coco` load / first call: original 4.72 s / 0.711 s, portable 2.56 s / 0.336 s, kernels 2.65 s / 0.302 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -714,8 +721,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `owlv2-b16` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 92.3<br>30.9<br>23.8<br>28.5<br>18.4 | 921 / 960<br>429 / 490<br>427 / 488<br>487 / 530<br>655 / 726 |
-| `owlv2-l14` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 212<br>156<br>110<br>141<br>95.9 | 2550 / 2606<br>1037 / 1182<br>1037 / 1170<br>1190 / 1242<br>1786 / 1820 |
+| `owlv2-b16` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 92.3<br>31.1<br>18.0<br>28.5<br>18.4 | 921 / 960<br>423 / 446<br>425 / 466<br>487 / 530<br>655 / 726 |
+| `owlv2-l14` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 212<br>156<br>87.7<br>141<br>95.9 | 2550 / 2606<br>1027 / 1062<br>1029 / 1062<br>1190 / 1242<br>1786 / 1820 |
 
 <details><summary>Details</summary>
 
@@ -734,9 +741,9 @@ Commercial use: yes.
 - `owlv2-l14` 800x1344, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 34 s (ONNX + engine).
 - `owlv2-b16` original 800x1344: torch.autocast(float16) around the call; transformers Owlv2ForObjectDetection + processor (CPU), coco-80 queries, text tower per call, 300 best
 - `owlv2-l14` original 800x1344: torch.autocast(float16) around the call; transformers Owlv2ForObjectDetection + processor (CPU), coco-80 queries, text tower per call, 300 best
-- `owlv2-b16` load / first call: original 8.22 s / 0.744 s, portable 3.41 s / 0.256 s, kernels 3.32 s / 0.244 s
-- `owlv2-l14` load / first call: original 9.55 s / 1.182 s, portable 4.44 s / 0.388 s, kernels 4.1 s / 0.35 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `owlv2-b16` load / first call: original 8.22 s / 0.744 s, portable 2.61 s / 0.257 s, kernels 2.82 s / 0.241 s
+- `owlv2-l14` load / first call: original 9.55 s / 1.182 s, portable 3.15 s / 0.412 s, kernels 3.33 s / 0.409 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -779,16 +786,16 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rf-detr-n-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.5<br>9.34<br>2.08<br>4.58<br>1.15 | 118 / 160<br>117 / 128<br>117 / 154<br>141 / 156<br>179 / 208 |
-| `rf-detr-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.2<br>9.85<br>2.96<br>4.56<br>1.83 | 189 / 238<br>129 / 158<br>129 / 162<br>150 / 162<br>188 / 214 |
-| `rf-detr-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.8<br>10.5<br>3.46<br>4.92<br>2.10 | 140 / 174<br>137 / 164<br>137 / 168<br>156 / 166<br>194 / 216 |
-| `rf-detr-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.8<br>10.3<br>4.85<br>5.32<br>2.87 | 219 / 240<br>150 / 170<br>150 / 198<br>164 / 182<br>203 / 222 |
-| `rf-detr-seg-n-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>11.4<br>3.40<br>6.59<br>1.52 | 255 / 298<br>126 / 154<br>126 / 158<br>158 / 166<br>189 / 218 |
-| `rf-detr-seg-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>11.4<br>3.96<br>6.55<br>2.00 | 327 / 382<br>133 / 164<br>133 / 170<br>162 / 190<br>197 / 224 |
-| `rf-detr-seg-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.4<br>13.2<br>5.01<br>6.86<br>2.50 | 381 / 424<br>143 / 166<br>142 / 190<br>172 / 194<br>208 / 228 |
-| `rf-detr-seg-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>13.6<br>6.17<br>7.08<br>3.30 | 459 / 492<br>151 / 174<br>151 / 178<br>190 / 208<br>218 / 234 |
-| `rf-detr-seg-xl-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.7<br>16.5<br>9.85<br>10.8<br>5.20 | 182 / 248<br>178 / 234<br>178 / 236<br>212 / 246<br>302 / 326 |
-| `rf-detr-seg-2xl-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.6<br>19.7<br>15.5<br>16.9<br>8.62 | 287 / 352<br>210 / 380<br>210 / 400<br>245 / 308<br>334 / 366 |
+| `rf-detr-n-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.5<br>7.62<br>1.51<br>4.58<br>1.15 | 118 / 160<br>105 / 130<br>123 / 174<br>141 / 156<br>179 / 208 |
+| `rf-detr-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.2<br>7.99<br>2.08<br>4.56<br>1.83 | 189 / 238<br>114 / 136<br>128 / 178<br>150 / 162<br>188 / 214 |
+| `rf-detr-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.8<br>8.64<br>2.35<br>4.92<br>2.10 | 140 / 174<br>120 / 142<br>132 / 182<br>156 / 166<br>194 / 216 |
+| `rf-detr-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.8<br>8.51<br>3.20<br>5.32<br>2.87 | 219 / 240<br>129 / 156<br>135 / 180<br>164 / 182<br>203 / 222 |
+| `rf-detr-seg-n-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>9.50<br>1.90<br>6.59<br>1.52 | 255 / 298<br>119 / 138<br>140 / 200<br>158 / 166<br>189 / 218 |
+| `rf-detr-seg-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>9.65<br>2.32<br>6.55<br>2.00 | 327 / 382<br>126 / 142<br>147 / 204<br>162 / 190<br>197 / 224 |
+| `rf-detr-seg-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.4<br>11.3<br>2.77<br>6.86<br>2.50 | 381 / 424<br>134 / 166<br>155 / 208<br>172 / 194<br>208 / 228 |
+| `rf-detr-seg-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>11.7<br>3.50<br>7.08<br>3.30 | 459 / 492<br>143 / 160<br>165 / 222<br>190 / 208<br>218 / 234 |
+| `rf-detr-seg-xl-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.7<br>14.5<br>5.39<br>10.8<br>5.20 | 182 / 248<br>165 / 182<br>187 / 246<br>212 / 246<br>302 / 326 |
+| `rf-detr-seg-2xl-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.6<br>19.6<br>8.53<br>16.9<br>8.62 | 287 / 352<br>192 / 224<br>216 / 268<br>245 / 308<br>334 / 366 |
 
 <details><summary>Details</summary>
 
@@ -823,17 +830,17 @@ Commercial use: yes.
 - `rf-detr-seg-l-coco` original 800x1344: the authors' float16 model option; pinned RF-DETR torchvision resize/normalize, original network and PostProcess; authors inference(compile=False, dtype=float16, inplace=True)
 - `rf-detr-seg-xl-coco` original 800x1344: the authors' float16 model option; pinned RF-DETR torchvision resize/normalize, original network and PostProcess; authors inference(compile=False, dtype=float16, inplace=True)
 - `rf-detr-seg-2xl-coco` original 800x1344: the authors' float16 model option; pinned RF-DETR torchvision resize/normalize, original network and PostProcess; authors inference(compile=False, dtype=float16, inplace=True)
-- `rf-detr-n-coco` load / first call: original 5.93 s / 0.557 s, portable 2.59 s / 0.351 s, kernels 2.67 s / 0.346 s
-- `rf-detr-s-coco` load / first call: original 2.74 s / 0.016 s, portable 2.61 s / 0.349 s, kernels 2.65 s / 0.345 s
-- `rf-detr-m-coco` load / first call: original 2.77 s / 0.016 s, portable 3.59 s / 0.425 s, kernels 2.96 s / 0.346 s
-- `rf-detr-l-coco` load / first call: original 1.1 s / 0.019 s, portable 6.42 s / 0.466 s, kernels 3.36 s / 0.466 s
-- `rf-detr-seg-n-coco` load / first call: original 0.43 s / 0.026 s, portable 2.92 s / 0.36 s, kernels 2.84 s / 0.344 s
-- `rf-detr-seg-s-coco` load / first call: original 0.42 s / 0.017 s, portable 3.18 s / 0.351 s, kernels 2.79 s / 0.337 s
-- `rf-detr-seg-m-coco` load / first call: original 0.44 s / 0.018 s, portable 3.95 s / 0.399 s, kernels 2.74 s / 0.344 s
-- `rf-detr-seg-l-coco` load / first call: original 0.44 s / 0.021 s, portable 3.12 s / 0.336 s, kernels 2.88 s / 0.328 s
-- `rf-detr-seg-xl-coco` load / first call: original 0.61 s / 0.036 s, portable 3.2 s / 0.333 s, kernels 2.92 s / 0.327 s
-- `rf-detr-seg-2xl-coco` load / first call: original 0.47 s / 0.06 s, portable 3.37 s / 0.335 s, kernels 5.77 s / 0.358 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `rf-detr-n-coco` load / first call: original 5.93 s / 0.557 s, portable 0.17 s / 0.571 s, kernels 0.4 s / 0.263 s
+- `rf-detr-s-coco` load / first call: original 2.74 s / 0.016 s, portable 0.27 s / 0.49 s, kernels 0.4 s / 0.259 s
+- `rf-detr-m-coco` load / first call: original 2.77 s / 0.016 s, portable 0.25 s / 0.486 s, kernels 0.41 s / 0.259 s
+- `rf-detr-l-coco` load / first call: original 1.1 s / 0.019 s, portable 0.18 s / 0.578 s, kernels 0.42 s / 0.261 s
+- `rf-detr-seg-n-coco` load / first call: original 0.43 s / 0.026 s, portable 0.17 s / 0.586 s, kernels 0.38 s / 0.271 s
+- `rf-detr-seg-s-coco` load / first call: original 0.42 s / 0.017 s, portable 0.17 s / 0.582 s, kernels 0.39 s / 0.271 s
+- `rf-detr-seg-m-coco` load / first call: original 0.44 s / 0.018 s, portable 0.17 s / 0.665 s, kernels 0.38 s / 0.27 s
+- `rf-detr-seg-l-coco` load / first call: original 0.44 s / 0.021 s, portable 0.17 s / 0.586 s, kernels 0.38 s / 0.272 s
+- `rf-detr-seg-xl-coco` load / first call: original 0.61 s / 0.036 s, portable 0.17 s / 0.582 s, kernels 0.38 s / 0.271 s
+- `rf-detr-seg-2xl-coco` load / first call: original 0.47 s / 0.06 s, portable 0.18 s / 0.593 s, kernels 0.38 s / 0.276 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -889,11 +896,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtdetrv2-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.1<br>16.8<br>8.38<br>2.58<br>4.22<br>1.81 | 196 / 226<br>192 / 220<br>127 / 162<br>128 / 184<br>152 / 182<br>187 / 218 |
-| `rtdetrv2-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>20.9<br>10.1<br>3.23<br>5.35<br>2.42 | 239 / 254<br>254 / 270<br>149 / 184<br>154 / 210<br>177 / 206<br>199 / 222 |
-| `rtdetrv2-ms-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.7<br>22.5<br>9.97<br>3.77<br>5.82<br>2.62 | 322 / 374<br>309 / 358<br>161 / 182<br>162 / 212<br>193 / 220<br>244 / 288 |
-| `rtdetrv2-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.3<br>38.4<br>12.8<br>4.55<br>7.29<br>3.32 | 366 / 424<br>354 / 412<br>171 / 196<br>185 / 224<br>204 / 238<br>255 / 286 |
-| `rtdetrv2-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 36.3<br>46.8<br>15.2<br>6.78<br>10.9<br>5.23 | 529 / 596<br>589 / 622<br>249 / 278<br>252 / 320<br>269 / 296<br>381 / 430 |
+| `rtdetrv2-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.1<br>16.8<br>7.66<br>2.13<br>4.22<br>1.81 | 196 / 226<br>192 / 220<br>114 / 146<br>118 / 170<br>152 / 182<br>187 / 218 |
+| `rtdetrv2-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>20.9<br>9.56<br>2.75<br>5.35<br>2.42 | 239 / 254<br>254 / 270<br>136 / 170<br>144 / 194<br>177 / 206<br>199 / 222 |
+| `rtdetrv2-ms-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.7<br>22.5<br>9.27<br>2.92<br>5.82<br>2.62 | 322 / 374<br>309 / 358<br>147 / 182<br>150 / 204<br>193 / 220<br>244 / 288 |
+| `rtdetrv2-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.3<br>38.4<br>12.1<br>3.70<br>7.29<br>3.32 | 366 / 424<br>354 / 412<br>158 / 180<br>174 / 244<br>204 / 238<br>255 / 286 |
+| `rtdetrv2-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 36.3<br>46.8<br>14.4<br>5.64<br>10.9<br>5.23 | 529 / 596<br>589 / 622<br>234 / 258<br>239 / 320<br>269 / 296<br>381 / 430 |
 
 <details><summary>Details</summary>
 
@@ -923,12 +930,12 @@ Commercial use: yes.
 - `rtdetrv2-l-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU resize + host copy (official pipeline)
 - `rtdetrv2-x-coco` original (fp32) 800x1344: incl. CPU resize + host copy (official pipeline)
 - `rtdetrv2-x-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU resize + host copy (official pipeline)
-- `rtdetrv2-s-coco` load / first call: original 1.32 s / 0.417 s, portable 1.37 s / 0.389 s, kernels 1.51 s / 0.361 s
-- `rtdetrv2-m-coco` load / first call: original 0.45 s / 0.023 s, portable 1.45 s / 0.37 s, kernels 1.64 s / 0.329 s
-- `rtdetrv2-ms-coco` load / first call: original 0.52 s / 0.057 s, portable 1.51 s / 0.344 s, kernels 1.8 s / 0.31 s
-- `rtdetrv2-l-coco` load / first call: original 0.66 s / 0.043 s, portable 1.54 s / 0.358 s, kernels 1.89 s / 0.301 s
-- `rtdetrv2-x-coco` load / first call: original 1.13 s / 0.076 s, portable 1.79 s / 0.322 s, kernels 2.14 s / 0.285 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `rtdetrv2-s-coco` load / first call: original 1.32 s / 0.417 s, portable 0.32 s / 0.529 s, kernels 0.35 s / 0.286 s
+- `rtdetrv2-m-coco` load / first call: original 0.45 s / 0.023 s, portable 0.28 s / 0.475 s, kernels 0.37 s / 0.246 s
+- `rtdetrv2-ms-coco` load / first call: original 0.52 s / 0.057 s, portable 0.37 s / 0.394 s, kernels 0.37 s / 0.248 s
+- `rtdetrv2-l-coco` load / first call: original 0.66 s / 0.043 s, portable 0.39 s / 0.374 s, kernels 0.37 s / 0.245 s
+- `rtdetrv2-x-coco` load / first call: original 1.13 s / 0.076 s, portable 0.44 s / 0.332 s, kernels 0.67 s / 0.166 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -972,13 +979,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtmdet-tiny-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>13.8<br>5.87<br>2.12<br>3.43<br>0.962 | 73 / 96<br>48 / 64<br>36 / 50<br>29 / 80<br>64 / 94<br>80 / 122 |
-| `rtmdet-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>14.5<br>6.08<br>2.22<br>3.56<br>1.19 | 86 / 106<br>73 / 92<br>49 / 80<br>39 / 112<br>76 / 98<br>93 / 130 |
-| `rtmdet-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.7<br>17.8<br>7.67<br>3.73<br>4.78<br>2.39 | 168 / 200<br>168 / 198<br>93 / 112<br>78 / 172<br>115 / 130<br>156 / 212 |
-| `rtmdet-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.5<br>20.4<br>9.55<br>4.82<br>10.6<br>3.59 | 295 / 316<br>332 / 356<br>173 / 224<br>158 / 302<br>178 / 226<br>283 / 318 |
-| `rtmdet-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 32.2<br>24.2<br>12.8<br>7.90<br>11.8<br>6.17 | 480 / 518<br>585 / 604<br>258 / 288<br>237 / 300<br>271 / 292<br>471 / 504 |
-| `rtmdet-nano-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.9<br>16.0<br>7.45<br>1.42<br>4.23<br>0.769 | 14 / 30<br>12 / 30<br>9 / 22<br>9 / 44<br>48 / 64<br>49 / 58 |
-| `rtmdet-m-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.1<br>16.3<br>7.29<br>3.38<br>4.44<br>2.38 | 168 / 200<br>168 / 198<br>93 / 112<br>78 / 172<br>115 / 128<br>153 / 190 |
+| `rtmdet-tiny-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>13.8<br>5.80<br>1.61<br>3.43<br>0.962 | 73 / 96<br>48 / 64<br>36 / 56<br>33 / 100<br>64 / 94<br>80 / 122 |
+| `rtmdet-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>14.5<br>6.09<br>1.87<br>3.56<br>1.19 | 86 / 106<br>73 / 92<br>49 / 82<br>43 / 122<br>76 / 98<br>93 / 130 |
+| `rtmdet-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.7<br>17.8<br>7.54<br>2.82<br>4.78<br>2.39 | 168 / 200<br>168 / 198<br>92 / 112<br>81 / 212<br>115 / 130<br>156 / 212 |
+| `rtmdet-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.5<br>20.4<br>9.50<br>4.18<br>10.6<br>3.59 | 295 / 316<br>332 / 356<br>170 / 210<br>155 / 250<br>178 / 226<br>283 / 318 |
+| `rtmdet-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 32.2<br>24.2<br>12.9<br>6.29<br>11.8<br>6.17 | 480 / 518<br>585 / 604<br>254 / 298<br>235 / 338<br>271 / 292<br>471 / 504 |
+| `rtmdet-nano-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.9<br>16.0<br>7.54<br>1.15<br>4.23<br>0.769 | 14 / 30<br>12 / 30<br>9 / 28<br>13 / 48<br>48 / 64<br>49 / 58 |
+| `rtmdet-m-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.1<br>16.3<br>7.27<br>2.47<br>4.44<br>2.38 | 168 / 200<br>168 / 198<br>92 / 112<br>81 / 210<br>115 / 128<br>153 / 190 |
 
 <details><summary>Details</summary>
 
@@ -1016,14 +1023,14 @@ Commercial use: yes.
 - `rtmdet-nano-person` original 800x1344: torch.autocast(float16) around the call; mmdet 3.3.0 inference_detector (CPU cv2 resize + pad, network, decode, NMS: torchvision nms in mmcv's batched_nms logic), score_thr 0.05, 100 detections (card defaults), all in the timed call
 - `rtmdet-m-person` original (fp32) 800x1344: mmdet 3.3.0 inference_detector (CPU cv2 resize + pad, network, decode, NMS: torchvision nms in mmcv's batched_nms logic), score_thr 0.05, 100 detections (card defaults), all in the timed call
 - `rtmdet-m-person` original 800x1344: torch.autocast(float16) around the call; mmdet 3.3.0 inference_detector (CPU cv2 resize + pad, network, decode, NMS: torchvision nms in mmcv's batched_nms logic), score_thr 0.05, 100 detections (card defaults), all in the timed call
-- `rtmdet-tiny-coco` load / first call: original 0.22 s / 1.242 s, portable 0.31 s / 1.539 s, kernels 2.12 s / 0.261 s
-- `rtmdet-s-coco` load / first call: original 0.27 s / 0.581 s, portable 0.28 s / 1.582 s, kernels 1.81 s / 0.212 s
-- `rtmdet-m-coco` load / first call: original 0.46 s / 0.313 s, portable 0.72 s / 1.304 s, kernels 1.66 s / 1.197 s
-- `rtmdet-l-coco` load / first call: original 0.68 s / 0.323 s, portable 0.99 s / 1.292 s, kernels 2.43 s / 1.167 s
-- `rtmdet-x-coco` load / first call: original 1.0 s / 0.608 s, portable 1.05 s / 1.256 s, kernels 2.39 s / 1.162 s
-- `rtmdet-nano-person` load / first call: original 0.14 s / 2.695 s, portable 0.19 s / 2.196 s, kernels 4.13 s / 0.602 s
-- `rtmdet-m-person` load / first call: original 0.51 s / 0.025 s, portable 0.31 s / 0.389 s, kernels 1.0 s / 0.246 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `rtmdet-tiny-coco` load / first call: original 0.22 s / 1.242 s, portable 0.26 s / 0.454 s, kernels 0.6 s / 0.211 s
+- `rtmdet-s-coco` load / first call: original 0.27 s / 0.581 s, portable 0.25 s / 0.512 s, kernels 0.52 s / 0.155 s
+- `rtmdet-m-coco` load / first call: original 0.46 s / 0.313 s, portable 0.4 s / 0.488 s, kernels 0.67 s / 0.113 s
+- `rtmdet-l-coco` load / first call: original 0.68 s / 0.323 s, portable 0.71 s / 0.329 s, kernels 0.87 s / 0.093 s
+- `rtmdet-x-coco` load / first call: original 1.0 s / 0.608 s, portable 0.78 s / 0.297 s, kernels 1.03 s / 0.095 s
+- `rtmdet-nano-person` load / first call: original 0.14 s / 2.695 s, portable 0.15 s / 0.775 s, kernels 0.5 s / 0.193 s
+- `rtmdet-m-person` load / first call: original 0.51 s / 0.025 s, portable 0.27 s / 0.356 s, kernels 0.64 s / 0.106 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -1074,9 +1081,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tatr-detection` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>27.7<br>2.87<br>1.74<br>4.05<br>1.14 (network at 476x800 only, no resize or object decoding) | 225 / 256<br>215 / 282<br>109 / 170<br>99 / 146<br>150 / 176<br>86 / 104 |
-| `tatr-structure` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 33.7<br>37.7<br>4.00<br>2.48<br>4.26<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>117 / 194<br>104 / 154<br>166 / 218<br>101 / 116 |
-| `tatr-structure-v1.1` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>31.7<br>3.99<br>2.48<br>4.23<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>117 / 194<br>104 / 154<br>166 / 218<br>101 / 116 |
+| `tatr-detection` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>27.7<br>2.88<br>1.71<br>4.05<br>1.14 (network at 476x800 only, no resize or object decoding) | 225 / 256<br>215 / 282<br>119 / 142<br>110 / 140<br>150 / 176<br>86 / 104 |
+| `tatr-structure` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 33.7<br>37.7<br>4.02<br>2.33<br>4.26<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>135 / 162<br>121 / 162<br>166 / 218<br>101 / 116 |
+| `tatr-structure-v1.1` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>31.7<br>4.01<br>2.33<br>4.23<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>135 / 162<br>121 / 162<br>166 / 218<br>101 / 116 |
 
 <details><summary>Details</summary>
 
@@ -1101,10 +1108,10 @@ Commercial use: yes.
 - `tatr-structure` original 800x1344: torch.autocast(float16) around the call; Microsoft DETR from decoded PIL RGB to CPU objects, score threshold 0.5
 - `tatr-structure-v1.1` original (fp32) 800x1344: Microsoft DETR from decoded PIL RGB to CPU objects, score threshold 0.5
 - `tatr-structure-v1.1` original 800x1344: torch.autocast(float16) around the call; Microsoft DETR from decoded PIL RGB to CPU objects, score threshold 0.5
-- `tatr-detection` load / first call: original 0.33 s / 0.117 s, portable 0.3 s / 0.371 s, kernels 0.56 s / 0.152 s
-- `tatr-structure` load / first call: original 0.32 s / 0.137 s, portable 0.32 s / 0.418 s, kernels 0.35 s / 0.269 s
-- `tatr-structure-v1.1` load / first call: original 0.32 s / 0.135 s, portable 0.29 s / 0.411 s, kernels 0.3 s / 0.309 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `tatr-detection` load / first call: original 0.33 s / 0.117 s, portable 0.29 s / 0.378 s, kernels 0.27 s / 0.258 s
+- `tatr-structure` load / first call: original 0.32 s / 0.137 s, portable 0.28 s / 0.41 s, kernels 0.27 s / 0.293 s
+- `tatr-structure-v1.1` load / first call: original 0.32 s / 0.135 s, portable 0.19 s / 0.477 s, kernels 0.29 s / 0.35 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Parity
 
@@ -1136,11 +1143,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `yolox-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.79<br>5.29<br>1.47<br>2.87<br>0.561 | 32 / 58<br>24 / 50<br>25 / 80<br>58 / 94<br>62 / 90 |
-| `yolox-s` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.4<br>5.38<br>1.96<br>2.95<br>1.02 | 67 / 90<br>51 / 80<br>44 / 108<br>74 / 96<br>86 / 126 |
-| `yolox-m` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.4<br>6.16<br>2.99<br>3.70<br>2.03 | 142 / 160<br>88 / 112<br>79 / 176<br>111 / 132<br>152 / 194 |
-| `yolox-l` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.1<br>7.91<br>4.34<br>6.15<br>3.10 | 265 / 298<br>157 / 184<br>142 / 250<br>173 / 208<br>279 / 324 |
-| `yolox-x` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>11.3<br>7.22<br>11.3<br>5.28 | 450 / 504<br>250 / 288<br>243 / 286<br>265 / 296<br>432 / 478 |
+| `yolox-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.79<br>5.20<br>1.10<br>2.87<br>0.561 | 32 / 58<br>22 / 56<br>27 / 118<br>58 / 94<br>62 / 90 |
+| `yolox-s` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.4<br>5.30<br>1.51<br>2.95<br>1.02 | 67 / 90<br>46 / 60<br>52 / 100<br>74 / 96<br>86 / 126 |
+| `yolox-m` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.4<br>6.18<br>2.12<br>3.70<br>2.03 | 142 / 160<br>87 / 112<br>90 / 194<br>111 / 132<br>152 / 194 |
+| `yolox-l` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.1<br>7.96<br>3.73<br>6.15<br>3.10 | 265 / 298<br>151 / 170<br>151 / 232<br>173 / 208<br>279 / 324 |
+| `yolox-x` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>11.3<br>5.96<br>11.3<br>5.28 | 450 / 504<br>246 / 280<br>243 / 340<br>265 / 296<br>432 / 478 |
 
 <details><summary>Details</summary>
 
@@ -1165,12 +1172,12 @@ Commercial use: yes.
 - `yolox-m` original 800x1344: torch.autocast(float16) around the call; Megvii-BaseDetection/YOLOX@6ddff4824372 ValTransform (CPU cv2) + model + postprocess (NMS 0.65), score 0.05 (card default), all in the timed call
 - `yolox-l` original 800x1344: torch.autocast(float16) around the call; Megvii-BaseDetection/YOLOX@6ddff4824372 ValTransform (CPU cv2) + model + postprocess (NMS 0.65), score 0.05 (card default), all in the timed call
 - `yolox-x` original 800x1344: torch.autocast(float16) around the call; Megvii-BaseDetection/YOLOX@6ddff4824372 ValTransform (CPU cv2) + model + postprocess (NMS 0.65), score 0.05 (card default), all in the timed call
-- `yolox-tiny` load / first call: original 1.55 s / 0.515 s, portable 0.18 s / 1.31 s, kernels 1.58 s / 0.307 s
-- `yolox-s` load / first call: original 0.22 s / 0.03 s, portable 0.15 s / 1.346 s, kernels 1.55 s / 0.303 s
-- `yolox-m` load / first call: original 0.32 s / 0.032 s, portable 0.41 s / 0.232 s, kernels 0.84 s / 0.18 s
-- `yolox-l` load / first call: original 0.65 s / 0.032 s, portable 0.72 s / 1.114 s, kernels 1.05 s / 1.167 s
-- `yolox-x` load / first call: original 0.76 s / 0.083 s, portable 0.92 s / 0.138 s, kernels 1.33 s / 1.136 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `yolox-tiny` load / first call: original 1.55 s / 0.515 s, portable 0.15 s / 0.387 s, kernels 0.35 s / 0.246 s
+- `yolox-s` load / first call: original 0.22 s / 0.03 s, portable 0.16 s / 0.453 s, kernels 0.35 s / 0.301 s
+- `yolox-m` load / first call: original 0.32 s / 0.032 s, portable 0.27 s / 0.252 s, kernels 0.59 s / 0.147 s
+- `yolox-l` load / first call: original 0.65 s / 0.032 s, portable 0.31 s / 0.386 s, kernels 0.67 s / 0.191 s
+- `yolox-x` load / first call: original 0.76 s / 0.083 s, portable 0.47 s / 0.177 s, kernels 0.84 s / 0.133 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

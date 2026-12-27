@@ -234,7 +234,7 @@ class Multiview(_Node):
         reference_view: int,
         export: str,
         filename_prefix: str,
-    ) -> tuple[torch.Tensor, str, str]:
+    ) -> tuple[torch.Tensor, str, str, torch.Tensor]:
         """Reconstruct the scene and write the export."""
         m = load(model, backend, dtype)
         n = images.shape[0]

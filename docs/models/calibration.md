@@ -12,12 +12,12 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- LaMAR field of view AUC@5 deg (%): [`anycalib-pinhole`](#anycalib) (13.7 ms, 51.5).
+- LaMAR field of view AUC@5 deg (%): [`anycalib-pinhole`](#anycalib) (6.8 ms, 51.5).
 
 | model | commercial | LaMAR field of view AUC@5 deg (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`anycalib-pinhole`](#anycalib) | yes | 51.5 | 13.7, 2.8x | 784, 0.58x |
-| [`geocalib-pinhole`](#geocalib) | yes | 41.6 | 29.0, 3.7x | 494, 0.89x |
+| [`anycalib-pinhole`](#anycalib) | yes | 51.5 | 6.79, 5.7x | 730, 0.54x |
+| [`geocalib-pinhole`](#geocalib) | yes | 41.6 | 8.91, 11.9x | 312, 0.56x |
 
 <a id="anycalib"></a>
 
@@ -29,8 +29,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anycalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.4<br>29.4<br>13.7<br>25.5<br>12.0 | 1343 / 1352<br>705 / 742<br>710 / 784<br>719 / 756<br>778 / 780 |
-| `anycalib-pinhole` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>29.9<br>–<br>12.4 | –<br>693 / 704<br>–<br>750 / 768 |
+| `anycalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.4<br>41.1<br>6.79<br>25.5<br>12.0 | 1343 / 1352<br>705 / 742<br>674 / 730<br>719 / 756<br>778 / 780 |
+| `anycalib-pinhole` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>41.1<br>–<br>12.4 | –<br>686 / 712<br>–<br>750 / 768 |
 
 <details><summary>Details</summary>
 
@@ -48,8 +48,8 @@ Commercial use: yes.
 - `anycalib-pinhole` 1080x1920, first call: portable + torch.compile 17 s (cold Inductor cache), TensorRT fp16 116 s (ONNX + engine).
 - `anycalib-pinhole` 480x640, first call: TensorRT fp16 118 s (ONNX + engine).
 - `anycalib-pinhole` original 1080x1920: torch.autocast(float16) around the call; javrtg/AnyCalib@027a8497d893 AnyCalib.predict (pinhole), its resize / crop / linear + GN fit
-- `anycalib-pinhole` load / first call: original 4.09 s / 0.578 s, portable 1.73 s / 0.685 s, kernels 1.53 s / 0.371 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `anycalib-pinhole` load / first call: original 4.09 s / 0.578 s, portable 0.62 s / 0.508 s (480x640), kernels 0.73 s / 0.081 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -89,8 +89,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 106<br>53.4<br>29.0<br>73.1<br>74.5 (standalone FP32 field predictor only) | 502 / 558<br>321 / 366<br>282 / 494<br>246 / 300<br>540 / 556 |
-| `geocalib-pinhole` | synthetic (1920x1440) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>53.5<br>–<br>109 (field predictor only, standalone build) | –<br>279 / 324<br>–<br>540 / 558 |
+| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 106<br>53.9<br>8.91<br>73.1<br>74.5 (standalone FP32 field predictor only) | 502 / 558<br>299 / 340<br>235 / 312<br>246 / 300<br>540 / 556 |
+| `geocalib-pinhole` | synthetic (1920x1440) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>54.9<br>–<br>109 (field predictor only, standalone build) | –<br>263 / 316<br>–<br>540 / 558 |
 
 <details><summary>Details</summary>
 
@@ -109,8 +109,8 @@ Commercial use: yes.
 - `geocalib-pinhole` 1080x1920, first call: portable + torch.compile 28 s (cold Inductor cache), TensorRT fp32 29 s (ONNX + engine).
 - `geocalib-pinhole` 1920x1440, first call: TensorRT fp32 43 s (ONNX + engine).
 - `geocalib-pinhole` original 1080x1920: torch.autocast(float16) around the call; cvg/GeoCalibdedb29f94fc GeoCalib.calibrate (pinhole), its kornia resize / crop / LM fit
-- `geocalib-pinhole` load / first call: original 1.8 s / 0.841 s, portable 0.27 s / 1.837 s, kernels 0.44 s / 0.745 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `geocalib-pinhole` load / first call: original 1.8 s / 0.841 s, portable 0.37 s / 1.164 s, kernels 0.34 s / 0.436 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 

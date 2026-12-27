@@ -234,6 +234,11 @@ def _try_lock(fd: int) -> bool:
     return True
 
 
+def _unlink(path: Path) -> None:
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
 @contextlib.contextmanager
 def _only_downloader(dest: Path) -> Generator[bool]:
     """Wait until no other process or thread downloads `dest`; yields whether one did.
@@ -245,6 +250,8 @@ def _only_downloader(dest: Path) -> Generator[bool]:
     with contextlib.ExitStack() as stack:
         with contextlib.suppress(OSError):
             fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+            if sys.platform == "win32":  # an open file cannot be removed there: after the close below
+                stack.callback(_unlink, lock)
             stack.callback(os.close, fd)
             end = time.monotonic() + _LOCK_WAIT_S
             while not _try_lock(fd) and time.monotonic() < end:
@@ -255,8 +262,7 @@ def _only_downloader(dest: Path) -> Generator[bool]:
         try:
             yield waited
         finally:
-            with contextlib.suppress(OSError):
-                lock.unlink()
+            _unlink(lock)
 
 
 def _sweep_stale_downloads(parent: Path) -> None:

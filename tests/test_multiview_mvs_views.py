@@ -37,7 +37,7 @@ def _scene(folder: Path, *, k1: float = 0.0, tracks: bool = True, tall: str = ""
         xy = (POINTS[:, :2] - [x, 0]) / POINTS[:, 2:]
         uv = xy * (1 + k1 * (xy**2).sum(-1, keepdims=True)) * F + [w / 2, h / 2]
         seen = ((uv >= 0) & (uv <= [w, h])).all(-1) & tracks
-        obs = " ".join(f"{u} {v} {j + 1}" for j, (u, v) in enumerate(uv) if seen[j])
+        obs = " ".join(f"{u} {v} {j + 1}" for j, (u, v) in enumerate(uv.tolist()) if seen[j])
         images += [f"{i} 1 0 0 0 {-x} 0 0 {i} {name}", obs]
         gy, gx = np.mgrid[:h, :w]
         d = np.stack([(gx + 0.5 - w / 2) / F, (gy + 0.5 - h / 2) / F], -1)
@@ -47,7 +47,7 @@ def _scene(folder: Path, *, k1: float = 0.0, tracks: bool = True, tall: str = ""
         Image.fromarray(np.rint(_look(name, u)).clip(0, 255).astype(np.uint8)).save(folder / "images" / name)
     (sparse / "cameras.txt").write_text("\n".join(cams) + "\n")
     (sparse / "images.txt").write_text("\n".join(images) + "\n")
-    points = [f"{j + 1} {x} {y} {z} 1 2 3 0.5" for j, (x, y, z) in enumerate(POINTS)]
+    points = [f"{j + 1} {x} {y} {z} 1 2 3 0.5" for j, (x, y, z) in enumerate(POINTS.tolist())]
     (sparse / "points3D.txt").write_text("\n".join(points) + "\n")
 
 

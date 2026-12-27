@@ -12,23 +12,23 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](#locotrack) (67.0 ms, 67.2), [`tapnext`](#tapnext) (324.4 ms, 71.0).
-  - Better at their speed, not for commercial use: [`cotracker3-online`](#cotracker) (150.2 ms, 70.2).
+- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](#locotrack) (48.0 ms, 67.2), [`track-on-r`](#track_on) (202.8 ms, 71.2).
+  - Better at their speed, not for commercial use: [`cotracker3-online`](#cotracker) (82.8 ms, 70.2).
 
 | model | commercial | TAP-Vid DAVIS average Jaccard (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`alltracker`](#alltracker) | yes | 67.5 | 191, 2.5x | 936, 0.4x |
-| [`alltracker-tiny`](#alltracker) | yes | 65.4 | 186, 2.3x | 996, 0.45x |
-| [`bootstapir`](#tapir) | yes | 65.5 | 118, 2.1x | 676, 0.87x |
-| [`cotracker3-offline`](#cotracker) | no | 67.8 | 132, 1.9x | 1124, 0.45x |
-| [`cotracker3-online`](#cotracker) | no | 70.2 | 150, 2.2x | 968, 0.51x |
-| [`locotrack-b`](#locotrack) | yes | 67.2 | 67.0, 3.0x | 628, 0.8x |
-| [`locotrack-s`](#locotrack) | yes | 64.7 | 49.8, 3.9x | 604, 0.74x |
-| [`tapir`](#tapir) | yes | 62.6 | 87.7, 2.1x | 578, 1.0x |
-| [`tapnext`](#tapnext) | yes | 71.0 | 324, 2.8x | 858, 0.45x |
-| [`tapnext-pp`](#tapnext) | yes | 71.5 | 382, 3.9x | 1074, 0.63x |
-| [`track-on-r`](#track_on) | yes | 71.2 | 618, 3.3x | 1170, 0.61x |
-| [`track-on2`](#track_on) | yes | 69.6 | 633, 3.1x | 1174, 0.75x |
+| [`alltracker`](#alltracker) | yes | 67.5 | 115, 4.2x | 796, 0.34x |
+| [`alltracker-tiny`](#alltracker) | yes | 65.4 | 96.9, 4.4x | 756, 0.34x |
+| [`bootstapir`](#tapir) | yes | 65.5 | 69.6, 3.5x | 498, 0.64x |
+| [`cotracker3-offline`](#cotracker) | no | 67.8 | 72.9, 3.3x | 644, 0.26x |
+| [`cotracker3-online`](#cotracker) | no | 70.2 | 82.8, 4.0x | 646, 0.34x |
+| [`locotrack-b`](#locotrack) | yes | 67.2 | 48.0, 4.2x | 476, 0.61x |
+| [`locotrack-s`](#locotrack) | yes | 64.7 | 35.9, 5.4x | 502, 0.62x |
+| [`tapir`](#tapir) | yes | 62.6 | 48.7, 3.8x | 458, 0.8x |
+| [`tapnext`](#tapnext) | yes | 71.0 | 242, 3.8x | 794, 0.42x |
+| [`tapnext-pp`](#tapnext) | yes | 71.5 | 242, 6.2x | 794, 0.46x |
+| [`track-on-r`](#track_on) | yes | 71.2 | 203, 10.0x | 562, 0.29x |
+| [`track-on2`](#track_on) | yes | 69.6 | 200, 9.8x | 562, 0.36x |
 
 <a id="alltracker"></a>
 
@@ -40,8 +40,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `alltracker` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 485<br>385<br>191<br>284<br>228 (standalone 16-frame refinement windows only) | 2100 / 2318<br>885 / 998<br>842 / 936<br>1273 / 1358<br>1658 / 1922 |
-| `alltracker-tiny` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 424<br>330<br>186<br>229<br>168 (standalone 16-frame refinement windows only) | 1995 / 2200<br>919 / 1178<br>841 / 996<br>1198 / 1338<br>1743 / 1834 |
+| `alltracker` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 485<br>399<br>115<br>284<br>228 (standalone 16-frame refinement windows only) | 2100 / 2318<br>853 / 956<br>770 / 796<br>1273 / 1358<br>1658 / 1922 |
+| `alltracker-tiny` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 424<br>338<br>96.9<br>229<br>168 (standalone 16-frame refinement windows only) | 1995 / 2200<br>816 / 976<br>733 / 756<br>1198 / 1338<br>1743 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -60,10 +60,9 @@ Commercial use: yes.
 - `alltracker` 480x854, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp16 53 s (ONNX + engine).
 - `alltracker-tiny` 480x854, first call: portable + torch.compile 103 s (cold Inductor cache), TensorRT fp16 51 s (ONNX + engine).
 - `alltracker` original 480x854: the authors' mixed-precision option (float16); aharley/alltracker@e7553135e7b3 Net.forward, 384 x 512, 4 iters
-- `alltracker` portable 480x854: 24 frames with 256 queries. Samples the convex flow and visibility upsampling at the query pixels. Synthetic and three labeled TAP-Vid DAVIS outputs matched bitwise.
 - `alltracker-tiny` original 480x854: the authors' mixed-precision option (float16); aharley/alltracker@e7553135e7b3 Net.forward, 384 x 512, 4 iters
-- `alltracker` load / first call: original 1.68 s / 1.309 s, portable 0.89 s / 2.078 s, kernels 0.26 s / 0.493 s
-- `alltracker-tiny` load / first call: original 1.22 s / 1.398 s, portable 0.06 s / 0.731 s, kernels 0.96 s / 0.54 s
+- `alltracker` load / first call: original 1.68 s / 1.309 s, portable 0.17 s / 0.933 s, kernels 0.28 s / 0.345 s
+- `alltracker-tiny` load / first call: original 1.22 s / 1.398 s, portable 0.15 s / 0.783 s, kernels 0.25 s / 0.322 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -114,8 +113,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `bootstapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 243<br>226<br>118<br>183<br>99.4 (24 frames with 256 queries) | 639 / 774<br>507 / 768<br>508 / 676<br>758 / 832<br>905 / 908 |
-| `tapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 187<br>174<br>87.7<br>131<br>75.1 (24 frames with 256 queries) | 498 / 574<br>456 / 668<br>457 / 578<br>630 / 752<br>655 / 658 |
+| `bootstapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 243<br>226<br>69.6<br>183<br>99.4 (24 frames with 256 queries) | 639 / 774<br>499 / 578<br>435 / 498<br>758 / 832<br>905 / 908 |
+| `tapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 187<br>175<br>48.7<br>131<br>75.1 (24 frames with 256 queries) | 498 / 574<br>454 / 518<br>390 / 458<br>630 / 752<br>655 / 658 |
 
 <details><summary>Details</summary>
 
@@ -133,9 +132,9 @@ Commercial use: yes.
 - `tapir` 480x854, first call: portable + torch.compile 169 s (cold Inductor cache), TensorRT fp16 209 s (ONNX + engine).
 - `bootstapir` original 480x854: the authors' mixed-precision option (float16); upstream BootsTAPIR, offline (whole video); frames resized to 256 x 256
 - `tapir` original 480x854: the authors' mixed-precision option (float16); upstream TAPIR, offline (whole video); frames resized to 256 x 256
-- `bootstapir` load / first call: original 0.6 s / 0.901 s, portable 0.32 s / 0.8 s, kernels 1.14 s / 0.659 s
-- `tapir` load / first call: original 0.35 s / 0.827 s, portable 0.19 s / 0.836 s, kernels 1.13 s / 0.688 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `bootstapir` load / first call: original 0.6 s / 0.901 s, portable 0.3 s / 0.725 s, kernels 0.28 s / 0.298 s
+- `tapir` load / first call: original 0.35 s / 0.827 s, portable 0.17 s / 0.746 s, kernels 0.28 s / 0.288 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -178,8 +177,8 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>132<br>135<br>163 (24 frames with 256 queries) | 2221 / 2480<br>756 / 1014<br>666 / 1124<br>755 / 902<br>871 / 874 |
-| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>180<br>150<br>159<br>181 (24 frames with 256 queries) | 1659 / 1886<br>756 / 1018<br>666 / 968<br>701 / 846<br>877 / 880 |
+| `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>72.9<br>135<br>163 (24 frames with 256 queries) | 2221 / 2480<br>755 / 862<br>578 / 644<br>755 / 902<br>871 / 874 |
+| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>179<br>82.8<br>159<br>181 (24 frames with 256 queries) | 1659 / 1886<br>755 / 886<br>577 / 646<br>701 / 846<br>877 / 880 |
 | `cotracker3-online` | 8x256x256 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>97.2 (Synthetic video)<br>–<br>50.3 (synthetic) (fixed eight-frame graph with 16 queries) | –<br>936 / 1298<br>–<br>456 / 472 |
 
 <details><summary>Details</summary>
@@ -200,9 +199,10 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - `cotracker3-offline` original 480x854: the authors' mixed-precision option (float16); facebookresearch/co-tracker@82e02e802975 as its predictor, offline (whole video, 6 x 6 support grid), frames resized to 384 x 512
 - `cotracker3-online` original 480x854: the authors' mixed-precision option (float16); facebookresearch/co-tracker@82e02e802975 as its predictor, online (16-frame windows, step 8), frames resized to 384 x 512
 - `cotracker3-online` portable 8x256x256: The archived portable arm of the same eight-frame, 16-query TensorRT comparison.
-- `cotracker3-offline` load / first call: original 0.65 s / 0.866 s, portable 0.28 s / 0.416 s, kernels 0.19 s / 0.52 s
-- `cotracker3-online` load / first call: original 0.54 s / 0.536 s, portable 0.27 s / 0.472 s, kernels 0.18 s / 0.515 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `cotracker3-offline` load / first call: original 0.65 s / 0.866 s, portable 0.32 s / 0.414 s, kernels 0.28 s / 0.292 s
+- `cotracker3-online` load / first call: original 0.54 s / 0.536 s, portable 0.27 s / 0.414 s, kernels 0.27 s / 0.293 s
+- Protocol, `cotracker3-offline`: first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
+- Protocol, `cotracker3-online`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -247,9 +247,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `locotrack-b` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>167<br>67.0<br>78.1<br>65.8 (24 frames with 256 queries) | 719 / 784<br>538 / 698<br>412 / 628<br>830 / 916<br>849 / 882 |
+| `locotrack-b` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>165<br>48.0<br>78.1<br>65.8 (24 frames with 256 queries) | 719 / 784<br>513 / 584<br>398 / 476<br>830 / 916<br>849 / 882 |
 | `locotrack-b` | Synthetic video (8x480x854) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.6<br>40.4<br>27.2<br>17.4<br>9.16 (fixed 8-frame, 16-query tensor module)<br>6.12 (fixed 8-frame, 16-query tensor module) | 355 / 420<br>279 / 334<br>241 / 278<br>232 / 290<br>262 / 336<br>233 / 242 |
-| `locotrack-s` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 193<br>142<br>49.8<br>68.8<br>49.8 (24 frames with 256 queries) | 706 / 812<br>526 / 682<br>393 / 604<br>698 / 760<br>714 / 762 |
+| `locotrack-s` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 193<br>140<br>35.9<br>68.8<br>49.8 (24 frames with 256 queries) | 706 / 812<br>507 / 584<br>386 / 502<br>698 / 760<br>714 / 762 |
 | `locotrack-s` | Synthetic video (8x480x854) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.6<br>36.2<br>25.3<br>15.5<br>8.84 (fixed 8-frame, 16-query tensor module)<br>5.66 (fixed 8-frame, 16-query tensor module) | 341 / 400<br>265 / 316<br>229 / 280<br>220 / 286<br>247 / 316<br>251 / 256 |
 
 <details><summary>Details</summary>
@@ -278,8 +278,8 @@ Commercial use: yes.
 - `locotrack-s` original 8x480x854: Original offline forward, query chunk 64, with 256×256 frame resize and pixel coordinate conversion. CUDA autocast FP16.
 - `locotrack-s` portable 8x480x854: The eager portable module on the same eight-frame, 16-query example input used for TensorRT.
 - `locotrack-s` kernels 8x480x854: Public Fastforks call on device tensors, including query validation and result wrapping.
-- `locotrack-b` load / first call: original 0.1364007770025637 s / 0.772 s (8x480x854), portable 0.35 s / 0.718 s, kernels 0.18 s / 0.872 s
-- `locotrack-s` load / first call: original 0.1058439280022867 s / 0.776 s (8x480x854), portable 0.06 s / 0.653 s, kernels 1.13 s / 0.655 s
+- `locotrack-b` load / first call: original 0.1364007770025637 s / 0.772 s (8x480x854), portable 0.15 s / 0.655 s, kernels 0.35 s / 0.273 s
+- `locotrack-s` load / first call: original 0.1058439280022867 s / 0.776 s (8x480x854), portable 0.16 s / 0.617 s, kernels 0.32 s / 0.255 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -322,8 +322,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tapnext` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 909<br>528<br>324<br>398<br>251 (24 frames with 256 queries) | 1721 / 1902<br>1220 / 1294<br>804 / 858<br>1164 / 1272<br>1025 / 1028 |
-| `tapnext-pp` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1493<br>529<br>382<br>395<br>251 (24 frames with 256 queries) | 1527 / 1718<br>1028 / 1094<br>1013 / 1074<br>1164 / 1272<br>1025 / 1028 |
+| `tapnext` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 909<br>519<br>242<br>398<br>251 (24 frames with 256 queries) | 1721 / 1902<br>1028 / 1072<br>772 / 794<br>1164 / 1272<br>1025 / 1028 |
+| `tapnext-pp` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1493<br>519<br>242<br>395<br>251 (24 frames with 256 queries) | 1527 / 1718<br>1028 / 1072<br>772 / 794<br>1164 / 1272<br>1025 / 1028 |
 
 <details><summary>Details</summary>
 
@@ -342,10 +342,9 @@ Commercial use: yes.
 - `tapnext-pp` 480x854, first call: portable + torch.compile 34 s (cold Inductor cache), TensorRT fp16 2960 s (ONNX + engine).
 - `tapnext` original 480x854: the authors' mixed-precision option (float16); upstream TAPNext, online one frame per call; frames resized to 256 x 256 (antialiased bilinear)
 - `tapnext-pp` original 480x854: upstream TAPNext, online one frame per call; frames resized to 256 x 256 (antialiased bilinear)
-- `tapnext-pp` portable 480x854, kernels 480x854: 24 frames and 256 queries. The compact CUDA position lookup saves 191 MiB of peak allocation in the paired runs and reproduces all tracks and visibility on synthetic input and three labeled TAP-Vid DAVIS clips.
-- `tapnext` load / first call: original 16.92 s / 2.165 s, portable 2.37 s / 0.666 s, kernels 3.01 s / 0.542 s
-- `tapnext-pp` load / first call: original 4.83 s / 1.802 s, portable 1.34 s / 0.772 s, kernels 1.28 s / 0.665 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+- `tapnext` load / first call: original 16.92 s / 2.165 s, portable 0.87 s / 0.708 s, kernels 0.96 s / 0.339 s
+- `tapnext-pp` load / first call: original 4.83 s / 1.802 s, portable 0.44 s / 0.703 s, kernels 0.69 s / 0.308 s
+- Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -389,9 +388,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1159<br>633<br>1075<br>1088 (standalone position and visibility head only) | 1403 / 1558<br>1030 / 1190<br>872 / 1174<br>1340 / 1454<br>1122 / 1302 |
+| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1102<br>200<br>1075<br>1088 (standalone position and visibility head only) | 1403 / 1558<br>1022 / 1150<br>499 / 562<br>1340 / 1454<br>1122 / 1302 |
 | `track-on2` | synthetic (16x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1092<br>–<br>961 (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | –<br>1607 / 1930<br>–<br>1979 / 2288 |
-| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1150<br>618<br>1066<br>1091 (standalone position and visibility head only) | 1801 / 1928<br>1030 / 1190<br>872 / 1170<br>1340 / 1454<br>1122 / 1302 |
+| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1094<br>203<br>1066<br>1091 (standalone position and visibility head only) | 1801 / 1928<br>1022 / 1150<br>499 / 562<br>1340 / 1454<br>1122 / 1302 |
 
 <details><summary>Details</summary>
 
@@ -414,8 +413,8 @@ Commercial use: yes.
 - `track-on2` original 480x854: the authors' mixed-precision option (float16); gorkaydemir/track_on@04efe8a137bd Predictor loop, 384 x 512, memory 72
 - `track-on2` portable 16x256x256: Archived portable timing at the same 256 x 256 clip size with eight-frame chunks. The TensorRT memory replay used the same engine and configuration.
 - `track-on-r` original 480x854: the authors' mixed-precision option (float16); gorkaydemir/track_on@04efe8a137bd Predictor loop, 384 x 512, memory 72
-- `track-on2` load / first call: original 3.77 s / 3.626 s, portable 1.16 s / 1.956 s, kernels 0.63 s / 1.762 s
-- `track-on-r` load / first call: original 0.88 s / 2.907 s, portable 0.24 s / 1.989 s, kernels 1.11 s / 1.72 s
+- `track-on2` load / first call: original 3.77 s / 3.626 s, portable 0.26 s / 1.708 s, kernels 0.62 s / 0.565 s
+- `track-on-r` load / first call: original 0.88 s / 2.907 s, portable 0.27 s / 1.693 s, kernels 0.61 s / 0.545 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
