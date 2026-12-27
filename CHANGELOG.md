@@ -16,6 +16,10 @@
   NMRF 113 -> 78 ms, with 10 % less memory. RT-MonSter++ 37.0 -> 30.7 ms, with 26 % less memory.
 - `detection`, kernels mode: Grounding DINO, MM-Grounding-DINO and LLMDet take 18 to 22 % less time and up to 270 MB less memory at
   800 x 1344 (tiny 27.3 -> 21.4 ms, base 37.5 -> 30.4 ms, large 113 -> 89 ms), and their boxes are closer to float32's.
+  D-FINE, DEIM and RT-DETRv4 take 14 to 23 % less time (`dfine-n` 1.65 -> 1.27 ms, `dfine-l` 3.9 -> 3.1 ms), RT-DETRv2
+  9 to 15 % less, with less memory in use and results closer to float32's.
+- `segmentation`: DINOv2 linear in kernels mode at 1024 x 2048: S 9.9 -> 5.8 ms, B 18.7 -> 15.0 ms, L 49.8 -> 46.3 ms, with
+  33 to 76 % less memory.
 - `edges`, kernels mode: AnyLine 9.4 -> 8.3 ms and TEED 1.71 -> 1.62 ms at 1080p, with less memory.
 - `flow`: MemFlow in kernels mode 277 -> 204 ms at 1080p and 27.5 -> 25.5 ms at 480p, with 19 % and 40 % less memory.
   NeuFlow v2 31.7 -> 27.6 ms with 22 % less memory, GMFlow with refinement 294 -> 269 ms at 1080p.

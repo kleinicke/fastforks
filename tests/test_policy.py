@@ -110,6 +110,8 @@ CROSS_FAMILY_IMPORTS |= {
 }
 # MonSter++ is MonSter's code (same authors; our forks share the kernels code): it runs MonSter's kernels forward.
 CROSS_FAMILY_IMPORTS["stereo/models/monster_plusplus/kernels/inference.py"] = "fastforks.stereo.models.monster.kernels"
+# BridgeDepth's network contains NMRF (upstream copied it): its kernels runner runs NMRF's fused blocks.
+CROSS_FAMILY_IMPORTS["stereo/models/bridgedepth/kernels/inference.py"] = "fastforks.stereo.models.nmrf.kernels"
 # HQ-SAM is SAM's ViT-B/L/H with an HQ mask decoder (its encoder returns one more feature): it runs SAM's encoders.
 CROSS_FAMILY_IMPORTS["promptable_segmentation/models/sam_hq/model.py"] = "fastforks.promptable_segmentation.models.sam"
 # Table Transformer is DETR with a ResNet-18 and pre-norm layers: its MLX network reuses DETR's MLX attention and stem.
@@ -232,7 +234,8 @@ def test_core_wheel_licence_covers_its_model_families():
             assert f"src/fastforks/{card.task}/models/{card.family}/{f}" in project["license-files"]
 
 
-def imported_modules(path: Path, *, top_only: bool = False) -> set[str]:
+@functools.cache
+def imported_modules(path: Path, *, top_only: bool = False) -> frozenset[str]:
     """Absolute names of the `fastforks` modules `path` imports (relative resolved; `from m import x` adds m, m.x).
 
     `top_only`: only the module-level import statements (what importing the module runs).
@@ -248,7 +251,7 @@ def imported_modules(path: Path, *, top_only: bool = False) -> set[str]:
             base = package[: len(package) - node.level] if node.level else []
             mod = ".".join([*[b for b in base if b], *([node.module] if node.module else [])])
             out |= {mod, *(f"{mod}.{a.name}" for a in node.names)}  # `from pkg import mod` imports pkg.mod
-    return {m for m in out if m.split(".")[0] == "fastforks"}
+    return frozenset(m for m in out if m.split(".")[0] == "fastforks")
 
 
 SHARED = sorted(p.parent.name for p in (SRC / "shared").glob("*/meta.toml"))
@@ -258,7 +261,6 @@ def _family_files(task: str, family: str) -> list[Path]:
     return sorted((SRC / task / "models" / family).rglob("*.py"))
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("task", registry.TASKS)
 def test_families_do_not_import_each_other(task):
     models = f"fastforks.{task}.models."
@@ -275,7 +277,7 @@ def test_families_do_not_import_each_other(task):
             assert not bad, f"{path.relative_to(SRC)} imports another family: {bad} (move shared code to shared/)"
 
 
-def _task_model_imports(modules: set[str]) -> set[str]:
+def _task_model_imports(modules: set[str] | frozenset[str]) -> set[str]:
     """Separate forbidden task-family dependencies from upstream shared net/models packages."""
     return {
         m
@@ -320,7 +322,6 @@ def test_shared_directories_have_meta():
     assert dirs == set(SHARED), f"shared/ directories without meta.toml: {dirs - set(SHARED)}"
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("task", registry.TASKS)
 def test_card_uses_matches_imports(task):
     cards = {card.family: card for card, _ in registry.cards(task).values()}

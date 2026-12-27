@@ -136,15 +136,15 @@ class HgBlock(nn.Module):
         """Run the block."""
         first = cast("HgConv", self.aggregation[0])
         cv = first.cv
-        if self.light and cv.slices:  # the layers write their slices of the concatenation in place
+        mid = cast("HgConv", self.layers[0].conv2 if self.light else self.layers[0]).conv.out_channels
+        if cv.slices and x.shape[1] % 8 == mid % 8 == 0:  # the layers write their aligned slices of the concatenation
             n, cin, h, w = x.shape
             buf = buffer_cl(n, first.conv.in_channels, h, w, x)
             cv.copy(buf[:, :cin], x)
             y, o = x, cin
             for layer in self.layers:
-                c = cast("Light", layer).conv2.conv.out_channels
-                y = layer(y, buf[:, o : o + c])
-                o += c
+                y = layer(y, out=buf[:, o : o + mid])
+                o += mid
             y = self.aggregation(buf)
             return y + x if self.residual else y
         outs = [x]
@@ -191,8 +191,14 @@ class Embedder(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Image -> stride-4 features."""
         x = F.pad(self.stem1(x), (0, 1, 0, 1))
-        y = self.stem2b(F.pad(self.stem2a(x), (0, 1, 0, 1)))
-        x = torch.cat([self.stem1.cv.max_pool(x, 2, 1, 0), y], dim=1)  # stride 1: `ceil_mode` changes nothing
+        y, cv, c = F.pad(self.stem2a(x), (0, 1, 0, 1)), self.stem1.cv, x.shape[1]
+        if cv.slices and c % 8 == 0:  # 16-byte aligned slices
+            buf = buffer_cl(x.shape[0], 2 * c, x.shape[2] - 1, x.shape[3] - 1, x)
+            cv.copy(buf[:, :c], cv.max_pool(x, 2, 1, 0))
+            self.stem2b(y, out=buf[:, c:])
+            return self.stem4(self.stem3(buf))
+        y = self.stem2b(y)
+        x = torch.cat([cv.max_pool(x, 2, 1, 0), y], dim=1)  # stride 1: `ceil_mode` changes nothing
         return self.stem4(self.stem3(x))
 
 
@@ -509,12 +515,17 @@ class DFine(nn.Module):
         self.decoder = Decoder(a)
         self.queries, self.dim = a.num_queries, d
 
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Image -> class logits and boxes (centre x / y, width, height; 0..1)."""
+    def features(self, x: torch.Tensor) -> list[torch.Tensor]:
+        """Image -> the encoder maps of the decoder's width."""
         feats = [p(f) for p, f in zip(self.encoder_input_proj, self.backbone(x), strict=True)]
         feats = self.encoder(feats)
         if len(self.decoder_input_proj):
             feats = [p(f) for p, f in zip(self.decoder_input_proj, feats, strict=True)]
+        return feats
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Image -> class logits and boxes (centre x / y, width, height; 0..1)."""
+        feats = self.features(x)
         shapes = [(int(f.shape[2]), int(f.shape[3])) for f in feats]
         mem = torch.cat([f.flatten(2).transpose(1, 2) for f in feats], dim=1)
         anc, valid = self.anchors(shapes, mem)

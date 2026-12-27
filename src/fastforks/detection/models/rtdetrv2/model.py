@@ -18,18 +18,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import torch
+
 from fastforks.detection import _rtdetr_runner as base
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .arch import Params
+from .kernels import Decoder
 from .mlx import MlxPortable
 from .net import load_network
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.detection._runner import Context
 
 
@@ -69,6 +70,15 @@ class Kernels(base.Kernels, Portable):
         super().__init__(ctx)
         net: Any = self.net  # the RtDetr built by `build`
         net.decoder.use_kernel(detr_ops)
+        self.decoder = Decoder(net.decoder, ctx.params.num_queries) if self.dt is torch.float16 else None
+
+    def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """The network with the decoder in fused passes (float16)."""
+        if self.decoder is None:
+            return super()._eager(x)
+        net: Any = self.net
+        feats = net.encoder(net.backbone(x))
+        return self.decoder([p(f) for p, f in zip(net.decoder.input_proj, feats, strict=True)])
 
 
 RUNNERS = {

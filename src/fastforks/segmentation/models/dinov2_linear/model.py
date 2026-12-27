@@ -8,32 +8,32 @@ and the logits are resized bilinearly to the (unpadded) crop size. The averaged 
 
 The head's batch norm is folded into the classifier (one `[150, C]` matrix applied to the tokens). `portable` runs the
 ViT with SDPA attention (fp16 on CUDA); `kernels` with the fast fp16 path (flash attention with fp32 softmax,
-fused GEMMs).
+fused GEMMs) between one pass from the image to the patches of all windows and one from the patch scores to the labels.
 """
 
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import CheckpointMismatchError
-from fastforks.kernels import dpt_fused
+from fastforks._core.preprocess import mean_std
+from fastforks.kernels import slide_seg
 from fastforks.segmentation._runner import Forward, Runner, scale
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.depth_anything_v2 import DINOv2, use_fast_vit, use_sdpa_attention
+from fastforks.shared.depth_anything_v2 import DINOv2, use_sdpa_attention
 from fastforks.shared.seginfer import resize, slide, target_size, upsample, upsample_argmax
 
+from . import kernels
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.segmentation._runner import Context
-
-_GRAPH_PIXELS = 518 * 518  # fixed: a padded 512 x 512 crop; the limit where the cache does not time itself
-
 
 _HEAD_KEYS = frozenset(
     f"decode_head.{k}"
@@ -82,39 +82,32 @@ def _head(ctx: Context) -> tuple[torch.Tensor, torch.Tensor]:
     return (w * s).float(), b.float()
 
 
+def build(ctx: Context) -> tuple[Any, torch.Tensor, torch.Tensor]:
+    """The ViT and the folded head's weight `[150, C]` and bias, float32, on the device."""
+    with ctx.checkpoint_build() as apply_state:
+        vit = DINOv2(ctx.params.arch)
+        apply_state(vit, ctx.state_dict(0))
+    vit.eval().requires_grad_(requires_grad=False).to(ctx.device)
+    weight, bias = _head(ctx)
+    return vit, weight.to(ctx.device), bias.to(ctx.device)
+
+
 class _Net(torch.nn.Module):
     """ViT + folded linear head: a normalised crop `[B, 3, h, w]` -> logits `[B, 150, h, w]`."""
 
     cls_w: torch.Tensor
     cls_b: torch.Tensor
 
-    def __init__(self, ctx: Context, *, kernels: bool) -> None:
+    def __init__(self, ctx: Context) -> None:
         super().__init__()
-        with ctx.checkpoint_build() as apply_state:
-            vit = DINOv2(ctx.params.arch)
-            apply_state(vit, ctx.state_dict(0))
-        vit.eval().requires_grad_(requires_grad=False)
-        weight, bias = _head(ctx)
-        self.register_buffer("cls_w", weight, persistent=False)
-        self.register_buffer("cls_b", bias, persistent=False)
+        vit, weight, bias = build(ctx)
         self.patch_size = vit.patch_size
         self.vit = vit
         self.dtype = ctx.torch_dtype
-        self.graphs: SmallShapeGraphs[torch.Tensor] | None = None
-        self.to(ctx.device)
-        if kernels:
-            use_fast_vit(vit, fp16_scores=False, fused=dpt_fused.load(ctx.device))
-            self.graphs = SmallShapeGraphs(
-                self._patch_logits, pixels=_GRAPH_PIXELS, one_shape=True, enabled=ctx.params.cuda_graphs
-            )
-        else:
-            use_sdpa_attention(vit)
-            vit.to(self.dtype)
-        self.cls_w, self.cls_b = self.cls_w.to(self.dtype), self.cls_b.to(self.dtype)
-
-    def _patch_logits(self, y: torch.Tensor) -> torch.Tensor:
-        (t,) = self.vit.get_intermediate_layers(y, n=1)
-        return F.linear(t.to(self.dtype), self.cls_w, self.cls_b)
+        use_sdpa_attention(vit)
+        vit.to(self.dtype)
+        self.register_buffer("cls_w", weight.to(self.dtype), persistent=False)
+        self.register_buffer("cls_b", bias.to(self.dtype), persistent=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised crop -> logits at the crop size (in the network dtype)."""
@@ -122,7 +115,8 @@ class _Net(torch.nn.Module):
         p = self.patch_size
         ph, pw = math.ceil(h / p) * p - h, math.ceil(w / p) * p - w
         y = F.pad(x, (pw // 2, pw - pw // 2, ph // 2, ph - ph // 2)).to(self.dtype)
-        s = self._patch_logits(y) if self.graphs is None else self.graphs(y)
+        (t,) = self.vit.get_intermediate_layers(y, n=1)
+        s = F.linear(t.to(self.dtype), self.cls_w, self.cls_b)
         # NCHW before the resize: a channels-last result makes `slide`'s accumulation into NCHW scores ~6x slower
         s = s.unflatten(1, ((h + ph) // p, (w + pw) // p)).permute(0, 3, 1, 2).contiguous()
         return F.interpolate(s, (h, w), mode="bilinear", align_corners=False)
@@ -134,12 +128,11 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     batch = None
     Params = Params
-    fused = False  # kernels: the image-size resize and argmax by `seg_up`
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        self.net = _Net(ctx, kernels=False)
+        self.net = _Net(ctx)
 
     def _scores(self, image: torch.Tensor) -> torch.Tensor:
         """Logits `[B, 150, h, w]` at the network input size (sliding window)."""
@@ -150,7 +143,7 @@ class Portable(Runner):
         return slide(self.net, x, (p.crop, p.crop), (p.stride, p.stride), self.net.dtype)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
-        return upsample(self._scores(image), (tuple(image.shape[-2:]),), fused=self.fused).float()
+        return upsample(self._scores(image), (tuple(image.shape[-2:]),)).float()
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, 150, H, W]` of a batch."""
@@ -158,7 +151,7 @@ class Portable(Runner):
 
     def labels(self, image: torch.Tensor) -> torch.Tensor:
         """Labels `[B, H, W]` of a batch: the argmax of the logits, class chunk by chunk (no image-size logits)."""
-        return upsample_argmax(self._scores(image), (tuple(image.shape[-2:]),), fused=self.fused)
+        return upsample_argmax(self._scores(image), (tuple(image.shape[-2:]),))
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[B, 3, H, W]` in `[0, 1]` -> logits `[B, 150, H, W]`."""
@@ -166,18 +159,38 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Fast fp16 ViT: flash attention (fp32 softmax) and fused GEMMs; fused upsampling."""
+    """Fast fp16 ViT (`kernels.Net`), the resizes, windows and argmax in one pass at each end (`slide_seg`)."""
 
-    fused = True
+    uint8_input = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107 - see Portable
         Runner.__init__(self, ctx)
-        self.net = _Net(ctx, kernels=True)
+        vit, *head = build(ctx)
+        norm = cast("tuple[tuple[float, ...], tuple[float, ...]]", mean_std(ctx.io))  # the card has imagenet
+        self.fast = kernels.Net(vit, (head[0], head[1]), norm, cuda_graphs=ctx.params.cuda_graphs)
+
+    def _windows(self, image: torch.Tensor) -> slide_seg.Windows:
+        """The windows of `slide`."""
+        p = self.ctx.params
+        size = target_size(*image.shape[-2:], p.resize)
+        ys, xs = (tuple(min(i * p.stride, n - p.crop) for i in range(-(-(n - p.crop) // p.stride) + 1)) for n in size)
+        return slide_seg.Windows((size[0], size[1]), ys, xs, p.crop, self.fast.patch)
+
+    def _out(self, image: torch.Tensor, make: Callable[..., torch.Tensor]) -> torch.Tensor:
+        win, (b, _, h, w) = self._windows(image), image.shape
+        return make(self.fast(image, win), win, self.fast.classes, b, (h, w))
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Logits `[B, 150, H, W]` of a batch, RGB in 0..1 or uint8 levels."""
+        return {"logits": self._out(image, slide_seg.logits)}
+
+    def labels(self, image: torch.Tensor) -> torch.Tensor:
+        """Labels `[B, H, W]` of a batch: the argmax of the logits."""
+        return self._out(image, slide_seg.labels)
 
     def release_graphs(self) -> None:
         """Free the graphs of the ViT."""
-        if self.net.graphs is not None:
-            self.net.graphs.release()
+        self.fast.graphs.release()
 
     module = Runner.module
 

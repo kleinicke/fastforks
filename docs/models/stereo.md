@@ -1619,7 +1619,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: <https://github.com/Junda24/MonSter-plusplus/blob/9167101af8fbe93c706707daa7a8181089c8b1b4/LICENSE#L34>
 - Training data: mix_all (Zero_shot.pth): 'all the datasets we collect over 2M image pairs' (README), not listed
 - Options: `max_disp` = 192 (one of 192, 224, 256, 288, 320, 352, 384, 416), `cuda_graphs` = True (speed only)
-- Kernel libraries: `monster_gwc`, `stereo_ops`, `igev`, `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `gru_conv`, `dpt_fused`, `torch_resize`
+- Kernel libraries: `monster_gwc`, `igevpp`, `torch_ln`, `stereo_ops`, `igev`, `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `gru_conv`, `dpt_fused`, `torch_resize`
 - Variants: `rt-monster-plusplus-mix-all`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1645,7 +1645,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rt-monster-plusplus-mix-all` | 0.00059 / 0.00189 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `gru_conv@81ecf7c59d93:sm_120`, `igev@bbdce20417ff:sm_120`, `monster_gwc@b160c66482b2:sm_120`, `stereo_ops@6bc855e6baee:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `rt-monster-plusplus-mix-all` | 0.00054 / 0.00174 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `gru_conv@81ecf7c59d93:sm_120`, `igev@bbdce20417ff:sm_120`, `igevpp@97ff21a6630a:sm_120`, `monster_gwc@9a5fca2ecb3f:sm_120`, `stereo_ops@6bc855e6baee:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 </details>
 

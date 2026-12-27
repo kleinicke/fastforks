@@ -5,12 +5,15 @@ Follows the official deploy script (`references/deploy/dfine_torch.py`): the inp
 from the encoder output -> deformable decoder whose layers refine each box edge as a distribution over distances
 (fine-grained distribution refinement); the postprocess is RT-DETR's, so this family reuses its runner: portable runs
 the backbone, encoder and decoder layers in float16 on CUDA, the query selection, the box refinement and the heads in
-float32; kernels adds our dense and depthwise convolution kernels and replays the network from a CUDA graph.
+float32; kernels adds our dense and depthwise convolution kernels, runs the decoder in fused passes (`kernels.py`) and
+replays the network from a CUDA graph.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
+import torch
 
 from fastforks.detection import _rtdetr_runner as base
 from fastforks.kernels import cudnn_hacc, detr_ops
@@ -18,12 +21,11 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .arch import Params
+from .kernels import Decoder
 from .mlx import MlxPortable
 from .net import DeformableAttention, HgConv, RepNcspElan4, load_network
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.detection._runner import Context
 
 
@@ -70,6 +72,15 @@ class Kernels(base.Kernels, Portable):
                 m.lab.fold(m.conv)
             if isinstance(m, RepNcspElan4) and m.conv1.cv.slices:  # 8-aligned branches: fused convs, in-place slices
                 m.pad_channels()
+        self.decoder = None
+        if self.dt is torch.float16:
+            net: Any = self.net
+            self.decoder = Decoder(net, ctx.params.num_queries)
+
+    def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """The network with the decoder in fused passes (float16)."""
+        net: Any = self.net
+        return super()._eager(x) if self.decoder is None else self.decoder(net.features(x))
 
 
 RUNNERS = {
