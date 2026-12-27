@@ -154,116 +154,127 @@ extern "C" __global__ void __launch_bounds__(256) in_stats_b(const __nv_bfloat16
 extern "C" __global__ void __launch_bounds__(256) in_apply_h(const __half* x, __half* y, const float* st, const float* w, const float* b, const __half* res, int N, int HW, int C, float eps, int relu) { in_apply_impl<__half>(x, y, st, w, b, res, N, HW, C, eps, relu); }
 extern "C" __global__ void __launch_bounds__(256) in_apply_b(const __nv_bfloat16* x, __nv_bfloat16* y, const float* st, const float* w, const float* b, const __nv_bfloat16* res, int N, int HW, int C, float eps, int relu) { in_apply_impl<__nv_bfloat16>(x, y, st, w, b, res, N, HW, C, eps, relu); }
 
-// ------------------------------------------------------------------------------------------------ window attention + RPE
-// NMRF / BridgeDepth WindowAttention (Swin-style windows of ws x ws cells x n candidates = T tokens, head_dim 32) with
-// relative-position embeddings on q, k and v, from our NMRF fork (nmrf_kernels.cu win_rpe_attn). Same math as upstream:
-//   logit_ij = q_i . k_j + q_i . Ek[r(ci,cj)] + k_j . Eq[r(ci,cj)] + mask[w % nW][i][j]      (q, Eq scaled)
+// ------------------------------------------------------------------------------------------------ window attention
+// Window attention with relative-position embeddings on q, k and v (NMRF, BridgeDepth). Same math as upstream:
+//   logit_ij = scale * (q_i . k_j + q_i . Ek[r(ci,cj)] + k_j . Eq[r(ci,cj)]) + mask[w % nW][i][j]
 //   out_i    = sum_j softmax_j(logit_ij) * (v_j + Ev[r(ci,cj)])
-// with r = (hi - hj + ws - 1) * (2 ws - 1) + (wi - wj + ws - 1) (Swin relative_position_index), cell c = token / n.
-// fp16 in / out, fp32 math. Tokens are read straight from the packed qkv projection and written in place of the output
-// (no window partition / cyclic shift copies): token i of window w = (b, wy, wx) is grid cell
-//   ((wy * ws + cy + shift) % Hc, (wx * ws + cx + shift) % Wc) of image b, candidate i % n  (cell (cy, cx) = i / n),
-// row ((b * Hc + y) * Wc + x) * n + cand of qkv [rows, ld_in] (q | k | v at columns h*32, C + h*32, 2C + h*32) and of
-// out [rows, ld_out] (column h*32). Hc = Wc = ws, shift 0 gives windows stored one after another (row w * T + i).
-// One CTA per (wpc windows, head), looping over `wloop` such groups (the head's embedding table is loaded once); one
-// thread per query token; K, V and the table in shared memory, read as half2. mask: fp32 [nW, T, T] or null.
-#define WRA_D2 16
-extern "C" __global__ void win_rpe_attn(const __half* __restrict__ qkv, int ld_in, int C, const __half* __restrict__ table,
-                                        int tstride, const float* __restrict__ mask, int nW, int heads, int T, int ws, int n,
-                                        int Hc, int Wc, int shift, float scale, __half* __restrict__ out, int ld_out,
-                                        int nwin, int wpc, int wloop) {
-    extern __shared__ __half2 wra_smem[];
-    const int R = (2 * ws - 1) * (2 * ws - 1);
-    __half2* se = wra_smem;              // [R, 3 * D2]: Eq | Ek | Ev of this head
-    __half2* sk = se + R * 3 * WRA_D2;   // [wpc, T, D2]
-    __half2* sv = sk + wpc * T * WRA_D2; // [wpc, T, D2]
-    const int h = blockIdx.y;
-    for (int x = threadIdx.x; x < R * 3 * WRA_D2; x += blockDim.x) {
-        int r = x / (3 * WRA_D2), c = x - r * 3 * WRA_D2;
-        se[x] = reinterpret_cast<const __half2*>(table + (long long)r * tstride + h * 96)[c];
-    }
-    const int nwy = Hc / ws, nwx = Wc / ws;
-    const int ld_in2 = ld_in / 2, ld_out2 = ld_out / 2, coff2 = C / 2, hoff2 = h * WRA_D2;
-    auto row_of = [&](int w, int i) -> long long {
-        int b = w / (nwy * nwx), r = w - b * nwy * nwx;
-        int wy = r / nwx, wx = r - wy * nwx;
-        int cell = i / n, cand = i - cell * n;
-        int cy = cell / ws, cx = cell - cy * ws;
+// A window holds wq x wq query cells of nq tokens and wk x wk key cells of nk, over the same area: one of wq, wk is a
+// multiple of the other (a finer or coarser map). With a = max(1, wk / wq), b = max(1, wq / wk) and cells ci = (hi, wi):
+//   r = (a hi - b hj + max(wq, wk) - b) * side + (a wi - b wj + max(wq, wk) - b), side = (2 wq - b) a
+// (Swin's relative_position_index for a = b = 1). fp16 in / out, fp32 math. The tokens are read straight from the
+// projections and written in the layout of the queries, no partition, shift or padding copies: token i of window
+// (image im, wy, wx) is candidate i % n of cell ((wy ws + cy + shift) % (nwy ws), ...) with (cy, cx) = i / n, row
+// ((im H + y) W + x) n + candidate of q [rows, ldq], of k and v [rows, ldk] (v is C columns after k) and of out; the
+// head's 32 columns start at h * 32. Cells beyond H x W are padding: k and v there are pad[C..3C) (null: 0), no output.
+// One block per (wpc windows, head) runs `wloop` such groups with one load of the head's table; one thread per query,
+// K, V and the table in shared memory. mask: fp32 [nW, Tq, Tk] or null.
+#define WRA_V4 4  // vectors of 8 halfs a head
+struct WraGrid {  // the tokens of a map in windows
+    int ws, n, H, W, nwy, nwx, shift;
+    __device__ __forceinline__ long long row(int w, int i) const {  // -1: a padding cell
+        const int im = w / (nwy * nwx), r = w - im * nwy * nwx, wy = r / nwx, wx = r - wy * nwx;
+        const int cell = i / n, cand = i - cell * n, cy = cell / ws, cx = cell - cy * ws;
         int y = wy * ws + cy + shift, x = wx * ws + cx + shift;
-        if (y >= Hc) y -= Hc;
-        if (x >= Wc) x -= Wc;
-        return (((long long)b * Hc + y) * Wc + x) * n + cand;
-    };
-    const __half2* qkv2 = reinterpret_cast<const __half2*>(qkv);
+        if (y >= nwy * ws) y -= nwy * ws;
+        if (x >= nwx * ws) x -= nwx * ws;
+        return y < H && x < W ? (((long long)im * H + y) * W + x) * n + cand : -1;
+    }
+};
+__device__ __forceinline__ void wra_floats(const uint4* __restrict__ p, float* __restrict__ f) {
+#pragma unroll
+    for (int e = 0; e < WRA_V4; ++e) {
+        const uint4 v = p[e];
+        const float2 a = to_f2<__half>(v.x), b = to_f2<__half>(v.y), c = to_f2<__half>(v.z), d = to_f2<__half>(v.w);
+        f[8 * e] = a.x; f[8 * e + 1] = a.y; f[8 * e + 2] = b.x; f[8 * e + 3] = b.y;
+        f[8 * e + 4] = c.x; f[8 * e + 5] = c.y; f[8 * e + 6] = d.x; f[8 * e + 7] = d.y;
+    }
+}
+extern "C" __global__ void win_rpe(const __half* __restrict__ q, int ldq, const __half* __restrict__ k, int ldk, int C,
+                                   const __half* __restrict__ pad, const __half* __restrict__ table, int tstride,
+                                   const float* __restrict__ mask, int nW, int wq, int nq, int Hq, int Wq, int wk, int nk,
+                                   int Hk, int Wk, int nwy, int nwx, int shift, float scale, __half* __restrict__ out,
+                                   int nwin, int wpc, int wloop) {
+    extern __shared__ uint4 wra_smem[];
+    constexpr int D = 8 * WRA_V4;
+    const int a = max(1, wk / wq), b = max(1, wq / wk), side = (2 * wq - b) * a, off = max(wq, wk) - b, R = side * side;
+    const int Tq = wq * wq * nq, Ck = wk * wk, Tk = Ck * nk, h = blockIdx.y;
+    uint4* st = wra_smem;                // [R, 3, V4]: Eq | Ek | Ev of this head
+    uint4* sk = st + R * 3 * WRA_V4;     // [wpc, Tk, 2, V4]: k | v
+    for (int r = threadIdx.x; r < R * 3; r += blockDim.x) {
+        const uint4* from = reinterpret_cast<const uint4*>(table + (long long)(r / 3) * tstride + h * 3 * D) + r % 3 * WRA_V4;
+#pragma unroll
+        for (int e = 0; e < WRA_V4; ++e) st[r * WRA_V4 + e] = from[e];
+    }
+    const WraGrid gq = {wq, nq, Hq, Wq, nwy, nwx, shift}, gk = {wk, nk, Hk, Wk, nwy, nwx, shift};
     for (int it = 0; it < wloop; ++it) {
         const int w0 = (blockIdx.x * wloop + it) * wpc;
         if (w0 >= nwin) break;
-        if (it > 0) __syncthreads();  // previous group's K / V reads are done
-        for (int x = threadIdx.x; x < wpc * T * WRA_D2; x += blockDim.x) {
-            int wl = x / (T * WRA_D2), rem = x - wl * T * WRA_D2;
-            int j = rem / WRA_D2, e = rem - j * WRA_D2;
-            int w = w0 + wl;
-            if (w < nwin) {
-                long long base = row_of(w, j) * ld_in2 + hoff2 + e;
-                sk[x] = qkv2[base + coff2];
-                sv[x] = qkv2[base + 2 * coff2];
-            }
+        if (it > 0) __syncthreads();  // the previous group's reads are done
+        for (int x = threadIdx.x; x < wpc * Tk; x += blockDim.x) {
+            const int w = w0 + x / Tk;
+            if (w >= nwin) break;
+            const long long row = gk.row(w, x % Tk);
+            const __half* from = row < 0 ? (pad ? pad + C + h * D : nullptr) : k + row * ldk + h * D;
+#pragma unroll
+            for (int e = 0; e < 2 * WRA_V4; ++e)
+                sk[x * 2 * WRA_V4 + e] = from ? reinterpret_cast<const uint4*>(from + (e < WRA_V4 ? 0 : C))[e % WRA_V4]
+                                              : make_uint4(0, 0, 0, 0);
         }
         __syncthreads();
-        const int wl = threadIdx.x / T, i = threadIdx.x - wl * T;
-        const int w = w0 + wl;
+        const int wl = threadIdx.x / Tq, i = threadIdx.x - wl * Tq, w = w0 + wl;
         if (wl >= wpc || w >= nwin) continue;
-        const long long row = row_of(w, i);
-        float2 qi[WRA_D2];
+        const long long row = gq.row(w, i);
+        if (row < 0) continue;
+        float qi[D], acc[D];
+        wra_floats(reinterpret_cast<const uint4*>(q + row * ldq + h * D), qi);
 #pragma unroll
-        for (int e = 0; e < WRA_D2; ++e) {
-            float2 t = __half22float2(qkv2[row * ld_in2 + hoff2 + e]);
-            qi[e] = make_float2(t.x * scale, t.y * scale);
-        }
-        const int ci = i / n, hi = ci / ws, wi = ci - hi * ws;
-        const float* mrow = mask ? mask + ((long long)(w % nW) * T + i) * T : nullptr;
-        const __half2* kw = sk + wl * T * WRA_D2;
-        const __half2* vw = sv + wl * T * WRA_D2;
-        float m = -INFINITY, s = 0.f;
-        float2 acc[WRA_D2];
+        for (int e = 0; e < D; ++e) acc[e] = 0.f;
+        const int ci = i / nq, hi = ci / wq, wi = ci - hi * wq;
+        const float* mrow = mask ? mask + ((long long)(w % nW) * Tq + i) * Tk : nullptr;
+        const uint4* kv = sk + wl * Tk * 2 * WRA_V4;
+        // Sums of exp(logit - top): scaled down only when a logit is 20 above `top`, far below the fp32 range
+        float top = -INFINITY, sum = 0.f;
+        for (int cj = 0, j = 0; cj < Ck; ++cj) {
+            const int hj = cj / wk, wj = cj - hj * wk;
+            const uint4* er = st + ((a * hi - b * hj + off) * side + (a * wi - b * wj + off)) * 3 * WRA_V4;
+            float x[D], t[D], base = 0.f, cell = 0.f;
+            wra_floats(er, t);
+            wra_floats(er + WRA_V4, x);
 #pragma unroll
-        for (int e = 0; e < WRA_D2; ++e) acc[e] = make_float2(0.f, 0.f);
-        for (int j = 0; j < T; ++j) {
-            float l = mrow ? mrow[j] : 0.f;
-            if (l == -INFINITY) continue;
-            const int cj = j / n, hj = cj / ws, wj = cj - hj * ws;
-            const int r = (hi - hj + ws - 1) * (2 * ws - 1) + (wi - wj + ws - 1);
-            const __half2* eq = se + r * 3 * WRA_D2;
-            const __half2* ek = eq + WRA_D2;
-            const __half2* kj = kw + j * WRA_D2;
-            float a = 0.f, b = 0.f;
+            for (int e = 0; e < D; ++e) { base += qi[e] * x[e]; t[e] += qi[e]; }
+            for (int c = 0; c < nk; ++c, ++j) {
+                const float m = mrow ? mrow[j] : 0.f;
+                if (m == -INFINITY) continue;
+                float l = base;
+                wra_floats(kv + j * 2 * WRA_V4, x);
 #pragma unroll
-            for (int e = 0; e < WRA_D2; ++e) {
-                float2 kv = __half22float2(kj[e]);
-                float2 kk = __half22float2(ek[e]);
-                float2 qq = __half22float2(eq[e]);
-                a += qi[e].x * (kv.x + kk.x) + qi[e].y * (kv.y + kk.y);
-                b += kv.x * qq.x + kv.y * qq.y;
+                for (int e = 0; e < D; ++e) l += x[e] * t[e];
+                l = l * scale + m;
+                if (l > top + 20.f) {  // the first one too
+                    const float down = __expf(top - l);
+                    sum *= down; cell *= down;
+#pragma unroll
+                    for (int e = 0; e < D; ++e) acc[e] *= down;
+                    top = l;
+                }
+                const float p = __expf(l - top);
+                sum += p; cell += p;
+                wra_floats(kv + (j * 2 + 1) * WRA_V4, x);
+#pragma unroll
+                for (int e = 0; e < D; ++e) acc[e] += p * x[e];
             }
-            l += a + b * scale;
-            float mn = fmaxf(m, l);
-            float c = __expf(m - mn), p = __expf(l - mn);
-            s = s * c + p;
-            const __half2* ev = eq + 2 * WRA_D2;
-            const __half2* vj = vw + j * WRA_D2;
+            wra_floats(er + 2 * WRA_V4, x);
 #pragma unroll
-            for (int e = 0; e < WRA_D2; ++e) {
-                float2 vv = __half22float2(vj[e]);
-                float2 ee = __half22float2(ev[e]);
-                acc[e].x = acc[e].x * c + p * (vv.x + ee.x);
-                acc[e].y = acc[e].y * c + p * (vv.y + ee.y);
-            }
-            m = mn;
+            for (int e = 0; e < D; ++e) acc[e] += cell * x[e];
         }
-        const float inv = 1.f / s;
-        __half2* o = reinterpret_cast<__half2*>(out) + row * ld_out2 + hoff2;
+        const float inv = 1.f / sum;
+        uint4* o = reinterpret_cast<uint4*>(out + row * C + h * D);
 #pragma unroll
-        for (int e = 0; e < WRA_D2; ++e) o[e] = __floats2half2_rn(acc[e].x * inv, acc[e].y * inv);
+        for (int e = 0; e < WRA_V4; ++e) {
+            const float* v = acc + 8 * e;
+            o[e] = make_uint4(from_f2<__half>(v[0] * inv, v[1] * inv), from_f2<__half>(v[2] * inv, v[3] * inv),
+                              from_f2<__half>(v[4] * inv, v[5] * inv), from_f2<__half>(v[6] * inv, v[7] * inv));
+        }
     }
 }
 

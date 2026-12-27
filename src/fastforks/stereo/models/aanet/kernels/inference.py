@@ -13,6 +13,8 @@ conv with an fp32 affine epilogue) plus the AANet specifics:
   conv's BatchNorm + ReLU in the `deform_conv` kernel)
 - the probability volume / disparity regression runs in float32, and so does the refinement's image warp (an fp16
   sampling grid cannot address pixels beyond x = 1024); upstream's fork fed fp16 there
+- the correlation volumes, the regression and the refinement's warped images are `stereo_ops` kernels; the skips of the
+  GA-Net hourglasses (features and refinement of AANet+) are written straight into the joined maps
 - the StereoDRNet refinement's full-resolution dilated residual blocks run each conv + BatchNorm + LeakyReLU(0.2) (+ the
   residual add) as one kernel, the BatchNorm folded into fp16 weights and bias
 """
@@ -27,18 +29,25 @@ from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.patch import is_base, override
 from fastforks._optimize.conv_ops import FusedConv
 from fastforks.kernels import deform_conv as deform_kernels
+from fastforks.kernels import stereo_ops
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
-from fastforks.shared.cnn_kernels.igev import prepare_basic_conv, refinement_unet
+from fastforks.shared.cnn_kernels.igev import (
+    prepare_basic_conv,
+    prepare_hourglasses,
+    prepare_refinement_head,
+    refinement_head,
+    refinement_unet,
+)
 
 from ..net.aanet import AANet
 from ..net.aggregation import AdaptiveAggregationModule
+from ..net.cost import CostVolumePyramid
 from ..net.deform import DeformBottleneck, DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
-from ..net.feature import BasicBlock, BasicConv, FeaturePyramidNetwork
+from ..net.feature import BasicBlock, BasicConv, FeaturePyramidNetwork, GANetFeature
 from ..net.refinement import HourglassRefinement, StereoDRNetRefinement
 from ..net.resnet import Bottleneck
-from ..net.warp import normalize_coords
 
 
 def _dense(conv: nn.Conv2d) -> nn.Conv2d:
@@ -175,27 +184,23 @@ def _leaky_block_ok(m: nn.Module) -> bool:
 
 def _estimation_forward(self: DisparityEstimation, cost_volume: torch.Tensor) -> torch.Tensor:
     """Upstream's soft-argmin in float32 (fp16 would quantize disparities to 0.06-0.125 px at 64-192 px)."""
+    if self.match_similarity and cost_volume.dtype is torch.float16:
+        return stereo_ops.soft_argmax(stereo_ops.load(cost_volume.device), cost_volume)[:, 0]
     cost = cost_volume.float()
     prob = F.softmax(cost if self.match_similarity else -cost, dim=1)
     candidates = torch.arange(prob.size(1), device=prob.device, dtype=prob.dtype).view(1, -1, 1, 1)
     return torch.sum(prob * candidates, 1)
 
 
-def _disp_warp(img: torch.Tensor, disp: torch.Tensor) -> torch.Tensor:
-    """`net.warp.disp_warp(img, disp)[0]` (the warped image, float32 inside) with the pixel grid made on the device.
-
-    The same numbers: upstream's `meshgrid` builds the grid with a CPU `arange`, a host-to-device copy that a CUDA
-    graph cannot capture; the unused validity mask is left out.
-    """
-    dtype, img, disp = img.dtype, img.float(), disp.float()
-    b, _, h, w = img.shape
-    x_range = torch.arange(w, device=img.device, dtype=img.dtype).view(1, 1, w).expand(1, h, w)
-    y_range = torch.arange(h, device=img.device, dtype=img.dtype).view(1, h, 1).expand(1, h, w)
-    grid = torch.cat((x_range, y_range), dim=0).unsqueeze(0).expand(b, 2, h, w)  # [B, 2, H, W] in image scale
-    offset = torch.cat((-disp, torch.zeros_like(disp)), dim=1)
-    sample_grid = normalize_coords(grid + offset)  # [B, H, W, 2] in [-1, 1]
-    warped = F.grid_sample(img, sample_grid, mode="bilinear", padding_mode="border", align_corners=False)
-    return warped.to(dtype)
+def _volumes(self: CostVolumePyramid, left: list[torch.Tensor], right: list[torch.Tensor]) -> list[torch.Tensor]:
+    """The correlation volumes `[B, D, H, W]`, channels-last as the aggregation's convolutions read them."""
+    out = []
+    for i, (l, r) in enumerate(zip(left, right, strict=True)):
+        b, c, h, w = l.shape
+        shape = b, self.max_disp // 2**i, h, w
+        volume = torch.empty(shape, device=l.device, dtype=torch.float16, memory_format=CL)
+        out.append(stereo_ops.corr_volume(stereo_ops.load(l.device), l, r, volume, 1 / c))
+    return out
 
 
 def _refine(
@@ -209,10 +214,7 @@ def _refine(
     scale = left.size(-1) / disp.size(-1)
     if scale != 1.0:
         disp = F.interpolate(disp, size=left.size()[-2:], mode="bilinear", align_corners=False) * scale
-    warped = _disp_warp(right, disp)
-    concat = torch.cat((warped - left, left), dim=1).half().contiguous(memory_format=CL)
-    feat = torch.cat((self.conv1(concat), self.conv2(disp.half().contiguous(memory_format=CL))), dim=1)
-    return disp, feat
+    return disp, refinement_head(self.conv1, self.conv2, left, right, disp)
 
 
 def _drnet_forward(
@@ -303,20 +305,27 @@ def prepare_kernels(net: AANet, device: torch.device) -> None:
         elif isinstance(m, FeaturePyramidNetwork):
             override(m, _fpn_forward)
         elif isinstance(m, StereoDRNetRefinement):
+            prepare_refinement_head(m.conv1, m.conv2)
             override(m, _drnet_forward)
         elif isinstance(m, HourglassRefinement):
+            prepare_refinement_head(m.conv1, m.conv2)
             override(m, _hourglass_forward)
+        elif isinstance(m, CostVolumePyramid) and m.feature_similarity == "correlation":
+            override(m, _volumes)
         elif isinstance(m, AdaptiveAggregationModule) and is_base(m.relu, nn.LeakyReLU):
             override(m, _aggregation_forward)
         elif isinstance(m, BasicConv) and m.use_bn and isinstance(m.conv, (nn.Conv2d, nn.ConvTranspose2d)):
-            prepare_basic_conv(m, cnn_kernels.ACT["relu"])  # the hourglass refinement's conv -> BN -> functional ReLU
+            prepare_basic_conv(m, cnn_kernels.ACT["relu"])  # the hourglasses' conv -> BN -> functional ReLU
+    for m in net.modules():
+        if isinstance(m, GANetFeature | HourglassRefinement):
+            prepare_hourglasses(m)
     cnn_kernels.prepare_generic(net, device)
 
 
 def forward_kernels(net: AANet, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """Disparity `[B, H, W]` float32 of a padded, normalized pair."""
-    lh, rh = (x.half().contiguous(memory_format=CL) for x in (left, right))
-    cost = net.cost_volume_construction(net.feature_extraction(lh), net.feature_extraction(rh))
+    # the first convolution makes its fp16 channels-last input in one pass
+    cost = net.cost_volume_construction(net.feature_extraction(left), net.feature_extraction(right))
     pyramid = net.disparity_computation(net.aggregation(cost))
     pyramid += net.disparity_refinement(left, right, pyramid[-1])
     disp = pyramid[-1]

@@ -2,20 +2,25 @@
 
 The portable block (`net/extractor.py` `TransformerBlock.forward`, NHWC) with its non-GEMM work on `fastbb` kernels:
   - both LayerNorms as `torch_ln.norm_rows` (one read, one write, fp32 statistics)
-  - q / k L2 norms over the pixels as fp32 vector norms and q^T k as a chunked batched GEMM with fp32 output, the
-    norms divided out of the [c, c] logits afterwards (same maths as normalising q and k first; no normalised copies)
+  - the cosine scores of a head up to 96 channels wide in one read of the tokens (`channel_attn`); wider: q / k L2
+    norms over the pixels as fp32 vector norms and q^T k as a chunked batched GEMM with fp32 output, the norms divided
+    out of the [c, c] logits afterwards (same maths as normalising q and k first; no normalised copies)
   - the GDFN's depthwise 3x3 + GELU gate as one `dwgate` kernel; its hidden width padded to a multiple of 8 with
     zero weights (layout [a | 0 | b | 0]; padded channels are gelu(0) * 0 = 0) so that all GEMMs and loads are aligned
-The token GEMMs are fused ones; q^T k and attn @ v + project_out (one baddbmm) stay cuBLAS with fp32 sums.
+The token GEMMs are fused ones, attn @ v + project_out with the residual as one of them; q^T k stays cuBLAS with fp32
+sums. `extract`: the extractor's forward, its pixel (un)shuffles and joins as one copy each.
 """
+
+from typing import Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._optimize.conv_ops import dwconv, lin, linear, rsc
-from fastforks.kernels import fastbb, torch_ln
+from fastforks._core.layout import pixel_unshuffle
+from fastforks._optimize.conv_ops import copy_into, dwconv, lin, linear, rsc
+from fastforks.kernels import channel_attn, fastbb, torch_ln
 
 from ..net.extractor import TransformerBlock, WithBias_LayerNorm
 
@@ -104,10 +109,20 @@ class KernelsTransformerBlock(nn.Module):
         buf("wout", F.pad(wout, (0, hp - h)).contiguous())  # [C, hp]
         buf("bout", ff.project_out.bias)
 
+    def _scores(self, t: torch.Tensor) -> torch.Tensor:
+        """`normalize(q) normalize(k)^T` per head, over the pixels of the tokens [q | k | v]: fp32 [B, heads, c, c]."""
+        heads, c = self.heads, t.shape[2] // 3
+        if channel_attn.fits(t, heads):
+            return channel_attn.scores(t, heads)
+        b, cc = t.shape[0], c // heads
+        nrm = torch.linalg.vector_norm(t[:, :, : 2 * c], dim=1, dtype=torch.float32).clamp_(min=1e-12)  # [B, 2C]
+        g = _gram(t[:, :, :c], t[:, :, c : 2 * c])  # [B, C, C]
+        g = torch.diagonal(g.view(b, heads, cc, heads, cc), dim1=1, dim2=3).permute(0, 3, 1, 2)  # [B, heads, c, c]
+        return g / (nrm[:, :c].reshape(b, heads, cc, 1) * nrm[:, c:].reshape(b, heads, 1, cc))
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """x [B, C, H, W] float16 (channels-last) -> channels-last NCHW view."""
         b, c, hh, ww = x.shape
-        heads, cc = self.heads, c // self.heads
         xh = x.permute(0, 2, 3, 1).contiguous()  # free for channels-last input
         x3 = xh.reshape(b, hh * ww, c)
 
@@ -115,15 +130,9 @@ class KernelsTransformerBlock(nn.Module):
         y = torch_ln.norm_rows(xh, self.ln1w, self.ln1b, 1e-5, bias_free=self.bias_free)
         t = dwconv(linear(y, self.wqkv, self.bqkv).permute(0, 3, 1, 2), self.wdw, self.bdw, padding=(1, 1))
         t = t.permute(0, 2, 3, 1).reshape(b, hh * ww, 3 * c)
-        nrm = torch.linalg.vector_norm(t[:, :, : 2 * c], dim=1, dtype=torch.float32).clamp_(min=1e-12)  # [B, 2C]
-        g = _gram(t[:, :, :c], t[:, :, c : 2 * c])  # [B, C, C]
-        g = torch.diagonal(g.view(b, heads, cc, heads, cc), dim1=1, dim2=3).permute(0, 3, 1, 2)  # [B, heads, c, c]
-        g = g / (nrm[:, :c].reshape(b, heads, cc, 1) * nrm[:, c:].reshape(b, heads, 1, cc))
-        attn = torch.softmax(g * self.temp, dim=-1)
-        m = torch.matmul(attn.transpose(-1, -2), self.wp_t).reshape(b, c, c).to(x.dtype)
-        x3 = torch.baddbmm(x3, t[:, :, 2 * c :], m)
-        if self.bp is not None:
-            x3 = x3 + self.bp
+        attn = torch.softmax(self._scores(t) * self.temp, dim=-1)
+        m = torch.matmul(attn.transpose(-1, -2), self.wp_t).reshape(b, c, c).mT.to(x.dtype).contiguous()
+        x3 = torch.stack([lin(v, w, self.bp, r) for v, w, r in zip(t[:, :, 2 * c :], m, x3, strict=True)])
 
         # GDFN
         y = torch_ln.norm_rows(x3.reshape(b, hh, ww, c), self.ln2w, self.ln2b, 1e-5, bias_free=self.bias_free)
@@ -141,3 +150,40 @@ def swap_blocks(mod: nn.Module) -> int:
         else:
             n += swap_blocks(ch)
     return n
+
+
+def _down(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """`Downsample.forward`."""
+    return pixel_unshuffle(m.body[0](x), 2)
+
+
+def _up(m: nn.Module, x: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
+    """`cat((Upsample.forward(x), skip), 1)`: the shuffle straight into the joined map."""
+    y, (b, c, h, w) = m.body[0](x), skip.shape
+    out = torch.empty((b, 2 * c, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    rows = y.permute(0, 2, 3, 1).view(b, h // 2, w // 2, c, 2, 2).permute(0, 1, 4, 2, 5, 3)
+    out.permute(0, 2, 3, 1).view(b, h // 2, 2, w // 2, 2, 2 * c)[..., :c].copy_(rows)
+    copy_into(out[:, c:], skip)
+    return out
+
+
+def extract(m: Any, left: torch.Tensor, right: torch.Tensor) -> tuple[Any, ...]:  # noqa: ANN401 - a torch module
+    """`Channel_Attention_Transformer_Extractor.forward` of a pair of fp32 images, fp16 channels-last throughout."""
+    _, c, h, w = left.shape
+    x = torch.empty(
+        (2, 16 * c, h // 4, w // 4), device=left.device, dtype=torch.float16, memory_format=torch.channels_last
+    )
+    for to, image in zip(x.permute(0, 2, 3, 1).view(2, h // 4, w // 4, c, 4, 4), (left, right), strict=True):
+        to.copy_(image.view(c, h // 4, 4, w // 4, 4).permute(1, 3, 0, 2, 4))
+    skip1 = m.encoder_level1(m.patch_embed(x))
+    skip2 = m.encoder_level2(_down(m.down1_2, skip1))
+    skip3 = m.encoder_level3(_down(m.down2_3, skip2))
+    x = m.reduce_chan_level3(_up(m.up4_3, m.latent(_down(m.down3_4, skip3)), skip3))
+    del skip3
+    out16 = [m.output16(x[:1])] * 2
+    x = _up(m.up3_2, m.decoder_level3(x), skip2)
+    del skip2
+    out08 = [f(x[:1]) for f in m.outputs08]
+    x = _up(m.up2_1, m.decoder_level2(m.reduce_chan_level2(x)), skip1)
+    del skip1
+    return [f(x[:1]) for f in m.outputs04], out08, out16, x

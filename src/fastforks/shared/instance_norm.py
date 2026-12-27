@@ -126,7 +126,11 @@ def is_in_resblock(m: nn.Module) -> bool:
 
 def _backbone_forward(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
     """`Backbone.forward` in fp16 channels-last from the scaled input on, the stem ReLU inside its norm pass."""
-    x = (2 * (x / 255.0) - 1.0).half().contiguous(memory_format=CL)
+    return backbone_layers(self, (2 * (x / 255.0) - 1.0).half().contiguous(memory_format=CL))
+
+
+def backbone_layers(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
+    """`Backbone.forward` behind its scaling of the images."""
     x = instance_norm(self.norm1, self.conv1(x), RELU, inplace=True)
     x = self.conv2(self.layer3(self.layer2(self.layer1(x))))
     return [x, F.avg_pool2d(x, kernel_size=2, stride=2)]  # high to low res

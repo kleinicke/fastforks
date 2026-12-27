@@ -19,7 +19,8 @@ from torch import nn
 
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
-from fastforks.kernels import gru_conv, igevpp, mocha
+from fastforks._optimize.conv_ops import conv_fused, copy_into
+from fastforks.kernels import gru_conv, igevpp, mocha, stereo_ops
 from fastforks.kernels.cudnn_hacc import pad8
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, epilogue
@@ -204,11 +205,11 @@ def gru_inputs(h: torch.Tensor, parts: Sequence[Any], copies: int = 2) -> list[t
     widths = [p.shape[1] if isinstance(p, torch.Tensor) else p[2] if p[0] == "fill" else p[1].shape[1] for p in parts]
     shape = (n, c0 + sum(widths), height, width)
     bufs = [torch.empty(shape, device=h.device, dtype=h.dtype, memory_format=CL) for _ in range(copies)]
-    bufs[0][:, :c0].copy_(h)
+    copy_into(bufs[0][:, :c0], h)
     for p, c in zip(parts, widths, strict=True):
         if isinstance(p, torch.Tensor):
             for b in bufs:
-                b[:, c0 : c0 + c].copy_(p)
+                copy_into(b[:, c0 : c0 + c], p)
         elif p[0] == "fill":
             p[1](bufs, c0)
         else:
@@ -338,6 +339,76 @@ def update_block(
 
 
 # ------------------------------------------------------------------------------------------------ refinement
+def _with_room(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """`basic_conv_forward` into the second half of the map in which `_conv2x_forward` joins it (`_both`)."""
+    conv, geometry = self.conv, zip(x.shape[2:], *(self.conv.__dict__[k] for k in _GEOMETRY), strict=True)
+    size = [(n + 2 * p - d * (k - 1) - 1) // s + 1 for n, k, s, p, d in geometry]
+    c = conv.out_channels
+    both = torch.empty((x.shape[0], 2 * c, *size), device=x.device, dtype=torch.float16, memory_format=CL)
+    y: Any = conv_ep(conv, x, self._s, self._t, self._act, out=both[:, c:])
+    y._both = both
+    return y
+
+
+_GEOMETRY = "kernel_size", "stride", "padding", "dilation"
+
+
+def _conv2x_forward(self: nn.Module, x: torch.Tensor, rem: torch.Tensor) -> torch.Tensor:
+    """`Conv2x.forward`, `conv2(cat((conv1(x), rem), 1))`: `conv1` writes into the joined map."""
+    up, (n, c, h, w) = self.conv1, rem.shape
+    both = vars(rem).get("_both")
+    if both is None:
+        both = torch.empty((n, 2 * c, h, w), device=x.device, dtype=torch.float16, memory_format=CL)
+        copy_into(both[:, c:], rem)
+    conv_ep(up.conv, x, up._s, up._t, up._act, out=both[:, :c])
+    return self.conv2(both)
+
+
+def prepare_hourglasses(u: nn.Module) -> None:
+    """The two hourglasses of `refinement_unet` (GA-Net's), after `prepare_basic_conv`: joined maps without copies.
+
+    A map that the next convolution reads, not a transposed one (it reads packed maps only), is written where the later
+    join needs it. Not `deconv1a`'s, the largest: its room would be held while the map before it is still in memory.
+    """
+    for m in u.modules():
+        if getattr(m, "concat", False):  # Conv2x
+            override(m, _conv2x_forward)
+    start = u.conv_start[-1] if isinstance(u.conv_start, nn.Sequential) else u.conv_start
+    joined = (u.conv1b, u.conv2b, u.conv3b)
+    for m in (start, u.conv1a, u.conv2a, u.conv3a, *(j.conv2 for j in joined)):
+        if hasattr(m, "_act") and hasattr(m, "use_bn"):  # a BasicConv, not a deformable one
+            override(m, _with_room)
+
+
+def prepare_refinement_head(conv1: nn.Sequential, conv2: nn.Sequential) -> None:
+    """The first convolutions (of the images, of the disparity) for `refinement_head`, before `fuse_sequentials`.
+
+    The disparity (up to 1000) and its filters keep fp32's precision as pairs of fp16 numbers: the products of both
+    high parts, of the low input and of the low filters are three input channels.
+    """
+    a, b = conv1[0], conv2[0]
+    a.weight.data = pad8(a.weight.data)
+    w = b.weight.data
+    high = w.half().float()
+    b.weight.data = pad8(torch.cat((high, high, w - high), 1))
+    a.in_channels = b.in_channels = 8
+
+
+def refinement_head(
+    conv1: nn.Module, conv2: nn.Module, left: torch.Tensor, right: torch.Tensor, disp: torch.Tensor, mul: float = 1.0
+) -> torch.Tensor:
+    """`cat((conv1(cat((warp(right, disp) - left, left), 1)), conv2(disp * mul)), 1)`: fp32 maps in, fp16 out."""
+    x = stereo_ops.refine_input(stereo_ops.load(disp.device), left, right, disp, mul)
+    n, _, h, w = disp.shape
+    widths = [m[0].conv.out_channels for m in (conv1, conv2)]
+    out = torch.empty((n, sum(widths), h, w), device=x.device, dtype=torch.float16, memory_format=CL)
+    for m, part, to in zip((conv1[0], conv2[0]), x.split(8, 1), out.split(widths, 1), strict=True):
+        c = m.conv
+        at = {"scale": m.s, "shift": m.t, "exact": m is conv2[0], "out": to}
+        conv_fused(part, c.weight, None, None, c.padding, c.stride, m.act, c.dilation, **at)
+    return out
+
+
 def refinement_unet(u: nn.Module, xs: list[torch.Tensor]) -> torch.Tensor:
     """The two hourglasses of the full-resolution refinement networks (`Simple_UNet`) on `xs = [x]`.
 

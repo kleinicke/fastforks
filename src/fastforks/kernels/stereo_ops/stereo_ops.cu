@@ -299,3 +299,95 @@ extern "C" __global__ void norm_pad_pair(const float* __restrict__ l, const floa
     reinterpret_cast<uint4*>(out)[p] = *reinterpret_cast<const uint4*>(v);
   }
 }
+
+// The features of n disparity hypotheses a pixel (NMRF, BridgeDepth): out [N * H * W, n, 2C + G] fp16 =
+//   f1(x) | f2(x - d) | mean over the K channels of each of G groups of g1(x) * g2(x - d)
+// f1, f2 [N, H, W, C], g1, g2 [N, H, W, G K] fp16 NHWC, C, G and K multiples of 8; d fp32 [N * H * W, n]. Linear along the
+// row, zeros outside (grid_sample's padding_mode="zeros" with align_corners). One thread per 8 output channels, fp32 sums.
+extern "C" __global__ void __launch_bounds__(256) hypotheses(const __half* __restrict__ f1, const __half* __restrict__ f2,
+                                                             const __half* __restrict__ g1, const __half* __restrict__ g2,
+                                                             const float* __restrict__ d, __half* __restrict__ out, int W,
+                                                             int n, int C, int G, int K, long long total) {
+  const int lanes = (2 * C + G) / 8;
+  for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < total; i += gridDim.x * (long long)blockDim.x) {
+    const long long row = i / lanes, p = row / n;
+    const int c = (int)(i - row * lanes) * 8, x = (int)(p % W);
+    uint4* to = reinterpret_cast<uint4*>(out + i * 8);
+    if (c < C) {
+      *to = *reinterpret_cast<const uint4*>(f1 + p * C + c);
+      continue;
+    }
+    const float at = (float)x - d[row], left = floorf(at);
+    const float w1 = at - left;
+    // both ends of a cell are tested on their own: far disparities stay float, their int would overflow
+    const bool in0 = left >= 0.f && left < (float)W, in1 = left >= -1.f && left < (float)(W - 1);
+    const long long q = p - x + (in0 || in1 ? (int)left : 0);
+    __align__(16) __half v[8];
+    if (c < 2 * C) {
+      const __half* from = f2 + q * C + c - C;
+      __align__(16) __half a[8] = {}, b[8] = {};
+      if (in0) *reinterpret_cast<uint4*>(a) = *reinterpret_cast<const uint4*>(from);
+      if (in1) *reinterpret_cast<uint4*>(b) = *reinterpret_cast<const uint4*>(from + C);
+#pragma unroll
+      for (int e = 0; e < 8; ++e) v[e] = __float2half((in0 ? __half2float(a[e]) * (1.f - w1) : 0.f) + (in1 ? __half2float(b[e]) * w1 : 0.f));
+    } else {
+      const int GK = G * K;
+#pragma unroll
+      for (int e = 0; e < 8; ++e) {
+        float s0 = 0.f, s1 = 0.f;
+        for (int k = 0; k < K; k += 8) {
+          const int o = (c - 2 * C + e) * K + k;
+          __align__(16) __half l[8], a[8] = {}, b[8] = {};
+          *reinterpret_cast<uint4*>(l) = *reinterpret_cast<const uint4*>(g1 + p * GK + o);
+          if (in0) *reinterpret_cast<uint4*>(a) = *reinterpret_cast<const uint4*>(g2 + q * GK + o);
+          if (in1) *reinterpret_cast<uint4*>(b) = *reinterpret_cast<const uint4*>(g2 + (q + 1) * GK + o);
+#pragma unroll
+          for (int j = 0; j < 8; ++j) {
+            const float lv = __half2float(l[j]);
+            s0 += lv * __half2float(a[j]);
+            s1 += lv * __half2float(b[j]);
+          }
+        }
+        v[e] = __float2half((s0 * (1.f - w1) + s1 * w1) / (float)K);
+      }
+    }
+    *to = *reinterpret_cast<const uint4*>(v);
+  }
+}
+
+// The inputs of a refinement network's first two convolutions (DLNR, AANet) from fp32 images [N, 3, H, W] and a disparity
+// [N, 1, H, W], all dense: out [N * H * W, 16] fp16 = warped - left | left | 0 0 || m m' m 0 0 0 0 0, warped = right at
+// x - d as grid_sample(border, align_corners=False) takes it from coordinates normalised with align_corners=True (that is
+// what both upstreams do), m + m' = d * mul: two fp16 numbers with the precision of fp32.
+extern "C" __global__ void refine_input(const float* __restrict__ left, const float* __restrict__ right,
+                                        const float* __restrict__ disp, __half* __restrict__ out, int H, int W, float mul,
+                                        long long total) {
+  const long long HW = (long long)H * W;
+  for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < total; i += gridDim.x * (long long)blockDim.x) {
+    const long long n = i / HW, p = i - n * HW;
+    const int row = (int)(p / W);
+    const float d = disp[i], x = (float)(int)(p - (long long)row * W) - d;
+    const float gx = 2.f * (x / (float)(W - 1)) - 1.f, gy = 2.f * ((float)row / (float)(H - 1)) - 1.f;
+    const float px = fminf(fmaxf(((gx + 1.f) * W - 1.f) * 0.5f, 0.f), (float)(W - 1));
+    const float py = fminf(fmaxf(((gy + 1.f) * H - 1.f) * 0.5f, 0.f), (float)(H - 1));
+    const int x0 = (int)px, y0 = (int)py, x1 = min(x0 + 1, W - 1), y1 = min(y0 + 1, H - 1);
+    const float wx = px - x0, wy = py - y0;
+    __align__(16) __half v[16];
+#pragma unroll
+    for (int c = 0; c < 16; ++c) v[c] = __float2half(0.f);
+#pragma unroll
+    for (int c = 0; c < 3; ++c) {
+      const float* from = right + n * 3 * HW + c * HW;
+      const float *r0 = from + (long long)y0 * W, *r1 = from + (long long)y1 * W;
+      const float warped = (r0[x0] * (1.f - wx) + r0[x1] * wx) * (1.f - wy) + (r1[x0] * (1.f - wx) + r1[x1] * wx) * wy;
+      const float l = left[n * 3 * HW + c * HW + p];
+      v[c] = __float2half(warped - l);
+      v[3 + c] = __float2half(l);
+    }
+    const float m = d * mul;
+    v[8] = v[10] = __float2half(m);
+    v[9] = __float2half(m - __half2float(v[8]));
+    reinterpret_cast<uint4*>(out)[2 * i] = reinterpret_cast<const uint4*>(v)[0];
+    reinterpret_cast<uint4*>(out)[2 * i + 1] = reinterpret_cast<const uint4*>(v)[1];
+  }
+}
