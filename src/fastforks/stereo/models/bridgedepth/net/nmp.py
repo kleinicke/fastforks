@@ -6,6 +6,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn, Tensor
 from fastforks._core.mlx_cast import to_run_dtype  # fastforks: run-dtype casts on MLX
+from fastforks._core.upload import retain_for_cuda_graph
 
 
 # fastforks: einops' rearrange / repeat as view / permute / expand (the runtime has no einops); two shared helpers:
@@ -38,8 +39,9 @@ def cached_mask(cache, key, make):
     mask = cache.get(key)
     if mask is None:
         if len(cache) >= 4:
-            cache.clear()
+            cache.pop(next(iter(cache)))
         mask = cache[key] = make()
+    retain_for_cuda_graph(mask)  # a graph reads it again after the cache has dropped it
     return mask
 
 

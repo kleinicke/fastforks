@@ -41,7 +41,6 @@ CONSTANT_PASSES = {
     "igev-stereo-middlebury@1",
     "las2-h@1",
     "mask2former-swinl-ade20k@1",
-    "mlsd@1",
     "mocha-v2-sceneflow@1",
     "moge-2-vitb-normal@1",
     "moge-2-vitl-normal@1",
@@ -59,7 +58,6 @@ CONSTANT_PASSES = {
     "selective-igev-middlebury-finetune@1",
     "selective-igev-middlebury-train@1",
     "selective-igev-sceneflow@1",
-    "siglip2-l16-256-text@1",
     "unik3d-vitl@1",
 }
 
