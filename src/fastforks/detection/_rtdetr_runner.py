@@ -20,7 +20,7 @@ from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
 from fastforks.detection._rtdetr import ConvBn, RepVgg
-from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
 from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
@@ -95,7 +95,9 @@ class Portable(Runner):
         scores, labels, boxes = self._forward(joined(images, lambda x: self._input(x, p.size)))
         scale = [[(w, h, w, h)] for h, w in sizes(images)]
         out = boxes * device_tensor(scale, device=boxes.device, dtype=boxes.dtype)
-        return split_kept(scores >= score_threshold, p.max_detections, boxes=out, scores=scores, labels=labels)
+        kept = (scores >= score_threshold).sum(1).tolist()  # sorted: the first ones; the only host sync
+        ends = [min(n, p.max_detections) for n in kept]
+        return [{"boxes": out[i, :n], "scores": scores[i, :n], "labels": labels[i, :n]} for i, n in enumerate(ends)]
 
     def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
         """The network input: `prepare` in the compute dtype and memory format."""
