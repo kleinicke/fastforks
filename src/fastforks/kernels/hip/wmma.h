@@ -6,6 +6,7 @@
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <stdint.h>
 
 typedef _Float16 Half16 __attribute__((vector_size(32)));
 typedef _Float16 Half8 __attribute__((vector_size(16)));
@@ -16,6 +17,7 @@ typedef _Float16 Aligned16 __attribute__((vector_size(32), aligned(16)));
 #define GLOBAL const __attribute__((address_space(1)))  // known to the compiler: a pointer that may be to shared memory loads slower
 #define SHARED __attribute__((address_space(3)))
 typedef GLOBAL _Float16* Global;
+DEVICE uint32_t __cvta_generic_to_shared(const void* p) { return (uint32_t)(uintptr_t)(SHARED const char*)p; }
 
 DEVICE Half16 load(Global p, bool half) {  // half: 8 values and 8 zeros
     if (!half) return *(GLOBAL Aligned16*)p;
@@ -27,6 +29,9 @@ __device__ __align__(16) const unsigned short zeros[16] = {};
 DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) { return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a, b, c); }
 
 DEVICE bool upper() { return threadIdx.x & 16; }
+// `upper() ? a : b` by value. Of two variables, `?:` picks an address, which keeps them (and whole arrays) in memory.
+template <class T>
+DEVICE T in_upper(T a, T b) { return upper() ? a : b; }
 DEVICE unsigned opposite(unsigned v) {  // the value of the lane 16 before or after
     return __builtin_amdgcn_permlanex16(v, v, 0x76543210u, 0xfedcba98u, false, false);
 }
@@ -36,9 +41,9 @@ DEVICE float opposite(float v) { return __uint_as_float(opposite(__float_as_uint
 DEVICE void eight(Float8 const& acc, float (&v)[8]) {
 #pragma unroll
     for (int e = 0; e < 4; ++e) {
-        const float keep = upper() ? acc[e + 4] : acc[e], got = opposite(upper() ? acc[e] : acc[e + 4]);
-        v[2 * e] = upper() ? got : keep;
-        v[2 * e + 1] = upper() ? keep : got;
+        const float low = acc[e], high = acc[e + 4], keep = in_upper(high, low), got = opposite(in_upper(low, high));
+        v[2 * e] = in_upper(got, keep);
+        v[2 * e + 1] = in_upper(keep, got);
     }
 }
 // All 16 rows in both lanes, as the next product takes them.
@@ -47,7 +52,7 @@ DEVICE Half16 all(Half8 own) {
     Uint4 other = __builtin_bit_cast(Uint4, own);
 #pragma unroll
     for (int i = 0; i < 4; ++i) other[i] = opposite(other[i]);
-    const Half8 got = __builtin_bit_cast(Half8, other), even = upper() ? got : own, odd = upper() ? own : got;
+    const Half8 got = __builtin_bit_cast(Half8, other), even = in_upper(got, own), odd = in_upper(own, got);
     return __builtin_shufflevector(even, odd, 0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
 }
 // The columns of a tile whose rows the lanes have: a product with the identity.

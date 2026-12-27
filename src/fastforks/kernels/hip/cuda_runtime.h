@@ -24,6 +24,8 @@ using cudaStream_t = hipStream_t;
 #define cudaGetErrorString hipGetErrorString
 #define cudaDeviceGetAttribute hipDeviceGetAttribute
 #define cudaDevAttrMaxSharedMemoryPerBlockOptin hipDeviceAttributeMaxSharedMemoryPerBlock
+// HIP launches with any dynamic shared memory without asking
+#define cudaFuncSetAttribute(...) hipSuccess
 #define CUDART_INF_F __builtin_huge_valf()
 #define CUDART_INF __builtin_huge_val()
 
@@ -36,6 +38,8 @@ template <class T>
 HIP_DEVICE T hip_shfl_up(uint32_t, T v, int lanes, int width = 32) { return __shfl_up(v, lanes, width); }
 template <class T>
 HIP_DEVICE T hip_shfl_down(uint32_t, T v, int lanes, int width = 32) { return __shfl_down(v, lanes, width); }
+template <class T>
+HIP_DEVICE T __ldcg(const T* p) { return *(const volatile T*)p; }  // what other threads have stored since
 HIP_DEVICE uint32_t hip_ballot(uint32_t, int p) { return (uint32_t)__ballot(p); }
 HIP_DEVICE int hip_any(uint32_t, int p) { return __ballot(p) != 0; }
 HIP_DEVICE int hip_all(uint32_t, int p) { return __ballot(!p) == 0; }

@@ -191,6 +191,19 @@ def test_launch_ends_its_parameters_as_the_driver_expects(monkeypatch, hip, end)
     assert bool(raised) == (hip is None)
 
 
+@pytest.mark.parametrize(("hip", "size"), [(None, 12), ("7.17.0", 16)])
+def test_parameters_reach_the_end_of_a_last_struct_on_amd(monkeypatch, hip, size):
+    """HIP drops a by-value struct whose trailing padding is not in the buffer: the kernel then reads garbage."""
+    got = []
+    module = _cubin_module(
+        monkeypatch, "pi", lambda *args: got.append(ctypes.cast(args[-1][3], ctypes.POINTER(ctypes.c_size_t))[0])
+    )
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(kernels, "_driver", lambda lib=kernels._libcuda: lib)
+    module.launch("example", (1, 1, 1), (1, 1, 1), None, 1)
+    assert got == [size]
+
+
 ALL_LIBS = sorted(p.parent for p in LIBS.glob("*/__init__.py") if p.parent != LIBS)
 _LB = r"(?:__launch_bounds__\s*\([^)]*\)\s+)?"
 _KERNEL = re.compile(rf'extern\s+"C"\s+__global__\s+{_LB}void\s+{_LB}(\w+)\s*\(([^)]*)\)')

@@ -731,7 +731,8 @@ class PreparedLaunch:
         self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
         self._cu = _driver().cuLaunchKernel
         self._get_device, self._get_stream = module._get_device, module._get_stream  # noqa: SLF001
-        layout = struct.Struct("@" + "".join(_CODES[c] for c in signature))
+        # HIP leaves out a last struct whose padding is not in the buffer: "0q" pads to a multiple of 8 bytes
+        layout = struct.Struct("@" + "".join(_CODES[c] for c in signature) + ("0q" if torch.version.hip else ""))
         self._buf, self._size = (ctypes.c_char * max(layout.size, 1))(), ctypes.c_size_t(layout.size)
         self._pack, self._count = layout.pack_into, len(signature)
         self._pointers = [i for i, c in enumerate(signature) if c == "p"]

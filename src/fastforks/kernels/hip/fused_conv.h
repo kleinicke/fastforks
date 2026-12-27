@@ -84,6 +84,7 @@ struct Fp16Steps {};
 struct Fp32 {};
 static constexpr int ACC32 = 64;
 static constexpr int EXACT = 128;
+static bool smem_attr(const void*, int, int*) { return true; }  // a kernel's dynamic shared memory needs no attribute
 
 struct Divide {  // n / by for 0 <= n < 2^31
     int by, shift = 31;
@@ -134,12 +135,12 @@ struct Wave {
 #pragma unroll
         for (int i = 0; i < MM * NN; ++i) acc[i] = Float8{};
     }
-    DEVICE void multiply(Half16 const (&w)[NN], Half16 const (&x)[MM]) {
+    DEVICE void accumulate(Half16 const (&w)[NN], Half16 const (&x)[MM]) {
 #pragma unroll
         for (int i = 0; i < MM; ++i)
 #pragma unroll
             for (int j = 0; j < NN; ++j)
-                acc[i * NN + j] = ::multiply(w[j], x[i], acc[i * NN + j]);
+                acc[i * NN + j] = multiply(w[j], x[i], acc[i * NN + j]);
     }
     DEVICE void finish(Params const& P, int m, int n, int rows) const {
         const bool high = threadIdx.x & 16;
@@ -192,7 +193,7 @@ struct Alone {
                         for (int j = 0; j < NN; ++j) a[j] = load(w[j], half), w[j] += half ? 8 : 16;
 #pragma unroll
                         for (int i = 0; i < MM; ++i) b[i] = load(x[i], half), x[i] += step[i];
-                        wave.multiply(a, b);
+                        wave.accumulate(a, b);
                     };
                     for (int c = p.C / 16; c; --c) stage(false);
                     if (p.C % 16) stage(true);
@@ -243,7 +244,7 @@ struct Shared {
                 for (int j = 0; j < NN; ++j) a[j] = *(const SHARED Half16*)(from_w + q * Stage + j * 512);
 #pragma unroll
                 for (int i = 0; i < MM; ++i) b[i] = *(const SHARED Half16*)(from_x + q * Stage + i * 512);
-                wave.multiply(a, b);
+                wave.accumulate(a, b);
             }
             __syncthreads();
         }
@@ -256,6 +257,24 @@ __global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) 
     const int across = (P.p.K + F::TN - 1) / F::TN, i = blockIdx.x / across;
     F::run(P, i * F::TM, (blockIdx.x - i * across) * F::TN, P.p.N * P.image.by);
 }
+
+// The other file's tile for the kernels that run one themselves (`vol_norm`): a block takes 128 rows and TN_ columns
+template <class Sum, bool, int TM_, int TN_, int WN, int>
+struct Fused {
+    static constexpr int TM = TM_, TN = TN_, Threads = TN == 32 ? 128 : 256, PerSM = Threads == 128 ? 4 : 2, Frags = 1;
+    static constexpr int GN = TN / WN, GM = Threads / 32 / GN, MM = TM / 16 / GM;
+    struct Params {
+        Conv p;
+        EpiArgs e;
+        Divide image, plane, row;
+        bool dense, volume;
+    };
+    DEVICE static void run(Params const&, int, int, unsigned, int, float*, Columns&) {}
+    DEVICE static void finish(Conv const& p, EpiArgs const& e, int rows, int, int m, int n, float*, int wave, float*, Columns const&) {
+        const Params_<EpiArgs> P{p, e, 1 << 30, 1 << 30, 1 << 30};
+        Alone<MM, WN / 16, false>::run(P, m + wave % GM * 16 * MM, n + wave / GM * WN, rows);
+    }
+};
 
 template <class F>
 static int run(Conv const& p, EpiArgs const& e, cudaStream_t st) {

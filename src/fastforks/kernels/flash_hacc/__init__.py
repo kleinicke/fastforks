@@ -41,11 +41,22 @@ SIGNATURES = {
     "flash64s_table": _ARGS + "pli",
     "varlen64s": "ppppppp" + "l" * 8 + "f",
 }
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
+# AMD GPUs (flash_hacc.hip.cu): a block is one wave with 1, 2 or 4 tiles of 16 queries; no fp16 scores, no wide blocks
+_AMD_DIMS = {16: (4, 2, 1), 32: (4, 2, 1), **dict.fromkeys((48, 64, 80, 96, 128), (2, 1)), 192: (1,), 256: (1,)}
+_AMD_DIM = [next(n for n in _AMD_DIMS if n >= 8 * i) for i in range(DIMS[-1] // 8 + 1)]  # by d / 8
+_AMD_SIGNATURES = {
+    **{f"flash{d}s_{m}": _ARGS for d, tiles in _AMD_DIMS.items() for m in tiles},
+    **{f"flash{d}b_{m}": _ARGS + "plll" for d, tiles in _AMD_DIMS.items() for m in tiles},
+    **{name: SIGNATURES[name] for name in ("flash64s_rp", "flash64s_table", "varlen64s")},
+}
+load = cubin_library(Path(__file__).with_name("manifest.toml"), _AMD_SIGNATURES if torch.version.hip else SIGNATURES)
 _ROWS, _WIDE = 64, 128  # query rows per block
-_ROWS_AMD = tuple(64 if d <= 32 else 32 if d <= HEAD_DIM else 16 for d in range(DIMS[-1] + 1))  # noqa: PLR2004 - `rows_of`
-"""By head dim: AMD GPUs, a block of 32 threads (flash_hacc.hip.cu). They have no fp16 scores and no wide blocks."""
+_AMD_ROWS = 32  # of the kernels with one form
+_AMD_WAVES = 4  # per SIMD, or a wave gets fewer rows
+# Where they beat PyTorch's on an RX 7900 XTX (192 SIMDs), in queries per SIMD: head dim 64 (up to 2.1x as fast), and
+# other dims up to 128 in many windows of at most 256 keys (up to 2.7x; with long keys 0.5-1.0x)
+_AMD_WORTH, _AMD_WORTH_WINDOWS, _AMD_WINDOW = 64, 400, 256
 _LOG2E = math.log2(math.e)  # the kernels' exp2 score scale
 _MAX_GRID = 65535  # CUDA's limit of batch and heads
 
@@ -81,13 +92,11 @@ def _launch(  # noqa: PLR0913 - the kernel options
     """Run the kernel `flash{name}`; `out`, or a new `[B, H, Nq, d]` view of `[B, Nq, H, d]`."""
     b, h, nq, d = q.shape
     out = q.new_empty((b, nq, h, d)).transpose(1, 2) if out is None else out
-    threads = 128
-    if torch.version.hip:
-        rows, threads = _ROWS_AMD[d], 32
     if out.numel():
         strides = *q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3]
         grid = (-(-nq // rows), h, b)
         args = nq, k.shape[2], scale * _LOG2E, d // 8, *extra
+        threads = 32 if torch.version.hip else 128
         load(q.device).launch(f"flash{name}", grid, (threads, 1, 1), q, k, v, out, *strides, *args)
     return out
 
@@ -111,6 +120,18 @@ def _is_wide(device: torch.device, heads: int, nq: int, *, fp16_scores: bool) ->
     return narrow > (1.7 if half else 1.6) * wide and (wide > 1 or fp16_scores or not half)
 
 
+def _amd(q: torch.Tensor, kind: str) -> tuple[str, int]:
+    """The kernel of an AMD GPU for these queries, `kind` "s" or "b", and its query rows per block.
+
+    The most tiles a wave that still give each SIMD a few waves: they share the transposed values.
+    """
+    b, h, nq, d = q.shape
+    dim, simds = _AMD_DIM[d // 8], 2 * _gpu(q.device)[0]
+    tiles = _AMD_DIMS[dim]
+    m = next((m for m in tiles if b * h * -(-nq // (16 * m)) >= _AMD_WAVES * simds), tiles[-1])
+    return f"{dim}{kind}_{m}", 16 * m
+
+
 def _attention(  # noqa: PLR0913 - the kernel options
     q: torch.Tensor,
     k: torch.Tensor,
@@ -125,11 +146,13 @@ def _attention(  # noqa: PLR0913 - the kernel options
     b, h, nq, d = q.shape
     keys, dim = k.shape[2], _DIM[d // 8]
     scale = d**-0.5 if scale is None else scale
+    amd = _amd(q, "s" if bias is None else "b") if torch.version.hip else None
     if bias is not None:
         strides = (0 if n == 1 else s for n, s in zip(bias.shape[:3], bias.stride()[:3], strict=True))
-        return _launch(f"{dim}b", q, k, v, bias, *strides, scale=scale, out=out)
-    if torch.version.hip:
-        return _launch(f"{dim}s", q, k, v, scale=scale, out=out)
+        name, rows = amd or (f"{dim}b", _ROWS)
+        return _launch(name, q, k, v, bias, *strides, scale=scale, rows=rows, out=out)
+    if amd:
+        return _launch(amd[0], q, k, v, scale=scale, rows=amd[1], out=out)
     integrated = _gpu(q.device)[1]
     wide = d == HEAD_DIM and _is_wide(q.device, b * h, nq, fp16_scores=fp16_scores)
     # PyTorch's is faster with newer tensor cores (cuDNN's kernel, 0.5-0.9 times ours on an H100 over 31 shapes; it
@@ -261,6 +284,11 @@ def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
     blocks = b * h * -(-nq // _ROWS)
     if d % 8 or d > DIMS[-1] or blocks * keys == 0:
         return False
+    if torch.version.hip and not masked:
+        rows = b * h * nq // (2 * _gpu(q.device)[0])
+        if _AMD_DIM[d // 8] == HEAD_DIM:
+            return rows >= _AMD_WORTH
+        return rows >= _AMD_WORTH_WINDOWS and keys <= _AMD_WINDOW and d <= 2 * HEAD_DIM
     if not masked:
         sms, integrated = _gpu(q.device)
         # PyTorch's flash kernel splits long keys over idle SMs: faster if over a quarter are (1536 keys on 36 SMs,
@@ -365,8 +393,9 @@ def attention_rp(  # noqa: PLR0913, PLR0917
         )
         raise ValueError(msg)
     extra = (rel_h, rel_w, *rel_h.stride()[:3], *rel_w.stride()[:3], kw)
+    block = _AMD_ROWS if torch.version.hip else _ROWS
     fp16_scores = fp16_scores and not torch.version.hip
-    return _launch(f"64{'' if fp16_scores else 's'}_rp", q, k, v, *extra, scale=HEAD_DIM**-0.5)
+    return _launch(f"64{'' if fp16_scores else 's'}_rp", q, k, v, *extra, scale=HEAD_DIM**-0.5, rows=block)
 
 
 def attention_table(
@@ -393,7 +422,8 @@ def attention_table(
     ):
         msg = "Expected fp16 [B, H, 1 + grid_h * grid_w, 64] q/k/v and an fp16 [H, entries] bias table of that grid"
         raise ValueError(msg)
-    return _launch("64s_table", q, k, v, table, table.stride(0), grid_w, scale=HEAD_DIM**-0.5)
+    rows = _AMD_ROWS if torch.version.hip else _ROWS
+    return _launch("64s_table", q, k, v, table, table.stride(0), grid_w, scale=HEAD_DIM**-0.5, rows=rows)
 
 
 def varlen(  # noqa: PLR0913, PLR0917 - the packed layout
@@ -434,7 +464,7 @@ def varlen(  # noqa: PLR0913, PLR0917 - the packed layout
     out = q.new_empty((t, h, d))
     if s and max_len:
         strides = (qs[1], qs[0], ks[1], ks[0], vs[1], vs[0], d, h * d)  # head, row strides; out is contiguous
-        rows, threads = (_ROWS_AMD[HEAD_DIM], 32) if torch.version.hip else (_ROWS, 128)
+        rows, threads = (_AMD_ROWS, 32) if torch.version.hip else (_ROWS, 128)
         load(q.device).launch(
             "varlen64s",
             (-(-max_len // rows), h, s),
