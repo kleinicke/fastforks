@@ -1,4 +1,4 @@
-"""Portable models on a rented AMD GPU, one at a time: download, compare with the golden, time, delete the weights.
+"""Models on a rented AMD GPU, one at a time: download, compare with the golden, time, delete the weights.
 
     python tools/rocm_survey.py                       # one variant per family, weights up to 0.5 GB, smallest first
     python tools/rocm_survey.py --limit 5             # a first look
@@ -145,7 +145,7 @@ def _models(slug: str, a: argparse.Namespace) -> list[tuple[float, str, str]]:
         for ref, entry in family["refs"].items()
         if entry.get("gated")
     }
-    jobs = speed_survey.plan(speed_survey._device(slug), a.only, ["portable"], subset=not (a.all or a.only))  # noqa: SLF001
+    jobs = speed_survey.plan(speed_survey._device(slug), a.only, [a.mode], subset=not (a.all or a.only))  # noqa: SLF001
     out = set()  # a device with two dtypes per ref has two jobs of it
     for job in jobs:
         variant = registry.resolve(job["task"], job["ref"])[1]
@@ -170,10 +170,10 @@ def _fetch_golden(ref: str, folder: Path) -> None:
         download(url, folder / name, FileSpec(name, sha256))
 
 
-def _rows(slug: str) -> dict[str, dict[str, Any]]:
+def _rows(slug: str, mode: str) -> dict[str, dict[str, Any]]:
     path = ROOT / "docs" / "data" / "speed" / f"{slug}.jsonl"
     lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-    return {row["ref"]: row for row in map(json.loads, filter(str.strip, lines)) if row["mode"] == "portable"}
+    return {row["ref"]: row for row in map(json.loads, filter(str.strip, lines)) if row["mode"] == mode}
 
 
 def wsl_env() -> dict[str, str]:
@@ -198,7 +198,7 @@ def survey(slug: str, models: list[tuple[float, str, str]], a: argparse.Namespac
     )
     tool, missing = [sys.executable, str(TOOLS / "speed_survey.py")], []
     for n, (gb, ref, golden_ref) in enumerate(models, 1):
-        if ref in _rows(slug) and not a.force:
+        if ref in _rows(slug, a.mode) and not a.force:
             continue
         print(f"\n[{n}/{len(models)}] {ref} ({gb:.2f} GB)", flush=True)
         select = ["--device", slug, "--only", ref]
@@ -206,7 +206,7 @@ def survey(slug: str, models: list[tuple[float, str, str]], a: argparse.Namespac
             _fetch_golden(golden_ref, golden)
             subprocess.run([*tool, "prepare", *select], env=env, check=True)
             subprocess.run(
-                [*tool, "run", *select, "--modes", "portable", "--timeout", str(a.timeout), "--force"],
+                [*tool, "run", *select, "--modes", a.mode, "--timeout", str(a.timeout), "--force"],
                 env=env,
                 check=True,
             )
@@ -249,6 +249,7 @@ def main() -> int:
     ap.add_argument("--limit", type=int, help="stop after this many models")
     ap.add_argument("--timeout", type=float, default=900, help="seconds per model")
     ap.add_argument("--work", type=Path, default=Path.home() / "ff-rocm", help="weights, goldens, results.jsonl")
+    ap.add_argument("--mode", choices=("portable", "kernels"), default="portable", help="default: %(default)s")
     ap.add_argument("--force", action="store_true", help="measure models again that already have a row")
     ap.add_argument("--keep-weights", action="store_true", help="do not delete a model's weights after its run")
     ap.add_argument("--skip-install", action="store_true", help="the libraries are installed already")
@@ -267,7 +268,7 @@ def main() -> int:
         raise SystemExit(msg)
     print(f"{len(models)} models, {sum(m[0] for m in models):.1f} GB to download in total, device {slug}", flush=True)
     missing = survey(slug, models, a)
-    print("\n" + summary(_rows(slug), [ref for _, ref, _ in models], missing))
+    print("\n" + summary(_rows(slug, a.mode), [ref for _, ref, _ in models], missing))
     print(f"rows: {a.work / 'results.jsonl'}\ndevice entry: the [{slug}] table of {REGISTRY}")
     return 0
 

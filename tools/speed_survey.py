@@ -13,7 +13,7 @@ subset (`*` in `list`: one variant per family, the card's first variant the floo
 `--subset` stops after the first part. Per ref, mode and dtype the card validates on the device's backend:
 
 - cuda: portable in `portable_cuda_dtype`; kernels in `kernels_dtype` if the card has CUDA kernel libraries.
-- rocm: as cuda for portable (torch.cuda over HIP); kernels `unsupported` (the kernel libraries are CUDA builds).
+- rocm: as cuda (torch.cuda over HIP); kernels `unsupported` if one of the card's libraries has no build for AMD GPUs.
 - mps: portable in every dtype of `portable_mps_dtypes` (none: one `unsupported` row); kernels in the card's MPS
   kernels dtype if it has Metal kernel libraries.
 - cpu (Apple silicon's CPU cores): portable in float32; kernels `unsupported` (they need CUDA or Metal).
@@ -210,7 +210,10 @@ def _dtypes(card: Any, mode: str, backend: str) -> list[tuple[str, str]]:  # noq
         why = "" if card.mps_kernel_libs else "no Metal kernels for this family (card mps_kernels)"
         return [(card.mps_kernels_dtype or card.kernels_dtype, why)]
     if backend == "rocm":
-        return [(card.kernels_dtype, "the kernel libraries are CUDA builds; no ROCm build")]
+        kernels = ROOT / "src" / "fastforks" / "kernels"
+        absent = [n for n in card.kernel_libs if (kernels / n / "build.toml").is_file()]
+        absent = [n for n in absent if not (kernels / n / "manifest.hip.toml").is_file()]
+        return [(card.kernels_dtype, f"no build for AMD GPUs: {', '.join(absent)}" if absent else "")]
     return [(card.kernels_dtype, "" if card.kernel_libs else "the card has no CUDA kernel libraries")]
 
 

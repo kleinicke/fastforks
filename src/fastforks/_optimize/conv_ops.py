@@ -363,6 +363,8 @@ def fits_brick(
     shape: Sequence[int], padding: Sequence[int], stride: Sequence[int], device: torch.device | None = None
 ) -> bool:
     """Whether `conv_brick` is faster for a weight `[K, C, 3, 3, 3]`: few channels (64 -> 64 is 0.9x cuDNN)."""
+    if torch.version.hip:  # no brick kernels for AMD GPUs
+        return False
     k, c, *taps = shape
     most = 64 if device is None or shared_memory(device) > 64 << 10 else 48  # channels that fit into a block's memory
     return (

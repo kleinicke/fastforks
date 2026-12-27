@@ -276,8 +276,8 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
     if e.s2d is not None:
         y = _proj01_integrated(x, e.s2d, conv1)
     else:
-        y = torch.cudnn_convolution_relu(
-            x.half(), conv0.weight, conv0.bias, conv0.stride, cast("tuple[int, int]", conv0.padding), (1, 1), 1
+        y = cudnn_hacc.conv_relu(
+            x.half(), conv0.weight, conv0.bias, conv0.stride, cast("tuple[int, int]", conv0.padding)
         )
         y = cudnn_hacc.module_conv(conv1, y, act=RELU)
     return _embed_tail(pe, e, y)
@@ -378,7 +378,7 @@ def _proj01_s2d(
     w4, b4, w1 = s2d
     h, w = (h - 2) // 2 + 1, (w - 2) // 2 + 1  # conv0's output
     hu, wu = (h + h % 2) // 2 + 2, (w + w % 2) // 2 + 2  # its padded space-to-depth grid
-    y = torch.cudnn_convolution_relu(u, w4, b4, (2, 2), (2, 2), (1, 1), 1)
+    y = cudnn_hacc.conv_relu(u, w4, b4, (2, 2), (2, 2))
     y = y[:, :, :hu, :wu]  # the conv's output is a cell larger
     c0 = w4.shape[0] // 4
     y[:, :, 0].zero_()
@@ -390,7 +390,7 @@ def _proj01_s2d(
     if w % 2:
         y[:, c0 : 2 * c0, :, wu - 2].zero_()
         y[:, 3 * c0 :, :, wu - 2].zero_()
-    y = torch.cudnn_convolution_relu(y, w1, conv1.bias, (1, 1), (0, 0), (1, 1), 1)
+    y = cudnn_hacc.conv_relu(y, w1, conv1.bias, (1, 1), (0, 0))
     return y[:, :, : (h - 2) // 2 + 1, : (w - 2) // 2 + 1]
 
 

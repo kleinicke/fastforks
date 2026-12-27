@@ -306,7 +306,9 @@ def half_rate_fp32_acc(device: torch.device) -> bool:
 
 
 def shared_memory(device: torch.device | int) -> int:
-    """Bytes of shared memory a block can have on `device`: 64 KB on Turing (sm_75), 99 KB or more on newer cards."""
+    """Bytes of shared memory a block can have on `device`: 64 KB on Turing (sm_75) and AMD GPUs, 99 KB or more else."""
+    if torch.version.hip:  # its device properties do not have the number
+        return 64 << 10
     return torch.cuda.get_device_properties(device).shared_memory_per_block_optin
 
 
@@ -909,7 +911,9 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     """
     m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
-    if driver_version() < m.toolkit:
+    if m.system == "hip":
+        _libhip()  # PyTorch's HIP runtime is loaded: the library binds to that one
+    elif driver_version() < m.toolkit:
         _check_gpu_code(path.read_bytes() if image is None else image, m, cuda_device(device))
     try:
         # a shared or writable location loads the verified bytes, not the file name (no check-to-load race)

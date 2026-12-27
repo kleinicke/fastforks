@@ -19,6 +19,8 @@ cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin) runs every conv but the
 poor: all precompiled plans and torch's conv are timed on a geometry's first call and the fastest stays (`_fastest`;
 under a CUDA graph capture, which cannot time: the first plan). Deep 3-D convs are timed on `TUNE_DEPTH` slices.
 
+AMD GPUs have no cuDNN: there PyTorch's conv (MIOpen) runs what our kernels do not take.
+
 A geometry (shapes + strides) gets its plan on its first call, so every call of a model returns the same output. The
 `MAX_PLANS` last used ones are kept, each with the variant packs (data + workspace pointers) of its last `_PACKS` calls:
 a call with the same buffers costs one `cudnnBackendExecute`.
@@ -181,7 +183,7 @@ class CudnnHalfConv:
     """Plan cache and handle of one process.
 
     Attributes:
-        tag: `cudnn_hacc@cudnn<backend version>`.
+        tag: `cudnn_hacc@cudnn<backend version>`, on AMD GPUs `cudnn_hacc@miopen`.
     """
 
     def __init__(self) -> None:
@@ -191,6 +193,13 @@ class CudnnHalfConv:
             KernelUnavailableError: cuDNN's library (`libcudnn.so.9`) cannot be loaded or is older than
                 `_backend.MIN_VERSION`.
         """
+        self._plans: dict[tuple[Any, ...], _Plan | None] = {}  # insertion order = LRU order
+        self._stream = -1  # the stream the handle is bound to
+        # the handle's stream binding + execute, and the plan cache, are shared by all threads (tuning runs convs in it)
+        self._lock = threading.RLock()
+        if torch.version.hip:
+            self.tag, self._tune_all = "cudnn_hacc@miopen", False
+            return
         try:
             v = _backend.version()
             if v < _backend.MIN_VERSION:
@@ -203,10 +212,6 @@ class CudnnHalfConv:
             self._tune_all = v < _TUNE_ALL_BELOW
         except (OSError, AttributeError, _backend.CudnnError) as e:
             raise KernelUnavailableError(_NAME, f"cuDNN 9's backend API is not usable: {e}") from e
-        self._plans: dict[tuple[Any, ...], _Plan | None] = {}  # insertion order = LRU order
-        self._stream = -1  # the stream the handle is bound to
-        # the handle's stream binding + execute, and the plan cache, are shared by all threads (tuning runs convs in it)
-        self._lock = threading.RLock()
 
     @functools.cached_property
     def handle(self) -> _backend.Handle:
@@ -309,7 +314,7 @@ class CudnnHalfConv:
         if not x.shape[0]:
             shape, mf = _out_shape(x, w, g), _memory_format(x.dim())
             return torch.empty(shape, device=x.device, dtype=x.dtype, memory_format=mf)
-        e = self._plan(x, w, g)
+        e = None if torch.version.hip else self._plan(x, w, g)
         if e is None:
             return None
         y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=_memory_format(x.dim()))
@@ -565,6 +570,15 @@ def load(device: torch.device) -> CudnnHalfConv:
         raise KernelUnavailableError(_NAME, f"needs a CUDA device, got {device}")
     fvm_conv.load(device)
     return _instance()
+
+
+def conv_relu(
+    x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: tuple[int, int], padding: tuple[int, int]
+) -> torch.Tensor:
+    """`relu(conv(x, w) + b)` by PyTorch, on NVIDIA GPUs in one cuDNN call."""
+    if torch.version.hip:
+        return F.relu_(F.conv2d(x, w, b, stride, padding))
+    return torch.cudnn_convolution_relu(x, w, b, stride, padding, (1, 1), 1)
 
 
 def conv_half_acc(  # noqa: PLR0913, PLR0917 - the conv geometry

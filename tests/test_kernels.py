@@ -152,6 +152,28 @@ def test_amd_loads_only_hip_builds(monkeypatch, tmp_path):
         kernels.device_target(hip, device)
 
 
+def test_amd_headers_repeat_the_shared_declarations():
+    """`kernels/hip/` has its own convolutions: what callers and Python see of a header is the same text in both."""
+
+    def part(folder, name, start, stop):
+        text = (folder / name).read_text(encoding="utf-8")
+        return text[text.index(start) : text.index(stop)]
+
+    for name, start, stop in (
+        ("act.h", "// act: 0 none", "\x00"),
+        ("brick_conv.h", "struct Volume {", "};\n// y[N, O, H, W, K]"),
+        ("brick_conv.h", "struct BrickConv {", "    int stages, run, runs;"),
+        ("fused_conv.h", "struct Conv {", "// Finishes the sums"),
+        ("fused_conv.h", "struct Columns {", "__host__ __device__ inline int out_size"),
+        ("fused_conv.h", "static Conv conv2d(", "    return {(const Hf*)x"),
+    ):
+        if stop == "\x00":  # to the end of the file
+            texts = [(d / name).read_text(encoding="utf-8").partition(start)[2] for d in (LIBS, LIBS / "hip")]
+        else:
+            texts = [part(d, name, start, stop) for d in (LIBS, LIBS / "hip")]
+        assert texts[0] == texts[1] != "", f"{name}: {start}"
+
+
 @pytest.mark.parametrize(("hip", "end"), [(None, 0), ("7.17.0", 3)])
 def test_launch_ends_its_parameters_as_the_driver_expects(monkeypatch, hip, end):
     """CU_LAUNCH_PARAM_END is 0, HIP_LAUNCH_PARAM_END 3; the dynamic shared memory limit is a CUDA attribute only."""

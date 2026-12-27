@@ -18,6 +18,7 @@ using __nv_bfloat162 = __hip_bfloat162;
 using cudaStream_t = hipStream_t;
 #define cudaError_t hipError_t
 #define cudaSuccess hipSuccess
+#define cudaErrorInvalidValue hipErrorInvalidValue
 #define cudaGetDevice hipGetDevice
 #define cudaGetLastError hipGetLastError
 #define cudaGetErrorString hipGetErrorString
