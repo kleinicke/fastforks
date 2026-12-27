@@ -466,8 +466,8 @@ class PositionalEmbedding(nn.Module):
     '''
     @x: (B,N,D)
     '''
-    self.pe = self.pe.to(x.device).to(x.dtype)
-    pe = self.pe
+    self.pe = self.pe.to(x.device)  # fastforks: not in x's dtype, which would round it and free what a CUDA graph reads
+    pe = self.pe.to(x.dtype)
     if pe.shape[1]<x.shape[1]:
       if resize_embed:
         pe = F.interpolate(pe.permute(0,2,1), size=x.shape[1], mode='linear', align_corners=False).permute(0,2,1)

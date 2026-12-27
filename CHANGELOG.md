@@ -227,6 +227,8 @@ Time and peak memory in `kernels` mode on an RTX 5060 Ti, against the numbers pu
 - `kernels` mode: MonSter++ (mean error 0.13 -> 0.003 px against float32), overflow of large sums, a NaN input that gave a
   clean-looking result, DISK on images without features, LoFTR on pairs without matches, empty inputs and LoopMap's
   `ValueError: expected finite poses`.
+- NMRF and BridgeDepth (`kernels`) and C-FoundationStereo (`portable`) read memory that was already freed, so results could be wrong
+  or NaN when the image size changed between calls.
 - `portable` mode: ViTMatte on images at most 224 px high and wider than that.
 - PyTorch 2.16: checkpoints saved before PyTorch 1.6 did not load (`WeightsError`), among them U²-Net, RetinaFace, GFPGAN, VGG
   and AANet.

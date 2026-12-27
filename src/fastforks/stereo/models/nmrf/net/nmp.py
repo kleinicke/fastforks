@@ -32,14 +32,15 @@ def mask_windows_of(img_mask, hs, ws):
 
 def cached_mask(cache, key, make):
     """fastforks: attention masks kept per module and key (shape, device) instead of rebuilt in every call (our fork's
-    `fast.py` mask cache); the last few keys only, built afresh while compiling / exporting."""
+    `fast.py` mask cache); the last few used keys only, built afresh while compiling / exporting."""
     if torch.compiler.is_compiling():
         return make()
-    mask = cache.get(key)
+    mask = cache.pop(key, None)
     if mask is None:
         if len(cache) >= 4:
-            cache.pop(next(iter(cache)))
-        mask = cache[key] = make()
+            del cache[next(iter(cache))]
+        mask = make()
+    cache[key] = mask  # last: the least recently used one goes first
     retain_for_cuda_graph(mask)  # a graph reads it again after the cache has dropped it
     return mask
 

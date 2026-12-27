@@ -499,9 +499,10 @@ class PositionalEmbedding(nn.Module):
         Returns:
             Input tensor with added positional embeddings.
         """
-        pe = to_run_dtype(self.pe.to(x.device), x.dtype)
+        pe = self.pe.to(x.device)
         if not torch.compiler.is_exporting():
-            self.pe = pe
+            self.pe = pe  # fastforks: not in x's dtype, which would round it and free what a CUDA graph reads
+        pe = to_run_dtype(pe, x.dtype)
         if pe.shape[1] < x.shape[1]:
             if resize_embed:
                 pe = F.interpolate(
