@@ -14,7 +14,8 @@ WIDTH = 128  # columns of the queries, keys and values
 SIGNATURES = dict.fromkeys(("keep8", "keep16"), "ppppiiif") | dict.fromkeys(
     ("readout8", "readout16"), "p" * 6 + "i" * 5
 )
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD_SIGNATURES = SIGNATURES | {"columns": "ppi"}  # `kept_attention.hip.cu`
+load = cubin_library(Path(__file__).with_name("manifest.toml"), _AMD_SIGNATURES if torch.version.hip else SIGNATURES)
 
 
 class Weights(NamedTuple):
@@ -51,7 +52,8 @@ def keep(q: torch.Tensor, k: torch.Tensor, scale: float, most_bytes: int) -> Wei
     out = Weights(kept, torch.empty((b, rows), device=q.device), rows, m)
     if kept.numel():
         args = q, k, *out[:2], n, rows, m, scale * math.log2(math.e)
-        load(q.device).launch(f"keep{8 * dtype.itemsize}", (-(-rows // 64), b, 1), (128, 1, 1), *args)
+        block = 128 if torch.version.hip else 64
+        load(q.device).launch(f"keep{8 * dtype.itemsize}", (-(-rows // block), b, 1), (128, 1, 1), *args)
     return out
 
 
@@ -68,6 +70,10 @@ def readout(
         raise ValueError(msg)
     if rows:
         kernel, block = ("readout16", 64) if weights.kept.dtype == torch.float16 else ("readout8", 128)
+        if torch.version.hip:
+            block, tiles, given = 128, -(-m // 16), v
+            v = torch.empty((b, tiles, WIDTH, 16), dtype=torch.float16, device=v.device)
+            load(v.device).launch("columns", (tiles, b, 1), (128, 1, 1), given, v, m)
         args = weights.kept, inverse, v, base, gamma, out, n, rows, m, base.stride(1), out.stride(1)
         load(v.device).launch(kernel, (-(-rows // block), b, 1), (128, 1, 1), *args)
     return out
