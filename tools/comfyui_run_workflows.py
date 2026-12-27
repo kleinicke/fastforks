@@ -456,13 +456,22 @@ def wait_ready(port: int, proc: subprocess.Popen[bytes], timeout: float = 300) -
     raise RuntimeError(msg)
 
 
+def rejected_nodes(sub: Json) -> list[str]:
+    """The invalid nodes of an accepted prompt: ComfyUI drops the outputs that need them and runs the rest."""
+    return [
+        f"{v.get('class_type')} ({k}): {e.get('message')}: {e.get('details')}"
+        for k, v in (sub.get("node_errors") or {}).items()
+        for e in v.get("errors", [])
+    ]
+
+
 def run_one(port: int, prompt: Json, timeout: float) -> Json:
-    """Submit one API-format prompt and wait for its history entry."""
+    """Submit one API-format prompt and wait for its history entry; `partial` = some outputs were refused as invalid."""
     t0 = time.time()
     sub = _post(f"http://127.0.0.1:{port}/prompt", {"prompt": prompt, "client_id": "ffrun"})
     if "prompt_id" not in sub:
         return {"status": "rejected", "error": json.dumps(sub)[:1500], "seconds": round(time.time() - t0, 1)}
-    pid = sub["prompt_id"]
+    pid, refused = sub["prompt_id"], rejected_nodes(sub)
     while time.time() - t0 < timeout:
         hist = _get(f"http://127.0.0.1:{port}/history/{pid}")
         if pid in hist:
@@ -485,7 +494,11 @@ def run_one(port: int, prompt: Json, timeout: float) -> Json:
                 },
             }
             if st.get("status_str") == "success":
-                return {"status": "ok", **out}
+                return (
+                    {"status": "partial", "error": "; ".join(refused)[:1500], **out}
+                    if refused
+                    else {"status": "ok", **out}
+                )
             err = next((m[1] for m in st.get("messages", []) if m[0] == "execution_error"), {})
             return {
                 "status": "error",

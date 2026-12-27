@@ -339,6 +339,7 @@ def test_gpu_code_a_driver_rejects_makes_a_shared_library_unavailable(monkeypatc
     assert seen == codes[:failing]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="its DLLs need driver 580 or newer")
 @pytest.mark.gpu
 @pytest.mark.parametrize(
     "lib", [p for p in BUILT if read_manifest(p / "manifest.toml").kind == "shared"], ids=lambda p: p.name
@@ -987,3 +988,23 @@ def test_grounding_dino_fusion(monkeypatch):
     torch.testing.assert_close(image.double(), want, atol=1e-2, rtol=1e-2)
     want = net.out_text_proj(ot.transpose(1, 2).flatten(2))
     torch.testing.assert_close(text.double(), want, atol=1e-2, rtol=1e-2)
+
+
+def _cubin(sizes: dict[str, int]) -> bytes:
+    """An ELF with one empty-named and one `.nv.constant0.<kernel>` section per kernel (headers only, no code)."""
+    names = b"\0" + b"".join(b".nv.constant0." + k.encode() + b"\0" for k in sizes)
+    rows = [struct.pack("<IIQQQQII16x", 0, 3, 0, 0, 64, len(names), 0, 0)]
+    at = 1
+    for kernel, size in sizes.items():
+        rows.append(struct.pack("<IIQQQQII16x", at, 1, 0, 0, 0, size, 0, 0))
+        at += len(b".nv.constant0.") + len(kernel) + 1
+    header = b"\x7fELF".ljust(40, b"\0") + struct.pack("<Q", 64 + len(names))
+    return header.ljust(58, b"\0") + struct.pack("<HHH", 64, len(rows), 0) + names + b"".join(rows)
+
+
+def test_kernels_with_large_parameters_are_found():
+    """The Windows driver rejects a Linux cubin with parameters over 4 KB: the Linux build names such a library."""
+    small, large = _cubin({"a": 1232, "b": 4096}), _cubin({"tao_post": 11116, "c": 900})
+    assert build_kernels.large_parameters(small) == {}
+    assert build_kernels.large_parameters(b"fatbin header" + small + b"\0" * 7 + large) == {"tao_post": 11116}
+    assert build_kernels.large_parameters(b"PTX only") == {}

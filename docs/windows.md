@@ -15,6 +15,11 @@ The same wheels and backends run on Windows (tested: RTX 5060 Ti, Windows 11). W
   card lists the `cuda_graphs` option, which removes that cost. The graph's memory pool stays reserved until
   `model.release_graphs()`, and `cuda_graphs=False` turns graphs off. Portable mode runs eagerly, so on Windows it
   trails Linux by 20-30 % on such models.
+- Uneven call times: while Windows runs the calling thread on the first CPU core, launches can take longer.
+  `fast-foundationstereo` (375 x 1242, RTX 5060 Ti, Ryzen 7 5800X) then needs 65 instead of 45 ms for many calls in a row;
+  without that core it stays at 44 to 49 ms. For video or benchmarks, start the program without the first core's two
+  threads: `cmd /c start /b /wait /affinity FFFC python your_script.py` (`FFFC` is for 16 threads). fastforks does not
+  change this setting of your process.
 - PyTorch's Windows wheels have no flash attention; `FASTFORKS_SDPA` ([variables](usage.md#install)) sets the order of the other backends.
 - `model.compile()` on CUDA needs Triton, which PyTorch does not install on Windows. Without it the first call raises
   `TritonMissing` (torch.compile's error), with a note that the model runs eager again; the next calls run eager.

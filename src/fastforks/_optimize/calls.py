@@ -261,6 +261,9 @@ class Calls:
     def _warn_if_forked(self) -> None:
         """PyTorch itself refuses CUDA in a forked process."""
 
+    def _warn_if_spilled(self) -> None:
+        """Only for `load` models: `Model._session` calls it on Windows after each CUDA call."""
+
     def __call__(
         self, fast: FastModel, key: str | None, image: torch.Tensor, inputs: tuple[tuple, dict], *, native: bool
     ) -> Any:  # noqa: ANN401 - network-dependent tensor tree

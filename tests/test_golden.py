@@ -885,11 +885,13 @@ def _record(  # noqa: PLR0913, PLR0917 - one kernels run
 
 
 def _recorded_operations(ref: str) -> float:
-    """The fewest GPU operations of a call recorded on this GPU with this PyTorch version (no record: infinity).
+    """The fewest GPU operations of a call recorded on this OS and GPU with this PyTorch version (no record: infinity).
 
-    Another version can split one of its operations in two.
+    Another version can split one of its operations in two, and some libraries exist on Linux only.
     """
-    records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+    entry, slot = FAMILIES[FAMILY[ref]]["validated"].get(ref, {}), goldens.os_slot()
+    others = {k: v for k, v in entry.items() if k not in goldens.OS_SLOTS}
+    records = goldens.validated_records({slot: entry[slot]} if slot in entry else {} if slot else others)
     now = torch.cuda.get_device_name(), torch.__version__.split(".")[:2]
     same = [r for r in records if (r["gpu"], r["torch"].split(".")[:2]) == now]
     return min((r["operations"] for r in same if "operations" in r), default=math.inf)

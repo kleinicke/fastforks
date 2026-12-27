@@ -35,15 +35,20 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # Python 3.10: fastforks-core depends on tomli there
     import tomli as tomllib
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBS = ROOT / "src" / "fastforks" / "kernels"
@@ -55,6 +60,7 @@ URL = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 # 4: compile from STAGE (nvcc names internal-linkage symbols after the absolute source path)
 RECIPE = "4"
 WINDOWS = sys.platform == "win32"
+LARGE_PARAMETERS = 4096  # bytes: above it the Windows driver rejects a cubin built on Linux
 JETSON = sys.platform == "linux" and platform.machine() == "aarch64"
 MAX_GLIBC = (2, 28)  # what PyTorch's x86-64 wheels need (RHEL 8, Ubuntu 20.04, Debian 11 and newer)
 JETSON_TARGETS = ["sm_87", "compute_87"]  # every Jetson Orin; the PTX is JIT-compiled on newer aarch64 GPUs (Thor)
@@ -286,6 +292,35 @@ def refresh_symbols(*names: str) -> None:
         path.write_text(text, encoding="utf-8", newline="\n")
 
 
+def large_parameters(cubin: bytes) -> dict[str, int]:
+    """Kernels of a cubin whose parameter constant bank is over 4 KB, with its size in bytes.
+
+    The bank (`.nv.constant0.<kernel>`) also holds up to 1 KB of driver data, so a kernel close to the limit counts too.
+    """
+    found: dict[str, int] = {}
+    at = cubin.find(b"\x7fELF")
+    while at >= 0:
+        elf = memoryview(cubin)[at:]
+        (table,) = struct.unpack_from("<Q", elf, 40)
+        entry, count, names = struct.unpack_from("<HHH", elf, 58)
+        sections = [struct.unpack_from("<IIQQQQ", elf, table + i * entry) for i in range(count)]
+        strings = bytes(elf[sections[names][4] :][: sections[names][5]]) if count else b""
+        for name, _, _, _, _, size in sections:
+            section = strings[name:].split(b"\0", 1)[0].decode()
+            if section.startswith(".nv.constant0.") and size > LARGE_PARAMETERS:
+                kernel = section.removeprefix(".nv.constant0.")
+                found[kernel] = max(size, found.get(kernel, 0))
+        at = cubin.find(b"\x7fELF", at + 4)
+    return found
+
+
+def report_large_parameters(name: str, cubins: Iterable[Path]) -> None:
+    """Say after a Linux build of a cubin library that Windows cannot load it."""
+    large = {k: n for p in cubins if p.suffix == ".fatbin" for k, n in large_parameters(p.read_bytes()).items()}
+    if large and not WINDOWS:
+        print(f"{name}: kernel parameters over 4 KB ({large}): Windows needs its own build of this library")
+
+
 def nvcc_cmd(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
     cuda: Path, src_dir: Path, cfg: dict, target: str, out: Path, ccbin: str, exports: Path
 ) -> list[str]:
@@ -461,6 +496,7 @@ def build_lib(
         lines.append(f'{t} = {{ name = "{p.name}", sha256 = "{digest}", size = {p.stat().st_size} }}')
     lines += symbol_lines(lib_dir, toolchain, src.hexdigest())
     (lib_dir / manifest_name()).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    report_large_parameters(name, files.values())
     print(f"{name}@{build_id}: {sum(p.stat().st_size for p in files.values()) / 2**20:.1f} MB")
 
 

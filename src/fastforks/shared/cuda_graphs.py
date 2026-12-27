@@ -320,6 +320,25 @@ def free_captured(e: BaseException, *, collect: bool = True) -> None:
     torch._C._cuda_clearCublasWorkspaces()  # noqa: SLF001 - no public API; a workspace allocated during the capture
 
 
+_CAPTURE_ERROR = "operation failed due to a previous error during capture"
+
+
+def _clear_capture_error(device: torch.device) -> None:
+    """Take the error that a capture the driver refused leaves behind on Windows.
+
+    There the next kernel launch, whoever makes it, raises `_CAPTURE_ERROR` once and does not run; synchronizing or
+    emptying the cache does not clear it. Any other error is not ours and raises.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        torch.zeros(1, device=device)
+    except RuntimeError as e:
+        if _CAPTURE_ERROR not in str(e):
+            raise
+        log.debug("Cleared the error of the failed CUDA graph capture")
+
+
 def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict of them
     """Fresh copies of a graph's output, in the same structure."""
     # fixed feature grid dimensions are part of the captured shape
@@ -706,20 +725,29 @@ class GraphCache:
             reserved = torch.cuda.memory_reserved(device)
             collect_in_capture = torch.cuda.get_allocator_backend() != "native"
             collect_after_capture = False
+            failed = True
             graph.capture_begin(self._pool, capture_error_mode="thread_local")
             try:
                 with capture_uploads() as graph.uploads:  # replays read these externally owned tensors again
                     out = self._forward(*static)
+                failed = False
             except BaseException as e:
                 collect_after_capture = not collect_in_capture
                 free_captured(e, collect=collect_in_capture)
                 raise
             finally:
-                graph.capture_end()
-                if collect_after_capture:
-                    # Native allocations from cycles can be freed once capture has ended. Collecting sooner
-                    # can destroy a different graph, whose driver reset is prohibited while capturing.
-                    gc.collect()
+                try:
+                    graph.capture_end()  # raises too if the driver refused an operation
+                except BaseException:
+                    failed = True
+                    raise
+                finally:
+                    if collect_after_capture:
+                        # Native allocations from cycles can be freed once capture has ended. Collecting sooner
+                        # can destroy a different graph, whose driver reset is prohibited while capturing.
+                        gc.collect()
+                    if failed:
+                        _clear_capture_error(device)
         cur.wait_stream(side)
         self._pool = graph.pool()
         self._pool_device = device

@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-### After 0.5.1
-
 - `restoration`: `video()` works with every model except the inpainting ones, and restoration and interpolation results have
   `uint8()` next to `save()`: the image as 8-bit RGB, for a video writer. 1080p to 4K with `span-x2`: 43 ms per frame, 155 ms when the float
   result is copied and converted on the CPU (RTX 5060 Ti).
@@ -24,6 +22,8 @@
 - `flow`: MemFlow in kernels mode 277 -> 204 ms at 1080p and 27.5 -> 25.5 ms at 480p, with 19 % and 40 % less memory.
   NeuFlow v2 31.7 -> 27.6 ms with 22 % less memory, GMFlow with refinement 294 -> 269 ms at 1080p.
 - `calibration`: GeoCalib in kernels mode 9.4 -> 8.4 ms at 1080p and 7.3 -> 6.7 ms at 480p.
+
+## 0.5.1 (2026-12-28)
 
 The main change is speed: `kernels` mode takes 21 % less time and 2 % less memory than the numbers published with 0.5.0
 (medians of 623 models, float16, RTX 5060 Ti). There are also 25 new models. Read "Results that change" and "Removed and
@@ -203,7 +203,8 @@ Time and peak memory in `kernels` mode on an RTX 5060 Ti, against the numbers pu
 - Datacentre cards, time against the kernels of 0.5.0: A100 -13 % (87 models), H100 -23 % (72), B200 -37 % (21).
 - CUDA kernels for Turing cards (RTX 20 series, T4): on a T4 1.5 times as fast as `portable` in the median of 34 models. RTX 20
   itself is not tested. GTX 16 cards stay on `portable`.
-- NVIDIA drivers from 525 on work for all model families (CUDA 12.x). Not yet tested on drivers older than a build's toolkit.
+- On Linux, NVIDIA drivers from 525 on work for all model families (CUDA 12.x). Not yet tested on drivers older than a build's
+  toolkit. Windows needs driver 580 or newer.
 - Linux with glibc 2.28 or newer (RHEL 8, Ubuntu 20.04, Debian 11; it was 2.34).
 - Apple MLX: Depth Anything 3 with several views, GNM Landmarks and GNM Head run through MLX in 32 and 16 bit, without
   PyTorch. PP-OCRv6 works with `device="mlx"`; in 0.5.0 it failed at its first load.
@@ -247,6 +248,7 @@ Time and peak memory in `kernels` mode on an RTX 5060 Ti, against the numbers pu
 
 ### Fixed
 
+- Windows: loading a model no longer hangs when the cache folder is not writable (0.5.0 did).
 - `kernels` mode: MonSter++ (mean error 0.13 -> 0.003 px against float32), overflow of large sums, a NaN input that gave a
   clean-looking result, DISK on images without features, LoFTR on pairs without matches, empty inputs and LoopMap's
   `ValueError: expected finite poses`.

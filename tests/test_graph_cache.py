@@ -332,6 +332,21 @@ def test_capture_failure_falls_back_to_eager():
     assert torch.equal(forward(x), x * 2)  # the device is usable after the failed capture
 
 
+def test_an_operation_refused_in_a_capture_leaves_no_error():
+    # reading a value back is refused by the driver; on Windows the next launch after the capture then raised as well
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        y = x * 2
+        return y + 1 if y.sum() > 0 else y
+
+    cache = GraphCache(forward)
+    x = torch.ones(4, 3, 8, 8, device="cuda")
+    for _ in range(3):
+        assert cache.run("k", x) is None
+        torch.testing.assert_close(x.to(torch.float16, memory_format=torch.channels_last).float(), x)
+        torch.testing.assert_close(forward(x), x * 3)
+    assert not cache.graphs
+
+
 _PAGE = 20 * 2**20  # the native allocator's large-pool page (expandable segments) / small-buffer segment size
 
 

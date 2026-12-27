@@ -86,6 +86,7 @@ SMALL, SMALL_SHARE = 0.03, 1e-3  # distances that do not matter: of the model's 
 MIN_IMAGES, ARM_SECONDS = 8, 60.0  # fewer inputs prove nothing; a slow model stops there after this time
 KEEP = 32768  # values stored per output and input
 ORDER = ("worse", "farther", "open", "not worse")
+WINDOWS = sys.platform == "win32"  # its DLLs are other builds: `--accept` keeps a proof per system
 
 
 def _leaves(out: Any, prefix: str = "") -> dict[str, np.ndarray]:  # noqa: ANN401 - any task's result
@@ -606,7 +607,10 @@ def accept(path: str) -> int:
     for name, rows in groups.items():
         ref = registry.resolve(_task(name), name)[1].ref
         verdicts = ["error" if "error" in r else judge_row(r)[0] for r in rows]
-        proofs.pop(ref, None)
+        entry = proofs.pop(ref, {})  # {Linux proof..., "windows": proof}: a run replaces only its own system's
+        other = {k: v for k, v in entry.items() if (k == "windows") != WINDOWS}
+        if other:
+            proofs[ref] = other
         if set(verdicts) != {"not worse"}:
             print(f"{ref}: {', '.join(verdicts)}, not accepted")
             continue
@@ -630,11 +634,12 @@ def accept(path: str) -> int:
         print(f"{ref}: accepted {over}" if over else f"{ref}: within its limits, needs no proof")
         if over:
             keep = ("ref", "images", "gpu", "commit", "date")
-            proofs[ref] = {
+            proof = {
                 "kernels": sorted(backend.kernels),
                 "golden": over,
                 "runs": [{k: r[k] for k in keep} for r in rows],
             }
+            proofs[ref] = other | ({"windows": proof} if WINDOWS else proof)
     text = ",\n".join(f"{json.dumps(k)}: {json.dumps(proofs[k])}" for k in sorted(proofs))
     goldens.PROOFS.write_text(f"{{\n{text}\n}}\n", encoding="utf-8", newline="\n")
     return 0
