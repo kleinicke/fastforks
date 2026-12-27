@@ -113,7 +113,9 @@ def test_lists_and_batches_are_read_in_chunks(images: int, calls: list[int], mon
         model([])
     model.device = "mlx"  # an array runner gets NumPy images
     monkeypatch.setattr(ocr.OCRModel, "_load", lambda _self, image: np.asarray(image).transpose(0, 3, 1, 2))
-    assert [r.texts for r in model(np.zeros((7, 5, 9, 3), np.uint8))] == [["5"]] * 7
+    results = model(np.zeros((7, 5, 9, 3), np.uint8))
+    assert isinstance(results, list)
+    assert [r.texts for r in results] == [["5"]] * 7
 
 
 def test_no_graph_on_cpu() -> None:
