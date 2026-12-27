@@ -143,8 +143,8 @@ def _norm_relu(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a 
 def fuse_nmrf_encoder(encoder: Any) -> int:  # noqa: ANN401 - a torch module, typed dynamically
     """Run an NMRF / BridgeDepth encoder's instance norms on `fastbb` (fp16, in place); the modules changed.
 
-    The ResNet `Backbone` (if it is one: BridgeDepth's ConvNeXt variant has none) and the `concatconv` / `gw` heads,
-    `Sequential(conv, InstanceNorm2d, ReLU, conv)`, whose ReLU moves into the norm's apply pass.
+    The ResNet `Backbone` (if it is one: BridgeDepth's ConvNeXt variant has none) and the `concatconv` / `gw` heads and
+    NMRF's `dpn.proj`, `Sequential(conv, InstanceNorm2d, ReLU, conv)`, whose ReLU moves into the norm's apply pass.
 
     Raises:
         RuntimeError: A block or head does not have the layout the fused forwards assume.
@@ -161,7 +161,8 @@ def fuse_nmrf_encoder(encoder: Any) -> int:  # noqa: ANN401 - a torch module, ty
         override(bb, _backbone_forward)
         bb.to(memory_format=CL)
         count += len(blocks) + 1
-    for seq in (encoder.concatconv, encoder.gw):
+    context = encoder.dpn.proj  # BridgeDepth's has no norm
+    for seq in (encoder.concatconv, encoder.gw, *([context] if len(context) == _HEAD_LEN else [])):
         if not (len(seq) == _HEAD_LEN and is_base(seq[1], nn.InstanceNorm2d) and isinstance(seq[2], nn.ReLU)):
             msg = "NMRF kernels: unexpected concatconv / gw layout"
             raise RuntimeError(msg)
