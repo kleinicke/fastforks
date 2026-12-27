@@ -13,7 +13,9 @@
   7.3 -> 6.8 ms, the lite model 6.0 -> 5.7 ms.
 - `stereo`: Fast-ACVNet in kernels mode 21.3 -> 14.4 ms and Fast-ACVNet+ 20.0 -> 16.1 ms at 1482 x 994, with 30 % less memory.
   BridgeDepth 227 -> 186 ms, AANet+ 46 -> 38 ms, AANet 39 -> 35 ms and DLNR 181 -> 166 ms, with 3 to 14 % less memory.
-  NMRF 113 -> 78 ms, with 10 % less memory.
+  NMRF 113 -> 78 ms, with 10 % less memory. RT-MonSter++ 37.0 -> 30.7 ms, with 26 % less memory.
+- `detection`, kernels mode: Grounding DINO, MM-Grounding-DINO and LLMDet take 18 to 22 % less time and up to 270 MB less memory at
+  800 x 1344 (tiny 27.3 -> 21.4 ms, base 37.5 -> 30.4 ms, large 113 -> 89 ms), and their boxes are closer to float32's.
 - `edges`, kernels mode: AnyLine 9.4 -> 8.3 ms and TEED 1.71 -> 1.62 ms at 1080p, with less memory.
 - `flow`: MemFlow in kernels mode 277 -> 204 ms at 1080p and 27.5 -> 25.5 ms at 480p, with 19 % and 40 % less memory.
   NeuFlow v2 31.7 -> 27.6 ms with 22 % less memory, GMFlow with refinement 294 -> 269 ms at 1080p.
