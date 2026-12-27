@@ -1,27 +1,12 @@
-// `flash_hacc.cu` for AMD GPUs, on the matrix instructions of RDNA 3 (`../hip/wmma.h`): the same kernels, but a block is one wave
-// with 16, 32 or 64 queries (`_amd_rows` in __init__.py) that reads K and V straight from global memory, without shared memory. All
-// sums are fp32, as fast as fp16 here.
-//
-// A lane has one query. S^T = K Q^T gives it that query's scores, the softmax follows in place, and O^T = V^T P^T takes its
-// probabilities and one column of V. V is stored by rows: a product with the identity transposes a tile of it, for all of the
-// wave's queries.
+// `flash_hacc.cu` for AMD GPUs, on the matrix instructions of RDNA 3 (`../hip/attention.h`): the same kernels, but a block is one
+// wave with 16, 32 or 64 queries (`_amd_rows` in __init__.py) that reads K and V straight from global memory.
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <stdint.h>
 
-#include "wmma.h"
+#include "attention.h"
 
 namespace {
-
-constexpr float LOG2E = 1.4426950408889634f;
-DEVICE float ex2(float v) { return __builtin_amdgcn_exp2f(v); }
-typedef _Float16 Pair __attribute__((ext_vector_type(2)));
-DEVICE float add_all(Half8 v, float sum) {
-    const Pair one = {1, 1};
-#pragma unroll
-    for (int i = 0; i < 4; ++i) sum = __builtin_amdgcn_fdot2(Pair{v[2 * i], v[2 * i + 1]}, one, sum, false);
-    return sum;
-}
 
 // RP 1: a decomposed relative-position bias is added to the scores, h[i][j / kwid] + w[i][j % kwid]; rs: h's and w's
 // (b, h, n) strides. RP 3: a dense bias h[i][j], rs its strides, rows of ceil(nk / 8) * 8 halves. RP 2: BEiT's bias table per
@@ -71,114 +56,32 @@ struct Bias {
     }
 };
 
-// st: (batch, head, row) strides of q, k, v and o; cv: the 8-column chunks a row has, at most DH / 8
-template <int DH, int RP, int MM>
-DEVICE void flash(const __half* q_, const __half* k_, const __half* v_, __half* o, const int64_t* st, int nq, int nk,
-                  float scale_log2, int cv, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
-    constexpr int DT = (DH + 15) / 16, KT = MM * DT <= 8 ? 2 : 1;  // tiles of queries (MM), columns, keys
-    constexpr bool KEEP = MM * DT <= 8;                            // Q in registers
-    const int lane = threadIdx.x & 15, b = blockIdx.z, head = blockIdx.y, q0 = blockIdx.x * 16 * MM;
-    const Global q = (Global)q_ + b * st[0] + head * st[1], k = (Global)k_ + b * st[3] + head * st[4];
-    const Global v = (Global)v_ + b * st[6] + head * st[7];
-    o += b * st[9] + head * st[10];
-    auto columns = [&](Global row, int c) {  // tile c of the columns; zeros after the last
-        if (2 * c >= cv) return Half16{};
-        return load(row + 16 * c, 2 * c + 1 == cv);
-    };
-    auto query = [&](int m, int c) { return columns(q + min(q0 + m * 16 + lane, nq - 1) * st[2], c); };
+// st: (batch, head, row) strides of q, k, v and o
+template <int RP>
+struct Strided {
+    static constexpr bool BIAS = RP != 0;
+    Global q, k, v;
+    __half* o;
+    const int64_t* st;
+    Rel rel;
+    int nk;
+    DEVICE Strided(const __half* q_, const __half* k_, const __half* v_, __half* o_, const int64_t* s, int n, Rel r)
+        : st(s), rel(r), nk(n) {
+        const int b = blockIdx.z, head = blockIdx.y;
+        q = (Global)q_ + b * s[0] + head * s[1], k = (Global)k_ + b * s[3] + head * s[4];
+        v = (Global)v_ + b * s[6] + head * s[7], o = o_ + b * s[9] + head * s[10];
+    }
+    DEVICE Global query(int i) const { return q + i * st[2]; }
+    DEVICE Global key(int j) const { return k + j * st[5]; }
+    DEVICE Global value(int j) const { return v + j * st[8]; }
+    DEVICE __half* out(int i) const { return o + i * st[11]; }
+    DEVICE Bias<RP> bias(int i) const { return Bias<RP>(rel, blockIdx.z, blockIdx.y, i, nk); }
+};
 
-    Half16 kept[MM][DT];
-    Float8 out[MM][DT];
-    float peak[MM], total[MM];
-#pragma unroll
-    for (int m = 0; m < MM; ++m) {
-        peak[m] = -3.402823466e38f, total[m] = 0.f;  // finite: a query whose keys are all masked has no NaN
-#pragma unroll
-        for (int c = 0; c < DT; ++c) {
-            out[m][c] = Float8{};
-            if (KEEP) kept[m][c] = query(m, c);
-        }
-    }
-    for (int key = 0; key < nk; key += 16 * KT) {
-        Float8 score[MM][KT];
-#pragma unroll
-        for (int m = 0; m < MM; ++m)
-#pragma unroll
-            for (int j = 0; j < KT; ++j) score[m][j] = Float8{};
-        Global kr[KT], vr[KT];
-#pragma unroll
-        for (int j = 0; j < KT; ++j) {
-            const int64_t row = min(key + j * 16 + lane, nk - 1);
-            kr[j] = k + row * st[5], vr[j] = v + row * st[8];
-        }
-#pragma unroll
-        for (int c = 0; c < DT; ++c) {
-            Half16 kt[KT];
-#pragma unroll
-            for (int j = 0; j < KT; ++j) kt[j] = columns(kr[j], c);
-#pragma unroll
-            for (int m = 0; m < MM; ++m) {
-                const Half16 qt = KEEP ? kept[m][c] : query(m, c);
-#pragma unroll
-                for (int j = 0; j < KT; ++j) score[m][j] = multiply(kt[j], qt, score[m][j]);
-            }
-        }
-        Half16 p[MM][KT];
-#pragma unroll
-        for (int m = 0; m < MM; ++m) {
-            float s[KT][8], most = -INFINITY;
-            const float unit = RP ? 1.f : scale_log2;  // without a bias the scores are scaled on their way into the exponential
-            const Bias<RP> bias(rel, b, head, min(q0 + m * 16 + lane, nq - 1), nk);
-#pragma unroll
-            for (int j = 0; j < KT; ++j) {
-                const int first = key + j * 16;
-#pragma unroll
-                for (int e = 0; e < 8; ++e) s[j][e] = RP ? score[m][j][e] * scale_log2 : score[m][j][e];
-                if (first < nk) bias.add(s[j], first, nk);
-                if (first + 16 > nk)
-#pragma unroll
-                    for (int e = 0; e < 8; ++e)
-                        if (first + 2 * e + (upper() ? 1 : 0) >= nk) s[j][e] = -INFINITY;
-#pragma unroll
-                for (int e = 0; e < 8; ++e) most = fmaxf(most, s[j][e]);
-            }
-            const float top = fmaxf(peak[m], fmaxf(most, opposite(most)) * unit), alpha = ex2(peak[m] - top);
-            peak[m] = top, total[m] *= alpha;
-#pragma unroll
-            for (int c = 0; c < DT; ++c) out[m][c] *= alpha;
-#pragma unroll
-            for (int j = 0; j < KT; ++j) {
-                Half8 own;
-#pragma unroll
-                for (int e = 0; e < 8; ++e) own[e] = (_Float16)ex2(fmaf(s[j][e], unit, -top));
-                total[m] = add_all(own, total[m]);
-                p[m][j] = all(own);
-            }
-        }
-#pragma unroll
-        for (int c = 0; c < DT; ++c)
-#pragma unroll
-            for (int j = 0; j < KT; ++j) {
-                const Half16 vt = transpose(columns(vr[j], c));
-#pragma unroll
-                for (int m = 0; m < MM; ++m) out[m][c] = multiply(vt, p[m][j], out[m][c]);
-            }
-    }
-#pragma unroll
-    for (int m = 0; m < MM; ++m) {
-        const int row = q0 + m * 16 + lane;
-        const float sum = total[m] + opposite(total[m]), inv = sum == 0.f ? 0.f : 1.f / sum;  // no keys: zeros, as PyTorch
-#pragma unroll
-        for (int c = 0; c < DT; ++c) {
-            float x[8];
-            eight(out[m][c], x);
-            const int chunk = 2 * c + (upper() ? 1 : 0);
-            Half8 h;
-#pragma unroll
-            for (int e = 0; e < 8; ++e) h[e] = (_Float16)(x[e] * inv);
-            if (row < nq && chunk < cv) *(Aligned8*)(o + row * st[11] + chunk * 8) = h;
-        }
-    }
+template <int DH, int RP, int MM>
+DEVICE void flash(const __half* q, const __half* k, const __half* v, __half* o, const int64_t* st, int nq, int nk, float scale_log2,
+                  int cv, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
+    attention<DH, MM>(Strided<RP>(q, k, v, o, st, nk, rel), blockIdx.x * 16 * MM, nq, nk, scale_log2, cv);
 }
 
 }  // namespace

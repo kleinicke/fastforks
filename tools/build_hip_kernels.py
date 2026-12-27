@@ -24,9 +24,12 @@ from build_kernels import LIBS, ROOT, URL, c_exports, check_no_home_path, lf_byt
 
 HEADERS = LIBS / "hip"
 TARGETS = ("gfx1100",)
-RECIPE = "5"  # bump when the command line changes: it is part of the build id
+RECIPE = "6"  # bump when the command line changes: it is part of the build id
+# The largest block of a kernel without `__launch_bounds__`: with clang's 1024 it gets 96 registers and keeps the rest
+# in scratch memory. A larger launch fails.
+THREADS = "--gpu-max-threads-per-block=256"
 # A group's waves on one compute unit: they share its cache and get all of its shared memory's bandwidth
-COMMON = ("-mcumode", "-include", "hip/cuda_runtime.h")  # nvcc includes its own by itself
+COMMON = (THREADS, "-mcumode", "-include", "hip/cuda_runtime.h")  # nvcc includes its own by itself
 SHARED = ("-shared", "-fPIC", "-Wl,--strip-all", "-fno-rtlib-add-rpath")
 # nvcc flag -> clang's; the others are the same in both
 FLAGS = {"--expt-relaxed-constexpr": None, "--use_fast_math": "-ffast-math", "--fmad=false": "-ffp-contract=off"}

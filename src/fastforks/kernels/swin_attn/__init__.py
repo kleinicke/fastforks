@@ -24,6 +24,7 @@ SIGNATURES = {
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _SCALE_LOG2 = math.log2(math.e) / math.sqrt(HEAD_DIM)
 _N = WINDOW * WINDOW
+_BLOCK = (96 if torch.version.hip else 288, 1, 1)  # `swin_attn.hip.cu`: three waves
 
 
 def supported(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> bool:
@@ -58,7 +59,7 @@ def attention(  # noqa: PLR0913, PLR0917
     o = q.new_empty((b, nw, _N, nh, HEAD_DIM))
     s = q.stride()
     load(q.device).launch(
-        KERNEL, (nh, b * nw, 1), (288, 1, 1), q, k, v, o, bias, s[1], s[3], s[2], nw, grid_w, shift, _SCALE_LOG2
+        KERNEL, (nh, b * nw, 1), _BLOCK, q, k, v, o, bias, s[1], s[3], s[2], nw, grid_w, shift, _SCALE_LOG2
     )
     return o
 
@@ -86,5 +87,5 @@ def attention_map(
         raise ValueError(msg)
     o = qkv.new_empty((b, n, nh * HEAD_DIM))
     windows = -(-h // WINDOW) * -(-w // WINDOW)
-    load(qkv.device).launch(MAP_KERNEL, (nh, b * windows, 1), (288, 1, 1), qkv, o, bias, pad, h, w, shift, _SCALE_LOG2)
+    load(qkv.device).launch(MAP_KERNEL, (nh, b * windows, 1), _BLOCK, qkv, o, bias, pad, h, w, shift, _SCALE_LOG2)
     return o

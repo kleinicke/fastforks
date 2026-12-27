@@ -1,0 +1,127 @@
+// Attention on the matrix instructions of RDNA 3 (`wmma.h`), straight from global memory, for the libraries that bring rows of
+// their own.
+#pragma once
+#include "wmma.h"
+
+constexpr float LOG2E = 1.4426950408889634f;
+DEVICE float ex2(float v) { return __builtin_amdgcn_exp2f(v); }
+typedef _Float16 Pair __attribute__((ext_vector_type(2)));
+DEVICE float add_all(Half8 v, float sum) {
+    const Pair one = {1, 1};
+#pragma unroll
+    for (int i = 0; i < 4; ++i) sum = __builtin_amdgcn_fdot2(Pair{v[2 * i], v[2 * i + 1]}, one, sum, false);
+    return sum;
+}
+
+// Attention of MM x 16 queries from `q0` on by one wave, with DH columns (`cv` chunks of 8 that a row has, at most DH / 8). `rows`
+// has the addresses: query(i), key(j), value(j), out(i) (null: not written), and what is added to a query's scores:
+// bias(i).add(scores, key, nk) for the 8 keys key + 2 e + upper(), if BIAS. All sums are fp32, as fast as fp16 here.
+//
+// A lane has one query. S^T = K Q^T gives it that query's scores, the softmax follows in place, and O^T = V^T P^T takes its
+// probabilities and one column of V. V is stored by rows: a product with the identity transposes a tile of it, for all of the
+// wave's queries.
+template <int DH, int MM, class Rows, int KT = (MM * ((DH + 15) / 16) <= 8 ? 2 : 1)>  // KT: tiles of keys at a time
+DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2, int cv = DH / 8) {
+    constexpr int DT = (DH + 15) / 16;   // tiles of columns
+    constexpr bool KEEP = MM * DT <= 8;  // Q in registers
+    const int lane = threadIdx.x & 15;
+    auto columns = [&](Global row, int c) {  // tile c of the columns; zeros after the last
+        if (2 * c >= cv) return Half16{};
+        return load(row + 16 * c, 2 * c + 1 == cv);
+    };
+    auto query = [&](int m, int c) { return columns(rows.query(min(q0 + m * 16 + lane, nq - 1)), c); };
+
+    Half16 kept[MM][DT];
+    Float8 out[MM][DT];
+    float peak[MM], total[MM];
+#pragma unroll
+    for (int m = 0; m < MM; ++m) {
+        peak[m] = -3.402823466e38f, total[m] = 0.f;  // finite: a query whose keys are all masked has no NaN
+#pragma unroll
+        for (int c = 0; c < DT; ++c) {
+            out[m][c] = Float8{};
+            if (KEEP) kept[m][c] = query(m, c);
+        }
+    }
+    for (int key = 0; key < nk; key += 16 * KT) {
+        Float8 score[MM][KT];
+#pragma unroll
+        for (int m = 0; m < MM; ++m)
+#pragma unroll
+            for (int j = 0; j < KT; ++j) score[m][j] = Float8{};
+        Global kr[KT], vr[KT];
+#pragma unroll
+        for (int j = 0; j < KT; ++j) {
+            const int row = min(key + j * 16 + lane, nk - 1);
+            kr[j] = rows.key(row), vr[j] = rows.value(row);
+        }
+#pragma unroll
+        for (int c = 0; c < DT; ++c) {
+            Half16 kt[KT];
+#pragma unroll
+            for (int j = 0; j < KT; ++j) kt[j] = columns(kr[j], c);
+#pragma unroll
+            for (int m = 0; m < MM; ++m) {
+                const Half16 qt = KEEP ? kept[m][c] : query(m, c);
+#pragma unroll
+                for (int j = 0; j < KT; ++j) score[m][j] = multiply(kt[j], qt, score[m][j]);
+            }
+        }
+        Half16 p[MM][KT];
+#pragma unroll
+        for (int m = 0; m < MM; ++m) {
+            float s[KT][8], most = -INFINITY;
+            const float unit = Rows::BIAS ? 1.f : scale_log2;  // without a bias the scores are scaled on their way into the exponential
+            const auto bias = rows.bias(min(q0 + m * 16 + lane, nq - 1));
+#pragma unroll
+            for (int j = 0; j < KT; ++j) {
+                const int first = key + j * 16;
+#pragma unroll
+                for (int e = 0; e < 8; ++e) s[j][e] = Rows::BIAS ? score[m][j][e] * scale_log2 : score[m][j][e];
+                if (Rows::BIAS && first < nk) bias.add(s[j], first, nk);
+                if (first + 16 > nk)
+#pragma unroll
+                    for (int e = 0; e < 8; ++e)
+                        if (first + 2 * e + (upper() ? 1 : 0) >= nk) s[j][e] = -INFINITY;
+#pragma unroll
+                for (int e = 0; e < 8; ++e) most = fmaxf(most, s[j][e]);
+            }
+            const float top = fmaxf(peak[m], fmaxf(most, opposite(most)) * unit), alpha = ex2(peak[m] - top);
+            peak[m] = top, total[m] *= alpha;
+#pragma unroll
+            for (int c = 0; c < DT; ++c) out[m][c] *= alpha;
+#pragma unroll
+            for (int j = 0; j < KT; ++j) {
+                Half8 own;
+#pragma unroll
+                for (int e = 0; e < 8; ++e) own[e] = (_Float16)ex2(fmaf(s[j][e], unit, -top));
+                total[m] = add_all(own, total[m]);
+                p[m][j] = all(own);
+            }
+        }
+#pragma unroll
+        for (int c = 0; c < DT; ++c)
+#pragma unroll
+            for (int j = 0; j < KT; ++j) {
+                const Half16 vt = transpose(columns(vr[j], c));
+#pragma unroll
+                for (int m = 0; m < MM; ++m) out[m][c] = multiply(vt, p[m][j], out[m][c]);
+            }
+    }
+#pragma unroll
+    for (int m = 0; m < MM; ++m) {
+        const int row = q0 + m * 16 + lane;
+        __half* to = row < nq ? rows.out(row) : nullptr;
+        const float sum = total[m] + opposite(total[m]), inv = sum == 0.f ? 0.f : 1.f / sum;  // no keys: zeros, as PyTorch
+#pragma unroll
+        for (int c = 0; c < DT; ++c) {
+            float x[8];
+            eight(out[m][c], x);
+            const int chunk = 2 * c + (upper() ? 1 : 0);
+            Half8 h;
+#pragma unroll
+            for (int e = 0; e < 8; ++e) h[e] = (_Float16)(x[e] * inv);
+            if (to && chunk < cv) *(Aligned8*)(to + chunk * 8) = h;
+        }
+    }
+}
