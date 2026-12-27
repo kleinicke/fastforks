@@ -175,6 +175,9 @@ def test_norm_pad_pair(dev, n, h, w, pads, fill):  # noqa: PLR0913, PLR0917 - pa
     assert wide.is_contiguous(memory_format=CL)
     assert not wide[:, 3:].any()
     torch.testing.assert_close(got.float(), want, atol=0.2, rtol=1e-3)
+    used = torch.ones_like(wide)
+    las2_kernels.stereo_ops.norm_pad_pair(k, left, right, ms, pads=pads, mul=255.0, fill=fill, out=used)
+    assert torch.equal(used, wide)
 
 
 def test_corr_volume_batch_split(dev, monkeypatch):

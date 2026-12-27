@@ -92,6 +92,20 @@ def pair(first: torch.Tensor, second: torch.Tensor, flow: torch.Tensor) -> tuple
     return out[: first.shape[0]], out[first.shape[0] :]
 
 
+def pair_into(first: torch.Tensor, second: torch.Tensor, flow: torch.Tensor, out: torch.Tensor) -> None:
+    """Both warps side by side into `out` `[N, 2C, H, W]`, a channel slice of a channels-last map of their dtype."""
+    n, c, h, w = first.shape
+    pitch = out.stride(3)
+    if (
+        out.shape != (n, 2 * c, h, w)
+        or out.dtype != first.dtype
+        or out.stride() != (h * w * pitch, 1, w * pitch, pitch)
+    ):
+        msg = f"Expected a channels-last {first.dtype} channel slice {(n, 2 * c, h, w)}"
+        raise ValueError(msg)
+    _sample(first, second, flow, out, c)
+
+
 def write_rows(image: torch.Tensor, flow: torch.Tensor, out: torch.Tensor, y0: int = 0) -> None:
     """Sample a half or float image directly into a channels-last half destination, starting at row y0."""
     n, c, h, w = image.shape
@@ -136,25 +150,6 @@ def write_rows(image: torch.Tensor, flow: torch.Tensor, out: torch.Tensor, y0: i
         out.stride(2),
         out.stride(3),
     )
-
-
-def stack(inputs: tuple[torch.Tensor, ...], features: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
-    """Write the U-Net activations and two sampled feature maps directly into the convolution input."""
-    n, c, h, w = features.shape
-    batch = n // 2
-    if n % 2 or not inputs or any(x.shape[0] != batch or x.shape[2:] != (h, w) for x in inputs):
-        msg = "Expected a pair of feature batches and matching U-Net activations"
-        raise ValueError(msg)
-    prefix = sum(x.shape[1] for x in inputs)
-    out = torch.empty(
-        (batch, prefix + 2 * c, h, w), dtype=features.dtype, device=features.device, memory_format=torch.channels_last
-    )
-    if len(inputs) == 1:
-        out[:, :prefix].copy_(inputs[0])
-    else:  # cat then one strided copy: `cat(..., out=out[:, :prefix])` is 2.5x slower into the channel slice
-        out[:, :prefix].copy_(torch.cat([x.to(out.dtype) for x in inputs], 1))
-    _sample(features[:batch], features[batch:], flow, out[:, prefix:], c)
-    return out
 
 
 Prediction = tuple[torch.Tensor, int]  # `flow_prediction`'s map and the scale of its block

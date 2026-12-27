@@ -94,6 +94,11 @@ def test_kernels_captures_its_graph(weights: Path) -> None:
     assert not graphs._failed
     assert torch.isfinite(frames[-1]).all()
     torch.testing.assert_close(frames[-1], frames[-2], rtol=0, atol=0)  # replays
+    eager = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda", cuda_graphs=False)
+    for pair in ((b, a), (a, b)):  # the network overwrites its input: every replay needs the images of its own call
+        torch.testing.assert_close(
+            model(*pair, timestep=0.3).frame, eager(*pair, timestep=0.3).frame, rtol=0, atol=1e-3
+        )
     model.release_graphs()
 
 

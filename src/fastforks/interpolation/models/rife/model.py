@@ -25,7 +25,7 @@ from fastforks._core.preprocess import Crop, pad_widths
 from fastforks._core.sampling import grid_sample
 from fastforks._optimize.conv_ops import LEAKY, deconv_weight
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, ema_warp
+from fastforks.kernels import cudnn_hacc, ema_warp, stereo_ops
 from fastforks.shared.cuda_graphs import plan_graphs
 
 from .net import IFNet
@@ -322,14 +322,6 @@ def _last_parity(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     return cudnn_hacc.conv_half_acc(x, conv.weight, conv.parity_bias, (1, 1), (1, 1))
 
 
-def _encode_into(head: Any, x: torch.Tensor, out: torch.Tensor) -> None:  # noqa: ANN401 - a `Head`
-    """`out[:, 3:7].copy_(head(x))`, the other channels zero (`Kernels` pads the last weight)."""
-    x = head.relu(head.cnn0(x))
-    for conv in (head.cnn1, head.cnn2):
-        x = cudnn_hacc.module_conv(conv, x, act=LEAKY)
-    head.cnn3._deconv(x, head.cnn3.bias, out=out)  # noqa: SLF001 - `cudnn_hacc.fuse_deconv`
-
-
 # Lane of `ema_warp.flow_input` that holds each input channel of an IFBlock: images, features (first, second frame of
 # each), time, mask, features, flow.
 _LANES = (0, 1, 2, 8, 9, 10, 3, 4, 5, 6, 11, 12, 13, 14, 7, 15, *range(16, 28))
@@ -344,15 +336,18 @@ def _to_lanes(conv: torch.nn.Conv2d) -> None:
     conv.weight.data = w.contiguous(memory_format=torch.channels_last)
 
 
-def _frames(net: IFNet, x: torch.Tensor) -> torch.Tensor:
-    """Both sides' image + features (`_sources`) as `ema_warp.flow_input` reads them: float16 `[2B, 8, H, W]`."""
-    b, _, h, w = x.shape
-    src = torch.empty((2 * b, 8, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
-    for side, image in enumerate(x.split(3, 1)):
-        dest = src[side * b : (side + 1) * b]
-        _encode_into(net.encode, image, dest)
-        dest[:, :3].copy_(image)
-    return src
+def _frames(net: IFNet, pair: torch.Tensor) -> torch.Tensor:
+    """`pair` with both sides' features added: `_sources` as `ema_warp.flow_input` reads them, float16 `[2B, 8, H, W]`.
+
+    `pair`: the images in the first 3 channels, zeros in the others, where the encoder's last layer adds its output.
+    """
+    head: Any = net.encode
+    for image in pair.chunk(2):
+        x = image
+        for conv in (head.cnn0, head.cnn1, head.cnn2):
+            x = cudnn_hacc.module_conv(conv, x, act=LEAKY)
+        head.cnn3._deconv(x, head.cnn3.bias, image, out=image)  # noqa: SLF001 - `cudnn_hacc.fuse_deconv`
+    return pair
 
 
 def _interpolate_fused(net: IFNet, src: torch.Tensor, timestep: torch.Tensor, scales: tuple[int, ...]) -> torch.Tensor:
@@ -407,7 +402,11 @@ class Kernels(Portable):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
+        self.stereo_ops = stereo_ops.load(ctx.device)
+        self.unscaled = torch.tensor([[0.0] * 3, [1.0] * 3], device=ctx.device)  # mean, std of `norm_pad_pair`
         net = self.net
+        stem = net.encode.cnn0
+        stem.weight.data, stem.in_channels = F.pad(stem.weight.data, (0, 0, 0, 0, 0, 5)), 8
         up: Any = net.encode.cnn3
         up.weight.data, up.bias.data = F.pad(up.weight.data, (0, 0, 0, 0, 3, 1)), F.pad(up.bias.data, (3, 1))
         last = []
@@ -417,17 +416,14 @@ class Kernels(Portable):
             conv.weight.data, conv.parity_bias = _parity_weight(conv.weight.data), conv.bias.data.repeat(4)
             last.append(conv)
             override(block.lastconv, _last_parity)
-        # the 3-channel stem convs stay cuDNN's: `cudnn_hacc` runs them as a generic implicit GEMM (RTX 5060 Ti 1080p:
-        # 0.63 ms for the two, 18.66 -> 18.24 ms per frame)
-        convs = (m for m in net.modules() if getattr(m, "in_channels", 8) >= 8 and m not in last)  # noqa: PLR2004
-        cudnn_hacc.route_convs(convs)
+        cudnn_hacc.route_convs(m for m in net.modules() if m not in last)
         for m in net.modules():
             if isinstance(m, ResConv):
                 override(m, _leaky_res)
         self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
-    def _eager(self, x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
-        return _interpolate_fused(self.net, _frames(self.net, x), timestep, _scales(self.ctx.params))
+    def _eager(self, pair: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
+        return _interpolate_fused(self.net, _frames(self.net, pair), timestep, _scales(self.ctx.params))
 
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
         """The crop alone: `_pair` pads while it converts, which saves a full-size float32 copy of each frame."""
@@ -435,23 +431,15 @@ class Kernels(Portable):
         left, _, top, _ = pad_widths(h, w, self.pad_io(h, w))
         return x, Crop(top, left, h, w)
 
-    def _pair(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        b, _, h, w = image1.shape
-        left, right, top, bottom = pads = pad_widths(h, w, self.pad_io(h, w))
-        # NCHW: the batched cat kernel (channels-last `out` is a strided copy), contiguous image slices for `_frames`
-        size = (b, 6, h + top + bottom, w + left + right)
-        x = torch.empty(size, dtype=torch.float16, device=image1.device)
-        if not any(pads):
-            torch.cat((image1, image2), dim=1, out=x)
-            return x
-        x.zero_()
-        for i, image in enumerate((image1, image2)):
-            x[:, 3 * i : 3 * i + 3, top : top + h, left : left + w] = image
-        return x
+    def _pair(self, image1: torch.Tensor, image2: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+        """Both images padded, as `_frames` reads them (into `out`)."""
+        pads = pad_widths(*image1.shape[-2:], self.pad_io(*image1.shape[-2:]))
+        x = stereo_ops.norm_pad_pair(self.stereo_ops, image1, image2, self.unscaled, pads=pads, fill="zero", out=out)
+        return cudnn_hacc.pad8(x)
 
     @staticmethod
-    def _time(x: torch.Tensor, timestep: float) -> torch.Tensor:
-        return torch.full((x.shape[0], 1, 1, 1), timestep, dtype=x.dtype, device=x.device)
+    def _time(pair: torch.Tensor, timestep: float) -> torch.Tensor:
+        return torch.full((len(pair) // 2, 1, 1, 1), timestep, dtype=pair.dtype, device=pair.device)
 
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
         """Keep the half-precision stem and time inputs identical to the single-frame path."""
@@ -461,10 +449,19 @@ class Kernels(Portable):
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""
-        x = self._pair(image1, image2)
+        key = image1.device, tuple(image1.shape)
+        static = None if self.graphs is None else self.graphs.static_inputs(key)
+        x = self._pair(image1, image2) if static is None else static[0]
         t = self._time(x, timestep)
-        out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, t)
-        return {"frame": self._eager(x, t) if out is None else out}
+        if self.graphs is not None:
+
+            def rewrite(inputs: tuple[torch.Tensor, ...]) -> None:  # `_frames` has overwritten the last pair
+                self._pair(image1, image2, inputs[0])
+
+            out = self.graphs.run(key, x, t, before_replay=rewrite)
+            if out is not None:
+                return {"frame": out}
+        return {"frame": self._eager(x if static is None else self._pair(image1, image2), t)}
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

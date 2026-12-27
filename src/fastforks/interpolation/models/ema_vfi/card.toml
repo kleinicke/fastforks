@@ -43,7 +43,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "ema_warp", "sr_ops", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "dw_conv", "torch_resize"]  # fused convolutions (bias + PReLU in one pass behind them: sr_ops), paired border warps with float32 interpolation, the MLP depthwise 3x3 + GELU (fvm_conv)
+kernels = ["cudnn_hacc", "ema_vfi", "ema_warp", "sr_conv", "sr_ops", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "dw_conv", "torch_resize"]  # fused convolutions (bias + PReLU in one pass behind them: sr_ops), paired border warps with float32 interpolation, the MLP depthwise 3x3 + GELU (fvm_conv)
 
 [[papers]]
 title = "Extracting Motion and Appearance via Inter-Frame Attention for Efficient Video Frame Interpolation"

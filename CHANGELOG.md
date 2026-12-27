@@ -9,6 +9,9 @@
   result is copied and converted on the CPU (RTX 5060 Ti).
 - `stereo`: LAS2 in kernels mode copies less: `las2-m` 11.7 -> 10.7 ms and `las2-l` 20.9 -> 20.0 ms at 1482 x 994, `las2-s` and
   `las2-h` 1 to 3 % faster, with the same or less memory.
+- `interpolation`, kernels mode at 1080p: EMA-VFI 123 -> 82 ms, `ema-vfi-small` 47 -> 29 ms, with 15 % less memory. RIFE 4.25
+  7.3 -> 6.8 ms, the lite model 6.0 -> 5.7 ms.
+- `stereo`: Fast-ACVNet in kernels mode 21.3 -> 14.4 ms and Fast-ACVNet+ 20.0 -> 16.1 ms at 1482 x 994, with 30 % less memory.
 
 The main change is speed: `kernels` mode takes 21 % less time and 2 % less memory than the numbers published with 0.5.0
 (medians of 623 models, float16, RTX 5060 Ti). There are also 25 new models. Read "Results that change" and "Removed and

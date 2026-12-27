@@ -249,6 +249,7 @@ def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
     pads: tuple[int, int, int, int] = (0, 0, 0, 0),
     mul: float = 1.0,
     fill: str = "replicate",
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Pad, scale and normalize both fp32 `[N, 3, H, W]` images into one fp16 channels-last batch `[2N, 3, H', W']`.
 
@@ -256,11 +257,11 @@ def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
 
     `(img * mul - mean) / std`, padded by `pads` (`F.pad` order: left, right, top, bottom) with `fill` `"replicate"`
     or `"zero"` (zeros after the normalisation); `ms`: fp32 `[2, 3]` (mean, std) on the images' device. Left images
-    come first.
+    come first. `out`: an earlier result's 8 channels (`pad8`) to write into.
 
     Raises:
-        RuntimeError: Not two fp32 RGB batches of one shape, `ms` not fp32 `[2, 3]`, negative padding or an unknown
-            `fill`.
+        RuntimeError: Not two fp32 RGB batches of one shape, `ms` not fp32 `[2, 3]`, negative padding, an unknown
+            `fill` or an `out` that does not fit.
     """
     if fill not in {"replicate", "zero"}:
         msg = f"norm_pad_pair: fill must be 'replicate' or 'zero', got {fill!r}"
@@ -275,7 +276,11 @@ def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
     n, _, h, w = left.shape
     pl, pr, pt, pb = pads
     hp, wp = h + pt + pb, w + pl + pr
-    out = torch.empty(2 * n, 8, hp, wp, device=left.device, dtype=torch.float16, memory_format=CL)
+    if out is None:
+        out = torch.empty(2 * n, 8, hp, wp, device=left.device, dtype=torch.float16, memory_format=CL)
+    elif out.shape != (2 * n, 8, hp, wp) or out.dtype != torch.float16 or not out.is_contiguous(memory_format=CL):
+        msg = f"norm_pad_pair: out must be fp16 channels-last {(2 * n, 8, hp, wp)}, got {out.dtype} {tuple(out.shape)}"
+        raise RuntimeError(msg)
     lc, rc = left.contiguous(), right.contiguous()
     k.launch(
         "norm_pad_pair",

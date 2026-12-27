@@ -637,7 +637,7 @@ Commercial use: yes.
   - `fast-acvnet-plus-kitti12`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI 2012)
   - `fast-acvnet-plus-kitti15`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI 2015)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `acv_volume`, `dw_conv`
+- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `acv_volume`, `dw_conv`, `stereo_ops`
 - Variants: `fast-acvnet-generalization`, `fast-acvnet-sceneflow`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -705,14 +705,14 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `fast-acvnet-generalization` | 0.00088 / 0.01074 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-sceneflow` | 0.00152 / 0.02652 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-kitti12` | 0.00064 / 0.00292 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-kitti15` | 0.00138 / 0.0042 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-plus-generalization` | 0.00147 / 0.01398 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-plus-sceneflow` | 0.01707 / 0.03732 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-plus-kitti12` | 0.00147 / 0.02662 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
-| `fast-acvnet-plus-kitti15` | 0.00089 / 0.0047 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@9665c94fdfba:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120` |
+| `fast-acvnet-generalization` | 0.00088 / 0.01108 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-sceneflow` | 0.00135 / 0.02184 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-kitti12` | 0.00074 / 0.00298 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-kitti15` | 0.00146 / 0.00422 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-plus-generalization` | 0.00124 / 0.01523 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-plus-sceneflow` | 0.00208 / 0.02517 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-plus-kitti12` | 0.00107 / 0.0104 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `fast-acvnet-plus-kitti15` | 0.00071 / 0.00416 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@c127e17d4ac5:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `igev@bbdce20417ff:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
 
 </details>
 

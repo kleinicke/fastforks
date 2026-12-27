@@ -9,15 +9,14 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.sampling import grid_sample
-from fastforks.kernels import acv_volume, cudnn_hacc
+from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.stereo._runner import Forward, Runner
+from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
 from .net.fast_acv import Fast_ACVNet
 from .net.fast_acv_plus import Fast_ACVNet_plus
 from .net.submodule import (
-    BasicConv,
     context_upsample,
     disparity_regression,
     disparity_variance,
@@ -120,9 +119,7 @@ def _features(net: Net, left: torch.Tensor, right: torch.Tensor) -> tuple[list[t
     return feats, stem_2[:b]
 
 
-def _attention(
-    net: Fast_ACVNet, fl: list[torch.Tensor], fr8: torch.Tensor, s4: torch.Tensor, fmt3: torch.memory_format
-) -> torch.Tensor:
+def _attention(net: Fast_ACVNet, fl: list[torch.Tensor], fr8: torch.Tensor, s4: torch.Tensor) -> torch.Tensor:
     """Fast-ACVNet's attention weights, float32 `[B, 1, D, H, W]` at 1/4.
 
     The 1/8 group-wise attention volume, upsampled to 1/4 and re-weighted by the matching strength of five propagated
@@ -131,7 +128,7 @@ def _attention(
     b = fr8.shape[0]
     d4 = net.maxdisp // 4
     p = next(net.parameters())
-    corr = norm_correlation_volume(fl[1], fr8, net.maxdisp // 8, 12).to(p.dtype).contiguous(memory_format=fmt3)
+    corr = norm_correlation_volume(fl[1], fr8, net.maxdisp // 8, 12).to(p.dtype).contiguous()
     cost = net.hourglass_att(net.corr_feature_att_8(net.patch(corr), fl[1]), fl)
     del corr
     h4, w4 = fl[0].shape[2:]
@@ -158,51 +155,39 @@ def forward(net: Net, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     p = next(net.parameters())
     cuda = p.is_cuda
     fmt = torch.channels_last if cuda else torch.contiguous_format
-    fmt3 = torch.channels_last_3d if getattr(net, "_cl3d", False) else torch.contiguous_format
     left, right = (x.to(p.dtype).contiguous(memory_format=fmt) for x in (left, right))
     b = left.shape[0]
     feats, stem_2x = _features(net, left, right)
     fl = [t[:b] for t in feats]
     s4 = feats[0][:, -48:]  # the 1/4 stem (last 48 channels)
     if isinstance(net, Fast_ACVNet):
-        att = _attention(net, fl, feats[1][b:], s4, fmt3)
+        att = _attention(net, fl, feats[1][b:], s4)
     else:
         match = net.desc(net.conv(feats[0]))
         corr = norm_correlation_volume(match[:b], match[b:], net.maxdisp // 4, 1)
         del match
-        cost = net.corr_feature_att_4(net.corr_stem(corr.to(p.dtype).contiguous(memory_format=fmt3)), fl[0])
+        cost = net.corr_feature_att_4(net.corr_stem(corr.to(p.dtype).contiguous()), fl[0])
         del corr
         att = to_float32(net.hourglass_att(cost, fl))
         del cost
     att_prob = F.softmax(att, dim=2)
     del att
-    # kernels: candidate selection, top-2 regression and the superpixel upsample as one pass each (Orin 994x1482:
-    # topk + sorts + softmax + upsample glue 45 ms). Ties among underflowed zeros may pick other indices than a
-    # sort, see docs/plans/jetson-deep-profiles.md.
-    heads = fmt3 == torch.channels_last_3d
-    if heads:
-        ind, att_topk = acv_volume.topk_sorted(att_prob, TOP_K)
-    else:  # top-k over a last dim, not a full sort (Orin 384x1248: 9.0 -> 5.6 ms)
-        ind = att_prob.movedim(2, -1).topk(TOP_K, dim=-1)[1].sort(-1)[0].movedim(-1, 2).contiguous()
-        att_topk = torch.gather(att_prob, 2, ind)
+    # top-k over a last dim, not a full sort (Orin 384x1248: 9.0 -> 5.6 ms)
+    ind = att_prob.movedim(2, -1).topk(TOP_K, dim=-1)[1].sort(-1)[0].movedim(-1, 2).contiguous()
+    att_topk = torch.gather(att_prob, 2, ind)
     del att_prob
     samples = ind.squeeze(1).float()
     concat = net.concat_feature(feats[0])
     del feats
-    if fmt3 == torch.channels_last_3d:
-        volume = acv_volume.weighted(concat, ind, att_topk)
-    else:
-        c = concat.shape[1]
-        volume = torch.empty((b, 2 * c, TOP_K, *concat.shape[2:]), dtype=p.dtype, device=p.device)
-        volume[:, :c] = att_topk * to_float32(concat[:b]).unsqueeze(2)
-        volume[:, c:] = att_topk * warp(concat[b:], samples)
+    c = concat.shape[1]
+    volume = torch.empty((b, 2 * c, TOP_K, *concat.shape[2:]), dtype=p.dtype, device=p.device)
+    volume[:, :c] = att_topk * to_float32(concat[:b]).unsqueeze(2)
+    volume[:, c:] = att_topk * warp(concat[b:], samples)
     del concat, att_topk
     volume = net.concat_feature_att_4(net.concat_stem(volume), fl[0])
     cost = net.hourglass(volume, fl)
     del volume
     logits = net.spx(net.spx_2(net.spx_4(fl[0]), stem_2x))
-    if heads:
-        return acv_volume.context_up(logits, acv_volume.regress_top2(cost, ind))
     spx = F.softmax(to_float32(logits), 1)
     pred = regression_topk(to_float32(cost.squeeze(1)), samples, 2)
     return context_upsample(pred, spx) * 4
@@ -246,29 +231,22 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(_FastACVRunner):
-    """Our kernels: conv + BatchNorm + LeakyReLU in one kernel, fp16 NHWC.
+    """Our kernels (`kernels.py`), fp16 channels-last.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
-    pass is launch-bound there.
+    pass is launch-bound there. Input normalisation and padding are one kernel inside the pass (`io = "raw"`).
     """
+
+    io = "raw"
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared import cnn_kernels  # noqa: PLC0415 - needs the kernel libraries
+        from . import kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        acv_volume.load(ctx.device)
-        cnn_kernels.load(ctx.device)
-        for m in self.net.modules():  # BasicConv is conv -> BN -> LeakyReLU(0.01): one fused kernel
-            if isinstance(m, BasicConv) and m.use_bn:
-                fused = cnn_kernels.FusedConvBN(m.conv, m.bn, cnn_kernels.ACT["leaky"] if m.relu else 0)
-                m.fused = fused
-                m.forward = fused.forward  # ty: ignore[invalid-assignment]  # per-instance override
-        if not cnn_kernels.prepare_generic(self.net, ctx.device):
-            msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
-            raise RuntimeError(msg)
-        self.net._cl3d = True  # noqa: SLF001  # ty: ignore[invalid-assignment]  # channels-last 3D volumes
+        kernels.prepare(self.net, ctx.io, ctx.device)
+        self._run = kernels.forward
         self._graphs = SmallShapeGraphs(
             self._forward,
             pixels=_GRAPH_PIXELS,
@@ -278,10 +256,12 @@ class Kernels(_FastACVRunner):
         )
 
     def _forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
-        return forward(self.net, left, right)
+        h, w = left.shape[-2:]
+        pads = pad_widths(h, w, self.ctx.io)
+        return crop(self._run(self.net, left, right, pads), Crop(pads[2], pads[0], h, w))
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
+        """Disparity of a raw `[0, 1]` pair."""
         return {"disparity": self._graphs(left, right)}
 
 
