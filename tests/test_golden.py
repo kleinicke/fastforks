@@ -883,9 +883,13 @@ def _record(  # noqa: PLR0913, PLR0917 - one kernels run
 
 
 def _recorded_operations(ref: str) -> float:
-    """The fewest GPU operations of a call recorded on this GPU (no record: infinity)."""
+    """The fewest GPU operations of a call recorded on this GPU with this PyTorch version (no record: infinity).
+
+    Another version can split one of its operations in two.
+    """
     records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
-    same = [r for r in records if r["gpu"] == torch.cuda.get_device_name()]
+    now = torch.cuda.get_device_name(), torch.__version__.split(".")[:2]
+    same = [r for r in records if (r["gpu"], r["torch"].split(".")[:2]) == now]
     return min((r["operations"] for r in same if "operations" in r), default=math.inf)
 
 
