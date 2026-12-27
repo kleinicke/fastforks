@@ -151,6 +151,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `dual_softmax` | dedode, loftr, loma, xfeat |
 | `dw_conv` | alexnet, alltracker, bioclip, bridgedepth, c_foundationstereo, c_radio, clip, coatnet, convnext, convnext_features, convnextv2, dat, davit, dedode, deit, densenet, dfine, dinov2_linear_cls, dinov3_convnext, dlnr, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eomt, eva02, fast_acvnet, fastvit, flexglue, florence2, flowseek, focalnet, foundationstereo, geocalib, gnm_landmarks, great_igev, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, loma, megaflow, memflow, memfof, mlsd, mmseg, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, nlf, nmrf, nsfw_vit, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, recover, regnet, repvit, resnet, restormer, retinaface, rfdetr, romav1, romav2, rtmdet, rtmo, rtmpose, sam2, sea_raft, segformer, segnext, selective_igev, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, tapir, tinyvit, track_on, vgg, vit, wd_tagger, yolox, yunet, zipdepth |
 | `edge_components` | anyline |
+| `ema_vfi` | ema_vfi |
 | `ema_warp` | ema_vfi, film, gimm_vfi, rife |
 | `entmax_top` | flexglue |
 | `fastbb` | alltracker, bridgedepth, cotracker, crestereo, defom_stereo, depthsplat, dlnr, flowformer, gmflow, memflow, mvsplat, nmrf, resplat, restormer, track_on |
@@ -223,9 +224,9 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `smish` | anyline, teed |
 | `soma_fit` | gemx |
 | `sparse_conv` | moge |
-| `sr_conv` | compact, gimm_vfi, realesrgan, span |
+| `sr_conv` | compact, ema_vfi, gimm_vfi, realesrgan, span |
 | `sr_ops` | compact, ema_vfi, gimm_vfi, realesrgan, span |
-| `stereo_ops` | c_foundationstereo, foundationstereo, great_igev, igev_plusplus, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, rt_monster_plusplus, selective_igev |
+| `stereo_ops` | c_foundationstereo, fast_acvnet, foundationstereo, great_igev, igev_plusplus, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, rt_monster_plusplus, selective_igev |
 | `stereo_regress` | cas_gwcnet, gwcnet, psmnet |
 | `stereo_warp` | monster, monster_plusplus, waft, waft_stereo |
 | `style_weights` | gfpgan |

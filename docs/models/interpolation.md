@@ -50,7 +50,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/LICENSE ; https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/README.md (checkpoints: https://drive.google.com/drive/folders/16jUa3HkQ85Z5lb5gce1yoaWkP-rdCd0o)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (README: the fixed-time models train on Vimeo-90K triplets (train.py); the arbitrary-time `_t` models are evaluated on 4x / 8x benchmarks, their training data is not stated (the paper: Vimeo-90K septuplets).)
 - Options: `cuda_graphs` = True (speed only), `flow_scale` = 1.0 (one of 1.0, 0.5, 0.25), `tta` = False
-- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_ops`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `torch_ln`, `dw_conv`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `ema_vfi`, `ema_warp`, `sr_conv`, `sr_ops`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `ema-vfi`, `ema-vfi-small`, `ema-vfi-t`, `ema-vfi-small-t`
 - Outputs: frame
 - Input size: any H x W >= 32, padded to a multiple of 32

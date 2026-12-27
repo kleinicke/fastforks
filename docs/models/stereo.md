@@ -637,7 +637,7 @@ Commercial use: yes.
   - `fast-acvnet-plus-kitti12`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI 2012)
   - `fast-acvnet-plus-kitti15`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI 2015)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `acv_volume`, `dw_conv`
+- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `acv_volume`, `dw_conv`, `stereo_ops`
 - Variants: `fast-acvnet-generalization`, `fast-acvnet-sceneflow`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
