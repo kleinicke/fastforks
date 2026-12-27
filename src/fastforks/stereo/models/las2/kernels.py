@@ -19,6 +19,7 @@ from fastforks.kernels import stereo_ops
 from fastforks.shared.fasternet import MLPBlock
 
 from .net.aggregation_fasternet import AttentionModule, FasterNetBlock
+from .net.submodule import FPNLayer
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -65,16 +66,42 @@ def _block_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
 
     x = x.half().contiguous(memory_format=stereo_ops.CL)
     conv, y = self.spatial_mixing.partial_conv3, torch.empty_like(x)
-    c = conv.out_channels
-    if c % 8:
-        y[:, :c] = conv(x[:, :c])
-    else:
-        conv_ep(conv, x[:, :c], out=y[:, :c])
+    c = conv.out_channels  # a multiple of 8 (`_whole_lanes`)
+    conv_ep(conv, x[:, :c], out=y[:, :c])
     y[:, c:] = x[:, c:]
     *layers, last = self.mlp
     for layer in layers:
         y = layer(y)
     return conv_ep(last, y, r=x)
+
+
+def _whole_lanes(conv: nn.Conv2d) -> nn.Conv2d:
+    """A `padding="same"` conv of the first `c` channels as one of the next multiple of 8, the added ones unchanged.
+
+    The kernels read and write 8 channels at a time: 10 of a wider map took a copy before the conv and one after it.
+    """
+    c, k = conv.in_channels, conv.in_channels + -conv.in_channels % 8
+    if k == c:
+        return conv
+    size, border = cast("tuple[int, int]", conv.kernel_size), cast("tuple[int, int]", conv.padding)
+    wide = nn.Conv2d(k, k, size, 1, border, bias=False).to(conv.weight)
+    with torch.no_grad():
+        nn.init.dirac_(wide.weight)
+        wide.weight[:c] = 0
+        wide.weight[:c, :c] = conv.weight
+    return wide
+
+
+def _merge_forward(self: Patched, low: torch.Tensor, high: torch.Tensor) -> torch.Tensor:
+    """Upstream's `conv(cat([high, deconv(low)]))`; the transposed conv writes into the joined map."""
+    from fastforks.shared.cnn_kernels import conv_ep  # noqa: PLC0415 - optional kernel dependency, as in model.py
+
+    n, c, h, w = high.shape
+    both = torch.empty((n, 2 * c, h, w), device=high.device, dtype=torch.float16, memory_format=stereo_ops.CL)
+    both[:, :c] = high
+    up = self.deconv.block[0]  # a `FusedConvBN`
+    conv_ep(up.conv, low, up.s, up.t, up.act, out=both[:, c:])
+    return self.conv(both)
 
 
 class _ReplicatePad(nn.Module):
@@ -182,7 +209,11 @@ def prepare(net: torch.nn.Module, device: torch.device) -> CubinModule:
                 setattr(parent, name, _GlobalMax())
     for mod in net.modules():
         if isinstance(mod, FasterNetBlock | MLPBlock):
+            mix: Patched = mod.spatial_mixing
+            mix.partial_conv3 = _whole_lanes(mix.partial_conv3)
             override(mod, _block_forward)
+        elif isinstance(mod, FPNLayer):
+            override(mod, _merge_forward)
         if not isinstance(mod, AttentionModule):
             continue
         m: Patched = mod  # carries our attributes and a replaced forward

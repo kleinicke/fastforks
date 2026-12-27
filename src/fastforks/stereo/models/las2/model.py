@@ -45,24 +45,26 @@ def _forward(
 
 
 def _pair_features(
-    net: LiteAnyStereoV2 | LiteAnyStereoH, pair: torch.Tensor
+    net: LiteAnyStereoV2 | LiteAnyStereoH, pair: list[torch.Tensor]
 ) -> tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]:
-    """Left images and the left / right feature pyramids of a normalized pair batch (`[2N, 3, H, W]`, left first)."""
-    n = pair.shape[0] // 2
-    features = net.fnet(pair)
-    return pair[:n], [f[:n] for f in features], [f[n:] for f in features]
+    """The left images' `stem_2` map and the left / right feature pyramids; takes the images out of `pair`: large."""
+    images = pair.pop()
+    n = images.shape[0] // 2
+    features, stem = net.fnet(images), net.stem_2(images[:n])
+    return stem, [f[:n] for f in features], [f[n:] for f in features]
 
 
-def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: CubinModule) -> torch.Tensor:
+def forward_fast(net: LiteAnyStereoV2, pair: list[torch.Tensor], max_disp: int, k: CubinModule) -> torch.Tensor:
     """Feed-forward LAS2 (S / M / L) in fp16 channels-last; softmax, regression and upsampling in float32.
 
-    `pair`: normalized fp16 `[2N, 3, H, W]`, left images first; `k`: the `stereo_ops` kernels.
+    `pair`: normalized fp16 `[2N, 3, H, W]`, left images first, in a list that lets go of them; `k`: the `stereo_ops`
+    kernels.
     """
-    left, features_left, features_right = _pair_features(net, pair)
+    stem, features_left, features_right = _pair_features(net, pair)
     volume = las2_kernels.corr_volume(k, features_left[0], features_right[0], max_disp // 4)
     cv = net.cost_agg(volume, features_left)
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
-    xspx = net.refine_2(net.refine_1(features_left[0]), net.stem_2(left))
+    xspx = net.refine_2(net.refine_1(features_left[0]), stem)
     spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`)
     if spx is not None:
         return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
@@ -83,7 +85,7 @@ def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, dep
     return out
 
 
-def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: CubinModule) -> torch.Tensor:
+def forward_fast_h(net: LiteAnyStereoH, pair: list[torch.Tensor], iters: int, k: CubinModule) -> torch.Tensor:
     """LAS2-H in fp16 channels-last (`pair` as in `forward_fast`; `k`: the `stereo_ops` kernels).
 
     The lookup's sampling coordinates stay float32 (fp16 positions are off by 0.1-0.2 px at 1/4 resolution), the
@@ -92,8 +94,7 @@ def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: Cubin
     from fastforks.shared.cnn_kernels.igev import GeoLookup  # noqa: PLC0415 - optional kernel dependency
 
     depth = net.max_disp // 4
-    left, features_left, features_right = _pair_features(net, pair)
-    stem_2x = net.stem_2(left)
+    stem_2x, features_left, features_right = _pair_features(net, pair)
     gwc_volume = gwc_volume_fast(k, features_left[0], features_right[0], depth, net.cv_group)
     cv = net.cost_agg(
         las2_kernels.corr_volume(k, features_left[0], features_right[0], depth), features_left
@@ -265,7 +266,7 @@ class Kernels(Runner):
         pads = pad_widths(h, w, self.ctx.io)
         m: Patched = self.net  # `las2_kernels.prepare` kept the image statistics in float32
         # 0-255 input divided by 255 by the network: the [0, 1] images go in unscaled
-        pair = stereo_ops.norm_pad_pair(self.kernels, left, right, m._norm_stats, pads=pads)  # noqa: SLF001
+        pair = [stereo_ops.norm_pad_pair(self.kernels, left, right, m._norm_stats, pads=pads)]  # noqa: SLF001
         if isinstance(self.net, LiteAnyStereoH):
             disp = forward_fast_h(self.net, pair, self.ctx.params.iters, self.kernels)
         else:

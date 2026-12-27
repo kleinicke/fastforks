@@ -6,6 +6,7 @@ import pytest
 import torch
 from torch import nn
 
+from fastforks.stereo.models.las2 import kernels as las2_kernels
 from fastforks.stereo.models.las2 import model as las2
 from fastforks.stereo.models.las2.net.submodule import (
     BasicConv,
@@ -51,3 +52,13 @@ def test_fold_batchnorms_keeps_output(*, deconv: bool, is_3d: bool) -> None:
         got = net(x)
     assert not any(isinstance(m, nn.modules.batchnorm._BatchNorm) for m in net.modules())
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("channels", [10, 12, 16])
+def test_whole_lanes_leave_the_added_channels_alone(channels: int) -> None:
+    conv = nn.Conv2d(channels, channels, 3, 1, 1, bias=False)
+    x = torch.randn(2, 40, 7, 9)
+    wide = las2_kernels._whole_lanes(conv)
+    k = wide.out_channels
+    assert k == 16
+    torch.testing.assert_close(wide(x[:, :k]), torch.cat((conv(x[:, :channels]), x[:, channels:k]), 1))

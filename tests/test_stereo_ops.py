@@ -10,6 +10,7 @@ import torch.nn.functional as F
 
 from fastforks._core.kernels import linear
 from fastforks.kernels import crestereo, stereo_warp
+from fastforks.kernels.cudnn_hacc import pad8
 from fastforks.stereo.models.las2 import kernels as las2_kernels
 from fastforks.stereo.models.las2.net.aggregation_fasternet import AttentionModule
 from fastforks.stereo.models.las2.net.submodule import build_correlation_volume
@@ -169,7 +170,10 @@ def test_norm_pad_pair(dev, n, h, w, pads, fill):  # noqa: PLR0913, PLR0917 - pa
     got = las2_kernels.stereo_ops.norm_pad_pair(k, left, right, ms, pads=pads, mul=255.0, fill=fill)
     x = (torch.cat((left, right)) * 255.0 - mean.view(1, 3, 1, 1)) / std.view(1, 3, 1, 1)
     want = F.pad(x, pads, mode="replicate") if fill == "replicate" else F.pad(x, pads)
-    assert got.is_contiguous(memory_format=CL)
+    wide = pad8(got)
+    assert wide.data_ptr() == got.data_ptr()  # the first convolution reads it as it is
+    assert wide.is_contiguous(memory_format=CL)
+    assert not wide[:, 3:].any()
     torch.testing.assert_close(got.float(), want, atol=0.2, rtol=1e-3)
 
 

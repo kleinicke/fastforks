@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.kernels import cubin_library, linear
+from fastforks.kernels.cudnn_hacc import first_channels
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -251,6 +252,8 @@ def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
 ) -> torch.Tensor:
     """Pad, scale and normalize both fp32 `[N, 3, H, W]` images into one fp16 channels-last batch `[2N, 3, H', W']`.
 
+    The result is the first 3 of 8 channels, the others zero, as the first convolution reads them (`pad8`).
+
     `(img * mul - mean) / std`, padded by `pads` (`F.pad` order: left, right, top, bottom) with `fill` `"replicate"`
     or `"zero"` (zeros after the normalisation); `ms`: fp32 `[2, 3]` (mean, std) on the images' device. Left images
     come first.
@@ -272,7 +275,7 @@ def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
     n, _, h, w = left.shape
     pl, pr, pt, pb = pads
     hp, wp = h + pt + pb, w + pl + pr
-    out = torch.empty(2 * n, 3, hp, wp, device=left.device, dtype=torch.float16, memory_format=CL)
+    out = torch.empty(2 * n, 8, hp, wp, device=left.device, dtype=torch.float16, memory_format=CL)
     lc, rc = left.contiguous(), right.contiguous()
     k.launch(
         "norm_pad_pair",
@@ -291,4 +294,4 @@ def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
         mul,
         int(fill == "zero"),
     )
-    return out
+    return first_channels(out, 3)

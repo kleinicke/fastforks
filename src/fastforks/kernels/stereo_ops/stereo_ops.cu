@@ -288,13 +288,14 @@ extern "C" __global__ void norm_pad_pair(const float* __restrict__ l, const floa
     const long long b = p / HWp, q = p - b * HWp;
     const int yu = (int)(q / Wp) - top, xu = (int)(q % Wp) - left;
     if (zero_fill && (yu < 0 || yu >= H || xu < 0 || xu >= W)) {  // zeros after the normalisation
-#pragma unroll
-      for (int c = 0; c < 3; ++c) out[p * 3 + c] = __float2half(0.f);
+      reinterpret_cast<uint4*>(out)[p] = make_uint4(0, 0, 0, 0);
       continue;
     }
     const int y = min(max(yu, 0), H - 1), x = min(max(xu, 0), W - 1);  // replicate
     const float* img = (b < N ? l + b * 3 * HW : r + (b - N) * 3 * HW) + (long long)y * W + x;
+    __align__(16) __half v[8];
 #pragma unroll
-    for (int c = 0; c < 3; ++c) out[p * 3 + c] = __float2half((img[c * HW] * mul - ms[c]) / ms[3 + c]);
+    for (int c = 0; c < 8; ++c) v[c] = __float2half(c < 3 ? (img[c * HW] * mul - ms[c]) / ms[3 + c] : 0.f);
+    reinterpret_cast<uint4*>(out)[p] = *reinterpret_cast<const uint4*>(v);
   }
 }
