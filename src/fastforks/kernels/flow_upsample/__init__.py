@@ -23,9 +23,8 @@ def convex(flow: torch.Tensor, mask: torch.Tensor, upsample_factor: int = 8) -> 
         raise ValueError(msg)
     out = flow.new_empty((b, c, h * k, w * k))
     count = b * h * w * k * k
-    load(flow.device).launch(
-        "convex", *linear(count), flow.contiguous(), mask.float().contiguous(), out, h, w, k, count
-    )
+    mask = mask.to(torch.float32, memory_format=torch.contiguous_format).contiguous()  # one pass if fp16
+    load(flow.device).launch("convex", *linear(count), flow.contiguous(), mask, out, h, w, k, count)
     return out
 
 

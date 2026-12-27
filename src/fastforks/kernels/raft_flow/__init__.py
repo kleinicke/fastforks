@@ -78,7 +78,7 @@ def pool2x(x: torch.Tensor) -> torch.Tensor:
 
 def feature_pyramid(x: torch.Tensor, levels: int) -> list[torch.Tensor]:
     """Build only the fp16 channels-last levels read by the correlation lookup."""
-    pyramid = [x.to(dtype=torch.float16, memory_format=torch.channels_last)]
+    pyramid = [x.half().contiguous(memory_format=torch.channels_last)]  # `to` would keep a channel slice's strides
     for _ in range(levels - 1):
         pyramid.append(pool2x(pyramid[-1]))
     return pyramid

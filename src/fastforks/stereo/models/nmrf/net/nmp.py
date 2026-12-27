@@ -651,6 +651,21 @@ class Inference(nn.Module):
             label_rep = self.norm(label_rep)
         return label_rep.unsqueeze(0)
 
+    def _tokens(self, labels, fmap1, fmap2, fmap1_gw, fmap2_gw):
+        """fastforks: the first part of upstream's forward: the features and the embedding of the candidates"""
+        bs, _, ht, wd = fmap1.shape
+        N = labels.shape[-1]
+        warped_fmap2_gw = self.sample_fmap(fmap2_gw, labels, radius=0)  # [B,C,H,W,N]
+        corr = self.corr(fmap1_gw, warped_fmap2_gw, N)  # [B*H*W,N,G]
+        warped_fmap2 = self.sample_fmap(fmap2, labels, radius=0)  # [B,C,H,W,N]
+        fmap1 = fmap1.unsqueeze(-1).expand(-1, -1, -1, -1, N)  # fastforks: repeat 'b c h w -> b c h w n'
+        feat_concat = torch.cat((fmap1, warped_fmap2), dim=1)
+        feat_concat = feat_concat.permute(0, 2, 3, 4, 1).flatten(0, 2)  # fastforks: rearrange 'b c h w n -> (b h w) n c'
+        label_rep = self.ffn(torch.cat((feat_concat, corr), dim=-1))
+
+        abs_encoding = to_run_dtype(fourier_coord_embed(labels.unsqueeze(-1), N_freqs=15, normalizer=3.14/64), label_rep.dtype)  # fastforks: a float32 table would lift a float16 MLX replay to float32
+        return label_rep, abs_encoding
+
     def forward(self, labels, fmap1, fmap2, fmap1_gw, fmap2_gw):
         """
         labels: [B*H*W,num_disp], candidate labels (disparity)
@@ -661,18 +676,10 @@ class Inference(nn.Module):
         Returns:
             [B, H, W]
         """
-        bs, _, ht, wd = fmap1.shape
+        label_rep, abs_encoding = self._tokens(labels, fmap1, fmap2, fmap1_gw, fmap2_gw)
+        ht, wd = fmap1.shape[2:]
         N = labels.shape[-1]
         device = labels.device
-        warped_fmap2_gw = self.sample_fmap(fmap2_gw, labels, radius=0)  # [B,C,H,W,N]
-        corr = self.corr(fmap1_gw, warped_fmap2_gw, N)  # [B*H*W,N,G]
-        warped_fmap2 = self.sample_fmap(fmap2, labels, radius=0)  # [B,C,H,W,N]
-        fmap1 = fmap1.unsqueeze(-1).expand(-1, -1, -1, -1, N)  # fastforks: repeat 'b c h w -> b c h w n'
-        feat_concat = torch.cat((fmap1, warped_fmap2), dim=1)
-        feat_concat = feat_concat.permute(0, 2, 3, 4, 1).flatten(0, 2)  # fastforks: rearrange 'b c h w n -> (b h w) n c'
-        label_rep = self.ffn(torch.cat((feat_concat, corr), dim=-1))
-
-        abs_encoding = to_run_dtype(fourier_coord_embed(labels.unsqueeze(-1), N_freqs=15, normalizer=3.14/64), label_rep.dtype)  # fastforks: a float32 table would lift a float16 MLX replay to float32
 
         window_size = self.layers[0].window_size
         window_size = (window_size, window_size, N)
@@ -718,16 +725,8 @@ class Refinement(Inference):
         attn_mask = attn_mask.masked_fill(attn_mask != 0, float('-inf')).masked_fill(attn_mask == 0, float('0.0'))
         return attn_mask
 
-    def forward(self, labels, fmap1, fmap2, fmap1_gw, fmap2_gw):
-        """
-        labels: [B,H,W]
-        fmap1: [B,C,H,W]
-        fmap2: [B,C,H,W]
-        fmap1_gw: [B,C,H,W]
-        fmap2_gw: [B,C,H,W]
-        """
+    def _tokens(self, labels, fmap1, fmap2, fmap1_gw, fmap2_gw):
         bs, _, ht, wd = fmap1.shape
-        device = labels.device
         labels = labels.reshape(-1, 1)
         warped_fmap2_gw = self.sample_fmap(fmap2_gw, labels, radius=0)  # [B,C,H,W,1]
         corr = self.corr(fmap1_gw, warped_fmap2_gw, 1)  # [B*H*W,1,G]
@@ -737,6 +736,19 @@ class Refinement(Inference):
         label_rep = self.ffn(torch.cat((feat_concat, corr), dim=-1))
 
         abs_encoding = to_run_dtype(fourier_coord_embed(labels.unsqueeze(-1), N_freqs=15, normalizer=3.14 / 128), label_rep.dtype)  # fastforks: a float32 table would lift a float16 MLX replay to float32
+        return label_rep, abs_encoding
+
+    def forward(self, labels, fmap1, fmap2, fmap1_gw, fmap2_gw):
+        """
+        labels: [B,H,W]
+        fmap1: [B,C,H,W]
+        fmap2: [B,C,H,W]
+        fmap1_gw: [B,C,H,W]
+        fmap2_gw: [B,C,H,W]
+        """
+        label_rep, abs_encoding = self._tokens(labels, fmap1, fmap2, fmap1_gw, fmap2_gw)
+        ht, wd = fmap1.shape[2:]
+        device = labels.device
 
         window_size = self.layers[0].window_size
         window_size = (window_size, window_size)

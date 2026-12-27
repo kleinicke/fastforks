@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
-from fastforks._core.patch import override
-from fastforks._optimize.conv_ops import SLOPE
 from fastforks.flow._raft import kernel_flow_lookup
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, gmflow_match
+from fastforks.kernels import gmflow_match
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
-from .net import Conv, ConvBlock, NeuFlow
+from .kernels import prepare
+from .net import NeuFlow
 from .params import Params
 
 if TYPE_CHECKING:
@@ -61,26 +60,12 @@ class Portable(TunablePairGraph, Runner):
         return Forward(self.net, lambda net, image1, image2: net(image1, image2, iters))
 
 
-def _leaky(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`leaky_relu(conv(x), 0.1)` in one pass."""
-    run, pad = cudnn_hacc.load(x.device).conv, cast("tuple[int, int]", conv.padding)
-    return run(x.half(), conv.weight, conv.bias, pad, conv.stride, act=SLOPE, affine=(0.1, 0.0), exact=True)
-
-
-def _conv_block(block: ConvBlock, x: torch.Tensor) -> torch.Tensor:
-    return _leaky(block.conv2, _leaky(block.conv1, x))
-
-
-def _conv(m: Conv, x: torch.Tensor) -> torch.Tensor:
-    return _leaky(m.conv, x)
-
-
 _GRAPH_PIXELS = 1_000_000  # fixed: batch x padded H x W; launch-bound up to 544x960, 720x1280 still gains 6 %
 _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Portable):
-    """The portable fp16 pass with fused convs, the matching in one pass and the lookup without the all-pairs volume.
+    """The matching in one pass and the lookup without the all-pairs volume; in fp16 the pass of `kernels.py`.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there.
@@ -94,10 +79,7 @@ class Kernels(Portable):
         self.net.correlate = lambda features: kernel_flow_lookup(*features.chunk(2, dim=0))
         self.net.attend = gmflow_match.expected_match
         if self.net.fp16:
-            cudnn_hacc.route_convs(self.net.modules(), exact=True)
-            for m in self.net.modules():
-                if isinstance(m, (Conv, ConvBlock)):
-                    override(m, _conv if isinstance(m, Conv) else _conv_block)
+            prepare(self.net)
         self._graphs = SmallShapeGraphs(self._run, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs)
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:

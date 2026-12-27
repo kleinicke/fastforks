@@ -1442,7 +1442,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/aeolusguan/NMRF/blob/a50bd8f407ae481c38f95cf141e1b5256e962cb7/README.md#L103>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `torch_ln`, `fvm_conv`, `cudnn_hacc`, `flash_hacc`, `dw_conv`
+- Kernel libraries: `fastbb`, `torch_ln`, `fvm_conv`, `cudnn_hacc`, `flash_hacc`, `dw_conv`, `stereo_ops`
 - Variants: `nmrf-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 9, padded to a multiple of 8
@@ -1469,7 +1469,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nmrf-sceneflow` | 0.00366 / 0.07077 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `nmrf-sceneflow` | 0.0017 / 0.03344 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `stereo_ops@6bc855e6baee:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 ### Limitations
 

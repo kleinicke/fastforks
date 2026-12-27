@@ -7,7 +7,14 @@ import torch
 import torch.nn.functional as F
 
 from fastforks.flow import _raft
-from fastforks.flow._raft import convex_upsample, coords_grid, corr_lookup, corr_pyramid, kernel_lookup
+from fastforks.flow._raft import (
+    convex_upsample,
+    coords_grid,
+    corr_lookup,
+    corr_pyramid,
+    kernel_flow_lookup,
+    kernel_lookup,
+)
 from fastforks.kernels import raft_flow
 
 
@@ -203,3 +210,13 @@ def test_kernel_lookup_matches_the_volume(channels: int, levels: int, move: floa
     want = corr_lookup(corr_pyramid(fmap1.float(), fmap2.float(), levels), coords, 4)
     assert got.is_contiguous(memory_format=torch.channels_last) or got.shape[1] % 8
     torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # |corr| < 8
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_kernel_lookup_reads_channel_slices() -> None:
+    """Feature maps that are some channels of a wider channels-last map."""
+    wide = torch.randn(2, 192, 12, 17, device="cuda").to(torch.float16, memory_format=torch.channels_last)
+    slices, flow = wide[:, 64:].chunk(2), torch.randn(1, 2, 12, 17, device="cuda") * 3
+    want = kernel_flow_lookup(*(f.contiguous() for f in slices))(flow)
+    assert torch.equal(kernel_flow_lookup(*slices)(flow), want)
