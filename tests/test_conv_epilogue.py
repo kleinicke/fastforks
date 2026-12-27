@@ -143,6 +143,19 @@ def test_linear_terms_are_exact_on_integers(k: int, n: int, rows: int) -> None:
             assert torch.equal(conv_ops.linear(x.flatten(0, 1), w, b, act=1, out=out).float(), y.flatten(0, 1).relu())
 
 
+@pytest.mark.parametrize("res", [False, True])
+def test_large_pointwise_conv_adds_the_bias_once(*, res: bool) -> None:
+    """2.1e9 multiply-adds: on an AMD GPU the product comes from PyTorch and the kernel runs the epilogue."""
+    g = torch.Generator("cuda").manual_seed(0)
+    x = torch.randn(1, 1024, 64, 128, generator=g, device="cuda").half().contiguous(memory_format=CL)
+    w = (torch.randn(256, 1024, 1, 1, generator=g, device="cuda") / 32).half()
+    b = 4 * torch.randn(256, generator=g, device="cuda").half()
+    r = torch.randn(1, 256, 64, 128, generator=g, device="cuda").half().contiguous(memory_format=CL) if res else None
+    got = conv_ops.conv_fused(x, w, b, r, (0, 0), (1, 1), 0)
+    want = F.conv2d(x.float(), w.float(), b.float()) + (0 if r is None else r.float())
+    assert (got.float() - want).abs().max() < 0.03
+
+
 def test_linear_mish_with_factors() -> None:
     g = torch.Generator("cuda").manual_seed(0)
     x, w, t = _ints(g, 1, 300, 64), _ints(g, 1, 96, 64), _ints(g, 3, 300, 96)

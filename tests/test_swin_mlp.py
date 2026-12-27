@@ -48,6 +48,8 @@ def _reference(block: _Block, x: torch.Tensor, *, post: bool) -> torch.Tensor:
 @torch.inference_mode()
 def test_fused_mlp_matches_module_path(c: int, post: bool, block_memory) -> None:  # noqa: FBT001 - parametrized
     block_memory(SMALLEST)
+    if torch.version.hip and c > 244:
+        pytest.skip("no kernel on AMD GPUs")
     torch.manual_seed(c)
     block = _Block(c).cuda().half().eval()
     x = torch.randn(2, 1037, c, device="cuda").half()  # 2074 rows: not a multiple of any block's rows

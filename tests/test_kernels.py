@@ -101,6 +101,109 @@ def test_select_target_prefers_newest_ptx():
     assert select_target(["compute_80", "compute_90"], (8, 9)) == "compute_80"
 
 
+@pytest.mark.parametrize(
+    ("targets", "arch", "want"),
+    [
+        (["gfx1100", "gfx11-generic"], "gfx1100", "gfx1100"),
+        (["gfx1100", "gfx11-generic"], "gfx1101", "gfx11-generic"),
+        (["gfx1100"], "gfx1101", None),
+        (["gfx1100", "gfx11-generic"], "gfx1201", None),
+        (["gfx90a"], "gfx90a:sramecc+:xnack-", "gfx90a"),
+    ],
+)
+def test_select_gfx(targets, arch, want):
+    assert kernels.select_gfx(targets, arch) == want
+
+
+def _hip_manifest(tmp_path):
+    text = (LIBS / "dpt_resize" / "manifest.toml").read_text(encoding="utf-8")
+    text = text.replace('kind = "cubin"', 'kind = "cubin"\nos = "hip"').replace("sm_89 =", "gfx1100 =")
+    lines = [line for line in text.splitlines() if not re.match(r"(sm|compute)_\d+ =", line)]
+    path = tmp_path / "manifest.hip.toml"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _patch_amd(monkeypatch, arch="gfx1100"):
+    """One AMD GPU behind a ROCm PyTorch; touches no real GPU."""
+    _patch_gpu(monkeypatch, (0, 0), (11, 0))
+    monkeypatch.setattr(torch.version, "hip", "7.17.0")
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _d: types.SimpleNamespace(gcnArchName=arch))
+
+
+def test_amd_loads_only_hip_builds(monkeypatch, tmp_path):
+    """ROCm PyTorch takes `manifest.hip.toml`, names a library without one, and no vendor runs the other's build."""
+    device = torch.device("cuda", 0)
+    _patch_amd(monkeypatch)
+    cuda = tmp_path / "manifest.toml"
+    with pytest.raises(KernelUnavailableError, match="no build for AMD GPUs yet"):
+        kernels.cubin_library(cuda, {})(device)
+    path = _hip_manifest(tmp_path)
+    assert kernels.platform_manifest(cuda) == path
+    hip, nvidia = read_manifest(path), read_manifest(LIBS / "dpt_resize" / "manifest.toml")
+    assert kernels.device_target(hip, device) == "gfx1100"
+    with pytest.raises(KernelUnavailableError, match="this build is for NVIDIA GPUs"):
+        kernels.device_target(nvidia, device)
+    _patch_amd(monkeypatch, "gfx1030")
+    with pytest.raises(KernelUnavailableError, match=r"no binary for gfx1030 \(built: gfx1100\)"):
+        kernels.device_target(hip, device)
+    _patch_gpu(monkeypatch, (13, 0))
+    with pytest.raises(KernelUnavailableError, match="this build is for AMD GPUs"):
+        kernels.device_target(hip, device)
+
+
+def test_amd_headers_repeat_the_shared_declarations():
+    """`kernels/hip/` has its own convolutions: what callers and Python see of a header is the same text in both."""
+
+    def part(folder, name, start, stop):
+        text = (folder / name).read_text(encoding="utf-8")
+        return text[text.index(start) : text.index(stop)]
+
+    for name, start, stop in (
+        ("act.h", "// act: 0 none", "\x00"),
+        ("brick_conv.h", "struct Volume {", "};\n// y[N, O, H, W, K]"),
+        ("brick_conv.h", "struct BrickConv {", "    int stages, run, runs;"),
+        ("fused_conv.h", "struct Conv {", "// Finishes the sums"),
+        ("fused_conv.h", "struct Columns {", "__host__ __device__ inline int out_size"),
+        ("fused_conv.h", "static Conv conv2d(", "    return {(const Hf*)x"),
+    ):
+        if stop == "\x00":  # to the end of the file
+            texts = [(d / name).read_text(encoding="utf-8").partition(start)[2] for d in (LIBS, LIBS / "hip")]
+        else:
+            texts = [part(d, name, start, stop) for d in (LIBS, LIBS / "hip")]
+        assert texts[0] == texts[1] != "", f"{name}: {start}"
+
+
+@pytest.mark.parametrize(("hip", "end"), [(None, 0), ("7.17.0", 3)])
+def test_launch_ends_its_parameters_as_the_driver_expects(monkeypatch, hip, end):
+    """CU_LAUNCH_PARAM_END is 0, HIP_LAUNCH_PARAM_END 3; the dynamic shared memory limit is a CUDA attribute only."""
+    got = []
+    module = _cubin_module(monkeypatch, "p", lambda *args: got.append(args[-1][4] or 0))
+    monkeypatch.setattr(torch.version, "hip", hip)
+    raised = []
+    lib = types.SimpleNamespace(
+        cuLaunchKernel=kernels._libcuda.cuLaunchKernel, cuFuncSetAttribute=lambda *_a: raised.append(1) or 0
+    )
+    monkeypatch.setattr(kernels, "_driver", lambda: lib)
+    monkeypatch.setattr(kernels, "_libcuda", lambda: lib)
+    module.launch("example", (1, 1, 1), (1, 1, 1), None, smem=64 * 1024)
+    assert got == [end]
+    assert bool(raised) == (hip is None)
+
+
+@pytest.mark.parametrize(("hip", "size"), [(None, 12), ("7.17.0", 16)])
+def test_parameters_reach_the_end_of_a_last_struct_on_amd(monkeypatch, hip, size):
+    """HIP drops a by-value struct whose trailing padding is not in the buffer: the kernel then reads garbage."""
+    got = []
+    module = _cubin_module(
+        monkeypatch, "pi", lambda *args: got.append(ctypes.cast(args[-1][3], ctypes.POINTER(ctypes.c_size_t))[0])
+    )
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(kernels, "_driver", lambda lib=kernels._libcuda: lib)
+    module.launch("example", (1, 1, 1), (1, 1, 1), None, 1)
+    assert got == [size]
+
+
 ALL_LIBS = sorted(p.parent for p in LIBS.glob("*/__init__.py") if p.parent != LIBS)
 _LB = r"(?:__launch_bounds__\s*\([^)]*\)\s+)?"
 _KERNEL = re.compile(rf'extern\s+"C"\s+__global__\s+{_LB}void\s+{_LB}(\w+)\s*\(([^)]*)\)')
@@ -543,7 +646,7 @@ def test_cuda_device_passthrough():
 @pytest.mark.parametrize(
     ("patch", "match"),
     [
-        ({"hip": "6.4"}, "NVIDIA CUDA only; torch .* is ROCm/HIP"),
+        ({"hip": "6.4"}, "this build is for NVIDIA GPUs; torch .* is ROCm/HIP"),
         ({"platform": "darwin", "machine": "arm64"}, r"built for Linux and Windows x86-64, not darwin arm64"),
         ({"machine": "aarch64"}, r"no aarch64 \(Jetson\) build yet"),
         ({"machine": "riscv64"}, r"built for Linux and Windows x86-64, not linux riscv64"),

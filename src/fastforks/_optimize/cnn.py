@@ -272,6 +272,7 @@ def _conv_relu(m: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """`relu(m(x))`, in one cuDNN call outside of training and tracing."""
     if (
         x.is_cuda
+        and torch.version.hip is None  # `is_cuda` is true on AMD GPUs too, whose PyTorch has no cuDNN
         and x.dtype is m.weight.dtype
         and not (torch.is_grad_enabled() and (x.requires_grad or m.weight.requires_grad))
         and not (torch.compiler.is_compiling() or torch.jit.is_tracing())

@@ -28,7 +28,7 @@ from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._optimize.conv_ops import RELU, Deconv, input_nhwc8
 from fastforks.kernels import cudnn_hacc, seg_up
-from fastforks.kernels.cudnn_hacc import conv_half_acc
+from fastforks.kernels.cudnn_hacc import conv_half_acc, conv_relu
 from fastforks.multiview._runner import Forward, Runner, f64, invert, take
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
@@ -730,7 +730,7 @@ class Kernels(_Base):
 
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
         if _narrow(w, stride):
-            return torch.cudnn_convolution_relu(x, w, b, (stride, stride), (pad, pad), (1, 1), 1)
+            return conv_relu(x, w, b, (stride, stride), (pad, pad))
         return conv_half_acc(x, w, b, (pad, pad), (stride, stride), act=RELU, exact=True)
 
     def _conv(  # noqa: PLR0913, PLR0917 - as `F.conv2d`

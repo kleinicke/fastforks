@@ -10,6 +10,8 @@ from fastforks.kernels import flash_hacc
 from fastforks.kernels._gemm import newer_tensor_cores, torch_attention
 
 SIGNATURES = {"rotate_pairs": "pppiiiil", "attend64": "pppplllii", "attend256": "pppplllii"}
+_MEMORY = 64  # columns of the memory features
+_AMD_ROWS = 1024  # queries from which our kernel is faster than PyTorch's on an AMD GPU
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -59,7 +61,7 @@ def attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         or q.shape[0] not in {1, b}
         or d != 256  # noqa: PLR2004 - the compiled width
         or v.shape != (b, nk, dv)
-        or dv not in {64, 256}
+        or dv not in {_MEMORY, 256}
         or not (q.is_contiguous() and k.is_contiguous())
         or v.stride(2) != 1
         or (q.data_ptr() | k.data_ptr() | v.data_ptr()) % 16
@@ -69,7 +71,11 @@ def attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         msg = "Expected fp16 q, k [B, N, 256] (contiguous) and v [B, Nk, 64 or 256], 16-byte aligned rows"
         raise ValueError(msg)
     whole = q.expand(b, -1, -1)[:, None]
-    if newer_tensor_cores(q.get_device()) or not flash_hacc._worth(whole, nk, masked=False, every=True):  # noqa: SLF001
+    if torch.version.hip:  # RX 7900 XTX, 5184 queries and 36352 keys: 3.1 ms, PyTorch 5.8; 256 columns: 11.3 and 6.0
+        ours = dv == _MEMORY and b * nq >= _AMD_ROWS
+    else:
+        ours = not newer_tensor_cores(q.get_device()) and flash_hacc._worth(whole, nk, masked=False, every=True)  # noqa: SLF001
+    if not ours:
         # its kernels take values as wide as the keys only
         out = torch_attention(whole.contiguous(), k[:, None], F.pad(v, (0, d - dv))[:, None])
         return out[:, 0, :, :dv]

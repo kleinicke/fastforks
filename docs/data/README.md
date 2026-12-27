@@ -327,6 +327,30 @@ Rented time is paid by the minute, so everything that is not a measurement happe
    tools/gen_docs.py` and `mkdocs build --strict` on the Mac. Check the rows: `golden` `fail` cells say a mode is
    wrong on this GPU, and `throttle_reasons` other than none / idle say a time is not the GPU's best.
 
+### Runbook: a rented AMD GPU
+
+`tools/rocm_survey.py` checks the portable models in a ROCm container: it keeps the image's PyTorch, then downloads,
+measures and deletes one model at a time. By default it takes one variant per family with weights up to 0.5 GB (163
+models, about 21 GB of downloads on 2026-12-27). On [Salad](https://docs.salad.com/container-engine/reference/amd-gpus.md)
+(consumer Radeons):
+
+1. Deploy one replica of `rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.14.0` on one AMD class, with
+   the command `python3`, `-c`, `import time; time.sleep(2147483647)`.
+2. In its terminal, a first look at five models, then the rest (the same command continues a stopped run):
+
+       apt-get update && apt-get install -y git
+       git clone --depth 1 -b dev/v0.5.2 https://github.com/kleinicke/fastforks && cd fastforks
+       python3 tools/rocm_survey.py --limit 5
+       python3 tools/rocm_survey.py --skip-install
+
+3. Copy `~/ff-rocm/results.jsonl` and the new `devices.toml` table back before stopping the group: its disk is lost.
+
+If the tool reports that PyTorch crashes, its message has the fix (seen on an RX 7900 XTX: the host's WSL library was
+older than the image's ROCm).
+
+Salad runs containers under WSL2, so the device entry is hidden and its times are not those of native Linux. No Hugging
+Face token goes on such a machine; the gated families are left out.
+
 ### Runbook: a Modal GPU
 
 `tools/modal_survey.py` does the steps above on [Modal](https://modal.com). Weights, goldens and the Middlebury scene

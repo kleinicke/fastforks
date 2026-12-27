@@ -12,6 +12,9 @@ Drivers: SASS built with any toolkit of a CUDA major version runs on every drive
 version compatibility); PTX needs a driver at least as new as the toolkit (`driver_floor`). A library may also ship
 `manifest.compat.toml`: the same sources built with an older toolkit (its `manifest.toml` renamed), loaded when the
 driver is too old for `manifest.toml` (`for_driver`).
+
+AMD GPUs (ROCm PyTorch on x86-64 Linux) load `manifest.hip.toml`: the library's kernels compiled for HIP, one code
+object per architecture (`gfx1100`, or `gfx11-generic` for every card of a generation), through PyTorch's HIP runtime.
 """
 
 from __future__ import annotations
@@ -53,6 +56,7 @@ log = logging.getLogger(__name__)
 
 KERNEL_PATH_ENV = "FASTFORKS_KERNEL_PATH"
 _TARGET = re.compile(r"(sm|compute)_(\d+)")
+_GFX = re.compile(r"gfx[0-9a-f]+(-[0-9]+)*(-generic)?")  # AMD: gfx1100, gfx11-generic, gfx9-4-generic
 
 
 @dataclass(frozen=True)
@@ -70,8 +74,9 @@ class KernelManifest:
             the function compiles to the same code, so a validation of it carries over.
         compat: Build of the same sources with an older toolkit (`manifest.compat.toml`), for older drivers.
         system: Host the build was made on: `"linux"` (x86-64, `manifest.toml`), `"windows"`
-            (`manifest.windows.toml`) or `"linux-aarch64"` (Jetson, `manifest.aarch64.toml`). A shared build runs on
-            its own host only. A Linux x86-64 cubin build also runs on Windows, a Windows cubin build on Windows only
+            (`manifest.windows.toml`), `"linux-aarch64"` (Jetson, `manifest.aarch64.toml`) or `"hip"` (AMD GPUs on
+            x86-64 Linux, `manifest.hip.toml`; `toolkit` is the HIP version). A shared build runs on its own host only.
+            A Linux x86-64 cubin build also runs on Windows, a Windows cubin build on Windows only
             (`platform_manifest`).
     """
 
@@ -83,7 +88,7 @@ class KernelManifest:
     licence: str = "unknown"
     symbols: Mapping[str, str] = field(default_factory=dict)
     compat: KernelManifest | None = None
-    system: Literal["linux", "windows", "linux-aarch64"] = "linux"
+    system: Literal["linux", "windows", "linux-aarch64", "hip"] = "linux"
 
     @property
     def tag(self) -> str:
@@ -112,8 +117,8 @@ def read_manifest(path: Path) -> KernelManifest:
         compat = path.with_name(path.name.removesuffix(".toml") + ".compat.toml")
         if (
             kind not in ("cubin", "shared")
-            or system not in ("linux", "windows", "linux-aarch64")
-            or not all(_TARGET.fullmatch(t) for t in files)
+            or system not in ("linux", "windows", "linux-aarch64", "hip")
+            or not all((_GFX if system == "hip" else _TARGET).fullmatch(t) for t in files)
         ):
             raise ValueError(kind, system)  # noqa: TRY301 - reported as a CardError below
         return KernelManifest(
@@ -150,6 +155,16 @@ def select_target(targets: Iterable[str], arch: tuple[int, int]) -> str | None:
     return ptx[max(older_ptx)] if older_ptx else None
 
 
+def select_gfx(targets: Iterable[str], arch: str) -> str | None:
+    """Pick the code object for the AMD architecture `arch`: its own, else its generation's generic one, else `None`.
+
+    `arch` is PyTorch's `gcnArchName`, which can carry features (`gfx90a:sramecc+:xnack-`).
+    """
+    arch = arch.partition(":")[0]
+    generic = f"gfx{arch.removeprefix('gfx')[:-2]}-generic"
+    return next((t for t in (arch, generic) if t in targets), None)
+
+
 _WINDOWS = sys.platform == "win32"
 DRIVER_LIB = "nvcuda.dll" if _WINDOWS else "libcuda.so.1"  # the CUDA driver API library of this platform
 _DRIVER_DIRS = (
@@ -182,20 +197,57 @@ def _open_driver() -> ctypes.CDLL:
         raise
 
 
+class _HipDriver:
+    """PyTorch's HIP runtime under the names of the CUDA driver functions that load and launch modules.
+
+    They take the same arguments. Everything else of the driver API (graphs, driver versions) is missing on purpose.
+    """
+
+    def __init__(self, lib: ctypes.CDLL) -> None:
+        self.cuModuleLoadData = lib.hipModuleLoadData
+        self.cuModuleGetFunction = lib.hipModuleGetFunction
+        self.cuFuncGetAttribute = lib.hipFuncGetAttribute
+        self.cuLaunchKernel = lib.hipModuleLaunchKernel
+        self.error_name = lib.hipGetErrorName
+        self.error_name.restype = ctypes.c_char_p
+
+
+def _open_hip() -> _HipDriver:
+    """The `libamdhip64` that PyTorch has loaded: another copy (a system ROCm) would not know PyTorch's streams."""
+    torch.cuda.init()
+    with open("/proc/self/maps", encoding="utf-8") as f:  # noqa: PTH123 - not a real file
+        path = next((line.split(maxsplit=5)[5].rstrip("\n") for line in f if "libamdhip64.so" in line), None)
+    if path is None:
+        msg = "PyTorch has not loaded libamdhip64.so"
+        raise OSError(msg)
+    return _HipDriver(ctypes.CDLL(path))
+
+
+_LAUNCH_ARGUMENTS = [ctypes.c_void_p, *[ctypes.c_uint] * 7, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+
+
 @functools.cache
 def _libcuda() -> ctypes.CDLL:
     lib = _open_driver()
-    lib.cuLaunchKernel.argtypes = [
-        ctypes.c_void_p,
-        *[ctypes.c_uint] * 7,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-    ]
+    lib.cuLaunchKernel.argtypes = _LAUNCH_ARGUMENTS
     return lib
 
 
+@functools.cache
+def _libhip() -> _HipDriver:
+    lib = _open_hip()
+    lib.cuLaunchKernel.argtypes = _LAUNCH_ARGUMENTS
+    return lib
+
+
+def _driver() -> ctypes.CDLL | _HipDriver:
+    """What loads and launches modules for this PyTorch."""
+    return _libhip() if torch.version.hip else _libcuda()
+
+
 def _error_name(res: int) -> str:
+    if torch.version.hip:
+        return f"{_libhip().error_name(res).decode()} ({res})"
     name = ctypes.c_char_p()
     if _libcuda().cuGetErrorName(res, ctypes.byref(name)) != 0 or name.value is None:
         return f"CUDA driver error {res}"
@@ -211,6 +263,9 @@ def _check(res: int, what: str) -> None:
 
 def _check_load(res: int, what: str, manifest: KernelManifest, device: torch.device) -> None:
     """Raise `KernelUnavailableError` with arch / driver / torch CUDA context on a failed load-time driver call."""
+    if res != 0 and torch.version.hip:
+        reason = f"{_error_name(res)} in {what} on {gfx_arch(device)}, torch HIP {torch.version.hip}"
+        raise KernelUnavailableError(manifest.name, reason)
     if res != 0:
         arch = "sm_{}{}".format(*torch.cuda.get_device_capability(device))
         drv = driver_version()
@@ -227,6 +282,11 @@ def cuda_device(device: torch.device) -> torch.device:
     if device.type == "cuda" and device.index is None:
         return torch.device("cuda", torch.cuda.current_device())
     return device
+
+
+def gfx_arch(device: torch.device | int) -> str:
+    """The architecture of an AMD GPU, e.g. `gfx1100`."""
+    return torch.cuda.get_device_properties(device).gcnArchName.partition(":")[0]
 
 
 def half_rate_fp32_acc(device: torch.device) -> bool:
@@ -246,7 +306,9 @@ def half_rate_fp32_acc(device: torch.device) -> bool:
 
 
 def shared_memory(device: torch.device | int) -> int:
-    """Bytes of shared memory a block can have on `device`: 64 KB on Turing (sm_75), 99 KB or more on newer cards."""
+    """Bytes of shared memory a block can have on `device`: 64 KB on Turing (sm_75) and AMD GPUs, 99 KB or more else."""
+    if torch.version.hip:  # its device properties do not have the number
+        return 64 << 10
     return torch.cuda.get_device_properties(device).shared_memory_per_block_optin
 
 
@@ -344,7 +406,8 @@ def _host() -> Literal["linux", "windows", "linux-aarch64"] | None:
 def platform_manifest(path: Path) -> Path:
     """The manifest of `path`'s library for this host (a Windows or Jetson one if the library has it).
 
-    That is `manifest.windows.toml` on Windows and `manifest.aarch64.toml` on aarch64 Linux.
+    That is `manifest.windows.toml` on Windows and `manifest.aarch64.toml` on aarch64 Linux. With a ROCm PyTorch it is
+    always `manifest.hip.toml`, also when the library has none: no NVIDIA build runs there.
 
     A cubin is a GPU binary, loaded by the driver API (`nvcuda.dll` / `libcuda.so.1`) the same way on every OS, so a
     cubin library usually has one manifest. The exception is a kernel parameter over 4 KB: its parameter metadata
@@ -352,6 +415,8 @@ def platform_manifest(path: Path) -> Path:
     build. A shared library's host code is a Linux `.so` (`manifest.toml`) or a Windows DLL (`manifest.windows.toml`),
     built separately.
     """
+    if torch.version.hip:
+        return path.with_name("manifest.hip.toml")
     name = {"windows": "manifest.windows.toml", "linux-aarch64": "manifest.aarch64.toml"}.get(_host() or "")
     if name:
         own = path.with_name(name)
@@ -366,6 +431,9 @@ def _load_manifest(path: Path) -> KernelManifest:
     try:
         return read_manifest(selected)
     except FileNotFoundError as e:
+        if torch.version.hip:
+            msg = f"this library has no build for AMD GPUs yet ({selected.name} missing)"
+            raise KernelUnavailableError(path.parent.name, msg) from e
         msg = f"no kernel build for {sys.platform} {platform.machine()} ({selected.name} missing)"
         raise KernelUnavailableError(path.parent.name, msg) from e
 
@@ -377,6 +445,8 @@ def platform_reason(manifest: KernelManifest) -> str | None:
     builds only (`platform_manifest`).
     """
     host = _host()
+    if manifest.system == "hip":
+        return None if host == "linux" else f"the AMD kernels are built for Linux x86-64, not {sys.platform}"
     portable_cubin = host == "windows" and manifest.kind == "cubin" and manifest.system == "linux"
     if host is not None and (manifest.system == host or portable_cubin):
         return None
@@ -410,21 +480,36 @@ def gpu_reason(device: torch.device | int) -> str | None:
     return f"no binary for sm_{arch[0]}{arch[1]}; {_OLDEST_GPU}" if arch < _TURING else None
 
 
+def gfx_target(manifest: KernelManifest, device: torch.device) -> str:
+    """The target of the AMD build `manifest` that `device` loads.
+
+    Raises:
+        KernelUnavailableError: No binary for this architecture.
+    """
+    gfx = gfx_arch(device)
+    if (target := select_gfx(manifest.files, gfx)) is None:
+        raise KernelUnavailableError(manifest.name, f"no binary for {gfx} (built: {', '.join(sorted(manifest.files))})")
+    return target
+
+
 def device_target(manifest: KernelManifest, device: torch.device) -> str:
     """The target of `manifest` that `device` loads (reads and downloads no binary).
 
     Raises:
-        KernelUnavailableError: CPU device, ROCm or CPU-only torch, an OS / CPU without builds (`platform_reason`),
-            no or too old NVIDIA driver, or unsupported arch;
+        KernelUnavailableError: CPU device, CPU-only torch, a build for the other vendor's GPUs, an OS / CPU without
+            builds (`platform_reason`), no or too old NVIDIA driver, or unsupported arch;
             the message names the reason and the remedy.
     """
     name = manifest.name
     if device.type != "cuda":
         raise KernelUnavailableError(name, f"needs a CUDA device, got {device}")
-    if torch.version.hip:
-        raise KernelUnavailableError(name, f"the kernels are NVIDIA CUDA only; torch {torch.__version__} is ROCm/HIP")
+    if (manifest.system == "hip") != bool(torch.version.hip):
+        built, has = ("AMD", "is no ROCm build") if manifest.system == "hip" else ("NVIDIA", "is ROCm/HIP")
+        raise KernelUnavailableError(name, f"this build is for {built} GPUs; torch {torch.__version__} {has}")
     if reason := platform_reason(manifest):
         raise KernelUnavailableError(name, reason)
+    if manifest.system == "hip":
+        return gfx_target(manifest, device)
     if not torch.cuda.is_available():
         driver = driver_with_gpu()
         remedy = "check the NVIDIA driver and CUDA_VISIBLE_DEVICES" if driver is None else torch_remedy(driver)
@@ -457,7 +542,8 @@ def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
     target = device_target(manifest, device)
     arch = torch.cuda.get_device_capability(device)
     try:
-        hint = f"fastforks download MODEL --kernels --arch sm_{arch[0]}{arch[1]}"
+        # AMD: no --arch, the command picks the build on the machine with the GPU
+        hint = "fastforks download MODEL --kernels" + ("" if torch.version.hip else f" --arch sm_{arch[0]}{arch[1]}")
         path = locate(manifest.files[target], group=name, env_var=KERNEL_PATH_ENV, hint=hint, burst=_call)
     except WeightsError as e:
         advice = "" if "offline mode" in str(e) else f" (run `fastforks download --kernels` or set {KERNEL_PATH_ENV})"
@@ -570,7 +656,7 @@ class CubinModule:
         self._local = threading.local()  # per thread: kernel -> its `PreparedLaunch` (their slots are not shared)
         # bound once for the launch path: every attribute of the lazy `torch` module costs a lookup
         self._get_device, self._get_stream = torch._C._cuda_getDevice, torch._C._cuda_getCurrentRawStream  # noqa: SLF001
-        lib = _libcuda()
+        lib = _driver()
         with torch.cuda.device(device):
             torch.zeros(1, device=device)  # make torch's primary context current
             self._image = (
@@ -598,7 +684,7 @@ class CubinModule:
         v = ctypes.c_int()
         # CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK
         with torch.cuda.device(self.device):
-            status = _libcuda().cuFuncGetAttribute(ctypes.byref(v), 0, self._funcs[kernel])
+            status = _driver().cuFuncGetAttribute(ctypes.byref(v), 0, self._funcs[kernel])
         _check(status, f"cuFuncGetAttribute {kernel}")
         return v.value
 
@@ -617,7 +703,7 @@ class CubinModule:
         """
         launches = self._local.__dict__
         prepared = launches.get(kernel) or launches.setdefault(kernel, PreparedLaunch(self, kernel))
-        if smem > 48 * 1024 and self._smem.get(kernel, 0) < smem:
+        if smem > 48 * 1024 and not torch.version.hip and self._smem.get(kernel, 0) < smem:
             # CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES
             status = _libcuda().cuFuncSetAttribute(self._funcs[kernel], 8, ctypes.c_int(smem))
             _check(status, f"cuFuncSetAttribute {kernel}")
@@ -643,14 +729,16 @@ class PreparedLaunch:
             raise KernelUnavailableError(module.tag.partition("@")[0], msg)
         self._module, self._kernel, self._index = module, kernel, module.device.index
         self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
-        self._cu = _libcuda().cuLaunchKernel
+        self._cu = _driver().cuLaunchKernel
         self._get_device, self._get_stream = module._get_device, module._get_stream  # noqa: SLF001
-        layout = struct.Struct("@" + "".join(_CODES[c] for c in signature))
+        # HIP leaves out a last struct whose padding is not in the buffer: "0q" pads to a multiple of 8 bytes
+        layout = struct.Struct("@" + "".join(_CODES[c] for c in signature) + ("0q" if torch.version.hip else ""))
         self._buf, self._size = (ctypes.c_char * max(layout.size, 1))(), ctypes.c_size_t(layout.size)
         self._pack, self._count = layout.pack_into, len(signature)
         self._pointers = [i for i, c in enumerate(signature) if c == "p"]
-        # CU_LAUNCH_PARAM_BUFFER_POINTER, buffer, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END
-        self._extra = (ctypes.c_void_p * 5)(1, ctypes.addressof(self._buf), 2, ctypes.addressof(self._size), 0)
+        # CU_LAUNCH_PARAM_BUFFER_POINTER, buffer, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END (HIP's is 3)
+        end = 3 if torch.version.hip else 0
+        self._extra = (ctypes.c_void_p * 5)(1, ctypes.addressof(self._buf), 2, ctypes.addressof(self._size), end)
 
     def __call__(
         self, grid: tuple[int, int, int], block: tuple[int, int, int], *args: torch.Tensor | float | None, smem: int = 0
@@ -824,7 +912,9 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     """
     m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
-    if driver_version() < m.toolkit:
+    if m.system == "hip":
+        _libhip()  # PyTorch's HIP runtime is loaded: the library binds to that one
+    elif driver_version() < m.toolkit:
         _check_gpu_code(path.read_bytes() if image is None else image, m, cuda_device(device))
     try:
         # a shared or writable location loads the verified bytes, not the file name (no check-to-load race)

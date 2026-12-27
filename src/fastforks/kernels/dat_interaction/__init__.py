@@ -125,10 +125,11 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         msg = f"Cosine attention needs a head size in {COSINE_HEADS}, 16-byte aligned rows and [heads] fp16 factors"
         raise ValueError(msg)
     gh, gw, ghb = hp // hs, w // ws, h // hs
+    amd = torch.version.hip and wide and cosine is None  # `interaction.hip.cu`: 32 queries a wave
     load(out.device).launch(
         f"win_heads{dd}{'v' if wide else ''}" if cosine is None else f"cos_heads{dd}v",
         (b * ghb * gw * heads, 1, 1),
-        (32 * min(8, n // 16), 1, 1),  # a warp per 16 queries
+        (n if amd else 32 * min(8, n // 16), 1, 1),  # a warp per 16 queries
         qkv,
         out,
         table,
@@ -148,12 +149,14 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         ghb,
         (r0 * hs + shift[0]) % hp if band is not None else 0,
         *(() if cosine is None else (cosine,)),
-        smem=2 * n * (dd + 8) * 2 + table.shape[1] * 4 + (0 if cosine is None else n * 4),  # K, V, table, q factors
+        # K, V, table, q factors
+        smem=(0 if amd else 2 * n * (dd + 8) * 2) + table.shape[1] * 4 + (0 if cosine is None else n * 4),
     )
 
 
 def _overlap_smem(window: int, overlap: int) -> int:
-    return 2 * overlap**2 * (32 + 8) * 2 + (window + overlap - 1) ** 2 * 4  # K, V and the table
+    rows = 0 if torch.version.hip else 2 * overlap**2 * (32 + 8) * 2  # K and V
+    return rows + (window + overlap - 1) ** 2 * 4  # and the table
 
 
 def overlap_supported(d: int, window: int, overlap: int, device: torch.device) -> bool:
@@ -214,7 +217,11 @@ def overlap_attention(  # noqa: PLR0913, PLR0917 - the window geometry
     load(out.device).launch(
         "overlap_heads32v",
         (b * (h // window) * (w // window) * heads, 1, 1),
-        (2 * window**2, 1, 1),  # a warp per 16 queries (HAT 512 x 512: 3.57 ms, 256 threads 3.78, 128 5.10)
+        (
+            (1 if torch.version.hip else 2) * window**2,
+            1,
+            1,
+        ),  # a warp per 16 queries (HAT 512 x 512: 3.57 ms, 256 threads 3.78, 128 5.10)
         qkv,
         out,
         table,

@@ -1687,6 +1687,7 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
         return cast("torch.device", arrays.Device("mps" if on_mps else "cpu"))
     if device is None:
         if torch.cuda.is_available():
+            _amd_channels_last()
             return cuda_device(torch.device("cuda"))
         _explain_cpu()
         on_mps = card is not None and bool(card.portable_mps_dtypes) and torch.backends.mps.is_available()
@@ -1708,10 +1709,22 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
         if dev.index is not None and dev.index >= count:
             msg = f"device {device!r}: this machine has {count} CUDA device(s)"
             raise OptionsError(msg)
+        _amd_channels_last()
     if dev.type == "mps" and not torch.backends.mps.is_available():
         msg = f"device {device!r}: MPS is not available in this torch build / on this machine"
         raise OptionsError(msg)
     return cuda_device(dev)
+
+
+def _amd_channels_last() -> None:
+    """Let PyTorch's convolutions on AMD GPUs keep channels-last tensors in that layout.
+
+    By default they convert every channels-last input to NCHW and return NCHW. The models run channels-last: without
+    the conversions regnety_160 takes 3.9 instead of 7.0 ms and film 258 instead of 355 ms (RX 7900 XTX). PyTorch reads
+    the variable at every convolution; a value the user has set stays.
+    """
+    if torch.version.hip:
+        os.environ.setdefault("PYTORCH_MIOPEN_SUGGEST_NHWC", "1")
 
 
 @functools.cache

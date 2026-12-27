@@ -328,6 +328,7 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
     """
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         for_driver,
+        gfx_target,
         gpu_reason,
         platform_reason,
         read_manifest,
@@ -353,6 +354,9 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
         if reason := platform_reason(manifest):  # binaries for this machine: none it cannot load
             print(f"note: skipping {lib}: {reason}", file=sys.stderr)
             return []
+        if manifest.system == "hip":
+            target = gfx_target(manifest, torch.device("cuda", 0))
+            return [(f"{manifest.tag}:{target}", manifest.files[target])]
         if reason := gpu_reason(torch.device("cuda")):
             msg = f"{lib}: {reason}"
             raise FastforksError(msg)
