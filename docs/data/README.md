@@ -338,7 +338,7 @@ models, about 21 GB of downloads on 2026-12-27). On [Salad](https://docs.salad.c
    the command `python3`, `-c`, `import time; time.sleep(2147483647)`.
 2. In its terminal, a first look at five models, then the rest (the same command continues a stopped run):
 
-       git clone --depth 1 -b dev/v0.5.1 https://github.com/kleinicke/fastforks && cd fastforks
+       git clone --depth 1 -b dev/v0.5.2 https://github.com/kleinicke/fastforks && cd fastforks
        python3 tools/rocm_survey.py --limit 5
        python3 tools/rocm_survey.py --skip-install
 
