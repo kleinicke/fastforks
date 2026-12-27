@@ -90,3 +90,13 @@ def test_a_tensor_outside_its_storage_is_refused(args: tuple) -> None:
     with pytest.raises(WeightsError, match="outside its storage"):
         np_checkpoint._rebuild_tensor(storage, *args)
     assert np_checkpoint._rebuild_tensor(storage, 4, (2, 3), (3, 1)).tolist() == [[4, 5, 6], [7, 8, 9]]
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+def test_np32_reads_the_wrapped_arrays_of_ppocrv6(dtype: type) -> None:
+    from fastforks.ocr.models.ppocrv6.prog import Arr  # noqa: PLC0415
+
+    a = np.arange(6, dtype=dtype).reshape(2, 3)
+    got = np_checkpoint.np32(Arr(a))
+    assert got.dtype == np_checkpoint.np32(a).dtype
+    assert np.array_equal(got, a)
