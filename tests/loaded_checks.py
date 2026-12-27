@@ -104,6 +104,10 @@ class _Operations(TorchDispatchMode):
         return out
 
 
+# cuDNN's host calls that pack the addresses of a launch: how many depends on the memory other models left
+_DESCRIPTORS = ("create", "set", "finalize", "destroy")
+
+
 def gpu_operations(call: Callable[[], object], model: Any, monkeypatch: Any) -> collections.Counter[str]:
     """How many operations one call gives the GPU, without a clock: a lost fusion or a new copy makes it grow.
 
@@ -137,7 +141,7 @@ def gpu_operations(call: Callable[[], object], model: Any, monkeypatch: Any) -> 
             if str(type(owner).__module__).startswith("fastforks.kernels."):
                 for held in (owner, getattr(owner, "lib", None)):
                     for name, fn in list(getattr(held, "__dict__", {}).items()):
-                        if isinstance(fn, ctypes._CFuncPtr):
+                        if isinstance(fn, ctypes._CFuncPtr) and name not in _DESCRIPTORS:
                             m.setattr(held, name, counted(name, fn))
         call()
     return names
