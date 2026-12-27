@@ -501,9 +501,9 @@ CPU, float32: max |diff| <= 4.2e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memflow` | 0.00057 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv15@a78847b448a6:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `kept_attention@ca9a099af626:sm_120`, `raft_flow@45f9e2a40a79:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `memflow-sintel` | 0.0005 / 0.00191 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv15@a78847b448a6:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `kept_attention@ca9a099af626:sm_120`, `raft_flow@45f9e2a40a79:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `memflow-kitti` | 0.00067 / 0.00244 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv15@a78847b448a6:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `kept_attention@ca9a099af626:sm_120`, `raft_flow@45f9e2a40a79:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `memflow` | 0.00057 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv15@a78847b448a6:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `kept_attention@ca9a099af626:sm_120`, `raft_flow@45f9e2a40a79:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `memflow-sintel` | 0.0005 / 0.00191 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv15@a78847b448a6:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `kept_attention@ca9a099af626:sm_120`, `raft_flow@45f9e2a40a79:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `memflow-kitti` | 0.00067 / 0.00244 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv15@a78847b448a6:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `kept_attention@ca9a099af626:sm_120`, `raft_flow@45f9e2a40a79:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
