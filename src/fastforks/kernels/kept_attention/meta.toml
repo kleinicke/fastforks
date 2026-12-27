@@ -1,0 +1,2 @@
+licence = "Apache-2.0"
+derived_from = "FastForks implementation of a softmax attention whose weights are kept in 16 or 8 bits"

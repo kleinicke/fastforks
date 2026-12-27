@@ -11,13 +11,16 @@ from fastforks import calibration
 from fastforks._core import registry
 from fastforks._core.patch import override
 from fastforks.calibration.models.geocalib import host
+from fastforks.calibration.models.geocalib.fused_net import _hamburger
 from fastforks.calibration.models.geocalib.model import _last_system, _resized, _tapped, preprocess
 from fastforks.calibration.models.geocalib.net.camera import Pinhole
 from fastforks.calibration.models.geocalib.net.gravity import Gravity
 from fastforks.calibration.models.geocalib.net.lm_optimizer import LMOptimizer, optimizer_step
 from fastforks.calibration.models.geocalib.net.misc import J_vecnorm, SphericalManifold
+from fastforks.calibration.models.geocalib.net.modules import Hamburger
 from fastforks.calibration.models.geocalib.net.perspective_fields import get_perspective_field
-from fastforks.kernels import pinhole_fit
+from fastforks.kernels import nmf, pinhole_fit
+from fastforks.shared import mscan
 
 
 def test_card() -> None:
@@ -190,3 +193,33 @@ def test_kernel_fit_checks_its_input() -> None:
     fields = [torch.zeros(1, c, 4, 4, device="cuda") for c in (2, 1, 1, 1)]
     with pytest.raises(ValueError, match="fp16 fields"):
         pinhole_fit.fit_perspective(fields[0], fields[1], (fields[2], fields[3]), torch.ones(2, device="cuda"), 1)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("n", "d"), [(1, 64), (77, 128), (1300, 512)])
+def test_kernel_nmf_matches_float32(n: int, d: int) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    x = 3 * torch.rand(n, d, device="cuda") * (torch.rand(n, d, device="cuda") > 0.4)
+    bases = F.normalize(torch.rand(d, nmf.RANK, device="cuda"), dim=0)
+    want = mscan.nmf(x.half().float()[None], bases[None])[0]
+    coef, b = nmf.factorise(x.half(), bases, mscan.NMF_STEPS)
+    error = (coef.float() @ b.float() - want).norm() / want.norm()
+    assert error < 2e-3, float(error)
+
+
+@pytest.mark.gpu
+def test_kernel_hamburger_matches_modules() -> None:
+    """A batch of two, of an odd size."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    ham = Hamburger().cuda().eval()
+    ham.bases = F.normalize(torch.rand(1, 512, nmf.RANK, device="cuda"), dim=1)
+    x = torch.rand(2, 512, 9, 13, device="cuda")
+    with torch.inference_mode():
+        want = ham(x)
+        ham.ham_in.half(), ham.ham_out.half()
+        got = _hamburger(ham, x.half().contiguous(memory_format=torch.channels_last))
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=1e-2)
