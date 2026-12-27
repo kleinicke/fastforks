@@ -61,7 +61,8 @@ jobs:
       - run: uv run --no-sync pytest -m builds tests/test_kernels.py tests/test_golden.py
 
   windows:
-    # CPU only. Exercise manifest bytes, the Windows DLL loader, cache handling, and the node pack.
+    # CPU only. Exercise manifest bytes, the Windows DLL loader, cache handling, files and
+    # paths, the command line, threads and the node pack.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -72,3 +73,6 @@ jobs:
       - run: >-
           uv run --no-sync pytest -m "not gpu and not slow and not model and not builds"
           tests/test_kernels.py tests/test_files.py tests/test_security.py tests/test_comfyui.py
+          tests/test_cli.py tests/test_offline.py tests/test_io.py tests/test_verify2_io.py tests/test_threads.py
+          tests/test_checkpoint.py tests/test_np_checkpoint.py tests/test_weights_default_locations.py
+          tests/test_wheels.py tests/test_auto_mode.py tests/test_graph_decision.py
