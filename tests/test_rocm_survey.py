@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import subprocess
 import tomllib
 from pathlib import Path
+
+import pytest
 
 import _devices
 import rocm_survey
@@ -58,3 +61,18 @@ def test_summary_counts_only_golden_passes():
     assert "c: oom: out of memory" in text
     assert "d: not measured" in text
     assert "e: not measured" in text
+
+
+def test_wsl_turns_expandable_segments_off(monkeypatch):
+    monkeypatch.setattr(rocm_survey, "is_wsl", lambda: True)
+    assert rocm_survey.wsl_env() == {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:False"}
+    monkeypatch.setattr(rocm_survey, "is_wsl", lambda: False)
+    assert rocm_survey.wsl_env() == {}
+
+
+def test_a_crash_under_wsl_names_the_bridge_library(monkeypatch):
+    crash = subprocess.CompletedProcess([], -11, stdout="", stderr="")
+    monkeypatch.setattr(rocm_survey.subprocess, "run", lambda *_a, **_k: crash)
+    monkeypatch.setattr(rocm_survey, "is_wsl", lambda: True)
+    with pytest.raises(SystemExit, match=r"librocdxg\.so"):
+        rocm_survey._probe()

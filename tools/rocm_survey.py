@@ -49,6 +49,13 @@ if torch.version.hip and torch.cuda.is_available():
     out["max_diff"] = max(float((c - g.cpu()).abs().max()) for c, g in pairs)
 print(json.dumps(out))
 """
+_BRIDGE_HINT = """
+Under WSL2 the host's librocdxg.so can be older than the image's ROCm (Salad, 2026-12-27: `undefined symbol:
+hsaKmtSetPersistingCacheSize`, then a segmentation fault). Use an image with an older ROCm, or, on a machine without an
+integrated GPU, the image's own library:
+    mkdir -p ~/dxg
+    ln -sf "$(python3 -c 'import _rocm_sdk_core as m; print(m.__path__[0])')/lib/librocdxg.so.1" ~/dxg/
+    ln -sf librocdxg.so.1 ~/dxg/librocdxg.so && export LD_LIBRARY_PATH=~/dxg:$LD_LIBRARY_PATH"""
 MAX_DIFF = 1e-3  # CPU against GPU in the probe, values of order 10
 
 
@@ -78,7 +85,8 @@ def device_entry(detected: str, *, wsl: bool) -> tuple[str, str]:
 def _probe() -> dict[str, Any]:
     r = subprocess.run([sys.executable, "-c", _PROBE], capture_output=True, text=True, check=False)
     if r.returncode != 0:
-        msg = f"PyTorch does not work on this GPU:\n{r.stderr[-2000:]}"
+        hint = _BRIDGE_HINT if r.returncode < 0 and is_wsl() else ""
+        msg = f"PyTorch does not work on this GPU (exit code {r.returncode}):\n{r.stderr[-2000:]}{hint}"
         raise SystemExit(msg)
     info = json.loads(r.stdout.strip().splitlines()[-1])
     if not info["hip"]:
@@ -168,17 +176,26 @@ def _rows(slug: str) -> dict[str, dict[str, Any]]:
     return {row["ref"]: row for row in map(json.loads, filter(str.strip, lines)) if row["mode"] == "portable"}
 
 
+def wsl_env() -> dict[str, str]:
+    """The workers ask for expandable segments; AMD's WSL2 driver rejects them (hipErrorInvalidValue on first use)."""
+    return {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:False"} if is_wsl() else {}
+
+
 def survey(slug: str, models: list[tuple[float, str, str]], a: argparse.Namespace) -> list[str]:
     """Measure `models`; the refs that could not be prepared (weights or golden not downloaded)."""
     cache, golden = a.work / "cache", a.work / "golden"
     golden.mkdir(parents=True, exist_ok=True)
-    env = os.environ | {
-        "FASTFORKS_CACHE": str(cache / "fastforks"),
-        "HF_HOME": str(cache / "hf"),
-        "TORCH_HOME": str(cache / "torch"),
-        "FASTFORKS_GOLDEN_PATH": str(golden),
-        "FASTFORKS_NONCOMMERCIAL": "1",
-    }
+    env = (
+        wsl_env()
+        | os.environ
+        | {
+            "FASTFORKS_CACHE": str(cache / "fastforks"),
+            "HF_HOME": str(cache / "hf"),
+            "TORCH_HOME": str(cache / "torch"),
+            "FASTFORKS_GOLDEN_PATH": str(golden),
+            "FASTFORKS_NONCOMMERCIAL": "1",
+        }
+    )
     tool, missing = [sys.executable, str(TOOLS / "speed_survey.py")], []
     for n, (gb, ref, golden_ref) in enumerate(models, 1):
         if ref in _rows(slug) and not a.force:
