@@ -104,10 +104,10 @@ class Selection:
         """Memory `[B, S, d]` -> queries `[B * Q, d]`, boxes and position embedding."""
         b, tokens, d = mem.shape
         anchors, valid = self.anchors(shapes, mem)
-        # fp32 anchors whatever the default dtype
         rows, _ = ops.layer_norm(self.proj(mem.reshape(-1, d)), self.norm, LN_EPS, valid=valid, fill=self.fill)
         best = ops.best(self.score(rows), self.classes)
         k = min(self.queries, tokens)  # fewer memory slots than queries below ~ 250 px
+        # `float`: the anchors have the default dtype
         x, prior = ops.pick_rows(best, rows, anchors[0].float().contiguous(), k, b)
         ref, hidden, _ = ops.boxes(
             (self.box.hidden(x), self.box.last, prior), position=self.first, logits=True, silu=self.silu

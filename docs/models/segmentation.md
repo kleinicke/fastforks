@@ -199,7 +199,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/README.md#L660>
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), ADE20K (SceneParsing, 150 classes)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `flash_hacc`, `seg_up`, `dpt_fused`, `torch_ln`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `slide_seg`, `torch_ln`
 - Variants: `dinov2-s-linear-ade20k`, `dinov2-b-linear-ade20k`, `dinov2-l-linear-ade20k`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -233,9 +233,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dinov2-s-linear-ade20k` | 0.00499 / 0.01724 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `dinov2-b-linear-ade20k` | 0.00556 / 0.02396 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `dinov2-l-linear-ade20k` | 0.00573 / 0.02204 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `dinov2-s-linear-ade20k` | 0.00499 / 0.01721 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `slide_seg@b2e7e73e2bd5:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `dinov2-b-linear-ade20k` | 0.00563 / 0.02448 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `slide_seg@b2e7e73e2bd5:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `dinov2-l-linear-ade20k` | 0.0058 / 0.02213 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `slide_seg@b2e7e73e2bd5:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 </details>
 
