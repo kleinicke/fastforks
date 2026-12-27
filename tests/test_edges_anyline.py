@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pytest
 import torch
 
 from fastforks._core import registry
@@ -57,6 +58,17 @@ def test_gaussian_blur_and_median() -> None:
     assert got[0] == np.median([5, 4, 9, 7])
     assert math.isnan(got[1])
     assert got[2] == 5
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("n", [1, 2, 3, 1001, 65536])
+def test_median_on_the_gpu_equals_the_sorted_one(n: int) -> None:
+    """The median from histograms of the bits is the exact one: spread, squeezed, repeated, large and no values."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    x = torch.rand(n, generator=torch.Generator().manual_seed(n)) * 255
+    v = torch.stack((x, x**3 / 255**2, x.floor(), (x / 9).exp(), x * 0))
+    torch.testing.assert_close(median_above(v.cuda(), 3).cpu(), median_above(v, 3), rtol=0, atol=0, equal_nan=True)
 
 
 def test_exported_median_matches_sorted_values() -> None:

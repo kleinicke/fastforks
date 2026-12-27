@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -45,6 +46,7 @@ SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
 TAPS = 17  # fixed: OpenCV's float32 kernel size for SIGMA: round(sigma * 4 * 2 + 1) | 1
 THRESHOLD = 3  # fixed: upstream hard-codes intensity_threshold
 _MAX_GRID_Y = 65535  # fixed: CUDA grid y limit; cv_resample.blur_minus_min launches one block row per image row
+_INF_BITS = 0x7F800000  # fixed: float32 infinity
 MIN_PIXELS = 12  # fixed: upstream remove_small_objects(min_size=36) on 3 identical channels with connectivity 1
 
 
@@ -63,6 +65,26 @@ def gaussian_blur(x: torch.Tensor) -> torch.Tensor:
     return F.conv2d(F.pad(x, (0, 0, p, p), mode="reflect"), k.view(1, 1, -1, 1).expand(c, 1, TAPS, 1), groups=c)
 
 
+def _middle_above(v: torch.Tensor, threshold: float, lo: torch.Tensor, hi: torch.Tensor) -> torch.Tensor:
+    """The `lo`-th plus the `hi`-th (`lo` or `lo + 1`) smallest value above `threshold` >= 0 of float32 `[N]`, no sort.
+
+    Non-negative floats sort as their bits do: a histogram of the high bits finds the bucket, one of the low 12 bits in
+    it the value; the next one is the same or the smallest above it.
+    """
+    first = int(np.float32(threshold).view(np.int32)) + 1
+    buckets, low = (_INF_BITS - first >> 12) + 1, 1 << 12
+    bits = v.view(torch.int32) - first
+    ends = torch.histc((bits >> 12).float(), buckets, 0, buckets).long().cumsum(0)  # negative (below): not counted
+    bucket = torch.searchsorted(ends, lo, right=True).clamp_(max=buckets - 1)
+    start = bucket << 12
+    before = torch.where(bucket > 0, ends[(bucket - 1).clamp_(min=0)], 0)
+    inside = before + torch.histc((bits - start).float(), low, 0, low).long().cumsum(0)
+    at = torch.searchsorted(inside, lo, right=True).clamp_(max=low - 1)
+    value = (start + at + first).int().view(torch.float32)
+    above = torch.where(v > value, v, math.inf).amin()
+    return value + torch.where(inside[at] > hi, value, above)
+
+
 def median_above(v: torch.Tensor, threshold: float) -> torch.Tensor:
     """Numpy `median(v[v > threshold])` per row of `[B, N]` (the mean of the two middle values); NaN if none."""
     valid = v > threshold
@@ -72,6 +94,8 @@ def median_above(v: torch.Tensor, threshold: float) -> torch.Tensor:
         a = kth_smallest(v, lo[:, 0], valid)
         b = kth_smallest(v, hi[:, 0], valid)
         med = (a + b) / 2
+    elif v.is_cuda and v.dtype == torch.float32 and threshold >= 0 and not torch.compiler.is_compiling():
+        med = torch.cat([_middle_above(*row) for row in zip(v, [threshold] * len(v), lo, hi, strict=True)]) / 2
     else:
         s = torch.where(valid, v, math.inf).sort(-1).values
         med = (s.gather(-1, lo) + s.gather(-1, hi))[:, 0] / 2

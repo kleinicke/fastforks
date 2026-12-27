@@ -69,8 +69,8 @@ def _conv(m: torch.nn.Conv2d | torch.nn.ConvTranspose2d, x: torch.Tensor) -> tor
     """`m(x)` without its bias."""
     padding = cast("tuple[int, int]", m.padding)
     if isinstance(m, torch.nn.ConvTranspose2d):
-        if hasattr(m, "_deconv"):  # `cudnn_hacc.fuse_deconv`
-            return m._deconv(x)  # noqa: SLF001
+        if fused := vars(m).get("_deconv"):  # `cudnn_hacc.fuse_deconv`
+            return fused(x)
         return F.conv_transpose2d(x, m.weight, None, m.stride, padding, m.output_padding, m.groups, m.dilation)
     if m.in_channels % 8:
         return F.conv2d(x, m.weight, None, m.stride, padding, m.dilation, m.groups)

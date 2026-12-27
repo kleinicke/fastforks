@@ -49,7 +49,7 @@ Commercial use: yes.
 - Training data: Not stated for MTEED (TheMistoAI/MistoLine `Anyline/MTEED.pth`, the TEED network).
 - Licence note: The MTEED weights use the OpenRAIL++-M licence: commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `short_side` = 1280 (>= 64; also `resolution`; also `detect_resolution`)
-- Kernel libraries: `cv_resample`, `edge_components`, `smish`
+- Kernel libraries: `cv_resample`, `edge_components`, `smish`, `cudnn_hacc`, `fvm_conv`
 - Variants: `anyline`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -76,7 +76,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `edge_components@b53122dc17a9:sm_120`, `smish@f48eac85e995:sm_120` |
+| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `edge_components@b53122dc17a9:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `smish@f48eac85e995:sm_120` |
 
 ### Limitations
 
@@ -383,7 +383,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/xavysp/TEED/blob/40fa4b1391dc6424f88989d0ca75d5b592c8681d/LICENSE ; https://github.com/xavysp/TEED/tree/40fa4b1391dc6424f88989d0ca75d5b592c8681d/checkpoints/BIPED/5
 - Training data: BIPED (Barcelona Images for Perceptual Edge Detection) (BIPED (the repository's checkpoints/BIPED folder and README); the dataset is for non-commercial use.)
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `safe_steps` = 2 (0 to 255), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cv_resample`, `smish`
+- Kernel libraries: `cv_resample`, `smish`, `cudnn_hacc`, `fvm_conv`
 - Variants: `teed`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -411,7 +411,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `smish@f48eac85e995:sm_120` |
+| `teed` | 0.00023 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `smish@f48eac85e995:sm_120` |
 
 </details>
 

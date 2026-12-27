@@ -119,7 +119,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/haofeixu/aanet/blob/8d0d747e69bbdba43e2578b60ad7df63ba7fdac2/LICENSE>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `deform_conv`, `igev`, `cudnn_hacc`, `fvm_conv`, `torch_resize`
+- Kernel libraries: `deform_conv`, `igev`, `stereo_ops`, `cudnn_hacc`, `fvm_conv`, `torch_resize`
 - Variants: `aanet-sceneflow`, `aanet-plus-sceneflow`
 - Outputs: disparity
 - Input size:
@@ -190,7 +190,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
   - `bridgedepth-rvc-pretrain`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), NVIDIA Falling Things (FAT), CREStereo synthetic stereo dataset (Megvii), TartanAir, HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019), MPI Sintel stereo, Virtual KITTI 2 (Naver Labs Europe, synthetic) (configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use)
 - Licence note: The weights embed Depth Anything V2 weights released under CC-BY-NC-4.0, so they are non-commercial even though the code is MIT.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `torch_ln`, `dpt_fused`, `fvm_conv`, `cudnn_hacc`, `flash_hacc`, `dw_conv`, `torch_resize`
+- Kernel libraries: `fastbb`, `torch_ln`, `dpt_fused`, `fvm_conv`, `cudnn_hacc`, `flash_hacc`, `dw_conv`, `stereo_ops`, `torch_resize`
 - Variants: `bridgedepth-sf`, `bridgedepth-rvc-pretrain`
 - Public TensorRT export is unavailable for `bridgedepth-sf` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482).
 - Public TensorRT export is unavailable for `bridgedepth-rvc-pretrain` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482 and 375 x 1242).
@@ -569,7 +569,7 @@ Commercial use: yes.
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
   - `dlnr-middlebury`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), Middlebury stereo (2014) (SceneFlow, then fine-tuned on Middlebury (README; the training set is not stated))
 - Options: `iters` = 10 (>= 1)
-- Kernel libraries: `raft`, `igev`, `mocha`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_ln`, `dw_conv`, `torch_resize`
+- Kernel libraries: `raft`, `igev`, `mocha`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_ln`, `dw_conv`, `channel_attn`, `stereo_ops`, `torch_resize`
 - Variants: `dlnr-sceneflow`, `dlnr-middlebury`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
