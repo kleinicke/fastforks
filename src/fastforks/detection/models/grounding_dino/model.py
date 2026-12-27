@@ -320,10 +320,6 @@ class Portable(Runner):
         ratios = torch.ones((b, len(shapes), 2), dtype=src.dtype, device=x.device)
         return src, mflat, lpos, shapes, sh, start, ratios
 
-    def _best_token(self, obj: torch.Tensor, text: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
-        """The score `[B, image tokens]` of the best text token for each image token."""
-        return self.net.model.encoder_output_class_embed(obj, text, valid).max(-1)[0]
-
     def _condition(
         self, vision: _Vision, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -350,7 +346,7 @@ class Portable(Runner):
         vis_h, txt_h = enc.last_hidden_state_vision, enc.last_hidden_state_text
         del enc, src, lpos, feat, att, pos
         obj, proposals = m.generate_encoder_output_proposals(vis_h, ~mflat, shapes)
-        score = self._best_token(obj, txt_h, tmask)
+        score = m.encoder_output_class_embed(obj, txt_h, tmask).max(-1)[0]  # of the best text token
         coords = m.encoder_output_bbox_embed(obj) + proposals
         del obj, proposals
         top = torch.topk(score, m.config.num_queries, dim=1)[1]
