@@ -10,28 +10,31 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks.interpolation.models.ema_vfi import kernels as ema_kernels
 from fastforks.interpolation.models.ema_vfi import model as ema
 from fastforks.interpolation.models.ema_vfi.model import (
     Kernels,
     Params,
+    _attention,
     _config,
+    _constants,
     _depadded,
     _frame,
-    _head,
     _interpolate,
-    _pad_input,
     _padded,
     _rolled,
-    _staged_inputs,
     _warp,
     _warp_pair,
     _window_index,
 )
 from fastforks.interpolation.models.ema_vfi.net import MotionFormer, MultiScaleFlow
-from fastforks.interpolation.models.ema_vfi.net.feature_extractor import window_partition, window_reverse
-from fastforks.interpolation.models.ema_vfi.net.flow_estimation import Head
+from fastforks.interpolation.models.ema_vfi.net.feature_extractor import (
+    MotionFormerBlock,
+    window_partition,
+    window_reverse,
+)
 from fastforks.interpolation.models.ema_vfi.net.warplayer import warp
-from fastforks.kernels import ema_warp
+from fastforks.kernels import ema_vfi, ema_warp
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -130,11 +133,12 @@ def test_paired_warps_match_grid_sample(dtype: torch.dtype, channels: int, width
     # A noncontiguous slice matches the flow head's view of a tensor with a fifth (mask) channel.
     flow = torch.randn(2, 5, 9, width * 2, device=device, generator=rng).mul_(20)[:, :4, :, ::2]
     actual = ema_warp.pair(frames[:2], frames[2:], flow)
-    prefix = (frames[:2, :2].float() + 0.125, flow[:, :1])
-    stacked = ema_warp.stack(prefix, frames, flow)
+    joined = torch.full((2, 8 + 2 * channels, 9, width), 11, device=device, dtype=dtype)
+    joined = joined.contiguous(memory_format=torch.channels_last)
+    ema_warp.pair_into(frames[:2], frames[2:], flow, joined[:, 8:])
     reference = _warp_pair(frames[:2], frames[2:], flow)
-    assert stacked.is_contiguous(memory_format=torch.channels_last)
-    torch.testing.assert_close(stacked, torch.cat((*prefix, *reference), 1).to(dtype), atol=0, rtol=0)
+    torch.testing.assert_close(joined[:, 8:], torch.cat(reference, 1).to(dtype), atol=0, rtol=0)
+    assert (joined[:, :8] == 11).all()
     for a, r in zip(actual, reference, strict=True):
         assert a.is_contiguous(memory_format=torch.channels_last)
         torch.testing.assert_close(a, r.to(dtype), atol=0, rtol=0)
@@ -167,13 +171,17 @@ def test_warp_into_output_rows(dtype: torch.dtype, channels: int, offset: int) -
 
 @pytest.mark.gpu
 @pytest.mark.usefixtures("graph_lifecycle")
-def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
-    """A replay with a new time and reversed frames matches the original U-Net with precomputed warped features."""
-    model = interpolation.load("ema-vfi-small", weights=weights, device="cuda", mode="kernels", tta=True)
+@pytest.mark.parametrize("options", [{"tta": True}, {"flow_scale": 0.5}])
+def test_replay_with_other_frames_matches_eager_and_portable(weights: Path, options: dict) -> None:
+    """A replay with a new time and reversed frames equals the eager pass, and float32 PyTorch up to rounding."""
+    model = interpolation.load("ema-vfi-small", weights=weights, device="cuda", mode="kernels", **options)
+    exact = interpolation.load(
+        "ema-vfi-small", weights=weights, device="cuda", mode="portable", dtype="float32", **options
+    )
     runner = model._runner
     assert isinstance(runner, Kernels)
     assert runner.graphs is not None
-    a, b = synthetic_pair(64, 96, torch.device("cuda"), shift=3)
+    a, b = synthetic_pair(128, 192, torch.device("cuda"), shift=3)
     with torch.inference_mode():
         for _ in range(4):  # capture the graph on the initial pair
             model(a, b, timestep=0.5)
@@ -181,26 +189,86 @@ def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
         t = torch.full((1, 1, 1, 1), 0.25, device=a.device)
         with model._session():  # the call's own layer norms; the model itself would halve the interval
             actual = runner(b, a, 0.25)["frame"]
-            reference = _frame(runner.net, (b, a), t, runner.cache, tta=True)
+            reference = runner._eager(b, a, t)
+            both = runner.frames(b, a, (0.25, 0.5))
+        want = exact._runner(b, a, 0.25)["frame"]
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
+    torch.testing.assert_close(both[0], reference, atol=0, rtol=0)
+    torch.testing.assert_close(actual, want, atol=4e-3, rtol=0)
 
 
-@pytest.mark.parametrize(("in_planes", "in_else", "flow"), [(64, 17, 4), (128, 6, 0), (128, 17, 4)])
-def test_padded_head_input_keeps_output(in_planes: int, in_else: int, flow: int) -> None:
-    """The head's first conv zero-padded to a multiple of 8 inputs, fed zero channels, gives the same flow and mask."""
+@pytest.mark.gpu
+@pytest.mark.parametrize(("dim", "heads", "each"), [(64, 2, 8), (128, 4, 16)])
+@pytest.mark.parametrize(("h", "w", "shift"), [(14, 21, 0), (14, 21, 3), (9, 12, 3), (4, 6, 0), (20, 34, 3)])
+def test_attention_kernel_matches_the_block(dim: int, heads: int, each: int, h: int, w: int, shift: int) -> None:  # noqa: PLR0913, PLR0917
+    """Padding, shift and masks inside of the kernel equal upstream's windows, frame by frame."""
     torch.manual_seed(0)
-    hd = Head(in_planes, 8, 16, in_else).eval()
-    motion = torch.randn(1, in_planes * 2, 6, 5)
-    xs = (torch.randn(1, in_else - flow, 48, 40),)
-    f = torch.randn(1, 4, 48, 40) if flow else None
-    fmt = torch.contiguous_format
-    with torch.no_grad():
-        want = _head(hd, motion, xs, f, fmt)
-        hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)
-        got = _head(hd, motion, xs, f, fmt)
-    assert hd.conv[0][0].in_channels % 8 == 0
-    for a, b in zip(got, want, strict=True):
-        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-5)
+    blk = MotionFormerBlock(dim, heads * each, heads, window_size=7, shift_size=shift, qkv_bias=True).cuda().eval()
+    x = torch.randn(4, h * w, dim, device="cuda")
+    with torch.inference_mode():
+        cor_win, mask = _constants(blk, (4, h, w), x, None)
+        xw = window_partition(_rolled(_padded(x.view(4, h, w, dim), (7, 7)), (shift, shift), -1), (7, 7))
+        xn = blk.norm1(xw)
+        blk.attn.proj, blk.attn.motion_proj = torch.nn.Identity(), torch.nn.Identity()
+        want = _attention(blk.attn, xn, xn.roll(len(xn) // 2, 0), cor_win, mask)
+        size = -(-h // 7) * 7, -(-w // 7) * 7
+        want = [_depadded(_rolled(window_reverse(y, (7, 7), *size), (shift, shift), 1), h, w, (7, 7)) for y in want]
+        pad, xn = ema_kernels._padding_token(blk), blk.norm1(x)
+        projections = blk.attn.q(xn), blk.attn.kv(xn), blk.attn.cor_embed(ema_kernels._positions(h, w, x, {})), pad
+        got = ema_vfi.attention(*(p.half() for p in projections), (h, w), shift)
+    for y, r in zip(got, want, strict=True):
+        torch.testing.assert_close(y.float().view(r.shape), r, atol=4e-3, rtol=2e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("scale", "first"), [(16, True), (8, True), (8, False), (4, False)])
+def test_flow_kernels_match_the_head(net: MultiScaleFlow, scale: int, *, first: bool) -> None:
+    """A head's input, the update of flow and mask and the warps, against `MultiScaleFlow.forward`'s operations."""
+    rng = torch.Generator("cuda").manual_seed(0)
+
+    def rand(*shape: int) -> torch.Tensor:
+        fmt = torch.channels_last if len(shape) == 4 else torch.contiguous_format
+        return torch.randn(shape, device="cuda", generator=rng).contiguous(memory_format=fmt)
+
+    def resized(x: torch.Tensor, s: float) -> torch.Tensor:
+        return torch.nn.functional.interpolate(x, scale_factor=s, mode="bilinear", align_corners=False)
+
+    h, w = 6, 10
+    full = h * scale, w * scale
+    motions, features = [rand(4, h * w, 64).half() for _ in range(2)], rand(4, 128, h, w).half()
+    frames, t = (rand(2, 3, *full), rand(2, 3, *full)), torch.tensor([0.25, 0.7], device="cuda").view(2, 1, 1, 1)
+    old = (
+        None if first else ema_vfi.Flow(rand(2, 4, *full) * 5, rand(2, 1, *full), rand(2, 3, *full), rand(2, 3, *full))
+    )
+    got = ema_vfi.head_input(motions, features, t, frames, old, scale)
+    m = torch.cat([x.view(4, h, w, 64).permute(0, 3, 1, 2) for x in motions], 1).float()
+    x = net.block[0].upsample(torch.cat((t * m[:2], (1 - t) * m[2:], features[:2].float(), features[2:].float()), 1))
+    maps = [*frames] if old is None else [*frames, old.warped0, old.warped1, old.mask, old.flow * 4 / scale]
+    want = torch.cat((x, *(resized(y, 4 / scale) if scale != 4 else y for y in maps)), 1)
+    assert got.shape[1] % 8 == 0
+    assert not got[:, want.shape[1] :].any()
+    torch.testing.assert_close(got[:, : want.shape[1]].float(), want, atol=5e-3, rtol=1e-3)
+
+    y = rand(2, 8, 4 * h, 4 * w).half()
+    up = resized(y.float(), scale / 4) if scale != 4 else y.float()
+    flow, mask = up[:, :4] * (scale / 4), up[:, 4:5]
+    if old is not None:
+        flow, mask = flow + old.flow, mask + old.mask
+    new = ema_vfi.flow_step(y, frames, old)
+    torch.testing.assert_close(new.flow, flow, atol=1e-4, rtol=1e-5)
+    torch.testing.assert_close(new.mask, mask, atol=1e-5, rtol=1e-5)
+    for warped, r in zip((new.warped0, new.warped1), _warp_pair(*frames, new.flow), strict=True):
+        torch.testing.assert_close(warped, r, atol=1e-5, rtol=1e-5)
+
+    f = rand(4, 16, *full).half()
+    got = ema_vfi.refine_input(frames, new, f)
+    zeros = torch.zeros(2, ema_vfi.REFINE_PAD, *full, device="cuda")
+    parts = *frames, new.warped0, new.warped1, new.mask, zeros, new.flow, *_warp_pair(f[:2], f[2:], new.flow)
+    torch.testing.assert_close(got, torch.cat(parts, 1).half(), atol=0, rtol=1e-3)
+
+    residual = rand(2, 3, *full).half()
+    want = torch.lerp(new.warped1, new.warped0, new.mask.sigmoid()) + 2 * residual.float().sigmoid() - 1
+    torch.testing.assert_close(ema_vfi.blend(residual, new), want.clamp(0, 1), atol=1e-5, rtol=0, check_stride=False)
 
 
 @pytest.mark.parametrize(("channels", "at"), [(49, 13), (49, 49), (70, 0), (64, 5)])
@@ -211,29 +279,10 @@ def test_pad_input_inserts_zero_channels(channels: int, at: int) -> None:
     x = torch.randn(1, channels, 12, 10)
     with torch.no_grad():
         want = conv(x)
-        pad = _pad_input(conv, at)
-        got = conv(torch.cat((x[:, :at], x.new_zeros(1, pad, 12, 10), x[:, at:]), 1))
-    assert conv.in_channels == channels + pad
+        ema_kernels.pad_input(conv, at)
+        got = conv(torch.cat((x[:, :at], x.new_zeros(1, conv.in_channels - channels, 12, 10), x[:, at:]), 1))
     assert conv.in_channels % 8 == 0
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
-
-
-def test_staged_inputs_append_zero_channels_after_the_mask() -> None:
-    """The staged U-Net path feeds the padded down0 its zero channels between the mask and the flow."""
-    unet = torch.nn.Module()
-    parts = tuple(torch.ones(1, c, 4, 5) for c in (3, 3, 3, 3, 1, 4))
-    assert [x.shape[1] for x in _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)] == [
-        3,
-        3,
-        3,
-        3,
-        1,
-        4,
-    ]
-    unet.pad_in = 7
-    ins = _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)
-    assert [x.shape[1] for x in ins] == [3, 3, 3, 3, 8, 4]
-    assert not ins[4][:, 1:].any()
 
 
 @pytest.mark.parametrize(
