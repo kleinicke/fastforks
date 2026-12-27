@@ -11,7 +11,7 @@ dependencies = [
   "fastforks-core[timm,torchvision]>=0.5.1",  # 0.3.0: registry.known(), Model.warmup()
   "pycolmap>=3.12; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'darwin' and platform_machine == 'arm64')",  # the SfM node (COLMAP mapper); wheels: Windows / Linux x86_64, macOS arm64
   "nibabel>=5",  # the Volume node (NIfTI files)
-  "tapirscan>=2",  # the Scan codes node (and codes of Scan document)
+  "tapirscan>=2.0.1",  # the Scan codes node (and codes of Scan document)
   "mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'",  # the `mlx` backends on Apple silicon
 ]
 classifiers = ["Operating System :: OS Independent"]

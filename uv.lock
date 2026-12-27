@@ -585,7 +585,7 @@ requires-dist = [
     { name = "pydicom", marker = "extra == 'dicom'", specifier = ">=2.4" },
     { name = "safetensors", specifier = ">=0.4" },
     { name = "scipy", marker = "extra == 'transformers'", specifier = ">=1.10" },
-    { name = "tapirscan", marker = "extra == 'codes'", specifier = ">=2" },
+    { name = "tapirscan", marker = "extra == 'codes'", specifier = ">=2.0.1" },
     { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = ">=10.13" },
     { name = "timm", marker = "extra == 'timm'", specifier = ">=1.0.30" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2" },
@@ -635,7 +635,7 @@ trt = [{ name = "tensorrt-cu13", specifier = "==11.4.0.106" }]
 vision = [
     { name = "scipy", marker = "python_full_version < '3.11'", specifier = "==1.15.3" },
     { name = "scipy", marker = "python_full_version >= '3.11'", specifier = "==1.17.1" },
-    { name = "tapirscan", specifier = ">=2" },
+    { name = "tapirscan", specifier = ">=2.0.1" },
     { name = "timm", specifier = "==1.0.30" },
     { name = "transformers", specifier = "==5.19.0" },
 ]
@@ -3165,21 +3165,21 @@ wheels = [
 
 [[package]]
 name = "tapirscan"
-version = "2.0.0"
+version = "2.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/35/f1615544abdbcde290acdc46c8c3e71932699798dde039ced4f18506571e/tapirscan-2.0.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:729d4d084d243a060e9616adf4844c4fc3d7633394cb0bb5408d8f26d52cf51d", size = 2631171, upload-time = "2026-12-26T15:52:30.627Z" },
-    { url = "https://files.pythonhosted.org/packages/b3/0e/a9a07f2334f992eaea75b4f3a7156099edb02bd3d561fdfeffdaf997212d/tapirscan-2.0.0-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:f6b4e643fd9302fbd3bcc56f8157b3a0beab6f5037a195170a112bd7d181ac45", size = 2898440, upload-time = "2026-12-26T15:52:31.988Z" },
-    { url = "https://files.pythonhosted.org/packages/6b/4d/d2013b9d7f7fb10741ce8000d4800a846ae2b213d7d6bee91ecc6effce7f/tapirscan-2.0.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:b4f68c2a2283a127af56125e6e6806d4ce229d1641249c31e729a35fe04f357f", size = 2660517, upload-time = "2026-12-26T15:52:33.263Z" },
-    { url = "https://files.pythonhosted.org/packages/1e/5f/b8e20f793ba9ffe41a7f2814a1a41fe0f05b291cd8089f4b7d01a064e49d/tapirscan-2.0.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:7cf53e0c11f97ae273fcea4bc2a36bc0969ed929177b015f869fe41cc49b1378", size = 2999763, upload-time = "2026-12-26T15:52:34.651Z" },
-    { url = "https://files.pythonhosted.org/packages/d7/61/ce0730632441a03e5e6e688ed45e432c205864de4eab10409a91f459bd52/tapirscan-2.0.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:84f15e0bdf13e7b65bddc19638599e73d2fc4e93a72636366259fca61c3b964c", size = 2727820, upload-time = "2026-12-26T15:52:36.122Z" },
-    { url = "https://files.pythonhosted.org/packages/91/9a/d1d564353878d10339b01e28929605bf4bae839f0677f3b4b13e2765b4f5/tapirscan-2.0.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:f293cd2f86533b454db1a82507b925f479d70129d74caf94abd578e227081e2d", size = 3084107, upload-time = "2026-12-26T15:52:37.821Z" },
-    { url = "https://files.pythonhosted.org/packages/67/9c/0a7aee0c4807ea1c1f505a37576c462e15ec084608df47f544a3c22d600e/tapirscan-2.0.0-py3-none-win_amd64.whl", hash = "sha256:0023b20b30eebe8f13efe77a7a11ce05ff362be3cbcb31dff30c4fc46e63dbf2", size = 2837797, upload-time = "2026-12-26T15:52:39.166Z" },
-    { url = "https://files.pythonhosted.org/packages/fa/2b/049eabdebfd702e4fe66f42eb33bbb9e49c1bac6dbbc7be58a9c7d7b9959/tapirscan-2.0.0-py3-none-win_arm64.whl", hash = "sha256:70a7e24d0612e1604a523b682ead37cf27c126ce1332db13c71d8f97ab0a2c78", size = 2491510, upload-time = "2026-12-26T15:52:40.441Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/87/382fbad14633bcea226d75e3a9d4526945e3775be9e34d582deeb8f549a7/tapirscan-2.0.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:c9adbbba6c4e2d51e5f9f33594f1401e34628dcd958aba8274ac026675db1a2a", size = 2630656, upload-time = "2026-12-26T20:52:42.767Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/2c/437cc4bdc17fc2eebbd05c79f24a125969f5332fdb181b4f9f55b1a49f3d/tapirscan-2.0.1-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:90937282e5feaedd1992a2f2275c38cd720706419deb0b33d4eb1e99f4689984", size = 2898773, upload-time = "2026-12-26T20:52:44.428Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/fd/5d6794419ce658b7f966943fd19b8d308a1d0353731959b4ed7e1ac3dac1/tapirscan-2.0.1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:acd88a4da0178eba3fdbf8ee14058980e79adbd5a820042913187609a4a72589", size = 2661894, upload-time = "2026-12-26T20:52:45.996Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/3d/a7b62d648f6adba99f5dff69fd58bf1470f9bb563e45ec8f6f672333b630/tapirscan-2.0.1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:4b2112b747db120d3ecd4dc48f055825353fcae01c556dc02f965bee27e77c99", size = 2988680, upload-time = "2026-12-26T20:52:47.298Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/58/ab780ab2adad0f2e99d90e7dee9a3a75622cccf5df83156af833c148c3c7/tapirscan-2.0.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:d5ced9b8a3da6ac07bf08e6bc00939c86ad0976daaa9135e560dae1e66f145a8", size = 2729505, upload-time = "2026-12-26T20:52:48.715Z" },
+    { url = "https://files.pythonhosted.org/packages/56/b5/5f6c6a494b2793e288d51d6fc90d3037c1227daf16faf0a9f8115fbd6904/tapirscan-2.0.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:d4a81834e35dcac1f00a756095a49df302ec73fa10f67faad6a195a592446454", size = 3079021, upload-time = "2026-12-26T20:52:50.357Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/aa/753a93ea05b8ca5db86adbf1a6b1b268daf38729c6f341ee8a1ccddbafb4/tapirscan-2.0.1-py3-none-win_amd64.whl", hash = "sha256:a5350b9aa9a3f8a9605de73c041952bc33fdcb03916b3d88e1aee785bbda59b2", size = 2841345, upload-time = "2026-12-26T20:52:51.757Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/d5/1631b8f5e0accf2d90d4dfca88c42d4ea383b193d8709504dbcc6a9438a8/tapirscan-2.0.1-py3-none-win_arm64.whl", hash = "sha256:3d36a994b7fb7e0d846c638884834c33817504b867135a829a922295370fc56c", size = 2499725, upload-time = "2026-12-26T20:52:53.216Z" },
 ]
 
 [[package]]

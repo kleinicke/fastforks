@@ -355,7 +355,7 @@
   non-commercial label. Their weights are CC-BY-NC-SA-4.0; the label is there since 0.5.0.
 - `fastforks doctor` lists the models that run on portable because their kernels cannot load on this machine, with the
   reason and the fix.
-- `ocr.scan_codes` and the ComfyUI node Scan codes need tapirscan 2, which reads more small, blurred and light-on-dark
+- `ocr.scan_codes` and the ComfyUI node Scan codes need tapirscan 2.0.1, which reads more small, blurred and light-on-dark
   codes. Its group `all` now has 40 formats: write `extended` for the old 18. `common1D` is
   `["retail", "Code128", "Code39", "ITF"]` and the effort `very-high` is `high`; choose again in saved workflows.
 

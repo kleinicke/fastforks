@@ -64,7 +64,7 @@ transformers = ["transformers>=5.19,<6", "scipy>=1.10"]  # scipy: transformers b
 # `matching.sfm.reconstruct` / `fastforks sfm --reconstruct`: COLMAP's mapper (3.12: also GLOMAP's global mapper).
 sfm = ["pycolmap>=3.11"]
 # `ocr.scan_codes` / `ocr.scan(codes=True)`: barcodes and 2D codes (tapirscan: Rust, MIT OR Apache-2.0).
-codes = ["tapirscan>=2"]
+codes = ["tapirscan>=2.0.1"]
 # `device="mlx"`: Apple's MLX runs the families that have a port (card `mlx_dtypes`) on Apple-silicon GPUs.
 mlx = ["mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # Every optional library at once (not TensorRT: CUDA-version specific); MLX comes with it on Apple silicon only (the
@@ -100,7 +100,7 @@ docs = [
 cpu = ["torch>=2.8", "torchvision>=0.23"]
 cu130 = ["torch>=2.10", "torchvision>=0.25"]
 # Vision model libraries for the classification / segmentation families and fastforks.patch() tests.
-vision = ["tapirscan>=2", "timm==1.0.30", "transformers==5.19.0",
+vision = ["tapirscan>=2.0.1", "timm==1.0.30", "transformers==5.19.0",
   "scipy==1.17.1; python_version >= '3.11'", "scipy==1.15.3; python_version < '3.11'"]
 # Export checks: ONNX export + onnxruntime parity (CPU suite), TensorRT engines (GPU checks, CUDA 13 torch).
 export = ["onnx==1.23.2", "onnxscript==0.7.2", "onnxruntime==1.23.2"]
