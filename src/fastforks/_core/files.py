@@ -58,7 +58,6 @@ import shutil
 import stat
 import sys
 import tarfile
-import tempfile
 import threading
 import time
 import urllib.error
@@ -503,8 +502,10 @@ def _write_stamp(resolved: Path, snapshot: dict[str, object]) -> None:
     tmp: Path | None = None
     try:
         _mkdir_private(stamp.parent)
-        fd, name = tempfile.mkstemp(dir=stamp.parent, suffix=".tmp")
-        tmp = Path(name)
+        name = stamp.with_name(f"{uuid.uuid4().hex}.tmp")
+        # not `mkstemp`: in a folder without write permission it tries 2**31 names on Windows, a hang
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        tmp = name
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(snapshot))
         tmp.replace(stamp)

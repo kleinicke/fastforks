@@ -160,9 +160,19 @@ def removed_items(old: str, new: str) -> list[str]:
     return sorted(set(gone))
 
 
+def _commit_time(ref: str) -> int:
+    """When `ref`'s commit was made (seconds), 0 for a ref this clone does not have."""
+    cmd = ["git", "-C", str(ROOT), "log", "-1", "--format=%ct", ref, "--"]
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return int(r.stdout) if r.returncode == 0 else 0
+
+
 def release_snapshot() -> str | None:
-    """The release snapshot: `main`'s (else `origin/main`'s), else tests/api_snapshot_v0.1.1.txt; `None` if none."""
-    for ref in ("main", "origin/main"):
+    """The release snapshot: of the newer of `main` and `origin/main`, else tests/api_snapshot_v0.1.1.txt; else `None`.
+
+    A clone that works on other branches keeps the local `main` of an old release.
+    """
+    for ref in sorted(("main", "origin/main"), key=_commit_time, reverse=True):
         r = subprocess.run(
             ["git", "-C", str(ROOT), "show", f"{ref}:tests/api_snapshot.txt"],
             capture_output=True,

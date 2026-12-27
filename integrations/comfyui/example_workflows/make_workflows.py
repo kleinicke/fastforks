@@ -1338,7 +1338,7 @@ def w31_portrait_blur() -> WF:
     )
     img = load(g, "example.png", 0, 0)
     rb = g.add("FastforksRemoveBackground", 380, 0, size=(330, 230), image=(img, 0), model="birefnet-lite")
-    blur = g.add("ImageBlur", 380, 320, size=(300, 110), image=(img, 0), blur_radius=24, sigma=12.0)
+    blur = g.add("ImageBlur", 380, 320, size=(300, 110), image=(img, 0), blur_radius=24, sigma=10.0)
     soft = g.add("GrowMask", 740, 0, size=(240, 80), mask=(rb, 1), expand=-2)
     out = g.add(
         "ImageCompositeMasked",

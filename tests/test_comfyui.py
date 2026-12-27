@@ -2288,13 +2288,32 @@ def test_every_example_workflow_has_a_thumbnail() -> None:
             assert im.size[0] == 512, jpg.name
 
 
-def test_staging_refuses_a_folder_with_links(tmp_path: Path) -> None:
-    """`stage` writes its inputs by name: through a link it would overwrite the linked file (a dataset, once)."""
+def _workflow_runner() -> Any:
     spec = importlib.util.spec_from_file_location("comfyui_run", PACK.parents[1] / "tools/comfyui_run_workflows.py")
     assert spec is not None
     assert spec.loader is not None
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
+    return tool
+
+
+def test_a_workflow_with_a_refused_output_is_not_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ComfyUI runs the valid outputs of a prompt and only names the invalid node in the `/prompt` answer."""
+    tool = _workflow_runner()
+    bad = {"message": "Value 12.0 bigger than max of 10.0", "details": "sigma"}
+    errors: dict[str, Any] = {"4": {"class_type": "ImageBlur", "errors": [bad]}}
+    monkeypatch.setattr(tool, "_get", lambda _url: {"p": {"status": {"status_str": "success"}, "outputs": {}}})
+    monkeypatch.setattr(tool, "_post", lambda _url, _data: {"prompt_id": "p", "node_errors": errors})
+    row = tool.run_one(8188, {}, 5)
+    assert row["status"] == "partial"
+    assert "ImageBlur (4)" in row["error"]
+    errors.clear()
+    assert tool.run_one(8188, {}, 5)["status"] == "ok"
+
+
+def test_staging_refuses_a_folder_with_links(tmp_path: Path) -> None:
+    """`stage` writes its inputs by name: through a link it would overwrite the linked file (a dataset, once)."""
+    tool = _workflow_runner()
     (data := tmp_path / "ct.nii.gz").write_text("mine", encoding="utf-8")
     (folder := tmp_path / "input").mkdir()
     (folder / "ct.nii.gz").symlink_to(data)

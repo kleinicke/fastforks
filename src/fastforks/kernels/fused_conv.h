@@ -317,12 +317,13 @@ struct Fused {
         }
         cp_wait_all();
         if (n + channel(t) < p.K) k = Columns(p, n + channel(t));
-        if constexpr (Steps)
+        if constexpr (Steps) {  // braces: see `run_tile`
 #pragma unroll
             for (int j = 0; j < 4 * Frags; ++j) {
                 half2 h = high[j / 2], l = sum[j / 2];
                 acc[j] = j % 2 ? __half2float(h.y) + __half2float(l.y) : __half2float(h.x) + __half2float(l.x);
             }
+        }
     }
 
     DEVICE static int channel(int t) { return t % (TN / 8) * 8; }  // the first of a thread's 8 in the epilogue
@@ -436,7 +437,7 @@ static bool dense(Conv const& p) {
 // dense stages are only for filters of several taps.
 template <class Sum, bool Volume, bool Dense>
 static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
-    if constexpr (Dense)
+    if constexpr (Dense) {  // braces: without them nvcc with MSVC drops the rest of the function, and so its kernels
         if (dense(p)) switch (cfg) {
             case 2: return run<Fused<Sum, Volume, 128, 64, 32, 4, 1, 32, true>>(p, e, s);
             case 3: return run<Fused<Sum, Volume, 64, 64, 32, 4, 1, 32, true>>(p, e, s);
@@ -445,6 +446,7 @@ static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
             case 13: return run<Fused<Sum, Volume, 192, 96, 48, 4, 1, 32, true>>(p, e, s);
             case 14: return run<Fused<Sum, Volume, 64, 16, 16, 3, 1, 32, true>>(p, e, s);
         }
+    }
     switch (cfg) {
         case 0: return run<Fused<Sum, Volume, 128, 128, 64, 3>>(p, e, s);
         case 1: return run<Fused<Sum, Volume, 64, 128>>(p, e, s);
