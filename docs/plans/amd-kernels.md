@@ -29,7 +29,9 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   `--gpu-max-threads-per-block=256`; a kernel launched with more threads then fails with error 719 and needs its real
   limit declared in a `.hip.cu` before the `#include`.
 - **Scratch:** `cond ? a[i] : a[j]` on array elements forces the arrays into scratch memory (`in_upper` takes values
-  instead). A kernel with more than 2 KB of scratch per thread made great-igev stall.
+  instead). Unrolled loops of loads and sums do the same: the compiler puts the sums off and keeps every loaded value, until an
+  `asm volatile` pins each sum (`igevpp_kernels.hip.cu`). Kernels with 1.6 KB or more per thread hung great-igev at
+  994 x 1482; without scratch it takes 337 ms, `portable` 2125.
 - **Parameters:** HIP drops a struct at the end of the parameter buffer if its trailing padding is missing.
 - `__syncthreads()` inside a loop step keeps loads from moving across steps.
 - **A launch costs 15 to 19 us on the host** (WSL2). Small ViTs are limited by it, not by the GPU.
@@ -82,7 +84,7 @@ used. Open: choose it per model.
 ## Order of work
 
 1. `portable` and `kernels` rows of every model with one build, then the slowest ratios first.
-2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), igev++ outlook, `ocr_levels` db_head_f16, `torch_ln` k16.
+2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), `ocr_levels` db_head_f16, `torch_ln` k16.
 3. Kernels that are still translated only: `dw_conv15` (MemFlow, SKFlow), `readout8`, `win_heads16/32` and `cos_heads`,
    `channel_attn`, `ocr_levels`, `deform_conv`, `mask_up`, `gmflow_match`.
 4. Fewer launches per block for small ViTs.
