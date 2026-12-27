@@ -126,6 +126,7 @@ packages = ["src/fastforks"]
 exclude = [
   "src/fastforks/*/models/*/golden.toml",
   "src/fastforks/kernels/*.h",
+  "src/fastforks/kernels/*/*.h",
   "src/fastforks/kernels/*/*.cu",
   "src/fastforks/kernels/*/*.h",
 ]

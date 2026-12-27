@@ -182,6 +182,8 @@ Time and peak memory in `kernels` mode on an RTX 5060 Ti, against the numbers pu
   itself is not tested. GTX 16 cards stay on `portable`.
 - NVIDIA drivers from 525 on work for all model families (CUDA 12.x). Not yet tested on drivers older than a build's toolkit.
 - Linux with glibc 2.28 or newer (RHEL 8, Ubuntu 20.04, Debian 11; it was 2.34).
+- Apple MLX: Depth Anything 3 with several views, GNM Landmarks and GNM Head run through MLX in 32 and 16 bit, without
+  PyTorch. PP-OCRv6 works with `device="mlx"`; in 0.5.0 it failed at its first load.
 - Jetson and other Arm Linux machines: `pip install fastforks` stays on 0.5.0, whose kernels are built for them. 0.5.1 has none;
   installed from source it runs in `portable` there.
 
