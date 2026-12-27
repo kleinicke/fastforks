@@ -5,9 +5,6 @@ tier = "stable"
 outputs = ["logits"]
 uses = ["libnet"]  # fastforks.shared modules this family imports
 
-limitations = [
-  "At 224 x 224 portable runs 5.0 ms / 39 MB (fp32 original 4.8 ms / 45 MB, fp16 original 6.5 ms / 47 MB).",
-]
 
 [upstream]
 repo = "https://github.com/pytorch/vision"

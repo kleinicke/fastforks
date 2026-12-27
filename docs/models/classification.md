@@ -998,10 +998,6 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 |---|---|---|---|
 | `efficientvit_b2.r288_in1k` | 0.00757 / 0.02747 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
-### Limitations
-
-- Portable float16 at batch 1 is launch-bound: timm's linear attention casts q, k, v to float32 and back in every LiteMLA block (needed for a stable division), so 224x224 runs 12-13 ms against 10.7 ms for the float32 original and 14.7 ms for the fp16-autocast original; the kernels mode runs 1.1 ms.
-
 </details>
 
 <a id="eva02"></a>
@@ -1906,10 +1902,6 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
 | `shufflenet_v2_x1_0.tv_in1k` | 0.0039 / 0.01346 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-
-### Limitations
-
-- At 224 x 224 portable runs 5.0 ms / 39 MB (fp32 original 4.8 ms / 45 MB, fp16 original 6.5 ms / 47 MB).
 
 </details>
 

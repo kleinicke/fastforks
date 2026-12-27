@@ -443,12 +443,10 @@ CPU, float32: max |diff| <= 1.8e-05 vs the original. GPU, float16 (the default),
 
 ### Limitations
 
-- At 480 x 854 portable / kernels peak 1423 / 1368 MB, above the float32 original (1236 MB) but 2.4x / 2.6x faster (1194 / 1109 vs 2861 ms); the original under fp16 autocast needs 1403 MB, like portable.
 - Frames are resized to 384 x 512 (the size the learned position embedding was trained at), whatever their size and aspect ratio.
 - Upstream adds a 20 x 20 grid of support points on frame 0 to every call (option support_grid); they are tracked with the user's queries, so a call costs at least 400 tracked points.
 - Online: a query only sees the frames from its own frame on; frames before it return the query position with visibility 0.
 - One video per call; all queries of a call share the video.
-- Track-On2 peaks 1423 MB, 20 MB (1.4 %) above the fp16 original (1403 MB), and runs 15 % faster. The 1236 MB original variant is the fp32 one, which is 2.4x slower.
 - `torch.compile` compiles the frame features. The online loop reads data-dependent scalars and stays eager. ONNX and TensorRT exports are gated.
 - On ten shortened TAP-Vid DAVIS clips, compiling changed predicted positions by up to 0.583 px at per-clip p99. The largest individual deviation was 44.13 px.
 
