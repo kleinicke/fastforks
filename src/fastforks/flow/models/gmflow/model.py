@@ -8,7 +8,7 @@ flow propagation) is one fused `scaled_dot_product_attention`, so the `[H*W, H*W
 is never written (the kernels runner computes global matching and propagation as GEMMs over chunks of query rows,
 `_chunked`). On CUDA in fp16 the CNN, the Transformer, the upsampling head and the refinement block run
 under autocast; positions, matching, propagation, warping, correlation lookup and the flow stay float32 (the kernels
-runner's refinement correlation reads the CNN's fp16 features and accumulates in float32, `_flow_correlation`).
+runner's refinement correlation reads the CNN's fp16 features and accumulates in float32, `kernel_flow_lookup`).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._optimize.conv_ops import linear
 from fastforks.flow._raft import kernel_flow_lookup
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
-from fastforks.kernels import cudnn_hacc, flow_upsample, gmflow, gmflow_match, torch_ln, vit_gemm
+from fastforks.kernels import cudnn_hacc, flash_hacc, flow_upsample, gmflow, gmflow_match, torch_ln, vit_gemm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import InplaceGELU
 from fastforks.shared.cnn_kernels import CL
@@ -48,7 +48,7 @@ from .params import REFINE_RADIUS, SCALES, Params
 from .windows import window_orders
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Iterable, Iterator
 
     from fastforks.flow._runner import Context
 
@@ -83,20 +83,6 @@ def _headed(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tenso
 
 
 _PROPAGATION_BYTES = 96 << 20  # fixed: CUDA workspace budget for local feature windows
-
-
-def _flow_correlation(feature0: torch.Tensor, feature1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
-    """The refinement's correlation at the flow by `raft_flow`: fp16 features, fp32 sums, no sampled window.
-
-    At most 1.8e-3 from `local_correlation_with_flow` on correlations up to 4.8 (the fp16 output).
-    """
-    lookup = kernel_flow_lookup(feature0, feature1)
-
-    def correlate(flow: torch.Tensor) -> torch.Tensor:
-        windows = lookup(flow).permute(0, 2, 3, 1).unflatten(-1, (2 * REFINE_RADIUS + 1, -1))  # [.., x, y]
-        return windows.transpose(-1, -2).flatten(-2).permute(0, 3, 1, 2)  # GMFlow's [y, x], channels-last
-
-    return correlate
 
 
 def _propagate_strips(
@@ -206,7 +192,7 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
     mask = flow
     if fused:  # the CNN's own features (fp16 under autocast), not the float32 copies; a channels-last refinement block
         last = len(SCALES[params.scales]) - 1
-        correlate = _flow_correlation(features1[last], features2[last])
+        correlate = kernel_flow_lookup(features1[last], features2[last])
         hidden, context = (x.contiguous(memory_format=torch.channels_last) for x in (hidden, context))
     else:
         correlate = lambda f: local_correlation_with_flow(  # noqa: E731
@@ -270,66 +256,78 @@ _GRAPHS = 2  # fixed: graph cache policy
 def _window_orders(
     h: int, w: int, splits: int, device: torch.device
 ) -> tuple[tuple[torch.Tensor, ...], tuple[tuple[int, int, int], ...]]:
-    """`windows.window_orders` as index tensors on `device`."""
-    orders, groups = window_orders(h, w, splits)
-    return tuple(torch.from_numpy(t.astype("int64")).to(device) for t in orders), groups
+    """Where a layer writes its tokens (int32 on `device`), from `windows.window_orders`, and its `groups`.
+
+    From image or window order into the other, window order to region order and back, region order to image order.
+    """
+    (plain, to_regions, to_windows, *_), groups = window_orders(h, w, splits)
+    orders = plain, to_windows, to_regions, plain[to_regions]
+    return tuple(torch.from_numpy(t.astype("int32")).to(device) for t in orders), groups
 
 
-def _window_layer(
+def _window_layer(  # noqa: PLR0913, PLR0917 - the tokens and their windows
     layer: Any,  # noqa: ANN401 - a vendored TransformerLayer
     source: torch.Tensor,
-    inputs: tuple[torch.Tensor, torch.Tensor],
+    low: torch.Tensor,
+    target: torch.Tensor,
     windows: int,
     groups: tuple[tuple[int, int, int], ...] | None,
-) -> torch.Tensor:
+    order: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Upstream `TransformerLayer.forward` (swin, one head) on tokens already in its window or region order.
 
-    `inputs` are the source and target already in the projections' autocast dtype: autocast would cast the float32
+    `low` and `target` are the source and target in the projections' autocast dtype: autocast would cast the float32
     tokens again for each of the three projections. With `groups` (a shifted layer, `_window_orders`) each group of
-    equal regions is one attention batch.
+    equal regions is one attention batch. Returns the tokens and their `low` (in `target`'s memory), each written to its
+    place in `order`.
     """
     b, n, c = source.shape
+    # First: it takes the block of the last layer's source, which smaller maps would split (1080p: 126 MB more reserved)
+    out = torch.empty_like(source) if low.dtype == torch.float16 else None
     packed = getattr(layer, "packed_weight", None)
     if packed is None:
-        q, k, v = layer.q_proj(inputs[0]), layer.k_proj(inputs[1]), layer.v_proj(inputs[1])
+        q, k, v = layer.q_proj(low), layer.k_proj(target), layer.v_proj(target)
     elif layer.no_ffn:
-        q, k, v = linear(inputs[0], packed).chunk(3, dim=-1)
+        q, k, v = linear(low, packed).chunk(3, dim=-1)
     else:
-        q = layer.q_proj(inputs[0])
-        k, v = linear(inputs[1], packed).chunk(2, dim=-1)
+        q = layer.q_proj(low)
+        k, v = linear(target, packed).chunk(2, dim=-1)
     if groups is None:
         # Keep the strided views of the packed projections. SDPA needs only the channels contiguous.
         q, k, v = (x.view(b * windows, 1, n // windows, c) for x in (q, k, v))
         message = F.scaled_dot_product_attention(q, k, v).squeeze(1)
     else:
-        if c % 8:
-            v = F.pad(v, (0, -c % 8))
         message = q.new_empty((b, n, c))
         for start, count, size in groups:
-            part = slice(start, start + count * size)
-            qa, ka, va = (x[:, part].unflatten(1, (count, size)) for x in (q, k, v))
-            message[:, part].unflatten(1, (count, size)).copy_(F.scaled_dot_product_attention(qa, ka, va)[..., :c])
+            to, *qkv = (x[:, start : start + count * size].unflatten(1, (count, size)) for x in (message, q, k, v))
+            if to.dtype == torch.float16:
+                flash_hacc.attention_into(to, *qkv, c**-0.5)
+            else:
+                to.copy_(F.scaled_dot_product_attention(*qkv))
     del q, k, v
     message = layer.merge(message.view(b, n, c))
+    if out is None:  # a float32 run: upstream's float32 branch
+        message = layer.norm1(message)
+        out = source + message if layer.no_ffn else layer._add_feed_forward(source, message)  # noqa: SLF001
+        out = out if order is None else torch.empty_like(out).index_copy_(1, order.long(), out)
+        return out, out
+    result = out, target  # read by the projections alone
     if layer.no_ffn:
-        if (
-            message.dtype == torch.float16
-            and gmflow.add_layer_norm(source, message, layer.norm1, out := torch.empty_like(source)) is not None
-        ):
-            return out
-        return source + layer.norm1(message)
-    if message.dtype != torch.float16:  # a float32 run: upstream's float32 branch
-        return layer._add_feed_forward(source, layer.norm1(message))  # noqa: SLF001 - upstream's inference branch
-    return _feed_forward(layer, source, inputs[0], message)
+        gmflow.add_layer_norm(source, message, layer.norm1, *result, order=order)
+    else:
+        _feed_forward(layer, source, low, message, result, order)
+    return result
 
 
-def _feed_forward(
+def _feed_forward(  # noqa: PLR0913, PLR0917 - the tokens and where they go
     layer: Any,  # noqa: ANN401 - a vendored TransformerLayer
     source: torch.Tensor,
     low: torch.Tensor,
     message: torch.Tensor,
-) -> torch.Tensor:
-    """The cross-attention MLP with a fused first projection and GELU.
+    result: tuple[torch.Tensor, torch.Tensor],
+    order: torch.Tensor | None,
+) -> None:
+    """The cross-attention MLP with a fused first projection and GELU, into `result`.
 
     Autocast's `norm1` writes float32 that the concatenation keeps and the MLP's first projection casts back to fp16:
     `torch_ln` (fp32 statistics) writes the fp16 values directly into the MLP's rows `[norm1 | low]` (the first
@@ -339,22 +337,19 @@ def _feed_forward(
     """
     c, norm = source.shape[-1], (*torch_ln.affine16(layer.norm1), layer.norm1.eps)
     step = max(128, 2**25 // layer.mlp[0].out_features // 128 * 128)
-    result = torch.empty_like(source)
-    source, low, message, out = (x.view(1, -1, c) for x in (source, low, message, result))  # so that slices are dense
     gemm = vit_gemm.load(source.device)
-    for start in range(0, source.shape[1], step):
-        part = slice(start, min(start + step, source.shape[1]))
+    first = 0
+    for part, own in zip(message.view(-1, c).split(step), low.view(-1, c).split(step), strict=True):
         # The 256 -> 1024 projection with its exact GELU in one pass.
-        rows = torch_ln.padded_layer_norm(message[:, part], norm, 2 * c)
-        rows[..., c:] = low[:, part]
+        rows = torch_ln.padded_layer_norm(part, norm, 2 * c)
+        rows[..., c:].view(torch.int64).copy_(own.view(torch.int64))
         hidden = gemm.gemm(rows, layer.mlp[0].weight, gelu=True)
         del rows
         update = layer.mlp[2](hidden)
         del hidden
-        if gmflow.add_layer_norm(source[:, part], update, layer.norm2, out[:, part]) is None:
-            torch.add(source[:, part], layer.norm2(update), out=out[:, part])
+        gmflow.add_layer_norm(source, update, layer.norm2, *result, first=first, order=order)
+        first += len(part)
         del update
-    return result
 
 
 def _window_transformer(
@@ -368,9 +363,9 @@ def _window_transformer(
     """Upstream `FeatureTransformer.forward` for 2-D Swin attention with the tokens kept in window order.
 
     Upstream rolls q, k and v of every shifted layer, splits all three into windows and merges and rolls the output
-    back (eight copies per shifted layer). Every other op of a layer is per token, so here the tokens of both images
-    are gathered into the next layer's window order once per layer. A shifted layer's windows are cut into the
-    regions upstream's mask leaves (`_window_orders`), each attending without a mask.
+    back (eight copies per shifted layer). Every other op of a layer is per token, so here each layer writes the tokens
+    of both images in the next layer's window order. A shifted layer's windows are cut into the regions upstream's mask
+    leaves (`_window_orders`), each attending without a mask. The result is channels-last.
     """
     if attn_type != "swin" or attn_num_splits is None or attn_num_splits <= 1 or torch.is_grad_enabled():
         msg = "the window-order GMFlow transformer is inference-only 2-D swin with splits > 1"
@@ -380,22 +375,20 @@ def _window_transformer(
     windows = attn_num_splits**2
     orders, groups = _window_orders(h, w, attn_num_splits, feature0.device)
     retain_for_cuda_graph(*orders)
-    to_plain, plain_to_shifted, shifted_to_plain, shifted_back, plain_back = orders
+    plain, to_regions, to_windows, regions = orders
     autocast = torch.is_autocast_enabled(feature0.device.type)
     dtype = torch.get_autocast_dtype(feature0.device.type) if autocast else feature0.dtype
-    tokens = torch.cat((feature0, feature1)).flatten(-2).transpose(1, 2).index_select(1, to_plain)  # [2B, HW, C]
-    shifted = False
+    tokens = torch.cat((feature0, feature1)).flatten(-2).transpose(1, 2).index_select(1, plain)  # [2B, HW, C]
+    low = tokens.to(dtype)
+    last = len(self.layers) - 1
     for i, layer in enumerate(self.layers):
-        if (i % 2 == 1) != shifted:
-            tokens = tokens.index_select(1, shifted_to_plain if shifted else plain_to_shifted)
-            shifted = not shifted
+        shifted = i % 2 == 1
         layer_groups = groups if shifted else None
-        low = tokens.to(dtype)
+        order = (to_windows if shifted else to_regions) if i < last else regions if shifted else plain
         other = torch.cat(low.chunk(2)[::-1])  # the cross-attention target: the other image before this block
-        tokens = _window_layer(layer.self_attn, tokens, (low, low), windows, layer_groups)
-        tokens = _window_layer(layer.cross_attn_ffn, tokens, (tokens.to(dtype), other), windows, layer_groups)
-    tokens = tokens.index_select(1, shifted_back if shifted else plain_back)
-    feature0, feature1 = tokens.view(2 * b, h, w, c).permute(0, 3, 1, 2).contiguous().chunk(2)
+        tokens, low = _window_layer(layer.self_attn, tokens, low, low, windows, layer_groups)
+        tokens, low = _window_layer(layer.cross_attn_ffn, tokens, low, other, windows, layer_groups, order)
+    feature0, feature1 = tokens.view(2 * b, h, w, c).permute(0, 3, 1, 2).chunk(2)
     return feature0, feature1
 
 
@@ -426,6 +419,8 @@ def _prepare_half(net: UniMatch) -> None:
     half_weights(net.transformer, channels_last=False)
     if net.reg_refine:
         half_weights(net.refine_proj, channels_last=False)
+        first = net.refine.encoder.convc1  # `kernel_flow_lookup`'s windows step in x first, upstream's in y
+        first.weight.data = first.weight.data.unflatten(1, (2 * REFINE_RADIUS + 1, -1)).transpose(1, 2).flatten(1, 2)
         prepare_update(net.refine)
     else:
         half_weights(net.upsampler, channels_last=False)

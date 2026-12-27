@@ -72,11 +72,20 @@ class _Update:
 
 
 def prepare_motion(enc: Any) -> None:  # noqa: ANN401 - a `BasicMotionEncoder`
-    """Run a `BasicMotionEncoder` on the fused convs (its forward returns fp16); before `route_convs`, for `convf1`."""
+    """Run a `BasicMotionEncoder` on the fused convs (its forward returns fp16).
+
+    The flow `convf1` reads reaches hundreds of pixels, where fp16 steps are 1/8 px: the flow and the filters are each
+    the sum of two fp16 numbers, and the four products of these are its input channels.
+    """
     enc.convc1.weight.data = pad8(enc.convc1.weight.data)
     for conv in (enc.convc1, enc.convc2, enc.convf2, enc.conv):
         prepare_convs(conv)
-    enc.convf1.float()
+    w = enc.convf1.weight.data.float()
+    high = w.half()
+    low = (w - high).half()
+    enc.convf1.weight.data = pad8(torch.cat((high, high, low, low), 1)).contiguous(memory_format=CL)
+    enc.convf1.bias.data = enc.convf1.bias.data.float()
+    enc.register_buffer("parts", w.new_tensor((0, 1, 0, 1)).view(4, 1, 1, 1), persistent=False)
     override(enc, motion_forward)
 
 
@@ -139,18 +148,15 @@ def _half_map(like: torch.Tensor, channels: int) -> torch.Tensor:
 
 
 def _motion_encoder(enc: Any, flow: torch.Tensor, corr: torch.Tensor, *outs: torch.Tensor) -> None:  # noqa: ANN401 - a torch module, typed dynamically
-    """`BasicMotionEncoder.forward` into one or two buffers.
-
-    `convf1` stays float32: the flow it reads reaches hundreds of pixels, where float16 steps are 1/8 px.
-    """
+    """`BasicMotionEncoder.forward` into one or two buffers."""
     x = _half_map(flow, enc.conv.in_channels)
-    c, costs = corr.shape[1], corr
-    if c % 8 or corr.dtype != torch.float16:
-        costs = _half_map(flow, enc.convc1.weight.shape[1])
-        costs[:, :c], costs[:, c:] = corr, 0
-    conv_ep(enc.convc2, conv_ep(enc.convc1, costs, act=RELU), act=RELU, out=x)
-    with torch.autocast(flow.device.type, enabled=False):
-        y = torch.relu_(enc.convf1(flow.float())).to(torch.float16, memory_format=CL)
+    conv_ep(enc.convc2, conv_ep(enc.convc1, pad8(corr.half()), act=RELU), act=RELU, out=x)
+    first, y = enc.convf1, _half_map(flow, 8)
+    # Twice the flow in fp16 and what that leaves out, in one pass
+    torch.addcmul(flow[:, None], flow.half()[:, None], enc.parts, value=-1, out=y.unflatten(1, (4, 2)))
+    y = conv_ops.conv_fused(
+        y, first.weight, None, None, first.padding, first.stride, RELU, shift=first.bias, exact=True
+    )
     conv_ep(enc.convf2, y, act=RELU, out=x[:, enc.convc2.out_channels :])
     conv_ep(enc.conv, x, act=RELU, out=outs[0], copy=next(iter(outs[1:]), None))
     for out in outs:

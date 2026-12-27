@@ -9,7 +9,7 @@ from fastforks._core.kernels import cubin_library
 SIGNATURES = {
     "local_softmax": "pppiiii",
     "local_propagate": "ppppiiii",
-    **{f"add_ln_v{v}": "pppppliiilf" for v in (1, 2, 4)},
+    **{f"add_ln_v{v}": "ppppppplliiif" for v in (1, 2, 4)},
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -71,41 +71,53 @@ def local_propagate(query: torch.Tensor, key: torch.Tensor, flow: torch.Tensor, 
 ADD_LN_MAX_C = 8 * 32 * 4  # 8 channels a vector, 32 threads a row, up to 4 vectors a thread (add_ln_v4)
 
 
-def add_layer_norm(
-    source: torch.Tensor, update: torch.Tensor, norm: torch.nn.LayerNorm, out: torch.Tensor
-) -> torch.Tensor | None:
-    """`torch.add(source, norm(update.float()), out=out)` in one pass; None where the kernel does not apply.
+def add_layer_norm(  # noqa: PLR0913 - the maps and where the rows go
+    source: torch.Tensor,
+    update: torch.Tensor,
+    norm: torch.nn.LayerNorm,
+    out: torch.Tensor,
+    low: torch.Tensor,
+    *,
+    first: int = 0,
+    order: torch.Tensor | None = None,
+) -> None:
+    """`source + norm(update.float())` in one pass, written to `out` and, in fp16, to `low`.
 
-    `update` a contiguous fp16 `[B, P, C]`; `source` / `out` float32 `[B, P, C]` views whose rows are contiguous (a
-    token slice of a contiguous `[B, N, C]`); `norm` affine over the C channels.
+    `source`, `out` (float32) and `low` (fp16): contiguous `[B, N, C]`; `norm` affine over the C channels. `update`: a
+    contiguous fp16 `[..., C]`, the rows from row `first` of the B * N on. `order`: int32 `[N]`, the token to write each
+    token to.
+
+    Raises:
+        ValueError: Tensors the kernel does not take.
     """
-    bsz, per, ch = update.shape
+    ch, rows = update.shape[-1], update.numel() // update.shape[-1]
+    maps = (source, torch.float32), (out, torch.float32), (low, torch.float16)
     if not (
-        update.is_cuda
-        and update.dtype == torch.float16
+        update.dtype == torch.float16
+        and all(t.dtype == dtype and t.shape == source.shape and t.is_contiguous() for t, dtype in maps)
         and update.is_contiguous()
-        and source.dtype == out.dtype == torch.float32
-        and source.shape == out.shape == update.shape
-        and source.stride() == out.stride()
-        and source.stride()[1:] == (ch, 1)
+        and source.shape[-1] == ch
+        and 0 <= first <= first + rows <= source.numel() // ch
         and ch % 8 == 0
         and ch <= ADD_LN_MAX_C
         and norm.weight is not None
         and norm.bias is not None
         and norm.weight.dtype == norm.bias.dtype == torch.float32
-        and all(t.data_ptr() % 16 == 0 for t in (update, source, out))
-        and source.stride(0) % 4 == 0
+        and all(t.data_ptr() % 16 == 0 for t in (update, source, out, low))
+        and (
+            order is None or (order.dtype == torch.int32 and order.shape == source.shape[1:2] and order.is_contiguous())
+        )
     ):
-        return None
+        shapes = [(tuple(t.shape), t.dtype) for t in (source, update, out, low)]
+        msg = f"add_layer_norm: float32 [B, N, C] maps, an fp16 update and an int32 [N] order, got {shapes}"
+        raise ValueError(msg)
     g = 1  # threads per row (up to a warp), 8 channels per vector
     while g < 32 and g * 8 < ch:  # noqa: PLR2004 - warp size
         g *= 2
     v = next(v for v in (1, 2, 4) if g * 8 * v >= ch)
-    rows = bsz * per
     load(update.device).launch(
         f"add_ln_v{v}",
         ((rows * g + 255) // 256, 1, 1),
         (256, 1, 1),
-        update, norm.weight, norm.bias, source, out, rows, ch, g, per, source.stride(0), norm.eps,
+        update, norm.weight, norm.bias, source, out, low, order, first, rows, source.shape[1], ch, g, norm.eps,
     )  # fmt: skip
-    return out
