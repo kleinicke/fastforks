@@ -1,6 +1,6 @@
 """TED's channels-last fp16 forward on the `smish` kernels.
 
-Bias-free cuDNN convs, the biases fused into Smish / pooling / sum kernels, DoubleFusion + edge map + `safe_step` in
+Bias-free convs, the biases fused into Smish / pooling / sum kernels, DoubleFusion + edge map + `safe_step` in
 one kernel (`smish.Head`).
 
 Shared by the TEED and AnyLine (MTEED) kernels runners; the same fp16 roundings as the portable modules.
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, cast
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import smish
+from fastforks.kernels import cudnn_hacc, smish
 
 from .net.Xsmish import Smish
 
@@ -32,6 +32,10 @@ class FusedTED:
             if isinstance(module, Smish):
                 net.set_submodule(name, smish.Activation(device))
         self.net = net.to(memory_format=torch.channels_last)
+        cudnn_hacc.load(device)
+        for module in net.modules():
+            if isinstance(module, torch.nn.ConvTranspose2d):
+                cudnn_hacc.fuse_deconv(module)
         self.head = smish.Head(net.block_cat, device)
         ups = (net.up_block_1, net.up_block_2, net.up_block_3)
         self.out_bias = torch.cat([cast("torch.Tensor", u.features[-1].bias).detach() for u in ups])
@@ -63,11 +67,14 @@ class FusedTED:
 
 def _conv(m: torch.nn.Conv2d | torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
     """`m(x)` without its bias."""
+    padding = cast("tuple[int, int]", m.padding)
     if isinstance(m, torch.nn.ConvTranspose2d):
-        return F.conv_transpose2d(
-            x, m.weight, None, m.stride, cast("tuple[int, int]", m.padding), m.output_padding, m.groups, m.dilation
-        )
-    return F.conv2d(x, m.weight, None, m.stride, m.padding, m.dilation, m.groups)
+        if hasattr(m, "_deconv"):  # `cudnn_hacc.fuse_deconv`
+            return m._deconv(x)  # noqa: SLF001
+        return F.conv_transpose2d(x, m.weight, None, m.stride, padding, m.output_padding, m.groups, m.dilation)
+    if m.in_channels % 8:
+        return F.conv2d(x, m.weight, None, m.stride, padding, m.dilation, m.groups)
+    return cudnn_hacc.conv_half_acc(x, m.weight, None, padding, m.stride)
 
 
 def _up(block: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
