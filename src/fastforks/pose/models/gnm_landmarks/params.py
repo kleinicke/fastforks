@@ -7,6 +7,7 @@ from dataclasses import dataclass
 LANDMARKS = 729  # fixed: architecture (vertices of the GNM head the landmark networks were trained on)
 PADDING = 1.2  # fixed: metadata.json `expansion_factor` 0.2 (crop side / longer side of the face box)
 PRESCALE = 2.0  # fixed: upstream shrinks the image to this many times the crop's resolution before sampling it
+SIGMA = 0.5  # fixed: architecture (the variance head's unit: half the crop)
 EPS = 1e-6  # fixed: architecture (LayerNorm eps)
 IDENTITY, EXPRESSION, JOINTS = 253, 383, 4  # fixed: GNM head v4.0
 VERTICES = 17821  # fixed: GNM head v4.0

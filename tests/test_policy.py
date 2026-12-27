@@ -102,7 +102,8 @@ CROSS_FAMILY_IMPORTS |= {
 }
 # GNM Head is the landmark networks' encoder, decoder layers and crop with another head (same upstream repo).
 CROSS_FAMILY_IMPORTS |= {
-    f"pose/models/gnm_head/{file}.py": "fastforks.pose.models.gnm_landmarks" for file in ("head", "model")
+    f"pose/models/gnm_head/{file}.py": "fastforks.pose.models.gnm_landmarks"
+    for file in ("head", "host", "mlx", "model")
 }
 # Sapiens2 pose is the segmentation family's Sapiens2 ViT and decoder layers with a heatmap head (same upstream repo).
 CROSS_FAMILY_IMPORTS |= {
@@ -121,7 +122,7 @@ CROSS_FAMILY_IMPORTS |= {
 # Depth Anything 3 on several views is the depth family's network with attention over all views.
 CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/depth_anything_3_multiview/{file}.py": "fastforks.depth.models.depth_anything_3"
-    for file in ("model", "params")
+    for file in ("model", "params", "mlx", "mlx_net")
 }
 # LoopMap is VGGT-Omega's trunk, aggregator and heads around a loop: its kernels runner runs VGGT-Omega's blocks and its
 # MLX network reuses the pieces.

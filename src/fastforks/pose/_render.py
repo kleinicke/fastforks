@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-import torch
-import torch.nn.functional as F
-
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import NumpyOutputs
+
+if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as F
+else:  # the MLX runners name a `MeshLook` without PyTorch
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 COLOR = (50 / 255, 156 / 255, 237 / 255)  # Google's blue
 _LIGHT = (-1.0, 1.0, 1.0)  # the way the light goes, with the camera's axes: from the upper right behind the camera
@@ -103,6 +109,9 @@ def draw(
         camera: `[3, 3]` pixel matrix.
         look: Colours and lines, or `None` for a plain surface.
     """
+    if image.device.type == "mps":  # no float64 there (`_weights`)
+        host = (t.cpu() for t in (image, vertices, faces, camera))
+        return draw(*host, None if look is None else look.to("cpu")).to(image.device)
     height, width = (_SAMPLES * n for n in image.shape[-2:])
     people, count = vertices.shape[:2]
     drawn = faces if look is None else look.faces
