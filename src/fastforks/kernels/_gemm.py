@@ -206,7 +206,7 @@ def products(  # noqa: PLR0913, PLR0917 - the conv's arguments
             and x.is_contiguous(memory_format=torch.channels_last)
             and by_cublas(x.get_device(), macs, k, plain=False)
         ):
-            return torch_linear(x.permute(0, 2, 3, 1), w.flatten(1), bias), None, None
+            return torch_linear(x.permute(0, 2, 3, 1), w.flatten(1), None), None, bias  # the epilogue adds it
         return x, w, bias
     if not newer or macs <= 2e9 or (n | k) % 32 or max(w.shape[2:]) == 1 or x.stride(-1) != k:  # noqa: PLR2004
         return x, w, bias
