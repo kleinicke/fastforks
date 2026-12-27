@@ -433,7 +433,8 @@ def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), *, name="NVIDIA L4
 def test_doctor_counts_the_models_an_old_driver_keeps_on_portable(monkeypatch, capsys):
     assert _doctor_kernels(monkeypatch, capsys, (12, 2)) == {}
     ((reason, models),) = _doctor_kernels(monkeypatch, capsys, (11, 8)).items()
-    assert reason == "driver supports CUDA 11.8, kernels need >= 12.0; update the NVIDIA driver to >= 525"
+    driver = "a version that supports CUDA 12.0" if sys.platform == "win32" else ">= 525"
+    assert reason == f"driver supports CUDA 11.8, kernels need >= 12.0; update the NVIDIA driver to {driver}"
     assert models > 500
 
 
