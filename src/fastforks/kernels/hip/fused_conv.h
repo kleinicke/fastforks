@@ -327,6 +327,134 @@ __global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) 
     F::run(P, i * F::TM, (blockIdx.x - i * across) * F::TN, P.p.N * P.image.by);
 }
 
+// 3 x 3 filters by Winograd's F(2 x 2, 3 x 3): 16 products of transformed tiles and filters for four pixels instead of 36. A group
+// takes 4 x 8 tiles (8 x 16 pixels) and 64 filters, 16 channels at a time: 192 threads transform them into shared memory (additions
+// and halves, in fp16), each of the 8 waves sums the products of two of the 16 points in fp32. Then the sums go through shared
+// memory as well, 16 filters at a time, and every thread finishes 8 channels of a pixel.
+struct Winograd {
+    static constexpr int DOWN = 4, ACROSS = 8, TILES = DOWN * ACROSS, TN = 64, Threads = 256, MM = TILES / 16, NN = TN / 16;
+    static constexpr int X = 16 * TILES * 32, Bytes = X + 16 * TN * 32;  // [point][8 channels of 16][tile or filter][8]
+    typedef _Float16 V __attribute__((ext_vector_type(8)));
+    DEVICE static void tiles(V& a, V& b, V& c, V& d) {
+        const V p = a - c, q = b + c, r = c - b, s = b - d;
+        a = p, b = q, c = r, d = s;
+    }
+    DEVICE static void taps(V a, V b, V c, V (&to)[4]) {
+        const V half = (_Float16)0.5f, even = (a + c) * half, odd = b * half;
+        to[0] = a, to[1] = even + odd, to[2] = even - odd, to[3] = c;
+    }
+    DEVICE static void run(Params const& P) {
+        Conv const& p = P.p;
+        extern __shared__ __align__(128) char smem[];
+        const int t = threadIdx.x, lane = t & 15, own = t / 32, piece = t % 2;
+        const int down = (p.P + 2 * DOWN - 1) / (2 * DOWN), across = (p.Q + 2 * ACROSS - 1) / (2 * ACROSS), wide = (p.K + TN - 1) / TN;
+        const int n = blockIdx.x % wide * TN, area = blockIdx.x / wide, image = area / (down * across), at = area - image * down * across;
+        const int r0 = at / across * 2 * DOWN, q0 = at % across * 2 * ACROSS;
+        const bool filters = t < 2 * TN, pixels = !filters && t < 2 * (TN + TILES);
+        const int tile = (t - 2 * TN) / 2, f = n + t / 2, h0 = r0 + tile / ACROSS * 2 - p.ph, v0 = q0 + tile % ACROSS * 2 - p.pw;
+        const Global from = filters ? (Global)p.w + (long long)(f < p.K ? f : 0) * 9 * p.C + piece * 8
+                                    : (Global)p.x + (((long long)image * p.H + h0) * p.W + v0) * p.ldx + piece * 8;
+        V raw[16];
+        auto fetch = [&](int c) {
+            const bool some = c + piece * 8 < p.C && (filters ? f < p.K : pixels);
+#pragma unroll
+            for (int i = 0; i < 16; ++i) {
+                const int y = i / 4, x = i % 4;
+                const bool in = some && (filters ? i < 9 : (unsigned)(h0 + y) < (unsigned)p.H & (unsigned)(v0 + x) < (unsigned)p.W);
+                const long long off = filters ? (long long)i * p.C : ((long long)y * p.W + x) * p.ldx;
+                raw[i] = __builtin_bit_cast(V, *(GLOBAL Aligned8*)(in ? from + off + c : (Global)(const Hf*)zeros));
+            }
+        };
+        Float8 acc[2][MM][NN];
+#pragma unroll
+        for (int i = 0; i < 2 * MM * NN; ++i) acc[i / (MM * NN)][i / NN % MM][i % NN] = Float8{};
+        fetch(0);
+        for (int c = 0; c < p.C; c += 16) {
+            if (filters) {
+                V by_row[3][4];
+#pragma unroll
+                for (int x = 0; x < 3; ++x) taps(raw[x], raw[3 + x], raw[6 + x], by_row[x]);
+                SHARED Aligned8* to = (SHARED Aligned8*)(smem + X) + piece * TN + t / 2;
+#pragma unroll
+                for (int y = 0; y < 4; ++y) {
+                    V v[4];
+                    taps(by_row[0][y], by_row[1][y], by_row[2][y], v);
+#pragma unroll
+                    for (int x = 0; x < 4; ++x) to[(y * 4 + x) * 2 * TN] = __builtin_bit_cast(Aligned8, v[x]);
+                }
+            } else if (pixels) {
+#pragma unroll
+                for (int x = 0; x < 4; ++x) tiles(raw[x], raw[4 + x], raw[8 + x], raw[12 + x]);
+                SHARED Aligned8* to = (SHARED Aligned8*)smem + piece * TILES + tile;
+#pragma unroll
+                for (int y = 0; y < 4; ++y) {
+                    tiles(raw[y * 4], raw[y * 4 + 1], raw[y * 4 + 2], raw[y * 4 + 3]);
+#pragma unroll
+                    for (int x = 0; x < 4; ++x) to[(y * 4 + x) * 2 * TILES] = __builtin_bit_cast(Aligned8, raw[y * 4 + x]);
+                }
+            }
+            if (c + 16 < p.C) fetch(c + 16);  // arrives during the products
+            __syncthreads();
+#pragma unroll
+            for (int k = 0; k < 2; ++k) {
+                const int point = own * 2 + k;
+                auto read = [&](const char* base, int rows, int row) {
+                    const SHARED Aligned8* v = (const SHARED Aligned8*)base + point * 2 * rows + row;
+                    return Half16(__builtin_shufflevector(v[0], v[rows], 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
+                };
+                Half16 a[NN], b[MM];
+#pragma unroll
+                for (int j = 0; j < NN; ++j) a[j] = read(smem + X, TN, j * 16 + lane);
+#pragma unroll
+                for (int i = 0; i < MM; ++i) b[i] = read(smem, TILES, i * 16 + lane);
+#pragma unroll
+                for (int i = 0; i < MM; ++i)
+#pragma unroll
+                    for (int j = 0; j < NN; ++j) acc[k][i][j] = multiply(a[j], b[i], acc[k][i][j]);
+            }
+            __syncthreads();
+        }
+        const int pixel = t / 2, mine = pixel / 4, u = pixel / 2 % 2, v = pixel % 2;
+        const int r = r0 + mine / ACROSS * 2 + u, q = q0 + mine % ACROSS * 2 + v;
+#pragma unroll
+        for (int j = 0; j < NN; ++j) {
+            SHARED Float8* sums = (SHARED Float8*)smem;  // [point][tile][8 filters of 16]
+#pragma unroll
+            for (int k = 0; k < 2; ++k)
+#pragma unroll
+                for (int i = 0; i < MM; ++i) {
+                    float x[8];
+                    eight(acc[k][i][j], x);
+                    Float8 y;
+#pragma unroll
+                    for (int e = 0; e < 8; ++e) y[e] = x[e];
+                    sums[((own * 2 + k) * TILES + i * 16 + lane) * 2 + (upper() ? 1 : 0)] = y;
+                }
+            __syncthreads();
+            const int c = n + j * 16 + piece * 8;
+            if (r < p.P && q < p.Q && c < p.K) {
+                Float8 y = {};
+#pragma unroll
+                for (int i = 0; i < 9; ++i) {
+                    const int a = i / 3, b = i % 3;  // rows: 0 + 1 + 2 or 1 - 2 - 3, columns the same
+                    const Float8 s = sums[(((a + u) * 4 + b + v) * TILES + mine) * 2 + piece];
+                    const float sign = ((u && a) != (v && b)) ? -1.f : 1.f;
+                    y += s * sign;
+                }
+                float z[8];
+#pragma unroll
+                for (int e = 0; e < 8; ++e) z[e] = y[e];
+                Columns(p, c)(p, z);
+                store(P.e, ((long long)image * p.P + r) * p.Q + q, c, p.K, z);
+            }
+            __syncthreads();
+        }
+    }
+};
+__global__ __attribute__((amdgpu_flat_work_group_size(Winograd::Threads, Winograd::Threads))) void winograd_kernel(Params const P) {
+    Winograd::run(P);
+}
+
 // The other file's tile for the kernels that run one themselves (`vol_norm`): a block takes 128 rows and TN_ columns
 template <class Sum, bool, int TM_, int TN_, int WN, int>
 struct Fused {
@@ -381,6 +509,13 @@ static int run_tile(Conv const& p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / (2 * compute_units());  // tiles of 16 x 16 per SIMD
     if (p.K <= 16) return run<Alone<4, 1, Volume>>(p, e, s);
+    if (!Volume && p.R == 3 && p.S == 3 && p.sh == 1 && p.sw == 1 && p.dh == 1 && p.dw == 1 && !p.exact && p.K > 32 &&
+        p.K <= 96 && p.C > 128 && each >= 64) {  // elsewhere the direct tiles are as fast or faster
+        const int blocks = p.N * ((p.P + 7) / 8) * ((p.Q + 15) / 16) * ((p.K + 63) / 64);
+        const Params P{p, e, p.O * p.P * p.Q, p.P * p.Q, p.Q};
+        winograd_kernel<<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
+        return cudaGetLastError() == cudaSuccess ? 0 : 3;
+    }
     if (p.T * p.R * p.S == 1 && p.K > 32) {  // the weights are most of what a wave reads: more rows for them
         if (each > 2 && each <= 16) return run<Alone<2, 2, Volume>>(p, e, s);
         if (each > 16 && each <= 80 && (long long)p.K * p.C <= 2500000) return run<Alone<2, 4, Volume>>(p, e, s);
