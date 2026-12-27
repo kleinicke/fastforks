@@ -254,13 +254,11 @@ def c_exports(lib_dir: Path, cfg: dict) -> list[str]:
     return exports((lib_dir / s).read_text(encoding="utf-8") for s in cfg["sources"])
 
 
-def symbol_lines(lib_dir: Path, toolchain: dict, sources_sha256: str) -> list[str]:
+def symbol_lines(lib_dir: Path, toolchain: dict, sources_sha256: str, config: str = "build.toml") -> list[str]:
     """The manifest's `[symbols]` table: a hash per exported function (see `fastforks._core.kernel_symbols`)."""
     from fastforks._core.kernel_symbols import library_symbols  # noqa: PLC0415
 
-    hashes = library_symbols(
-        lib_dir, lf_bytes(lib_dir / "build.toml").decode(), toolchain, sources_sha256=sources_sha256
-    )
+    hashes = library_symbols(lib_dir, lf_bytes(lib_dir / config).decode(), toolchain, sources_sha256=sources_sha256)
     return ["", "[symbols]", *(f'{k} = "{v}"' for k, v in hashes.items())]
 
 
