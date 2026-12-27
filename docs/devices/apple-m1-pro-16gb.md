@@ -39,8 +39,8 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-12-18 |
-| rows | 2438 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| measured | 2026-11-06 to 2026-12-27 |
+| rows | 2484 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -153,8 +153,10 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`any2full-b`](../models/depth.md#any2full) | – | 292 | 268 | – | unsupported | – | – | – | – | 2198 | – |
 | [`any2full-l`](../models/depth.md#any2full) | – | 851 | 752 | – | unsupported | – | – | – | – | 3970 | – |
 | [`any2full-s`](../models/depth.md#any2full) | – | 130 | 118 | – | unsupported | – | – | – | – | 1641 | – |
+| [`da3-base`](../models/depth.md#depth_anything_3) | – | 130 | 123 | – | – | – | – | – | – | 1818 | – |
 | [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 898 | 833 | 759 | – | unsupported | – | – | – | 8269 | 7243 | – |
 | [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 412 | 336 | 318 | – | unsupported | – | – | – | 4019 | 2520 | – |
+| [`da3-small`](../models/depth.md#depth_anything_3) | – | 69.8 | 64.5 | – | – | – | – | – | – | 1598 | – |
 | [`da3metric-large`](../models/depth.md#depth_anything_3) | 271 | 274 | 266 | – | unsupported | – | – | – | 3393 | 2516 | – |
 | [`da3mono-large`](../models/depth.md#depth_anything_3) | 271 | 274 | 265 | – | unsupported | – | – | – | 3393 | 2518 | – |
 | [`da3nested-giant-large-1.1`](../models/depth.md#depth_anything_3) | 1174 | 1248 | 1184 | – | unsupported | – | – | – | 9549 | 8136 | – |
@@ -178,6 +180,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 39522 | 1855 | 1461 | – | unsupported | – | – | – | 12354 | 5628 | – |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 3237 | 2983 | 2492 | – | unsupported | – | – | – | 10462 | 5123 | – |
 | [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2639 | 1798 | 1514 | – | unsupported | – | – | – | 10318 | 5602 | – |
+| [`marigold-normals-v1-1`](../models/depth.md#marigold_normals) | – | 2004 | 1516 | – | – | – | – | – | – | 5052 | – |
 | [`marigold-v2-depth`](../models/depth.md#marigold_v2) | – | unsupported | – | – | – | unsupported | – | – | – | – | – |
 | [`metric3d-vit-large`](../models/depth.md#metric3d) | 1946 | 1818 | 1789 | – | unsupported | – | – | – | 4973 | 3683 | – |
 | [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 1107 | 679 | 635 | – | unsupported | – | – | – | 4976 | 2407 | – |
@@ -249,6 +252,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`efficientnet_b4.tv_in1k`](../models/classification.md#efficientnet) | 54.0 | 41.1 | 43.0 | – | unsupported | 1676 | 1673 |
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 45.9 | 34.1 | 34.2 | – | unsupported | 638 | 657 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 25.7 | 18.6 | 18.8 | – | unsupported | 1695 | 1647 |
+| [`eva02_base_patch14_448.mim_in22k_ft_in22k_in1k`](../models/classification.md#eva02) | – | 88.3 | 77.0 | – | – | – | 1096 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 267 | 273 | 246 | – | unsupported | 3515 | 2937 |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 18.8 | 17.0 | 15.3 | – | unsupported | 1121 | 1264 |
 | [`focalnet_base_lrf.ms_in1k`](../models/classification.md#focalnet) | 44.7 | 44.3 | 42.6 | unsupported | unsupported | 2225 | 2035 |
@@ -257,6 +261,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`focalnet_small_srf.ms_in1k`](../models/classification.md#focalnet) | 32.5 | 32.2 | 30.1 | unsupported | unsupported | 1003 | 844 |
 | [`focalnet_tiny_lrf.ms_in1k`](../models/classification.md#focalnet) | 20.5 | 20.3 | 18.4 | unsupported | unsupported | 762 | 644 |
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 18.7 | 18.2 | 17.2 | unsupported | unsupported | 755 | 612 |
+| [`freepik-nsfw-eva02-base`](../models/classification.md#eva02) | – | 88.1 | 76.7 | – | – | – | 1097 |
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 11.6 | 6.50 | 6.12 | unsupported | unsupported | 480 | 483 |
 | [`hgnetv2_b1.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 11.0 | 6.75 | 6.39 | unsupported | unsupported | 492 | 548 |
 | [`hgnetv2_b2.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 16.4 | 9.85 | 9.32 | unsupported | unsupported | 571 | 586 |
@@ -404,7 +409,10 @@ Note: no Metal kernels for this family (card mps_kernels).
 |---|---|---|---|---|---|---|---|
 | [`ben2`](../models/matting.md#ben2) | 10380 | 1148 | – | – | unsupported | 6959 | 6252 |
 | [`birefnet`](../models/matting.md#birefnet) | 2710 | 1333 | 1152 | – | unsupported | 9880 | 5433 |
+| [`birefnet-hr-matting`](../models/matting.md#birefnet) | – | OOM | 6447 | – | – | – | 12059 |
 | [`birefnet-lite`](../models/matting.md#birefnet) | 541 | 424 | 419 | – | unsupported | 6060 | 3831 |
+| [`birefnet-matting`](../models/matting.md#birefnet) | – | 1263 | 1160 | – | – | – | 5486 |
+| [`birefnet-portrait`](../models/matting.md#birefnet) | – | 1297 | 1150 | – | – | – | 5488 |
 | [`inspyrenet`](../models/matting.md#inspyrenet) | 864 | 1108 | 702 | unsupported | – | 7535 | 4172 |
 | [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 225 | 177 | 154 | unsupported | unsupported | 2304 | 2090 |
 | [`isnet`](../models/matting.md#isnet) | 156 | 153 | 127 | – | unsupported | 2032 | 1767 |
@@ -491,10 +499,14 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`detr-r101-coco`](../models/detection.md#detr) | 342 | 183 | 153 | – | unsupported | 2192 | 2051 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 237 | 125 | 105 | – | unsupported | 1954 | 1954 |
 | [`dfine-l-coco`](../models/detection.md#dfine) | 136 | 132 | 71.0 | – | unsupported | 1758 | 1810 |
+| [`dfine-l-obj2coco`](../models/detection.md#dfine) | – | 74.6 | 66.0 | – | – | – | 1749 |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 108 | 99.3 | 56.6 | – | unsupported | 1700 | 1694 |
+| [`dfine-m-obj2coco`](../models/detection.md#dfine) | – | 57.6 | 52.3 | – | – | – | 1634 |
 | [`dfine-n-coco`](../models/detection.md#dfine) | 45.4 | 40.9 | 25.2 | – | unsupported | 1663 | 1510 |
 | [`dfine-s-coco`](../models/detection.md#dfine) | 74.1 | 66.5 | 41.0 | – | unsupported | 1674 | 1545 |
+| [`dfine-s-obj2coco`](../models/detection.md#dfine) | – | 39.7 | 37.1 | – | – | – | 1501 |
 | [`dfine-x-coco`](../models/detection.md#dfine) | 185 | 183 | 101 | – | unsupported | 1978 | 2211 |
+| [`dfine-x-obj2coco`](../models/detection.md#dfine) | – | 104 | 92.3 | – | – | – | 2151 |
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 240 | 214 | 192 | – | unsupported | 1938 | 1932 |
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 1132 | 1075 | – | unsupported | unsupported | 5081 | 3952 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 912 | 846 | – | unsupported | – | 4899 | 4787 |
@@ -584,6 +596,9 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
 | [`florence-2-base`](../models/vision_language.md#florence2) | 396 | 361 | 1759 |
+| [`florence-2-base-ft`](../models/vision_language.md#florence2) | 344 | 303 | 1761 |
+| [`florence-2-large`](../models/vision_language.md#florence2) | 862 | 736 | 3157 |
+| [`florence-2-large-ft`](../models/vision_language.md#florence2) | 899 | 753 | 3127 |
 
 ## Pose
 
@@ -615,6 +630,9 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
+| [`gnm-head`](../models/pose.md#gnm_head) | 287 | – | – | 4085 |
+| [`gnm-landmarks-l`](../models/pose.md#gnm_landmarks) | 1010 | – | – | 4356 |
+| [`gnm-landmarks-s`](../models/pose.md#gnm_landmarks) | 46.6 | – | – | 1489 |
 | [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | 7648 | 6643 | unsupported | 4642 |
 
 Note: no Metal kernels for this family (card mps_kernels).
@@ -841,6 +859,11 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
+| [`da3-base-multiview`](../models/multiview.md#depth_anything_3_multiview) | 1243 | 1090 | 2807 |
+| [`da3-giant-1.1-multiview`](../models/multiview.md#depth_anything_3_multiview) | 9843 | 8290 | 8322 |
+| [`da3-large-1.1-multiview`](../models/multiview.md#depth_anything_3_multiview) | 3409 | 2973 | 4560 |
+| [`da3-small-multiview`](../models/multiview.md#depth_anything_3_multiview) | 562 | 494 | 2593 |
+| [`depthsplat-small-dl3dv`](../models/multiview.md#depthsplat) | – | 4922 | 12135 |
 | [`loopmap`](../models/multiview.md#loopmap) | 41986 | – | 6686 |
 | [`pi3x`](../models/multiview.md#pi3x) | 59777 | 19972 | 11781 |
 
@@ -984,6 +1007,8 @@ Note: original needs cupy (CUDA softsplat kernels), no CUDA on the Mac.
 | [`nafnet-gopro`](../models/restoration.md#nafnet) | 645 | 409 | 368 | – | unsupported | – | 3634 | 1715 |
 | [`nafnet-sidd`](../models/restoration.md#nafnet) | 802 | 423 | 442 | – | unsupported | – | 3427 | 3242 |
 | [`real-hat-gan-x4`](../models/restoration.md#hat) | OOM | 11533 | 8199 | – | unsupported | – | – | 6177 |
+| [`realesr-animevideov3`](../models/restoration.md#compact) | – | 94.9 | 70.5 | – | – | – | – | 1308 |
+| [`realesr-general-wdn-x4v3`](../models/restoration.md#compact) | – | 178 | 132 | – | – | – | – | 1311 |
 | [`realesr-general-x4v3`](../models/restoration.md#compact) | 176 | 178 | 132 | – | unsupported | – | 1302 | 1289 |
 | [`realesrgan-x2plus`](../models/restoration.md#realesrgan) | 675 | 710 | 557 | – | unsupported | – | 1696 | 1464 |
 | [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 2991 | 3022 | 2066 | – | unsupported | – | 4713 | 2466 |

@@ -14,32 +14,10 @@ from fastforks._core.model import _apple_mlx
 # not a goal: run the MLX survey for an entry (`tools/speed_survey.py`), regenerate the table and drop it here, or
 # drop the dtype from the card if its golden fails.
 UNVALIDATED: dict[str, tuple[str, ...]] = {
+    # Its float16 error (mean 0.00105, a quarter of a grey level) is above the limit measured on an RTX 5060 Ti.
+    "realesr-general-wdn-x4v3@1": ("kernels float16",),
     # Hand-written ports whose reference outputs (goldens) are not on the Mac: checked against the torch network on
     # the real weights (parity), surveyed for time and memory; the golden check runs on the CUDA box.
-    **{  # added 2026-12-24 on the CUDA box: the network of `dfine-*-coco`, other weights, not run on the Mac yet
-        f"dfine-{size}-obj2coco@1": ("portable float16", "portable float32") for size in "smlx"
-    },
-    **{  # added for 0.5.1 on the CUDA box: other weights or sizes of ported networks, not run on the Mac yet
-        f"{ref}@1": ("portable float16", "portable float32")
-        for ref in (
-            "birefnet-hr-matting",
-            "birefnet-matting",
-            "birefnet-portrait",
-            "da3-base",
-            "da3-small",
-            "depthsplat-small-dl3dv",
-            "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k",
-            "florence-2-base-ft",
-            "florence-2-large",
-            "florence-2-large-ft",
-            "freepik-nsfw-eva02-base",
-            "marigold-normals-v1-1",
-        )
-    },
-    **{
-        f"{ref}@1": ("kernels float16", "kernels float32", "portable float16", "portable float32")
-        for ref in ("realesr-animevideov3", "realesr-general-wdn-x4v3")
-    },
     "docling-figure-classifier-v2.5@1": (
         "kernels float16",
         "kernels float32",
