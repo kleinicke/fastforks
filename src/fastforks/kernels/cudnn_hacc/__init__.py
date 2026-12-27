@@ -573,7 +573,7 @@ def load(device: torch.device) -> CudnnHalfConv:
 
 
 def conv_relu(
-    x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: tuple[int, int], padding: tuple[int, int]
+    x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: Sequence[int], padding: Sequence[int]
 ) -> torch.Tensor:
     """`relu(conv(x, w) + b)` by PyTorch, on NVIDIA GPUs in one cuDNN call."""
     if torch.version.hip:
