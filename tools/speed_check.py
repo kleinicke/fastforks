@@ -378,6 +378,16 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
     }
 
 
+class _NotCapturedError(Exception):
+    """The full call did not use the runner (OCR on a synthetic page without text)."""
+
+
+def _captured(c: _Capture) -> tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]:
+    if (args := c.__dict__["_args"]) is None:
+        raise _NotCapturedError
+    return args
+
+
 def core_ms(call: Callable[[], Any]) -> float:
     ts = []
     for _ in range(WARMUP + RUNS):
@@ -560,7 +570,7 @@ def _lib_job(
                     run()
                 finally:
                     m._runner = runner  # noqa: SLF001
-            fn, ca, ck = c.__dict__["_args"]
+            fn, ca, ck = _captured(c)
             with torch.inference_mode():
                 return fn(*ca, **ck)
 
@@ -596,7 +606,8 @@ def speed_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
                 row |= full(prepare=True) or {}  # this input only (lib side)
             row |= measure(full)
             if core is not None:
-                row |= {"core_skipped": True} if spec.get("no_core") else {"core_ms": core_ms(core)}
+                with contextlib.suppress(_NotCapturedError):
+                    row |= {"core_skipped": True} if spec.get("no_core") else {"core_ms": core_ms(core)}
                 core(release=True)
             if spec["side"] == "lib" and (fb := kernels.fallbacks()):
                 row["fallbacks"] = {f"{a}:{b}": v for (a, b), v in fb.items()}
