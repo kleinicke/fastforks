@@ -692,9 +692,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `restormer-deblur` | 0.00015 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@7fa182af247d:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
-| `restormer-derain` | 0.0002 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@7fa182af247d:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
-| `restormer-sidd` | 0.00018 / 0.00067 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@7fa182af247d:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@3cffe2b84096:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `restormer-deblur` | 0.00015 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@7fa182af247d:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `restormer-derain` | 0.0002 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@7fa182af247d:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `restormer-sidd` | 0.00018 / 0.00067 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@7fa182af247d:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fastbb@dc13ba73bf6f:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 ### Limitations
 

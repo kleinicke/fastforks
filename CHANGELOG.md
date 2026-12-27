@@ -12,6 +12,8 @@
 - `interpolation`, kernels mode at 1080p: EMA-VFI 123 -> 82 ms, `ema-vfi-small` 47 -> 29 ms, with 15 % less memory. RIFE 4.25
   7.3 -> 6.8 ms, the lite model 6.0 -> 5.7 ms.
 - `stereo`: Fast-ACVNet in kernels mode 21.3 -> 14.4 ms and Fast-ACVNet+ 20.0 -> 16.1 ms at 1482 x 994, with 30 % less memory.
+  BridgeDepth 227 -> 186 ms, AANet+ 46 -> 38 ms, AANet 39 -> 35 ms and DLNR 181 -> 166 ms, with 3 to 14 % less memory.
+- `edges`, kernels mode: AnyLine 9.4 -> 8.3 ms and TEED 1.71 -> 1.62 ms at 1080p, with less memory.
 
 The main change is speed: `kernels` mode takes 21 % less time and 2 % less memory than the numbers published with 0.5.0
 (medians of 623 models, float16, RTX 5060 Ti). There are also 25 new models. Read "Results that change" and "Removed and

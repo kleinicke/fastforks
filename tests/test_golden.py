@@ -23,6 +23,7 @@ import gc
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import sys
@@ -823,7 +824,7 @@ def test_gpu(ref, mode, request, monkeypatch):
         problems.extend(loaded_checks.problems(model))
         weights.extend(loaded_checks.weights(model))
         if mode == "kernels":
-            operations.update(loaded_checks.gpu_operations(lambda: calls_of(model, ref, want), model, monkeypatch))
+            operations.update(_operations(ref, model, want, monkeypatch, record=record))
 
     calls, backend = run_or_skip(
         ref,
@@ -881,14 +882,33 @@ def _record(  # noqa: PLR0913, PLR0917 - one kernels run
     goldens.dump(FAMILY[ref], store, TASK[ref])
 
 
+def _recorded_operations(ref: str) -> float:
+    """The fewest GPU operations of a call recorded on this GPU (no record: infinity)."""
+    records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+    same = [r for r in records if r["gpu"] == torch.cuda.get_device_name()]
+    return min((r["operations"] for r in same if "operations" in r), default=math.inf)
+
+
+def _operations(ref: str, model: Any, want: Any, monkeypatch: Any, *, record: bool) -> collections.Counter[str]:
+    """The GPU operations of one golden call, the fewest of two if they are recorded or too many.
+
+    The first calls of a process also fill tables that all models share.
+    """
+
+    def count() -> collections.Counter[str]:
+        return loaded_checks.gpu_operations(lambda: calls_of(model, ref, want), model, monkeypatch)
+
+    first = count()
+    if not record and first.total() <= _recorded_operations(ref):
+        return first
+    return min(first, count(), key=collections.Counter.total)
+
+
 def _no_more_operations(ref: str, operations: collections.Counter[str]) -> None:
     """A call gives this GPU no more operations than when it was recorded: slower code with the same output."""
-    gpu, now = torch.cuda.get_device_name(), operations.total()
-    for rec in goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {})):
-        if rec["gpu"] == gpu and now > rec.get("operations", now):
-            pytest.fail(
-                f"{ref}: {now} GPU operations per call, {rec['operations']} recorded: {operations.most_common()}"
-            )
+    now, recorded = operations.total(), _recorded_operations(ref)
+    if now > recorded:
+        pytest.fail(f"{ref}: {now} GPU operations per call, {recorded} recorded: {operations.most_common()}")
 
 
 def _declared_launches(ref: str, declared: set[str], observed: set[str]) -> None:

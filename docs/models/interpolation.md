@@ -275,7 +275,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 |---|---|---|---|
 | `rife-4.25` | 0.00011 / 0.00049 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@fe69e91d4dae:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
 | `rife-4.26` | 0.0001 / 0.00045 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@fe69e91d4dae:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
-| `rife-4.25-lite` | 0.0001 / 0.00045 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@fe69e91d4dae:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `stereo_ops@e8225acf5786:sm_120` |
+| `rife-4.25-lite` | 0.0001 / 0.00045 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@fe69e91d4dae:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `stereo_ops@6bc855e6baee:sm_120` |
 
 </details>
 
