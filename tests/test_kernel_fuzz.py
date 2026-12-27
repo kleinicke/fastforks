@@ -249,6 +249,7 @@ def test_dw_conv_tiles(dev, seed, monkeypatch):
     dw_conv._plan.cache_clear()
 
 
+@pytest.mark.skipif(bool(torch.version.hip), reason="not used on AMD GPUs")
 @pytest.mark.parametrize("seed", SEEDS)
 def test_halo_conv(dev, seed, record_property, block_memory):
     """halo_conv's 3 x 3 convs: C = K in 32 / 48, residual, every act, sizes off the 16 x 24 tile, channel-slice input
@@ -306,6 +307,7 @@ def test_halo_conv_up_add(dev, seed):
     assert torch.equal(got, cnn.add_upsampled(a, wide[:, :c].contiguous(), 8))
 
 
+@pytest.mark.skipif(bool(torch.version.hip), reason="not used on AMD GPUs")
 @pytest.mark.parametrize("seed", SEEDS)
 def test_halo_conv_ep(dev, seed, monkeypatch, block_memory):
     """`cnn_kernels.use_halo`: `conv_ep` runs big maps on halo_conv, with the float32 bias and a residual."""

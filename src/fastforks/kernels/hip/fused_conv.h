@@ -5,8 +5,8 @@
 // One instruction multiplies 16 filters by 16 pixels over 16 channels, a wave (32 lanes) at a time. Each lane brings one
 // filter's and one pixel's 16 channels, lanes 16-31 the same as 0-15: as our tensors are channels-last, that is a plain load of
 // 32 bytes. A wave computes its tile of the output on its own, straight from global memory through the caches (`Alone`). Large
-// convs are limited by the traffic from the L2 cache; there the waves of a group share what they load (`Shared`). Sums are fp32,
-// as fast as fp16 here.
+// convs are limited by the traffic from the L2 cache; there the waves of a group share what they load (`Shared`, `Staged`). Sums
+// are fp32, as fast as fp16 here.
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -252,6 +252,75 @@ struct Shared {
     }
 };
 
+// GM x GN waves in a group that share what they load. A load is as fast as it has few cache lines: eight threads bring the 64
+// channels of a row, 16 bytes each, to shared memory, where each wave finds its rows.
+template <int MM, int NN, int GM, int GN, bool Volume>
+struct Staged {
+    static constexpr int TM = 16 * MM * GM, TN = 16 * NN * GN, Threads = 32 * GM * GN, Stages = 4, Pieces = 2 * Stages;
+    static constexpr int Rows = TM + TN, Part = Rows * 16 + (Rows % 256 ? 16 : 0), Bytes = Pieces * Part, Mine = Rows * Pieces / Threads, Step = Threads / Pieces;
+    static_assert(Rows * Pieces % Threads == 0 && TM % Step == 0, "a thread brings pixels in its first turns, then filters");
+    static constexpr int Pixels = TM / Step;
+    DEVICE static void run(Params const& P, int m, int n, int rows) {
+        Conv const& p = P.p;
+        extern __shared__ __align__(128) char smem[];
+        const int t = threadIdx.x, lane = t & 15, own = t / 32, stage = t % Pieces / 2, piece = t % 2, row = t / Pieces;
+        Wave<MM, NN> wave;
+        Pixel<Volume> pixel[Pixels];
+        Global w[Mine - Pixels];
+#pragma unroll
+        for (int i = 0; i < Pixels; ++i) pixel[i] = Pixel<Volume>(P, m + row + i * Step, rows);
+#pragma unroll
+        for (int i = 0; i < Mine - Pixels; ++i) w[i] = filter(p, n + row + i * Step) + piece * 8;
+        int l = 0, r = 0, s = 0, c = 0, tap = 0;
+        auto advance = [&](int by) {
+            for (; by > 0; --by) {
+                c += 16;
+                if (c >= p.C) {
+                    c = 0, ++tap;
+                    if (++s == p.S) s = 0, ++r;
+                    if (r == p.R) r = 0, ++l;
+                }
+            }
+        };
+        advance(stage);
+        SHARED Aligned8* to = (SHARED Aligned8*)(smem + (stage * 2 + piece) * Part + row * 16);
+        const int mx = own % GM * 16 * MM, nx = own / GM * 16 * NN, total = p.T * p.R * p.S * ((p.C + 15) / 16);
+        auto read = [&](int stage, int row) {
+            const SHARED Aligned8* at = (const SHARED Aligned8*)(smem + stage * 2 * Part + row * 16);
+            return Half16(__builtin_shufflevector(at[0], at[Part / 16], 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
+        };
+        for (int first = 0; first < total; first += Stages) {
+            const int now = min(total - first, Stages);
+            if (stage < now) {
+                Aligned8 v[Mine];
+                const bool some = c + piece * 8 < p.C;
+#pragma unroll
+                for (int i = 0; i < Pixels; ++i) {
+                    const bool in = some && pixel[i].in(p, l, r, s);
+                    v[i] = *(GLOBAL const Aligned8*)(in ? pixel[i].at(p, l, r, s) + c + piece * 8 : (Global)(const Hf*)zeros);
+                }
+                const long long at = (long long)tap * p.C + c;
+#pragma unroll
+                for (int i = Pixels; i < Mine; ++i) v[i] = *(GLOBAL const Aligned8*)(some ? w[i - Pixels] + at : (Global)(const Hf*)zeros);
+#pragma unroll
+                for (int i = 0; i < Mine; ++i) to[i * Step] = v[i];
+            }
+            advance(Stages);
+            __syncthreads();
+            for (int q = 0; q < now; ++q) {
+                Half16 a[NN], b[MM];
+#pragma unroll
+                for (int j = 0; j < NN; ++j) a[j] = read(q, TM + nx + lane + j * 16);
+#pragma unroll
+                for (int i = 0; i < MM; ++i) b[i] = read(q, mx + lane + i * 16);
+                wave.accumulate(a, b);
+            }
+            __syncthreads();
+        }
+        wave.finish(P, m + mx, n + nx, rows);
+    }
+};
+
 template <class F>
 __global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) void fused_kernel(Params const P) {
     const int across = (P.p.K + F::TN - 1) / F::TN, i = blockIdx.x / across;
@@ -305,12 +374,14 @@ static int compute_units() {  // of the current GPU
 }
 
 // The larger the tile, the fewer bytes per product; but it takes enough waves to fill the GPU. Within 12 % of the best of 13
-// layouts on 26 of 29 measured convs (RX 7900 XTX).
+// layouts on 26 of 29 measured convs (RX 7900 XTX). `Staged` is for the narrow outputs of dense blocks: 3 x 3, 128 -> 32 channels
+// at 512 x 512 0.43 ms, `Alone` 0.60.
 template <bool Volume>
 static int run_tile(Conv const& p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / (2 * compute_units());  // tiles of 16 x 16 per SIMD
     if (p.K <= 16) return run<Alone<4, 1, Volume>>(p, e, s);
+    if (p.K <= 32 && each >= 40 && p.C >= 96) return run<Staged<4, 2, 2, 1, Volume>>(p, e, s);
     if (p.K <= 32 && each > 8) return run<Alone<4, 2, Volume>>(p, e, s);
     if (each <= 8) return run<Alone<1, 2, Volume>>(p, e, s);
     if (p.K >= 256 ? each >= 24 : p.K >= 128 && each >= 100) return run<Shared<4, 2, 2, 4, Volume>>(p, e, s);
