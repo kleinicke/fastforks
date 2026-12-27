@@ -43,7 +43,7 @@ class Network:
 
     def _build(self) -> None:
         ctx, p = self.ctx, self.ctx.params
-        state = weights.read(ctx.weights()[0], p)
+        state = {k: torch.from_numpy(v) for k, v in weights.read(ctx.weights()[0], p).items()}
         with torch.device("meta"):
             encoder = net.vit(p.size) if p.encoder == "vitl" else net.ConvEncoder(p.dim)
             decoder = (net.LandmarkDecoder if p.head == "landmarks" else net.MeshDecoder)(p)

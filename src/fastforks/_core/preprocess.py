@@ -167,8 +167,10 @@ def unit_float(x: torch.Tensor) -> torch.Tensor:
 
 
 def resize_library(model: Model) -> Any:  # noqa: ANN401 - a kernel module or None
-    """The `lib` of `resize_crop_scale_kernel`: `torch_resize` where the model's kernels include it."""
-    if model.backend.mode != "kernels" or "torch_resize" not in model.card.kernel_libs_on(model.device):
+    """The `lib` of `resize_crop_scale_kernel`: `torch_resize` where the model's kernels include it (CUDA only)."""
+    if model.backend.mode != "kernels" or model.device.type != "cuda":  # MLX kernels run on a `cpu` host device
+        return None
+    if "torch_resize" not in model.card.kernel_libs_on(model.device):
         return None
     from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
 

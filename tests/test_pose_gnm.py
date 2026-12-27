@@ -144,3 +144,17 @@ def test_render_lines_and_colours():
     assert out[0, 40, 40] > 0.3
     assert out[0, 40, 21] < 1e-6  # the left edge: 5 cm are 2 pixels
     assert out[:, 5, 5].tolist() == [1, 1, 1]
+
+
+@pytest.mark.mps
+def test_render_on_mps_matches_the_cpu():
+    """MPS has no float64: the mesh is drawn on the host, the picture comes back on the device."""
+    if not torch.backends.mps.is_available():
+        pytest.skip("no MPS")
+    v, f = _cube()
+    look = _render.MeshLook(f, torch.ones(8, 3), torch.zeros(len(f), 3))
+    camera = torch.tensor([[100.0, 0, 40], [0, 100.0, 40], [0, 0, 1]])
+    args = (torch.zeros(3, 80, 80), (v + torch.tensor([0, 0, 3.0]))[None], f, camera)
+    out = _render.draw(*(a.to("mps") for a in args), look.to("mps"))
+    assert out.device.type == "mps"
+    torch.testing.assert_close(out.cpu(), _render.draw(*args, look))

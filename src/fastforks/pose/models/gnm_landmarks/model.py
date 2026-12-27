@@ -8,15 +8,13 @@ import torch
 
 from fastforks.pose._runner import Forward, TopDown, in_buckets
 
-from .crop import crop, iou, next_box, regions
-from .params import Params
+from .crop import crop, next_box, regions
+from .host import PASSES, SETTLED, iou
+from .params import SIGMA, Params
 from .runner import Network
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
-
-_PASSES, _SETTLED = 3, 0.95  # Google's detector: passes at most, box overlap that ends them early
-_SIGMA = 0.5  # fixed: architecture (the variance head's unit: half the crop)
 
 
 def _inside(x: torch.Tensor) -> torch.Tensor:
@@ -41,7 +39,7 @@ class Portable(Network, TopDown):
         """`[P, 729, 3]`: x, y in crop pixels and the standard deviation as a fraction of the crop."""
         position, log_variance = self.decoder(self._tokens(crops))
         pixels = (_inside(position) + 1) * (0.5 * (self.ctx.params.size - 1))
-        return torch.cat((pixels, (0.5 * log_variance).exp()[..., None] * _SIGMA), -1)
+        return torch.cat((pixels, (0.5 * log_variance).exp()[..., None] * SIGMA), -1)
 
     def module(self) -> torch.nn.Module:
         """Face crops `[B, 3, 448, 448]` RGB in 0..1 -> `[B, 729, 3]` (crop x, y; standard deviation / crop side)."""
@@ -74,11 +72,11 @@ class Portable(Network, TopDown):
         centre = torch.tensor([[width / 2, height / 2]], device=image.device)
         size = torch.full((1, 2), float(max(height, width)), device=image.device)
         last = None
-        for _ in range(_PASSES):
+        for _ in range(PASSES):
             box = next_box(self.people(self.crops(image, centre, size), centre, size)["keypoints"][0], height, width)
             if box is None:
                 return image.new_zeros((0, 4), dtype=torch.float32)
-            settled = last is not None and iou(last, box) >= _SETTLED
+            settled = last is not None and iou(last, box) >= SETTLED
             last = box
             boxes = torch.tensor([box], device=image.device)
             if settled:

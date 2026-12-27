@@ -3,7 +3,7 @@ name = "GNM Landmarks"
 summary = "GNM Prediction's face landmark networks (Google, December 2026): 729 points on the face, eyes, teeth and ears per face box, each with its uncertainty. The points are vertices of Google's GNM head model. A large network (ViT-L/14) and a small one (33 MB)."
 tier = "experimental"
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
-uses = ["cuda_graphs", "depth_anything_v2", "tflite_parse"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "depth_anything_v2", "mlx_convcore", "mlx_vit", "tflite_parse"]  # fastforks.shared modules this family imports
 limitations = [
   "Without boxes it finds one face, as Google's detector does; for several faces pass a box each, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`. In an image without a face it still answers. The crop is a square 1.2 times the box's longer side.",
   "Keypoint names are `vertex-<index in the GNM head mesh>`. Scores are 1 / (1 + standard deviation as a fraction of the crop side), as Google's detector uses them: they stay close to 1 and tell points apart only by their order.",
@@ -37,6 +37,7 @@ size = 448
 [modes.portable]
 cuda_dtype = "float16"
 mps_dtypes = ["float32"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["flash_hacc", "dpt_fused", "torch_ln", "cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "dw_conv"]  # the small network's convolutions through fastforks._optimize

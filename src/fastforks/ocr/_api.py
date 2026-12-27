@@ -101,7 +101,8 @@ class OCRModel(core.Model):
         return x
 
     def _read_one(self, image: ImageLike) -> OCRResult | list[OCRResult]:
-        results = self._read(self._load(image).split(1))
+        x = self._load(image)  # a NumPy array for an array runner
+        results = self._read([x[i : i + 1] for i in range(len(x))])
         return results if is_batch(image) else results[0]
 
     def _read(self, images: Sequence[torch.Tensor]) -> list[OCRResult]:

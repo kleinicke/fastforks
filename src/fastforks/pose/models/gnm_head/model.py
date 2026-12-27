@@ -5,7 +5,6 @@ The network sees a square crop of the face and the crop's camera; `head.Head` tu
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 import torch
@@ -13,11 +12,11 @@ import torch.nn.functional as F
 
 from fastforks._core.labels import label_set
 from fastforks._core.runner import host
+from fastforks.pose._render import MeshLook
 from fastforks.pose._runner import Forward, MeshRunner, Runner
 from fastforks.pose.models.gnm_landmarks.crop import crop, regions
 from fastforks.pose.models.gnm_landmarks.net import camera_features
 from fastforks.pose.models.gnm_landmarks.params import (
-    DEFAULT_FOV,
     EXPRESSION,
     FOCAL_UNIT,
     IDENTITY,
@@ -28,7 +27,8 @@ from fastforks.pose.models.gnm_landmarks.params import (
 )
 from fastforks.pose.models.gnm_landmarks.runner import Network
 
-from .head import Head, look
+from . import host as arrays
+from .head import Head
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
@@ -44,8 +44,7 @@ def _rotations(x: torch.Tensor) -> torch.Tensor:
 
 def default_camera(height: int, width: int, device: torch.device) -> torch.Tensor:
     """`[3, 3]` upstream's guess for a photo without a camera: 60 degrees over the diagonal, centred."""
-    f = math.hypot(width, height) / (2 * math.tan(math.radians(DEFAULT_FOV) / 2))
-    return torch.tensor([[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]], dtype=torch.float32, device=device)
+    return torch.from_numpy(arrays.default_camera(height, width)).to(device)
 
 
 class Portable(Network, MeshRunner):
@@ -72,7 +71,7 @@ class Portable(Network, MeshRunner):
         self._build()
         self.head = Head(ctx.weights()[1], ctx.torch_dtype).to(ctx.device)
         self.faces = self.head.faces.to(ctx.device)
-        self.look = look(ctx.weights()[1]).to(ctx.device)
+        self.look = MeshLook(*map(torch.from_numpy, arrays.look(ctx.weights()[1]))).to(ctx.device)
         self.landmarks = torch.tensor(
             [int(n.rpartition("-")[2]) for n in label_set(ctx.variant.output_info["label_set"])], device=ctx.device
         )

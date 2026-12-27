@@ -420,6 +420,7 @@ def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), *, name="NVIDIA L4
     monkeypatch.setattr(kernels, "driver_version", lambda: driver)
     monkeypatch.setattr(kernels, "driver_with_gpu", lambda: driver)
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    monkeypatch.setattr(kernels, "sys", types.SimpleNamespace(platform="linux"))  # it names Linux's driver branch
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: name)

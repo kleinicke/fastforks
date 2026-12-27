@@ -12,43 +12,12 @@ import numpy as np
 import torch
 from torch import nn
 
-from fastforks.pose._render import COLOR, MeshLook
 from fastforks.pose.models.gnm_landmarks.params import EXPRESSION, IDENTITY, JOINTS, VERTICES
+
+from .host import PARENTS
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-# colour of the head's parts against the skin's: factor and offset (Google's viewer)
-_PARTS = {
-    "scleras": (0.6, 0.4),
-    "irises": (0.6, 0.0),
-    "gums": (0.7, 0.0),
-    "teeth": (0.6, 0.4),
-    "tongue": (0.7, 0.0),
-    "mouth_sock": (0.7, 0.0),
-}
-_LINE = 5e-5  # metres: half the width of the lines along the edges of the skin's quads
-_PARENTS = (-1, 0, 1, 1)  # fixed: architecture (neck, head, left eye, right eye)
-
-
-def look(path: Path) -> MeshLook:
-    """The head as Google draws it: blue with lighter eyes and teeth, the edges of its quads, no cornea."""
-    with np.load(path, allow_pickle=False) as z:
-        names = [str(n) for n in z["vertex_group_names"]]
-        groups, quads, triangles = z["vertex_groups"] > 0, z["quads"].astype(np.int64), z["triangles"].astype(np.int64)
-    colors = np.tile(np.array(COLOR, np.float32), (VERTICES, 1))
-    for name, (factor, offset) in _PARTS.items():
-        part = groups[names.index(name)]
-        colors[part] = colors[part] * factor + offset
-
-    def key(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        return np.minimum(a, b) * VERTICES + np.maximum(a, b)
-
-    drawn = triangles[~groups[names.index("eye_exteriors")][triangles].any(1)]
-    skin = groups[names.index("skin_exterior")][drawn].all(1, keepdims=True)
-    edges = np.isin(key(np.roll(drawn, -1, 1), np.roll(drawn, 1, 1)), key(quads, np.roll(quads, -1, 1)))
-    lines = np.where(edges & skin, _LINE, 0).astype(np.float32)
-    return MeshLook(torch.from_numpy(drawn), torch.from_numpy(colors), torch.from_numpy(lines))
 
 
 class Posed(NamedTuple):
@@ -89,7 +58,7 @@ class Head(nn.Module):
         rest = ((weights @ self.offsets).float() + self.template).unflatten(1, (-1, 3))
         joints = (identity @ self.joint_offsets + self.joints).unflatten(1, (-1, 3))
         turns, places = [rotations[:, 0]], [joints[:, 0]]
-        for j, parent in enumerate(_PARENTS[1:], 1):
+        for j, parent in enumerate(PARENTS[1:], 1):
             turns.append(turns[parent] @ rotations[:, j])
             places.append(places[parent] + (turns[parent] @ (joints[:, j] - joints[:, parent])[..., None])[..., 0])
         turn, place = torch.stack(turns, 1), torch.stack(places, 1)

@@ -82,6 +82,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     ),
     "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
     "multiview": (
+        "da3-small-multiview@1",
+        "da3-base-multiview@1",
         "vggt-1b@1",
         "vggt-omega-1b-512@1",
         "loopmap@1",
@@ -131,6 +133,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "vitpose-base@1",
         "sapiens2-pose-0.4b@1",
         "yunet-n@1",
+        "gnm-landmarks-s@1",
+        "gnm-head@1",
         "rtmo-t@1",
         "rf-detr-keypoint-preview@1",
         "retinaface-mobilenet0.25@1",

@@ -2,7 +2,7 @@ schema = 2
 name = "Depth Anything 3 (multi-view)"
 summary = "Depth Anything 3 (Lin et al. 2025, ByteDance) on several unposed views: depth, confidence and camera of every view in one forward pass. One DINOv2 ViT alternates attention within a view and over all views; a dual DPT head decodes depth and a small decoder the cameras. The same checkpoints on single images are the `depth` family `depth_anything_3`."
 tier = "stable"
-uses = ["cv2_resize", "patches", "rope2d"]  # shared modules imported directly by this family
+uses = ["cv2_resize", "mlx_vit", "patches", "rope2d"]  # shared modules imported directly by this family
 outputs = ["depth", "confidence", "intrinsics", "cam_to_world"]
 
 limitations = [
@@ -38,6 +38,7 @@ long_side = { default = 504, min = 14, aliases = ["process_res"] }  # longer sid
 [modes.portable]
 cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["flash_hacc", "dpt_fused", "dpt_resize", "cv_resample", "torch_ln", "rope_affine", "vit_gemm", "torch_resize"]

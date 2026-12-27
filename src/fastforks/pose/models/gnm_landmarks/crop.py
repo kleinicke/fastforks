@@ -28,12 +28,6 @@ def next_box(points: torch.Tensor, height: int, width: int) -> tuple[float, floa
     return x0, y0, x1, y1
 
 
-def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
-    """Intersection over union of two boxes."""
-    shared = max(min(a[2], b[2]) - max(a[0], b[0]), 0) * max(min(a[3], b[3]) - max(a[1], b[1]), 0)
-    return shared / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared)
-
-
 def _axes(  # noqa: PLR0913 - the axes of some crops
     starts: list[float], sides: list[float], size: int, lengths: list[int], device: torch.device, *, replicate: bool
 ) -> tuple[list[slice], torch.Tensor]:

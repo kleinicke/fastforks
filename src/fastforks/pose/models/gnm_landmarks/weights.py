@@ -1,4 +1,4 @@
-"""Google's TFLite files -> the state dicts of `net.py`.
+"""Google's TFLite files -> the state dicts of `net.py`, as NumPy arrays (no torch: the MLX port reads them too).
 
 The files name no weights, so they are read in the order the graph uses them: every fully connected layer and
 convolution with its bias, every LayerNorm's scale and bias, and the constants of the first cross-attentions.
@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks.shared.tflite_parse import parse
@@ -40,7 +39,7 @@ class _Reader:
             for i in op.inputs:
                 self.users.setdefault(i, []).append(op)
         self.items = self._walk()
-        self.state: dict[str, torch.Tensor] = {}
+        self.state: dict[str, np.ndarray] = {}
 
     def _walk(self) -> Iterator[tuple[str, tuple[np.ndarray, ...]]]:
         c = self.g.consts
@@ -70,7 +69,7 @@ class _Reader:
         return values
 
     def put(self, name: str, value: np.ndarray, *, scale: float = 1.0) -> None:
-        self.state[name] = torch.from_numpy(np.array(value, np.float32) * np.float32(scale))
+        self.state[name] = np.array(value, np.float32) * np.float32(scale)
 
     def linear(self, name: str, *, scale: float = 1.0) -> None:
         weight, *bias = self.take("linear")
@@ -143,7 +142,7 @@ def _vit(r: _Reader, graph: Graph) -> None:
         r.attention("a", 64)
         a = r.state
         for part in ("weight", "bias"):
-            a[f"{b}.attn.qkv.{part}"] = torch.cat([a.pop(f"a.{n}.{part}") for n in "qkv"])
+            a[f"{b}.attn.qkv.{part}"] = np.concatenate([a.pop(f"a.{n}.{part}") for n in "qkv"])
             a[f"{b}.attn.proj.{part}"] = a.pop(f"a.out.{part}")
         r.norm(f"{b}.norm2")
         r.linear(f"{b}.mlp.fc1")
@@ -209,7 +208,7 @@ def _mesh_decoder(r: _Reader, p: Params) -> None:
         r.linear(f"decoder.{head}")
 
 
-def read(path: Path, p: Params) -> dict[str, torch.Tensor]:
+def read(path: Path, p: Params) -> dict[str, np.ndarray]:
     """The float32 state dict of `path` (a `model.tflite`) for the network of `p`."""
     with Path(path).open("rb") as f:
         data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)  # unmapped with the last view of it
