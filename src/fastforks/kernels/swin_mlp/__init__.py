@@ -23,6 +23,8 @@ CONFIGS = {
     "swin_mlp_pre_144": 16, "swin_mlp_pre_192": 8, "swin_mlp_pre_224": 8, "swin_mlp_pre_240": 7,
     "swin_mlp_pre_256": 6, "swin_mlp_pre_288": 5, "swin_mlp_pre_320": 4, "swin_mlp_post_192": 8,
 }  # fmt: skip
+if torch.version.hip:  # `swin_mlp.hip.cu`
+    CONFIGS = {name: 1 for name in CONFIGS if not name.endswith(("288", "320"))}
 _NAMES = list(CONFIGS)
 # p: pointer, l: int64, i: int32, f: float (the extern "C" kernels in swin_mlp.cu)
 SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppfppifpl")
@@ -46,6 +48,8 @@ class Prepared(NamedTuple):
 
 
 def _smem(warps: int, cp: int) -> int:
+    if torch.version.hip:
+        return 0  # the kernels declare their own
     return 2 * (16 * warps * (cp + 8) + 2 * _HC * (cp + 8) + 2 * cp * (_HC + 8))
 
 
