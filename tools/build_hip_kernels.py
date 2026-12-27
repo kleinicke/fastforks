@@ -100,7 +100,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     kind = [*SHARED, f"-Wl,--version-script={exports}"] if shared else ["--offload-device-only"]
     files = []
     code = out / f".{name}-{build_id}"  # the kernels directory, translated
-    for path in (*LIBS.glob("*.h"), *LIBS.glob("*/*.h"), *compiled):
+    for path in (*LIBS.glob("*.h"), *LIBS.glob("*/*.h"), *lib.glob("*.cu")):
         copy = code / path.relative_to(LIBS)
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text(translate(path.read_text(encoding="utf-8")), encoding="utf-8")
