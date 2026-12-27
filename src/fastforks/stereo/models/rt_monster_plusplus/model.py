@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.stereo._runner import Forward, Runner
+from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
 from .net.inference import forward_fast, prepare
 from .net.monster import Monster
@@ -83,9 +83,11 @@ class Kernels(Runner):
     """Our kernels: the portable fp16 path with the fp16 DINOv2 and the convs on the fused kernels.
 
     The 4th call at a small shape (<= `_GRAPH_PIXELS`) captures a CUDA graph of the forward; later calls at it
-    replay the graph (31 vs 41 ms at 375x1242, ~1.1 GB more reserved memory until `release_graphs()`).
+    replay the graph (31 vs 41 ms at 375x1242, ~1.1 GB more reserved memory until `release_graphs()`). Input scaling and
+    padding are part of the kernels (`io = "raw"`).
     """
 
+    io = "raw"
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
@@ -93,11 +95,18 @@ class Kernels(Runner):
         super().__init__(ctx)
         from .kernels.inference import forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
-        net = self.net = prepare_kernels(_net(ctx), ctx.device)
-        self._forward = forward_kernels
+        net, io = prepare_kernels(_net(ctx), ctx.device), ctx.io
+        self.net = net
+
+        def forward(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:  # not `self`: no cycle, freed by `del`
+            h, w = left.shape[-2:]
+            pads = pad_widths(h, w, io)
+            return crop(forward_kernels(net, left, right, pads), Crop(pads[2], pads[0], h, w))
+
+        self._forward = forward
         self._cache = (
             GraphCache(
-                lambda left, right: forward_kernels(net, left, right),  # not `self`: no cycle, freed by `del`
+                forward,
                 graphs=_GRAPHS,
                 capture_after=cudnn_hacc.capture_after(),
             )
@@ -106,7 +115,7 @@ class Kernels(Runner):
         )
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded batch."""
+        """Disparity of a raw `[0, 1]` pair."""
         if self._cache is not None and left.shape[0] * left.shape[-2] * left.shape[-1] <= _GRAPH_PIXELS:
             key = (left.device, left.dtype, right.dtype, tuple(left.shape), tuple(right.shape))
             out = self._cache.run(key, left, right)
@@ -114,7 +123,7 @@ class Kernels(Runner):
                 return {"disparity": out}
         elif self._cache is not None and self._cache.graphs:  # a GPU-bound input: no small shape's pool next to it
             self._cache.release()
-        return {"disparity": self._forward(self.net, left, right)}
+        return {"disparity": self._forward(left, right)}
 
 
 class _OnePair(Portable):

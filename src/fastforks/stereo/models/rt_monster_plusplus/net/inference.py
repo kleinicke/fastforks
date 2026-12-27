@@ -94,12 +94,12 @@ def _spx_up(disp, logits, scale):
         return up(disp.float() * scale, spx).unsqueeze(1)
 
 
-def _up4(self, disp, mask_feat, stem_2x, up):
-    return up(disp, self.spx_gru(self.spx_2_gru(mask_feat, stem_2x)), 4.)
+def _up4(self, disp, mask_feat, stem_2x):
+    return _spx_up(disp, self.spx_gru(self.spx_2_gru(mask_feat, stem_2x)), 4.)
 
 
-def _up2(self, disp, mask_feat, stem, i, up):
-    return up(disp, self.spx_gru_list[i](self.spx_gru_2x[i](mask_feat, stem)), 2.)
+def _up2(self, disp, mask_feat, stem, i):
+    return _spx_up(disp, self.spx_gru_list[i](self.spx_gru_2x[i](mask_feat, stem)), 2.)
 
 
 def _selective(left, right, samples, depth, groups):
@@ -115,18 +115,14 @@ def _flaws(feat_right, feat_left, disps):
 
 
 @torch.no_grad()
-def forward_fast(self, image1, image2, selective=_selective, upsample=_spx_up, flaws=_flaws):
-    """Test-mode forward after `prepare` (see the module docstring); returns the disparity [B, 1, H, W] (fp32).
-
-    `selective` builds the local group-wise volumes, `upsample(disp, logits, scale)` is `_spx_up`, `flaws` the warped
-    feature errors (the kernels path passes fused versions)."""
+def forward_fast(self, image1, image2):
+    """Test-mode forward after `prepare` (see the module docstring); returns the disparity [B, 1, H, W] (fp32)."""
     mf = torch.channels_last if self.inf_cl else torch.contiguous_format
     with torch.autocast(image1.device.type, dtype=torch.float16, enabled=self.inf_half):
-        return _forward(self, image1.contiguous(memory_format=mf), image2.contiguous(memory_format=mf), selective,
-                        upsample, flaws)
+        return _forward(self, image1.contiguous(memory_format=mf), image2.contiguous(memory_format=mf))
 
 
-def _forward(self, image1, image2, selective, upsample, flaws):
+def _forward(self, image1, image2):
     dev = image1.device.type
     with _f32(dev):  # no autocast: it would run every resize of the fp16 feature maps in fp32
         depth_mono, features_mono_left, features_mono_right = self.infer_mono(image1, image2)
@@ -179,7 +175,7 @@ def _forward(self, image1, image2, selective, upsample, flaws):
                 drs = get_cur_disp_range_samples(cur_disp=disp_next.squeeze(1), ndisp=self.ndisps[i - 1],
                                                  disp_interval_pixel=self.disp_interval_pixel[i - 1],
                                                  shape=[match_left.shape[0], match_left.shape[2], match_left.shape[3]])
-                gwc_volume = selective(match_left, match_right, drs, self.ndisps[i - 1], 8)
+                gwc_volume = _selective(match_left, match_right, drs, self.ndisps[i - 1], 8)
                 del drs
             gwc_volume = self.corr_stem(gwc_volume.to(match_left.dtype))
             gwc_volume = self.corr_feature_att_list[i](gwc_volume, feat_left)
@@ -203,7 +199,7 @@ def _forward(self, image1, image2, selective, upsample, flaws):
                       iter04=(self.args.n_gru_layers >= 1 and i >= 2))
             if i == 2 and itr == iters_list[2] - 1:  # last 1/4 iteration: dual-branch update (its mono half is unused)
                 with _f32(dev):
-                    flaw_mono, flaw_stereo = flaws(feat_right, feat_left, (disp_mono_list[i], disp))
+                    flaw_mono, flaw_stereo = _flaws(feat_right, feat_left, (disp_mono_list[i], disp))
                     geo_feat_mono = _lookup(geo_fn, disp_mono_list[i], coords, nd, fdt)
                 net_list, mask_feat, delta_disp = self.update_block_mix_stereo(
                     net_list, inp_list, flaw_stereo, disp, geo_feat, flaw_mono, disp_mono_list[i], geo_feat_mono,
@@ -215,7 +211,7 @@ def _forward(self, image1, image2, selective, upsample, flaws):
             disp = disp + delta_disp.float()
             del geo_feat, delta_disp
         del geo_fn, feat_left, feat_right
-        disp_next = _up2(self, disp, mask_feat, stem_x_list[i + 1], i, upsample) if i < 2 else None
+        disp_next = _up2(self, disp, mask_feat, stem_x_list[i + 1], i) if i < 2 else None
         fence(disp)  # MPS: the scale's temporaries become reusable (fewer 1 GB heaps)
     del net_list, inp_list
-    return _up4(self, disp, mask_feat, stem_2x, upsample)
+    return _up4(self, disp, mask_feat, stem_2x)

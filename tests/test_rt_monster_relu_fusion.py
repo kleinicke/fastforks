@@ -10,8 +10,9 @@ import pytest
 import torch
 from torch import nn
 
+from fastforks.kernels.cudnn_hacc import pad8
 from fastforks.shared.cnn_kernels import igev, prepare_generic
-from fastforks.stereo.models.rt_monster_plusplus.kernels.inference import prepare_part
+from fastforks.stereo.models.rt_monster_plusplus.kernels.inference import pad_lookup_convs, prepare_part
 from fastforks.stereo.models.rt_monster_plusplus.net import update
 
 H, W, R = 12, 20, 2
@@ -53,7 +54,7 @@ def _case(kind: str, b: int) -> tuple[nn.Module, tuple[torch.Tensor, ...]]:
         f32 = torch.float32
         return update.BasicMotionEncoder(None, R), (_x(b, 1, f32) * 4, _x(b, 1, f32) * 4, _x(b, PLANES, f32))
     if kind == "motion_mix2":
-        d, c = (_x(b, 1, torch.float32) * 4, _x(b, PLANES, torch.float32))
+        d, c = (_x(b, 1, torch.float32) * 4, pad8(_x(b, PLANES)))  # as the lookup kernel writes it
         return update.BasicMotionEncoder_mix2(None, R, None), (d, c, _x(b, 96), d * 0.7, c.flip(1), _x(b, 96))
     if kind == "conv_in_relu":
         return nn.Sequential(nn.Conv2d(16, 24, 3, padding=1), nn.InstanceNorm2d(24), nn.ReLU()), (_x(b, 16),)
@@ -74,6 +75,7 @@ def test_relu_fusion_is_exact(kind: str, batch: int) -> None:
             m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
     ref, new = copy.deepcopy(mod), copy.deepcopy(mod)
     dev = torch.device("cuda")
+    pad_lookup_convs(ref)
     prepare_generic(ref, dev)
     prepare_part(new, dev)
     expected, actual = ref(*inputs), _fused(kind, new, inputs)
@@ -152,18 +154,22 @@ def test_update_block_fill_matches_upstream(case: str, batch: int) -> None:
     prepare_generic(ref, dev)
     prepare_part(new, dev)
     net, inp, xs = _block_inputs(batch)
+    joined = [torch.cat(c, 1) for c in inp]
     i = {"16": 2, "08": 1}.get(case, 0)
     f32 = torch.float32
     disp, corr = xs[i](1).to(f32) * 4, xs[i](PLANES).to(f32)
     if mix2:
         args_ = (disp, corr, xs[0](96), disp * 0.7, corr.flip(1), xs[0](96))  # flaw_stereo / mono: 96 channels
-        call = lambda blk, n: blk(n, inp, args_[2], args_[0], args_[1], args_[5], args_[3], args_[4],  # noqa: E731
-                                  iter16=False, iter08=False)  # fmt: skip
+        expected = ref(
+            [t.clone() for t in net], inp, args_[2], args_[0], args_[1], args_[5], args_[3], args_[4],
+            iter16=False, iter08=False,
+        )  # fmt: skip
+        reads = [torch.cat((pad8(args_[k].half()), args_[k + 1]), 1) for k in (1, 4)]
+        actual = new([t.clone() for t in net], joined, disp, reads[0], disp * 0.7, reads[1])
     else:
         flags = {"iter04": i == 0, "iter08": i <= 1, "iter16": True}
-        call = lambda blk, n: blk(n, inp, corr, disp, disp * 0.7, **flags)  # noqa: E731
-    expected = call(ref, [t.clone() for t in net])
-    actual = call(new, [t.clone() for t in net])
+        expected = ref([t.clone() for t in net], inp, corr, disp, disp * 0.7, **flags)
+        actual = new([t.clone() for t in net], joined, pad8(corr.half()), disp, disp * 0.7, **flags)
     for e, a in zip([*expected[0], *expected[1:]], [*actual[0], *actual[1:]], strict=True):
         assert a.shape == e.shape
         assert (a.float() - e.float()).abs().max().item() < 1e-2

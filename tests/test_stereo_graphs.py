@@ -44,12 +44,12 @@ def _runner(model: stereo.StereoModel) -> rt.Kernels:
 
 def _pair(seed: int, h: int = 128, w: int = 192) -> tuple[torch.Tensor, torch.Tensor]:
     g = np.random.default_rng(seed)
-    a, b = (torch.from_numpy(g.integers(0, 256, (1, 3, h, w), dtype=np.uint8)).cuda().float() for _ in range(2))
+    a, b = (torch.from_numpy(g.integers(0, 256, (1, 3, h, w), dtype=np.uint8)).cuda() / 255 for _ in range(2))
     return a, b
 
 
 def _eager(r: rt.Kernels, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    return r._forward(r.net, a, b)
+    return r._forward(a, b)
 
 
 @pytest.mark.usefixtures("graph_lifecycle")
