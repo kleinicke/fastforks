@@ -300,6 +300,8 @@ def test_halo_conv_up_add(dev, seed):
     for relu in (False, True):
         ref = torch.relu(v) if relu else v
         got = halo_conv.up_add(a, tuple(terms), scales, relu)
+        if relu:  # relu(-0) is +0 in some versions of torch
+            got, ref = got + 0.0, ref + 0.0
         assert torch.equal(got.view(torch.int16), ref.view(torch.int16))
     assert not halo_conv.up_add_supported(a, (terms[0][:, :, :, :-1],), (scales[0],))
     # a term one pixel wide, a channel slice: its rows lie apart by the buffer's channels
@@ -1311,7 +1313,8 @@ def test_nf4_epilogues(dev, seed):
     ref = torch.view_as_real(xc * f).flatten(3).to(bf)
     out = torch.empty(1, t2 + t, heads, d, dtype=bf, device=dev)
     nf4.rms_rope_bf16(xa, wa, f, out, 0)
-    assert torch.equal(nf4.rms_rope_bf16(xb, wb, f, out, t2), ref)
+    # torch's complex product rounds differently between CUDA versions: a value halfway between two bf16 ones may move
+    torch.testing.assert_close(nf4.rms_rope_bf16(xb, wb, f, out, t2), ref, rtol=2**-7, atol=0)
 
 
 @pytest.mark.parametrize("tokens", [1, 77, 513, 6000])

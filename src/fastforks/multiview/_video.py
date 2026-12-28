@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 from fastforks._core.errors import InputError
 from fastforks._core.image import VideoLike, to_rgb_batch, video_frames
 from fastforks._core.lazy import lazy
+from fastforks._core.small_linalg import linalg
 from fastforks.multiview._api import MultiViewModel, MultiViewResult, unproject
 from fastforks.shared.percentile import percentiles
 
@@ -364,9 +365,9 @@ def _umeyama(src: torch.Tensor, dst: torch.Tensor) -> tuple[float, torch.Tensor,
     """Least-squares similarity `dst ~ s * R @ src + t` (Umeyama 1991)."""
     ms, md = src.mean(0), dst.mean(0)
     a, b = src - ms, dst - md
-    u, sig, vt = torch.linalg.svd(b.T @ a / len(a))
+    u, sig, vt = linalg.svd(b.T @ a / len(a))
     e = torch.ones(3, dtype=src.dtype)
-    e[2] = torch.sign(torch.linalg.det(u @ vt))
+    e[2] = torch.sign(linalg.det(u @ vt))
     rot = u @ torch.diag(e) @ vt
     s = float((sig * e).sum() / (a**2).sum(1).mean())
     return s, rot, md - s * rot @ ms

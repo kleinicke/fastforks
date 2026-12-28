@@ -23,6 +23,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batches
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 from fastforks.matching.homography import estimate_homography
 
 if TYPE_CHECKING:
@@ -451,7 +452,7 @@ def _adjust(rays: _Rays, rots: np.ndarray, f0: list[float], free: torch.Tensor) 
         a, g = a[keep][:, keep], g[keep]
         while lam < 1e8:  # noqa: PLR2004
             step = torch.zeros(4 * rays.n, dtype=torch.float64)
-            step[keep] = -torch.linalg.solve(a + lam * torch.diag(a.diagonal() + 1e-12 * a.diagonal().max()), g)
+            step[keep] = -linalg.solve(a + lam * torch.diag(a.diagonal() + 1e-12 * a.diagonal().max()), g)
             step = step.view(-1, 4)
             trial = (_rodrigues(step[:, :3]) @ state[0], state[1] + step[:, 3])
             new = _huber(rays(*trial))[0]

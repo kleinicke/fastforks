@@ -275,7 +275,7 @@ def test_fused_conv_of_a_module(k: int, out: int | None) -> None:
         got = fused(x, res=res)
         assert got.shape == want.shape
         errors.append(float((got.float() - want).abs().mean() / want.abs().mean()))
-    assert errors[0] < errors[1] < 2e-3, errors
+    assert errors[0] <= errors[1] < 2e-3, errors  # equal on Ampere
     assert (fused.w.data_ptr() == conv.weight.data_ptr()) == (k == 32)
 
 

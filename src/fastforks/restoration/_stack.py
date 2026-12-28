@@ -20,6 +20,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch, to_rgb_stack
 from fastforks._core.lazy import lazy
 from fastforks._core.model import resolve_device
+from fastforks._core.small_linalg import linalg
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -435,7 +436,7 @@ def _shrink(stack: torch.Tensor, max_size: int | None) -> tuple[torch.Tensor, fl
 def _rescale(hom: torch.Tensor, s: float) -> torch.Tensor:
     """Homographies between working pixels as ones between full-size pixels (pixel centres at integers)."""
     m = torch.tensor([[s, 0, 0.5 * s - 0.5], [0, s, 0.5 * s - 0.5], [0, 0, 1]], dtype=torch.float64)
-    out = torch.linalg.inv(m) @ hom @ m
+    out = linalg.inv(m) @ hom @ m
     return out / out[:, 2:, 2:]
 
 
@@ -510,7 +511,7 @@ def _homographies(
 def _sane(h: torch.Tensor) -> bool:
     """A transform of photos of one scene: no mirror, no extreme zoom or perspective (a degenerate RANSAC fit)."""
     a = h.double()
-    det = float(torch.linalg.det(a[:2, :2]))
+    det = float(linalg.det(a[:2, :2]))
     return 1 / 16 < det < 16 and float(a[2, :2].abs().max()) < 0.01  # noqa: PLR2004 - < 1 % per pixel
 
 

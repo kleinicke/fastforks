@@ -17,7 +17,9 @@ first plan of the process is needed: many models never need one.
 
 cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin) runs every conv but the transposed ones, and its first plan is
 poor: all precompiled plans and torch's conv are timed on a geometry's first call and the fastest stays (`_fastest`;
-under a CUDA graph capture, which cannot time: the first plan). Deep 3-D convs are timed on `TUNE_DEPTH` slices.
+under a CUDA graph capture, which cannot time: the first plan). Deep 3-D convs are timed on `TUNE_DEPTH` slices. Where
+our fused conv fits it is timed too, against the fastest of those with its epilogue (`_fused_wins`): on an Orin Nano it
+takes 0.5-0.85x the time for 1x1 and 5x5 convs, 0.7-1.7x for 3x3 ones.
 
 AMD GPUs have no cuDNN: there PyTorch's conv (MIOpen) runs what our kernels do not take.
 
@@ -196,6 +198,7 @@ class CudnnHalfConv:
                 `_backend.MIN_VERSION`.
         """
         self._plans: dict[tuple[Any, ...], _Plan | None] = {}  # insertion order = LRU order
+        self._wins: dict[tuple[Any, ...], bool] = {}  # `_fused_wins` of each geometry and what follows it
         self._stream = -1  # the stream the handle is bound to
         # the handle's stream binding + execute, and the plan cache, are shared by all threads (tuning runs convs in it)
         self._lock = threading.RLock()
@@ -336,6 +339,47 @@ class CudnnHalfConv:
                 self._stream = stream
             e.run(self.handle, (x.data_ptr(), w.data_ptr(), y.data_ptr(), 0 if ws is None else ws.data_ptr()))
 
+    def _fused_wins(  # noqa: PLR0913 - a conv and what follows it
+        self,
+        x: torch.Tensor,
+        w: torch.Tensor,
+        b: torch.Tensor | None,
+        g: _Geometry,
+        *,
+        res: torch.Tensor | None,
+        act: int,
+        after: bool,
+        exact: bool,
+    ) -> bool:
+        """Whether the fused conv beats cuDNN's tuned one and its epilogue, timed on the first call of a geometry.
+
+        Under a CUDA graph capture, which cannot time, a geometry that has not been timed takes the fused conv.
+        """
+        key = (x.shape, w.shape, g, b is None, res is None, act, after, exact, x.device.index)
+        with self._lock:
+            won = self._wins.get(key)
+            if won is not None:
+                return won
+            if torch.cuda.is_current_stream_capturing() or not x.shape[0]:
+                return True
+            args, kwargs = (x, w, b, *g), {"res": res, "act": act, "after": after, "exact": exact}
+            events: list[list[tuple[torch.cuda.Event, torch.cuda.Event]]] = [[], []]
+            for rep in range(1 + TUNE_REPS):  # one warm-up (it builds cuDNN's plan), then in turns: the clock may move
+                for fused in (True, False):
+                    self._wins[key] = fused  # what `conv` reads
+                    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+                    start.record()
+                    self.conv(*args, **kwargs)
+                    end.record()
+                    if rep:
+                        events[fused].append((start, end))
+            torch.cuda.current_stream().synchronize()
+            cudnn, ours = (min(start.elapsed_time(end) for start, end in e) for e in events)
+            self._wins[key] = ours <= cudnn
+            if len(self._wins) > MAX_PLANS:
+                del self._wins[next(iter(self._wins))]
+            return self._wins[key]
+
     def conv(  # noqa: PLR0913, PLR0917 - the conv geometry
         self,
         x: torch.Tensor,
@@ -366,7 +410,9 @@ class CudnnHalfConv:
         if x.data_ptr() % 16:
             x = x.clone(memory_format=mf)
         shape = w.shape
-        fused = not self._tune_all and x.shape[1] == shape[1]  # `_check_geometry` reports channels that do not fit
+        fused = x.shape[1] == shape[1]  # `_check_geometry` reports channels that do not fit
+        if fused and self._tune_all:
+            fused = self._fused_wins(x, w, b, g, res=res, act=act, after=after, exact=exact)
         if fused and fits_fused(shape, g.dilation, g.padding, g.stride):
             if not w.is_contiguous(memory_format=mf):
                 with torch.inference_mode(False):  # a parameter takes no inference tensor as its data

@@ -84,11 +84,11 @@ def test_distributions_are_disjoint(wheels):
         ("x86_64-manylinux_2_28", None),
         ("x86_64-pc-windows-msvc", None),
         ("aarch64-apple-darwin", None),
-        ("aarch64-manylinux_2_28", "0.0.1"),
+        ("aarch64-manylinux_2_28", None),
     ],
 )
-def test_arm_linux_stays_on_the_last_release_with_its_kernels(wheel_dir, tmp_path, platform, version):
-    """An installer on Arm Linux takes the older `any` wheel, every other platform the new one."""
+def test_every_platform_takes_the_new_wheel(wheel_dir, tmp_path, platform, version):
+    """An installer prefers the new wheel of its platform to an older `any` release."""
     new = next(wheel_dir.glob("fastforks_core-*.whl")).name.split("-")[1]
     for w in wheel_dir.glob("fastforks_core-*.whl"):
         shutil.copy(w, tmp_path)

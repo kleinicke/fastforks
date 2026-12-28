@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -229,7 +230,7 @@ def bundle_adjust(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the problem and th
                 lam * du.clamp_min(1e-9) + (~free)[:, None] + (idx >= d)[None, :]
             )  # fixed parameters: identity
             vd[:, torch.arange(3, device=dev), torch.arange(3, device=dev)] += lam * dv.clamp_min(1e-9)
-            vinv = torch.linalg.inv(vd)
+            vinv = linalg.inv(vd)
             y = _mm(wm, vinv[pi])  # [M, 9, 3]
             bc = gc - torch.zeros_like(gc).index_add_(0, ci, (y * gp[pi][:, None]).sum(-1))
             s4 = torch.zeros(n_cam * n_cam, _CAM, _CAM, dtype=torch.float64, device=dev)
@@ -240,9 +241,9 @@ def bundle_adjust(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the problem and th
             big = big + big.T
             diag = ud.index_add_(0, ci, _mm(y, wm.mT), alpha=-1)  # the pairs of an observation with itself
             big.view(n_cam, _CAM, n_cam, _CAM).diagonal(dim1=0, dim2=2).add_(diag.permute(1, 2, 0))
-            chol, info = torch.linalg.cholesky_ex(big)
+            chol, info = linalg.cholesky_ex(big)
             if int(info) == 0:
-                dc = torch.cholesky_solve(bc.reshape(-1, 1), chol).reshape(n_cam, _CAM)
+                dc = linalg.cholesky_solve(bc.reshape(-1, 1), chol).reshape(n_cam, _CAM)
                 back = torch.zeros_like(gp).index_add_(0, pi, (wm * dc[ci][..., None]).sum(1))
                 dp = (vinv * (gp - back)[:, None]).sum(-1)
                 new_cam, new_pts = cam + dc, pts + dp

@@ -39,6 +39,7 @@ from fastforks._core.arrays import is_tensor
 from fastforks._core.errors import InputError, KernelUnavailableError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 from fastforks._core.upload import device_tensor
 
 if TYPE_CHECKING:
@@ -163,7 +164,7 @@ def estimate_fundamental(
     k1, k2 = _hartley(f, c1), _hartley(f, c2)
     solver = _solver(mode, p1.device)
     est = _estimate(p1, p2, k1, k2, valid, threshold, solver, MIN_MATCHES_F)
-    k1_inv, k2_inv = (torch.linalg.inv(k) for k in (k1, k2))
+    k1_inv, k2_inv = (linalg.inv(k) for k in (k1, k2))
     fm = k2_inv.transpose(1, 2) @ est.E @ k1_inv
     fm = fm / fm.flatten(1).norm(dim=1).clamp_min(1e-30)[:, None, None]
     fm = torch.where(est.ok[:, None, None], fm, torch.zeros_like(fm))
@@ -708,7 +709,7 @@ def _five_point(x1: torch.Tensor, x2: torch.Tensor) -> tuple[torch.Tensor, torch
     B, dt, dev = x1.shape[0], x1.dtype, x1.device
     tlq, tql = _tables(dev, dt)
     a = _kron(x1, x2)  # [B, 5, 9]
-    null = torch.linalg.svd(a, full_matrices=True).Vh[:, 5:, :]  # [B, 4, 9]: E = x E1 + y E2 + z E3 + E4
+    null = linalg.svd(a, full_matrices=True).Vh[:, 5:, :]  # [B, 4, 9]: E = x E1 + y E2 + z E3 + E4
     E = null.permute(0, 2, 1).reshape(B, 3, 3, 4)  # linear polynomial per entry
     eet = torch.einsum("bika,bjkc,acd->bijd", E, E, tlq)  # [B, 3, 3, 10]
     trace = eet[:, 0, 0] + eet[:, 1, 1] + eet[:, 2, 2]
@@ -727,8 +728,8 @@ def _five_point(x1: torch.Tensor, x2: torch.Tensor) -> tuple[torch.Tensor, torch
     )  # [B, 3, 10]
     det = torch.einsum("bja,bjc,acd->bd", cof, E[:, 0], tql)[:, None]  # [B, 1, 20]
     rows = torch.cat((det, me), 1)  # [B, 10, 20]
-    lu, piv, info = torch.linalg.lu_factor_ex(rows[:, :, :10])
-    x = torch.linalg.lu_solve(lu, piv, rows[:, :, 10:])  # [B, 10, 10]: rows of [I | X]
+    lu, piv, info = linalg.lu_factor_ex(rows[:, :, :10])
+    x = linalg.lu_solve(lu, piv, rows[:, :, 10:])  # [B, 10, 10]: rows of [I | X]
 
     # Rows e..j (x^2 z, x^2, y^2 z, y^2, xyz, xy) over the tail monomials xz^2 xz x yz^2 yz y z^3 z^2 z 1:
     # k = e - z f, l = g - z h, m = i - z j are x px(z) + y py(z) + pc(z) with degrees 3, 3, 4.
@@ -781,10 +782,10 @@ def _seven_point(x1: torch.Tensor, x2: torch.Tensor) -> tuple[torch.Tensor, torc
     (interpolated from four determinants), solved as the eigenvalues of its companion matrix.
     """
     B, dt, dev = x1.shape[0], x1.dtype, x1.device
-    null = torch.linalg.svd(_kron(x1, x2), full_matrices=True).Vh[:, 7:, :]  # [B, 2, 9]
+    null = linalg.svd(_kron(x1, x2), full_matrices=True).Vh[:, 7:, :]  # [B, 2, 9]
     f1, f2 = null[:, 0].view(B, 3, 3), null[:, 1].view(B, 3, 3)
-    d0, d1 = torch.linalg.det(f2), torch.linalg.det(f1)
-    dm, d2 = torch.linalg.det(2 * f2 - f1), torch.linalg.det(2 * f1 - f2)
+    d0, d1 = linalg.det(f2), linalg.det(f1)
+    dm, d2 = linalg.det(2 * f2 - f1), linalg.det(2 * f1 - f2)
     a2 = 0.5 * (d1 + dm) - d0
     a3 = (d2 - d0 - 4 * a2 - (d1 - dm)) / 6
     a1 = 0.5 * (d1 - dm) - a3
@@ -795,7 +796,7 @@ def _seven_point(x1: torch.Tensor, x2: torch.Tensor) -> tuple[torch.Tensor, torc
     comp[:, 1, 0] = comp[:, 2, 1] = 1.0
     comp[:, 0, 0], comp[:, 0, 1], comp[:, 0, 2] = -a2 / a3s, -a1 / a3s, -d0 / a3s
     # [B, 3] complex; MPS has no eigvals, so its 3 x 3 companion matrices take the round trip through the CPU.
-    z = torch.linalg.eigvals(comp.cpu()).to(dev) if dev.type == "mps" else torch.linalg.eigvals(comp)
+    z = torch.linalg.eigvals(comp.cpu()).to(dev) if dev.type == "mps" else linalg.eigvals(comp)
     real = cubic[:, None] & (z.imag.abs() < 1e-8 * (1 + z.real.abs()))
     lam = z.real
     for _ in range(2):  # Newton polish
@@ -904,7 +905,7 @@ def _refine(scorer: _TorchScorer, pairs: torch.Tensor, e: torch.Tensor, iteratio
         d_alpha = torch.stack([(_cross(b) @ r).reshape(A, 9) for b in (b1, b2)], -1)  # [A, 9, 2]
         jtj, jtr, _ = scorer.lm_terms(pairs, (tx @ r).reshape(A, 9), torch.cat((d_omega, d_alpha), -1))
         damped = jtj + lam[:, None, None] * torch.diagonal(jtj, dim1=1, dim2=2).clamp_min(1e-12).diag_embed()
-        step = -torch.linalg.solve(damped, jtr[..., None])[..., 0]
+        step = -linalg.solve(damped, jtr[..., None])[..., 0]
         step = torch.where(torch.isfinite(step).all(1, keepdim=True), step, torch.zeros_like(step))
         r_new = r @ _rodrigues(step[:, :3])
         t_new = t + step[:, 3:4] * b1 + step[:, 4:5] * b2
@@ -926,7 +927,7 @@ def _refine_f(scorer: _TorchScorer, pairs: torch.Tensor, f: torch.Tensor, iterat
     stays 2 and the norm 1 by construction. Same loss and acceptance rule as `_refine`.
     """
     A = f.shape[0]
-    u, sig, vh = torch.linalg.svd(f.view(A, 3, 3).to(getattr(torch, _LO_DTYPE)))
+    u, sig, vh = linalg.svd(f.view(A, 3, 3).to(getattr(torch, _LO_DTYPE)))
     v = vh.transpose(1, 2)
     phi = torch.atan2(sig[:, 1], sig[:, 0])
     basis = torch.eye(3, device=f.device)
@@ -946,7 +947,7 @@ def _refine_f(scorer: _TorchScorer, pairs: torch.Tensor, f: torch.Tensor, iterat
         d_phi = ((u * ds[:, None]) @ vt).reshape(A, 9, 1)
         jtj, jtr, _ = scorer.lm_terms(pairs, (us @ vt).reshape(A, 9).float(), torch.cat((d_u, d_v, d_phi), -1))
         damped = jtj + lam[:, None, None] * torch.diagonal(jtj, dim1=1, dim2=2).clamp_min(1e-12).diag_embed()
-        step = -torch.linalg.solve(damped, jtr[..., None])[..., 0]
+        step = -linalg.solve(damped, jtr[..., None])[..., 0]
         step = torch.where(torch.isfinite(step).all(1, keepdim=True), step, torch.zeros_like(step))
         u_new, v_new, phi_new = u @ _rodrigues(step[:, :3]), v @ _rodrigues(step[:, 3:6]), phi + step[:, 6]
         new = scorer.cost(pairs, compose(u_new, v_new, phi_new).reshape(A, 9).float())
@@ -975,8 +976,8 @@ def _refit(kron: torch.Tensor, w: torch.Tensor, e: torch.Tensor, *, fundamental:
     """
     kron, w = kron.to(getattr(torch, _LO_DTYPE)), w.to(getattr(torch, _LO_DTYPE))
     ata = torch.einsum("pni,pn,pnj->pij", kron, w, kron)
-    vec = torch.linalg.eigh(ata).eigenvectors[..., 0]  # smallest eigenvalue
-    u, sig, vh = torch.linalg.svd(vec.view(-1, 3, 3))
+    vec = linalg.eigh(ata).eigenvectors[..., 0]  # smallest eigenvalue
+    u, sig, vh = linalg.svd(vec.view(-1, 3, 3))
     rank2 = device_tensor([1.0, 1.0, 0.0], device=e.device, dtype=u.dtype)[None]
     proj = (u * (sig * rank2 if fundamental else rank2)[:, None]) @ vh
     proj = (proj / proj.flatten(1).norm(dim=1)[:, None, None]).reshape(-1, 9).float()
@@ -989,9 +990,9 @@ def _recover_pose(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """OpenCV `recoverPose`: the decomposition of `E` `[P, 3, 3]` with most inliers in front of both cameras."""
     P = e.shape[0]
-    u, _, vh = torch.linalg.svd(e.to(getattr(torch, _LO_DTYPE)))
-    u = u * torch.where(torch.linalg.det(u) < 0, -1.0, 1.0)[:, None, None]
-    vh = vh * torch.where(torch.linalg.det(vh) < 0, -1.0, 1.0)[:, None, None]
+    u, _, vh = linalg.svd(e.to(getattr(torch, _LO_DTYPE)))
+    u = u * torch.where(linalg.det(u) < 0, -1.0, 1.0)[:, None, None]
+    vh = vh * torch.where(linalg.det(vh) < 0, -1.0, 1.0)[:, None, None]
     w = device_tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], device=e.device, dtype=u.dtype)
     r1, r2, t = u @ w @ vh, u @ w.T @ vh, u[:, :, 2]
     rs = torch.stack((r1, r1, r2, r2), 1).float()  # [P, 4, 3, 3]

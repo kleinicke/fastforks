@@ -485,6 +485,8 @@ def test_shared_library_loads_on_an_older_minor_driver(monkeypatch, lib):
     loaded = []
     check = kernels._check_load
     monkeypatch.setattr(kernels, "_check_load", lambda res, what, *a: (loaded.append(what), check(res, what, *a)))
+    if kernels.platform_manifest(lib / "manifest.toml") != lib / "manifest.toml":
+        pytest.skip("only the x86-64 Linux builds run on an older minor version")
     m = read_manifest(lib / "manifest.toml")
     newer = dataclasses.replace(m, toolkit=(m.toolkit[0], 99), compat=None)
     monkeypatch.setattr(kernels, "_load_manifest", lambda _path: newer)

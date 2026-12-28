@@ -14,6 +14,7 @@ from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.lazy import lazy
+from fastforks._core.small_linalg import linalg
 
 if TYPE_CHECKING:
     import numpy as np
@@ -109,9 +110,9 @@ def similarity(src: torch.Tensor, dst: torch.Tensor) -> torch.Tensor:
     s, d = src - ms, dst - md
     var = (s**2).sum() / len(src)
     cov = d.T @ s / len(src)
-    u, sv, vt = torch.linalg.svd(cov)
+    u, sv, vt = linalg.svd(cov)
     e = torch.ones(2, dtype=torch.float64, device=src.device)
-    if torch.det(u) * torch.det(vt) < 0:
+    if linalg.det(u) * linalg.det(vt) < 0:
         e[-1] = -1  # no reflection
     r = u @ torch.diag(e) @ vt
     scale = (sv * e).sum() / var
@@ -121,7 +122,7 @@ def similarity(src: torch.Tensor, dst: torch.Tensor) -> torch.Tensor:
 
 def invert(m: torch.Tensor) -> torch.Tensor:
     """The inverse of a `[2, 3]` affine transform (`cv2.invertAffineTransform`)."""
-    a = torch.linalg.inv(m[:, :2])
+    a = linalg.inv(m[:, :2])
     return torch.cat([a, -(a @ m[:, 2:])], 1)
 
 

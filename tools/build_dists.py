@@ -13,9 +13,9 @@ and the `libs` extra (every optional library but TensorRT), so `pip install fast
 is added at build time only: the distributions are not on an index that `uv lock` could resolve. A plain `uv build`
 (or `pip install .`) of the source tree is one wheel with every model family, like `pip install -e .`.
 
-The wheels hold no compiled code, but each is published once per platform of `PLATFORMS` instead of as `any`: this
-version has no kernels for Arm Linux, so pip there takes the last `any` release, 0.5.0, whose Jetson kernels are tested.
-To support Arm Linux again, add its tag. This needs that no source distribution is published.
+The wheels hold no compiled code, but each is published once per platform of `PLATFORMS` instead of as `any`: pip on a
+platform left out takes the last release that covers it, as Arm Linux did for 0.5.1, which had no kernels for the
+Jetson. This needs that no source distribution is published.
 """
 
 from __future__ import annotations
@@ -44,8 +44,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
 
-# Linux on x86-64, Windows, Apple silicon (torch >= 2.8 has no wheels for Intel Macs)
-PLATFORMS = ("manylinux_2_17_x86_64", "win_amd64", "win_arm64", "macosx_11_0_arm64")
+# Linux on x86-64 and Arm (Jetson), Windows, Apple silicon (torch >= 2.8 has no wheels for Intel Macs)
+PLATFORMS = ("manylinux_2_17_x86_64", "manylinux_2_17_aarch64", "win_amd64", "win_arm64", "macosx_11_0_arm64")
 
 CORE = "fastforks-core"
 META = "fastforks"

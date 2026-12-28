@@ -29,6 +29,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, _array, _is_out
 from fastforks._core.save import CLOUD_SUFFIXES
+from fastforks._core.small_linalg import linalg
 from fastforks._core.tasks import spec
 from fastforks._core.tasks.multiview import MultiViewKind
 from fastforks._core.upload import device_tensor, to_device
@@ -310,7 +311,7 @@ def _camera_points(depth: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
     pix[..., 0] = torch.arange(w, device=depth.device, dtype=depth.dtype)
     pix[..., 1] = torch.arange(h, device=depth.device, dtype=depth.dtype)[:, None]
     pix[..., 2] = 1
-    pts = pix.reshape(1, -1, 3) @ torch.linalg.inv(k).transpose(1, 2)
+    pts = pix.reshape(1, -1, 3) @ linalg.inv(k).transpose(1, 2)
     # An autocast matmul may have narrowed the rays. Preserve dtype promotion in that case.
     z = depth.reshape(v, -1, 1)
     del pix

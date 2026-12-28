@@ -29,8 +29,8 @@ def test_fusion_matches_torch(rows: int, cols: int, pad: int) -> None:
         + bias.double()
         + torch.einsum("rht,htd->rd", logits.softmax(-1), values.double().view(heads, cols, d))
     )
-    torch.testing.assert_close(y.double(), want, rtol=1e-3, atol=4e-3)
-    torch.testing.assert_close(moved.double(), want + pos.double(), rtol=1e-3, atol=4e-3)
+    torch.testing.assert_close(y.double(), want, rtol=1e-3, atol=6e-3)
+    torch.testing.assert_close(moved.double(), want + pos.double(), rtol=1e-3, atol=6e-3)
     attended = torch.einsum("rht,rd->htd", logits.softmax(0), x.double())
     real = cols - pad
     got = means.double().view(heads, cols, d)

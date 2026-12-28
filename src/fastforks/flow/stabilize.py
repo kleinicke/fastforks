@@ -19,6 +19,7 @@ from fastforks._core.image import VideoLike, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks._core.sampling import grid_sample
+from fastforks._core.small_linalg import linalg
 from fastforks.matching.homography import estimate_homography
 from fastforks.tracking.filters import smooth_path
 
@@ -142,7 +143,7 @@ def stabilize(  # noqa: PLR0913 - the video and the options
         )
     path = _accumulate(steps)
     smoothed = _smooth(path, smoothing)
-    warp = torch.linalg.solve(path, smoothed)  # centred output pixel -> centred input pixel of the same frame
+    warp = linalg.solve(path, smoothed)  # centred output pixel -> centred input pixel of the same frame
     half = ((w - 1) / 2, (h - 1) / 2)
     zoom = 1.0
     if max_crop is not None:
@@ -150,7 +151,7 @@ def stabilize(  # noqa: PLR0913 - the video and the options
         zoom = min(float(_zoom_needed(warp, half, 1 / (1 - max_crop)).max()), 1 / (1 - max_crop))
     smoothed = _normalise(path @ warp)
     warp = warp @ torch.diag(torch.tensor([1 / zoom, 1 / zoom, 1.0], dtype=torch.float64))
-    pixels = centre.inverse() @ torch.stack((warp, path, smoothed)) @ centre
+    pixels = linalg.inv(centre) @ torch.stack((warp, path, smoothed)) @ centre
     out, mask = _render(clip, pixels[0])
     return StabilizedVideo(out, mask, _normalise(pixels[0]), pixels[1], pixels[2], zoom, inliers.float())
 

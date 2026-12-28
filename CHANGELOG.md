@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
+  or cuDNN's, whichever is faster on its first call: `dfine-m-obj2coco` 21.0 -> 18.1 ms on an Orin Nano. Pose, homography,
+  calibration and plane fitting run on the board: PyTorch's CUDA solvers do not load there, so these small systems are solved
+  on the CPU.
 - `restoration`: `video()` works with every model except the inpainting ones, and restoration and interpolation results have
   `uint8()` next to `save()`: the image as 8-bit RGB, for a video writer. 1080p to 4K with `span-x2`: 43 ms per frame, 155 ms when the float
   result is copied and converted on the CPU (RTX 5060 Ti).

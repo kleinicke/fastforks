@@ -22,6 +22,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 from fastforks.depth._api import DepthResult
 from fastforks.shared.percentile import percentiles
 
@@ -520,7 +521,7 @@ def _fit_pinhole(pts: torch.Tensor) -> torch.Tensor:
             raise InputError(msg)
         for axis, pix in ((0, u), (1, v)):
             a = torch.stack((p[ok, axis] / p[ok, 2], torch.ones_like(p[ok, 2])), 1)
-            f, c = torch.linalg.lstsq(a, pix.reshape(-1)[ok][:, None]).solution[:, 0]
+            f, c = linalg.lstsq(a, pix.reshape(-1)[ok][:, None]).solution[:, 0]
             k[i, axis, axis], k[i, axis, 2] = f, c
     return k
 

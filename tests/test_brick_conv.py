@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._optimize.conv_ops import Voxels, brick_scale, conv_brick
+from fastforks.kernels import cudnn_hacc
 from fastforks.volume import _nnunet, _nnunet_kernels
 from fastforks.volume._nnunet_runner import fuse_blocks
 from fastforks.volume._plan import Plan
@@ -154,4 +155,5 @@ def test_network(monkeypatch: pytest.MonkeyPatch, network: str, slab: int, *, ha
         xh = x.half().contiguous(memory_format=_CL)
         a, b = (float((f(xh).float() - want).abs().mean()) for f in (half, fast))
     print(f"{network} half_acc={half_acc}: {a:.3e} -> {b:.3e}")  # noqa: T201 - for the log
-    assert b < 1.05 * a
+    # with JetPack's cuDNN the fastest of three takes each conv of the portable blocks, sometimes PyTorch's (fp32 sums)
+    assert b < (1.3 if cudnn_hacc._instance()._tune_all else 1.05) * a

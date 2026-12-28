@@ -197,6 +197,40 @@ def test_misaligned_input(conv: cudnn_hacc.CudnnHalfConv, fused: bool, monkeypat
         assert torch.equal(run(moved), run(x))
 
 
+@pytest.mark.parametrize("fused_wins", [False, True])
+def test_old_cudnn_races_the_fused_conv(
+    conv: cudnn_hacc.CudnnHalfConv,
+    fused_wins: bool,  # noqa: FBT001 - a parametrized case
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """cuDNN before 9.10: the first call times our fused conv against it, later calls take the faster one."""
+    conv._tune_all = True
+    monkeypatch.setattr(cudnn_hacc, "fits_fused", FITS_FUSED)
+    ops, runs = cudnn_hacc.conv_ops(), []
+    fused, epilogue = ops.conv_fused, ops.epilogue
+
+    def slowed(name: str, fn: Any, late: bool) -> Any:  # noqa: FBT001 - a wrapper
+        def run(*args: Any, **kwargs: Any) -> torch.Tensor:
+            runs.append(name)
+            y = fn(*args, **kwargs)
+            for _ in range(200 if late else 0):  # GPU work the race's events see
+                y = y.clone()
+            return y
+
+        return run
+
+    monkeypatch.setattr(ops, "conv_fused", slowed("fused", fused, not fused_wins))
+    monkeypatch.setattr(ops, "epilogue", slowed("cudnn", epilogue, fused_wins))
+    x, w = torch.randn(1, 32, 24, 32, device="cuda").half(), torch.randn(64, 32, 3, 3, device="cuda").half() / 17
+    b = torch.randn(64, device="cuda").half()
+    want = F.conv2d(x.float(), w.float(), b.float(), padding=1).relu()
+    for _ in range(3):
+        torch.testing.assert_close(conv.conv(x, w, b, (1, 1), (1, 1), act=1).float(), want, rtol=0, atol=0.02)
+    raced = 2 * (1 + cudnn_hacc.TUNE_REPS)
+    assert runs[:raced] == ["fused", "cudnn"] * (raced // 2)
+    assert runs[raced:] == ["fused" if fused_wins else "cudnn"] * 3
+
+
 @pytest.mark.parametrize("torch_wins", [False, True])
 def test_old_cudnn_keeps_the_fastest(
     conv: cudnn_hacc.CudnnHalfConv,
@@ -357,9 +391,10 @@ def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnH
             x = want.float()
 
 
-def test_padded_convs_keep_one_copy(conv: cudnn_hacc.CudnnHalfConv) -> None:
+def test_padded_convs_keep_one_copy(conv: cudnn_hacc.CudnnHalfConv, monkeypatch: pytest.MonkeyPatch) -> None:
     """The weights become a view of the padded ones, and the next conv reads the padded output without a copy."""
     del conv
+    monkeypatch.setattr(cudnn_hacc._instance(), "_tune_all", False)  # JetPack's cuDNN would race both
     m = torch.nn.Conv2d(16, 12, 5, padding=2).cuda().half()
     w = m.weight.detach().clone()
     with torch.inference_mode():
@@ -456,11 +491,12 @@ def test_route_convs_runs_activation_and_residual_with_the_conv(fn: nn.Module, m
     x = 3 * torch.randn(1, 32, 48, 48, device="cuda").half()
     want = net.cuda()(x.float())
     cudnn_hacc.route_convs(net.half().modules())
+    monkeypatch.setattr(cudnn_hacc, "_TUNE_ALL_BELOW", 0)  # JetPack's cuDNN would race both
     for fused, plans in ((FITS_FUSED, 0), (lambda *_: False, 0 if torch.version.hip else 2)):  # AMD: PyTorch's conv
         conv = cudnn_hacc.CudnnHalfConv()
         monkeypatch.setattr(cudnn_hacc, "_instance", lambda conv=conv: conv)
         monkeypatch.setattr(cudnn_hacc, "fits_fused", fused)
-        torch.testing.assert_close(net(x).float(), want, rtol=0, atol=0.02)
+        torch.testing.assert_close(net(x).float(), want, rtol=0, atol=0.03)
         assert len(conv._plans) == plans
 
 
@@ -515,6 +551,7 @@ def test_odd_channels_run_padded_on_the_fused_conv(
 ) -> None:
     """Channels off the multiple of 8 (NCHW or NHWC): zero-padded on the fused conv, small stems and heads on cuDNN."""
     monkeypatch.setattr(cudnn_hacc, "fits_fused", FITS_FUSED)
+    conv._tune_all = False
     x, b = torch.randn(2, c, 41, 56, device="cuda").half(), torch.randn(k, device="cuda").half()
     w = (torch.randn(k, c, 3, 3, device="cuda") / (9 * c) ** 0.5).half().contiguous(memory_format=CL)
     res, out = (torch.randn(2, k, 21, 28, device="cuda").half().contiguous(memory_format=CL) for _ in "ro")

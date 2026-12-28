@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 
 if TYPE_CHECKING:
     import torch
@@ -155,9 +156,9 @@ def umeyama(
     mu_a, mu_b = (w[..., None] * a).sum(-2), (w[..., None] * b).sum(-2)
     da, db = a - mu_a[..., None, :], b - mu_b[..., None, :]
     cov = torch.einsum("...n,...ni,...nj->...ij", w, db, da)
-    u, sig, vh = torch.linalg.svd(cov)
+    u, sig, vh = linalg.svd(cov)
     d = torch.ones_like(sig)
-    d[..., 2] = torch.sign(torch.linalg.det(u) * torch.linalg.det(vh))
+    d[..., 2] = torch.sign(linalg.det(u) * linalg.det(vh))
     r = u @ (d[..., :, None] * vh)
     var_a = (w * (da * da).sum(-1)).sum(-1)
     s = (sig * d).sum(-1) / var_a.clamp_min(1e-300) if scale else torch.ones_like(var_a)
@@ -314,7 +315,7 @@ def _pca_plane(p: torch.Tensor, w: torch.Tensor | None = None) -> tuple[torch.Te
     c = p.mean(0) if w is None else (w[:, None] * p).sum(0) / w.sum()
     d = p - c
     cov = d.T @ d if w is None else (w[:, None] * d).T @ d
-    n = torch.linalg.eigh(cov).eigenvectors[:, 0]
+    n = linalg.eigh(cov).eigenvectors[:, 0]
     return n, -(n @ c)
 
 
@@ -439,16 +440,16 @@ def oriented_box(
     c = q.mean(0)
     d = q - c
     if up is None:
-        axes = torch.linalg.eigh(d.T @ d).eigenvectors.flip(1).T  # rows, largest variance first
+        axes = linalg.eigh(d.T @ d).eigenvectors.flip(1).T  # rows, largest variance first
     else:
         u = _points(up, "up").to(q).reshape(3)
         u = u / u.norm().clamp_min(1e-300)
-        a = torch.linalg.eigh(torch.eye(3, dtype=q.dtype, device=q.device) - torch.outer(u, u)).eigenvectors[:, 1:].T
+        a = linalg.eigh(torch.eye(3, dtype=q.dtype, device=q.device) - torch.outer(u, u)).eigenvectors[:, 1:].T
         xy = d @ a.T  # the points on the floor, in a basis of it
         c2, s2 = _footprint(xy)
         e1 = c2 * a[0] + s2 * a[1]
         axes = torch.stack((e1, torch.linalg.cross(u, e1), u))
-    if torch.linalg.det(axes) < 0:
+    if linalg.det(axes) < 0:
         axes[2] = -axes[2]
     local = d @ axes.T
     lo, hi = local.min(0).values, local.max(0).values
@@ -457,7 +458,7 @@ def oriented_box(
     if up is None:  # longest first (eigh orders by variance, not extent)
         order = size.argsort(descending=True)
         axes, size = axes[order], size[order]
-        if torch.linalg.det(axes) < 0:
+        if linalg.det(axes) < 0:
             axes[2] = -axes[2]
     return OrientedBox(center.float(), axes.float(), size.float())
 
@@ -534,7 +535,7 @@ def triangulate(points: torch.Tensor, projections: torch.Tensor, *, mask: torch.
     rows = xn[..., None] * tpm[:, None, 2:, :] - tpm[:, None, :2, :]  # [V, N, 2, 4]
     rows = rows * seen[..., None, None]
     a = rows.permute(1, 0, 2, 3).reshape(n, 2 * v_count, 4)
-    h = torch.linalg.eigh(a.transpose(1, 2) @ a).eigenvectors[..., 0]  # smallest eigenvalue
+    h = linalg.eigh(a.transpose(1, 2) @ a).eigenvectors[..., 0]  # smallest eigenvalue
     out = h[:, :3] / h[:, 3:]
     out = torch.where((seen.sum(0) >= 2)[:, None] & torch.isfinite(out), out, torch.nan)  # noqa: PLR2004
     return out.float()

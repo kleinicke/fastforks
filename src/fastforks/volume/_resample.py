@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core.errors import WeightsError
 from fastforks._core.lazy import lazy
+from fastforks._core.small_linalg import linalg
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -89,7 +90,7 @@ def _matrix(n: int, m: int, order: int) -> torch.Tensor:
     band += torch.diag(torch.full((big - 1,), 1 / 6, dtype=torch.float64), 1)
     band += torch.diag(torch.full((big - 1,), 1 / 6, dtype=torch.float64), -1)
     band[0, 1] = band[-1, -2] = 2 / 6  # mirror boundary of the padded signal
-    coef = torch.linalg.solve(band, edge)  # [big, n]: spline coefficients of the edge-padded signal
+    coef = linalg.solve(band, edge)  # [big, n]: spline coefficients of the edge-padded signal
     xp = x + _PAD
     i = torch.floor(xp).long()
     weights = torch.zeros((m, big), dtype=torch.float64)

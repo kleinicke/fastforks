@@ -33,6 +33,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, to_rgb_batches
 from fastforks._core.lazy import lazy
 from fastforks._core.model import resolve_device
+from fastforks._core.small_linalg import linalg
 from fastforks.calibration import _board, _charuco
 from fastforks.calibration import _solve as sv
 from fastforks.calibration._charuco import Charuco
@@ -531,7 +532,7 @@ def _std(prob: sv.Problem, h: torch.Tensor, model: str, e2: torch.Tensor) -> dic
     dof = max(int(torch.isfinite(prob.uv).all(-1).sum()) * 2 - int(free.sum()), 1)
     sigma2 = float(e2.sum()) / dof
     try:
-        cov = torch.linalg.inv(hf) * sigma2
+        cov = linalg.inv(hf) * sigma2
     except torch.linalg.LinAlgError:
         return dict.fromkeys(names, float("nan"))
     d = cov.diagonal()[: len(names)].clamp_min(0).sqrt().tolist()

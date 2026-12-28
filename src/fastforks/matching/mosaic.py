@@ -21,6 +21,7 @@ import numpy as np
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 from fastforks.matching.stitch import (  # the panorama's shared steps
     _best,
     _gaussian,
@@ -276,7 +277,7 @@ def _refine(  # noqa: C901, PLR0915 - one LM loop
         while lam < 1e8:  # noqa: PLR2004
             damp = sub + lam * torch.diag(sub.diagonal() + 1e-12 * sub.diagonal().max())
             step = torch.zeros(len(homs) * 8, dtype=torch.float64)
-            step[cols] = -torch.linalg.solve(damp, gs)
+            step[cols] = -linalg.solve(damp, gs)
             trial = params + step.view(-1, 8)
             rt, jt = residuals(trial)
             new = cost(rt)[0] if torch.isfinite(rt).all() else math.inf

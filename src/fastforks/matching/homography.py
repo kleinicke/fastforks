@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Literal
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 from fastforks.matching.relative_pose import _ROUND, _SCORE_ELEMENTS, _SEED, _TOP, _check, _key, _ransac
 
 if TYPE_CHECKING:
@@ -102,7 +103,7 @@ def estimate_homography(
     best, count = scorer.finish(best, score, count)
     ok = (count >= sample) & torch.isfinite(best).all(1)
     inliers = torch.zeros(P, N, dtype=torch.bool, device=dev).scatter_(1, order, scorer.inliers(best) & ok[:, None])
-    h = torch.linalg.solve(t2, best.view(P, 3, 3) @ t1)
+    h = linalg.solve(t2, best.view(P, 3, 3) @ t1)
     h = h / h[:, 2:, 2:]
     h = torch.where(ok[:, None, None], h, torch.eye(3, device=dev).expand(P, 3, 3))
     return Homography(h, inliers, ok) if batched else Homography(h[0], inliers[0], ok[0])
@@ -180,7 +181,7 @@ class _Scorer:
         """Models `[A, H, 9]` of the samples `idx` `[A, H, S]` of `pairs` (one per sample), and which are real."""
         x1, x2 = self.x1[pairs[:, None, None], idx], self.x2[pairs[:, None, None], idx]  # [A, H, S, 2]
         m = _design(self.model, x1, x2).flatten(-3, -2)  # [A, H, 2S, D], square
-        p, info = torch.linalg.solve_ex(m, x2.flatten(-2))
+        p, info = linalg.solve_ex(m, x2.flatten(-2))
         h = _matrix(self.model, p)
         return h, (info == 0) & torch.isfinite(h).all(-1)
 
@@ -225,7 +226,7 @@ class _Scorer:
         ata = torch.einsum("pnkd,pn,pnke->pde", m, w, m)
         atb = torch.einsum("pnkd,pn,pnk->pd", m, w, r)
         ata = ata + 1e-9 * torch.eye(ata.shape[-1], device=ata.device)
-        return torch.linalg.solve_ex(ata, atb)[0]
+        return linalg.solve_ex(ata, atb)[0]
 
     def _refit(self, h: torch.Tensor) -> torch.Tensor:
         """Least-squares refit `[P, 9]` on the inliers of `h` (algebraic error for homographies)."""

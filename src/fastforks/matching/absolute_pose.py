@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Literal
 
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
+from fastforks._core.small_linalg import linalg
 from fastforks.matching import relative_pose as rp
 
 if TYPE_CHECKING:
@@ -212,7 +213,7 @@ class _TorchScorer:
         jtj, jtr, cost = terms(R, t)
         for _ in range(iterations):
             damped = jtj + lam[:, None, None] * torch.diag_embed(jtj.diagonal(dim1=1, dim2=2).clamp_min(1e-12))
-            step = -torch.linalg.solve(damped, jtr)
+            step = -linalg.solve(damped, jtr)
             step = torch.where(torch.isfinite(step).all(1, keepdim=True), step, torch.zeros_like(step))
             Rn = R @ rp._rodrigues(step[:, :3])  # noqa: SLF001
             tn = t + step[:, 3:]
@@ -372,7 +373,7 @@ def _eigvec(d0: torch.Tensor, ev: torch.Tensor) -> torch.Tensor:
 
 def _inv3(m: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Inverse of `[..., 3, 3]` by the adjugate, and the determinant."""
-    det = torch.linalg.det(m)
+    det = linalg.det(m)
     adj = torch.stack(
         [
             torch.stack(

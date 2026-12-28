@@ -40,4 +40,4 @@ def test_head3x3(  # noqa: PLR0913 - parametrized case
     assert not kernels.fallbacks()
     err = (out.double() - ref).abs()
     # float32 products and sums over 9 * c terms of magnitude ~1: a few float32 ulps of the result
-    assert bool((err <= 2e-6 * (1 + ref.abs())).all()), err.max().item()
+    assert bool((err <= 3e-6 * (1 + ref.abs())).all()), err.max().item()

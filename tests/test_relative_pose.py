@@ -57,7 +57,7 @@ def pose_error(pose: RelativePose, r: torch.Tensor, t: torch.Tensor) -> torch.Te
 
 def true_fundamental(k: torch.Tensor, r: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
     """`F = K^-T [t]_x R K^-1` `[P, 3, 3]`, unit norm."""
-    ki = torch.linalg.inv(k)
+    ki = rp.linalg.inv(k)  # on the host on a Jetson
     f = ki.transpose(1, 2) @ rp._cross(t) @ r @ ki
     return f / f.flatten(1).norm(dim=1)[:, None, None]
 

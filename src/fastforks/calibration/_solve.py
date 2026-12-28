@@ -24,6 +24,7 @@ import numpy as np
 
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
+from fastforks._core.small_linalg import linalg
 
 if TYPE_CHECKING:
     import torch
@@ -286,7 +287,7 @@ def refine(  # noqa: PLR0913 - the problem and the solver options
         improved = False
         for _ in range(10):
             a = hs + lam * torch.diag(diag)
-            step = torch.linalg.solve(a, -gs)  # LU, not Cholesky: a nearly singular view stays finite
+            step = linalg.solve(a, -gs)  # LU, not Cholesky: a nearly singular view stays finite
             if float(-(gs @ step) - 0.5 * (step @ (hs @ step))) <= tol * max(cost, 1e-12):
                 break  # the Gauss-Newton model predicts no gain: converged, `h` is at the solution
             delta = torch.zeros(total + 1, dtype=torch.float64)
@@ -331,8 +332,8 @@ def homographies(obj: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
     r1 = torch.stack((-x, -y, -one, zero, zero, zero, u * x, u * y, u), -1) * seen[..., None]
     r2 = torch.stack((zero, zero, zero, -x, -y, -one, v * x, v * y, v), -1) * seen[..., None]
     m = torch.cat((r1, r2), 1)
-    hn = torch.linalg.svd(m, full_matrices=False).Vh[:, -1].reshape(-1, 3, 3)
-    return torch.linalg.inv(tb) @ hn @ ta
+    hn = linalg.svd(m, full_matrices=False).Vh[:, -1].reshape(-1, 3, 3)
+    return linalg.inv(tb) @ hn @ ta
 
 
 def zhang(hom: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -349,7 +350,7 @@ def zhang(hom: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
 
     if hom.shape[0] >= 3:  # noqa: PLR2004 - the principal point needs three views in general position
         v = torch.cat((vij(0, 1), vij(0, 0) - vij(1, 1)))
-        b = torch.linalg.svd(v / v.norm(dim=-1, keepdim=True).clamp_min(_SMALL), full_matrices=False).Vh[-1]
+        b = linalg.svd(v / v.norm(dim=-1, keepdim=True).clamp_min(_SMALL), full_matrices=False).Vh[-1]
         b = b * torch.sign(b[0])
         b11, b22, b13, b23, b33 = b.tolist()
         if b11 > 0 and b22 > 0:
@@ -381,13 +382,13 @@ def centred_focal(hom: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
 
 def poses(hom: torch.Tensor, k: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Board poses `R [O, 3, 3], t [O, 3]` from homographies in pixels and the camera matrix `[3, 3]`."""
-    m = torch.linalg.inv(k) @ hom
+    m = linalg.inv(k) @ hom
     scale = 2 / (m[:, :, 0].norm(dim=-1) + m[:, :, 1].norm(dim=-1))
     m = m * scale[:, None, None]
     m = m * torch.where(m[:, 2, 2] < 0, -1.0, 1.0).to(torch.float64)[:, None, None]  # board in front of the camera
     r = torch.stack((m[:, :, 0], m[:, :, 1], torch.linalg.cross(m[:, :, 0], m[:, :, 1])), -1)
-    u, _, vh = torch.linalg.svd(r)
-    d = torch.det(u @ vh)
+    u, _, vh = linalg.svd(r)
+    d = linalg.det(u @ vh)
     u = torch.cat((u[:, :, :2], u[:, :, 2:] * d[:, None, None]), -1)
     return u @ vh, m[:, :, 2]
 
@@ -429,8 +430,8 @@ def view_poses(model: str, intr: torch.Tensor, obj: torch.Tensor, uv: torch.Tens
 
 def mean_rotation(r: torch.Tensor) -> torch.Tensor:
     """Chordal L2 mean of rotations `[N, 3, 3]`."""
-    u, _, vh = torch.linalg.svd(r.sum(0))
-    d = torch.det(u @ vh)
+    u, _, vh = linalg.svd(r.sum(0))
+    d = linalg.det(u @ vh)
     return u @ torch.diag(torch.tensor([1.0, 1.0, float(d)], dtype=torch.float64)) @ vh
 
 

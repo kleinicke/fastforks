@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.small_linalg import linalg
 from fastforks.stereo.geometry.fit import _points, _work_dtype
 
 if TYPE_CHECKING:
@@ -168,7 +169,7 @@ def _normals(p: torch.Tensor, radius: float) -> torch.Tensor:
     mu = (nb * w).sum(1) / n
     d = (nb - mu[:, None]) * w
     cov = d.transpose(1, 2) @ d / n[..., None]
-    normal = torch.linalg.eigh(cov.double() if p.device.type == "cpu" else cov)[1][..., 0].to(p.dtype)
+    normal = linalg.eigh(cov.double() if p.device.type == "cpu" else cov)[1][..., 0].to(p.dtype)
     flip = (normal * p).sum(1) > 0  # towards the origin: (0 - p) . n > 0
     return torch.where(flip[:, None], -normal, normal)
 
@@ -258,9 +259,9 @@ def _kabsch(a: torch.Tensor, b: torch.Tensor, w: torch.Tensor) -> tuple[torch.Te
     w = w / w.sum(-1, keepdim=True).clamp_min(1e-30)
     ma, mb = (w[..., None] * a).sum(-2), (w[..., None] * b).sum(-2)
     cov = torch.einsum("sk,ski,skj->sij", w, b - mb[:, None], a - ma[:, None])
-    u, _, vh = torch.linalg.svd(cov)
+    u, _, vh = linalg.svd(cov)
     d = torch.ones(cov.shape[:-1], dtype=cov.dtype, device=cov.device)
-    d[:, 2] = torch.sign(torch.linalg.det(u) * torch.linalg.det(vh))
+    d[:, 2] = torch.sign(linalg.det(u) * linalg.det(vh))
     r = u @ (d[..., None] * vh)
     return r, mb - (r @ ma[..., None])[..., 0]
 
@@ -356,7 +357,7 @@ def _icp(
             jw = jac * w[:, None]
             h = jw.T @ jac
             h = h + torch.eye(6, dtype=dtype, device=r.device) * (1e-9 * h.diagonal().mean() + 1e-30)
-            x = -torch.linalg.solve_ex(h, jw.T @ res)[0]
+            x = -linalg.solve_ex(h, jw.T @ res)[0]
             dr = _so3_exp(x[:3])
             r, t = dr @ r, dr @ (t - centre) + centre + x[3:]
     return r, t
