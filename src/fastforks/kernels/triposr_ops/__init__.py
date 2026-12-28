@@ -12,20 +12,25 @@ from torch import nn
 
 from fastforks._core.kernels import CubinModule, cubin_library, half_rate_fp32_acc, shared_memory
 
-SIGNATURES = dict.fromkeys(("grid_mlp", "grid_mlp16"), "ppppppppiil")
+SIGNATURES = dict.fromkeys(("grid_mlp",) if torch.version.hip else ("grid_mlp", "grid_mlp16"), "ppppppppiil")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 WIDTH = 64
-_THREADS = 256  # fixed: the kernel's launch bound
+_THREADS = 512 if torch.version.hip else 256  # fixed: the kernel's launch bound
 _POINTS_PER_WARP = 32  # fixed: two m16 tiles per warp
+_AMD_LAYERS = 8  # triposr_ops.hip.cu: its own shared memory has the weights of so many
 
 
 def _smem(layers: int) -> int:
+    if torch.version.hip:
+        return 0
     return layers * (WIDTH * WIDTH * 2 + WIDTH * 4) + WIDTH * 4
 
 
 def supported(layers: int, device: torch.device) -> bool:
     """Whether the weights of `layers` hidden layers fit into shared memory (TripoSR's 8: not on Turing)."""
+    if torch.version.hip:
+        return layers <= _AMD_LAYERS
     return _smem(layers) <= shared_memory(device)
 
 
@@ -33,13 +38,16 @@ def fragments(hidden: list[nn.Linear]) -> tuple[torch.Tensor, torch.Tensor]:
     """The fp16 hidden weights in the kernel's mma B-fragment order and their biases (fp32), for `grid_mlp`.
 
     `W [L, n, k]` with `n = 8 nt + g`, `k = 16 kt + 8 hi + 2 t + pair` becomes `[L, kt, nt, g, t, hi, pair]`: lane
-    `4 g + t` of warp-wide 8-byte loads reads its two B registers of tile `(kt, nt)` without bank conflicts.
+    `4 g + t` of warp-wide 8-byte loads reads its two B registers of tile `(kt, nt)` without bank conflicts. On AMD GPUs
+    it stays `W`.
     """
     w = torch.stack([m.weight.detach() for m in hidden]).half()
     if w.shape[1:] != (WIDTH, WIDTH):
         msg = f"grid_mlp needs {WIDTH} x {WIDTH} hidden layers, not {tuple(w.shape[1:])}"
         raise ValueError(msg)
-    frag = w.reshape(len(hidden), 8, 8, 4, 2, 4, 2).permute(0, 3, 1, 2, 5, 4, 6).contiguous()
+    frag = (
+        w if torch.version.hip else w.reshape(len(hidden), 8, 8, 4, 2, 4, 2).permute(0, 3, 1, 2, 5, 4, 6).contiguous()
+    )
     bias = torch.stack([m.bias.detach() for m in hidden]).half().float().contiguous()
     return frag, bias
 
@@ -71,7 +79,7 @@ def grid_mlp(  # noqa: PLR0913, PLR0917 - the kernel's arguments
     sms = torch.cuda.get_device_properties(xy.device).multi_processor_count
     blocks = min(-(-warps // (_THREADS // 32)), sms * 4)
     lib.launch(
-        "grid_mlp16" if half_rate_fp32_acc(xy.device) else "grid_mlp",
+        "grid_mlp16" if not torch.version.hip and half_rate_fp32_acc(xy.device) else "grid_mlp",
         (blocks, 1, 1),
         (_THREADS, 1, 1),
         xy,

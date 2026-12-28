@@ -58,6 +58,10 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   then free memory was filled with NaN and a `TorchDispatchMode` looked for the first operation that got one.
 - The GPU of the first rented machine stopped at 07:21 UTC on 2026-12-28 after SeedVR2-3B's portable row: every process stalled at
   its first launch, also after a restart of the container. A new machine was the only way out.
+- TripoSR's decoder (`triposr_ops.hip.cu`): 192 -> 85 ms. The CUDA kernel's 67,840 bytes of shared memory do not fit into 64 KB, so
+  AMD GPUs had run PyTorch's layers. Other libraries whose `supported` compares with `shared_memory` may fall back the same way.
+- Compare a row of an AMD GPU only with one of the same `scene`: sapiens2-pose, gnm-head, gnm-landmarks, midas, unik3d, zoedepth and
+  bridgedepth have photos in docs/data/speed.jsonl and synthetic inputs (more people) on the rented machine.
 - 76 of 1110 kernels have scratch memory (2026-12-28, `llvm-readelf --notes`; without `reserve_kernel` and the `nvidia_*` ones that
   AMD GPUs never launch 60 or so). The largest that run: ransac 64 KB a thread, halo_conv 13 (off on AMD), aliked_stem 2, dw_conv
   7 x 7 1.2, ocr_levels 1, s2m2 1, gdino 0.8, torch_ln 0.7. Candidates for a faster `.hip.cu` or smaller tile.

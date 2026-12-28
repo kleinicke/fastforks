@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import copy
+import itertools
 
 import pytest
 import torch
+from torch import nn
 
 from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.patch import override
-from fastforks.kernels import dpt_fused, vit_gemm
+from fastforks.kernels import dpt_fused, triposr_ops, vit_gemm
 from fastforks.multiview.models.triposr import model as M
 
 
@@ -39,3 +41,30 @@ def test_fused_forward_matches_plain(part: str, monkeypatch: pytest.MonkeyPatch)
     with torch.inference_mode():
         want, got = ref(x, *args).float(), fused(x, *args).float()
     torch.testing.assert_close(got, want, rtol=0, atol=0.01 * float(want.abs().max()))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("layers", "res"), [(8, 33), (3, 20), (8, 5)])
+def test_grid_mlp_is_the_portable_grid(layers: int, res: int) -> None:
+    """Also grids that do not fill the last block, and fewer layers than TripoSR's 8."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    dev = torch.device("cuda")
+    try:
+        lib = triposr_ops.load(dev)
+    except KernelUnavailableError as e:
+        pytest.skip(str(e))
+    if not triposr_ops.supported(layers, dev):
+        pytest.skip("the weights do not fit into shared memory")
+    torch.manual_seed(0)
+    sizes = [120, *[64] * (layers + 1)]
+    parts = [m for a, b in itertools.pairwise(sizes) for m in (nn.Linear(a, b), nn.SiLU(inplace=True))]
+    decoder = nn.Sequential(*parts, nn.Linear(64, 4)).to(dev).half()
+    planes = torch.randn(3, 40, 8, 8, device=dev).half()
+    with torch.inference_mode():
+        want = M.density_grid(decoder, planes, res)
+        _, hidden, last = M.linears(decoder)
+        maps = M.plane_maps(decoder, planes, res)
+        weights = last.weight[0].float().contiguous(), last.bias[:1].float().contiguous()
+        got = triposr_ops.grid_mlp(lib, *maps, *triposr_ops.fragments(hidden), *weights)
+    torch.testing.assert_close(got, want, rtol=5e-3, atol=1e-4)
