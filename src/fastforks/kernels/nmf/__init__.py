@@ -10,6 +10,7 @@ from fastforks._core.kernels import cubin_library
 
 RANK = 64
 SIGNATURES = {"coefficients": "p" * 7 + "ii", "products": "pppiii", "update_bases": "p" * 7 + "iii"}
+SIGNATURES |= {f"step_{d}": "p" * 8 + "ii" for d in (256, 512, 1024)} | {"update_bases16": "p" * 7 + "iii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _PARTS = 16  # fixed: of the rows, each summed up by a block
 
@@ -42,3 +43,44 @@ def factorise(x: torch.Tensor, bases: torch.Tensor, steps: int) -> tuple[torch.T
             k.launch("update_bases", (tiles, 1, 1), block, sums, scale, b, b16, gram, new, gain, n, d, parts)
             scale = new
     return c16, b16
+
+
+def fits16(x: torch.Tensor) -> bool:
+    """Whether `factorise16` takes the channels of `x` `[B, C, H, W]`: a block of Turing has too little for 1024."""
+    d = x.shape[1]
+    return f"step_{d}" in SIGNATURES and (d < 1024 or torch.cuda.get_device_capability(x.device) >= (8, 0))  # noqa: PLR2004
+
+
+def factorise16(x: torch.Tensor, bases: torch.Tensor, steps: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rank-16 factors of `x` (>= 0, float16 `[N, D]`, D 256, 512 or 1024) from the start `bases` `[D, 16]` (float32).
+
+    Returns:
+        `c` `[N, 16]` (float16) and `b` `[D, 16]` (float32), `c @ b.T` near `x`: the updates of `factorise`.
+    """
+    (n, d), dev = x.shape, x.device
+    x = x.contiguous()
+    if (
+        x.dtype != torch.float16
+        or bases.shape != (d, 16)
+        or f"step_{d}" not in SIGNATURES
+        or not n
+        or x.data_ptr() % 16
+    ):
+        msg = f"nmf: x must be float16 [N, 256 | 512 | 1024], bases [D, 16], got {tuple(x.shape)}, {tuple(bases.shape)}"
+        raise ValueError(msg)
+    rows = -(-n // (32 * 16)) * 16
+    parts, tiles, block = -(-n // rows), d // 64, (256, 1, 1)
+    b = bases.float().contiguous().clone()
+    b16, c16 = b.half(), torch.empty((n, 16), dtype=torch.float16, device=dev)
+    c, sums = torch.empty((n, 16), device=dev), torch.empty((parts, d + 16, 16), device=dev)
+    split = b.view(tiles, 64, 16)
+    gram, scale, gain = split.transpose(1, 2) @ split, torch.ones(16, device=dev), None
+    k, smem = load(dev), 64 * d + 12800
+    for i in range(steps + 1):
+        out = sums if i < steps else None
+        k.launch(f"step_{d}", (parts, 1, 1), block, x, b16, gram, scale, gain, c, out, c16, n, rows, smem=smem)
+        if out is not None:
+            new, gain = torch.empty(2, 16, device=dev)
+            k.launch("update_bases16", (tiles, 1, 1), block, out, scale, b, b16, gram, new, gain, n, d, parts)
+            scale = new
+    return c16, b

@@ -1,5 +1,5 @@
-// The multiplicative updates of a non-negative factorisation x = c b^T of rank 64 (`shared.mscan.nmf`), one kernel per update of c
-// and two per update of b: fp16 tensor-core products with fp32 sums, everything else in fp32.
+// The multiplicative updates of a non-negative factorisation x = c b^T (`shared.mscan.nmf`). Rank 16: below. Rank 64: one kernel per update
+// of c and two per update of b: fp16 tensor-core products with fp32 sums, everything else in fp32.
 //   coefficients:  c <- c (x b) / (c (b^T b) + eps)
 //   products:      x^T c and c^T c, the sums over a part of the rows
 //   update_bases:  b <- b (x^T c) / (b (c^T c) + eps), and b^T b
@@ -268,4 +268,160 @@ extern "C" __global__ void __launch_bounds__(THREADS) update_bases(const float* 
         for (int j = 0; j < 8; ++j) v[j] = old16[at<R>(d + j, r / 8) + r % 8];
         *reinterpret_cast<uint4*>(b16 + (int64_t)r * D + d) = *reinterpret_cast<const uint4*>(v);
     }
+}
+
+// Rank 16: `D` = 8 `W` columns at a time in the shared memory of a block of 8 warps, so that one reading of a part of the rows of x serves both
+// updates of a step. c' [N, 16] and b' [D, 16] in fp32, b' [D, 16] also in fp16; only x b' and x^T c' use the tensor cores.
+constexpr int S = 16, WARPS = 8;
+DEVICE int at16(int row, int chunk, int D) { return row * D + ((chunk ^ (row & 7)) << 3); }
+
+// The rows from blockIdx.x * rows on (a multiple of 16), 16 at a time: the update of c', then x^T c' [D, 16] and c'^T c' [16, 16] to `out`. gain:
+// what `update_bases16` multiplied s with; null: the first step, c' = softmax(x b), s = 1. out null: the last step, c' only, in fp16 to `c16`.
+template <int W>
+DEVICE void step(const Hf* x, const Hf* b16, const float* gram, const float* scale, const float* gain, float* c, float* out, Hf* c16, int N, int D,
+                 int rows) {
+    extern __shared__ __align__(128) Hf smem[];
+    Hf* half = smem + 2 * S * D;  // c' [16, 16]
+    float* held = reinterpret_cast<float*>(half + S * S);  // two slots of c' [16, 16]
+    float *part = held + 2 * S * S, *g = part + WARPS * S * S, *now = g + S * S;
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, row = tid / S, column = tid % S;
+    const int first = blockIdx.x * rows, end = min(first + rows, N);
+#pragma unroll
+    for (int i = tid; i < W * WARPS * S / 8; i += WARPS * 32) reinterpret_cast<uint4*>(smem)[i] = reinterpret_cast<const uint4*>(b16)[i];
+    float v = 0.f;
+    for (int p = 0; p < D / 64; ++p) v += gram[p * S * S + tid];
+    g[tid] = v;
+    __syncthreads();
+    uint32_t bases[W / 16][4];
+#pragma unroll
+    for (int k = 0; k < W / 16; ++k) ldsm_t(smem + (warp * W + k * 16 + (lane & 15)) * S + (lane >> 4) * 8, bases[k]);
+    __syncthreads();
+    auto fetch = [&](int s) {
+        const int r = first + s * S;
+        if (r < end) {
+#pragma unroll
+            for (int i = tid; i < S * W; i += WARPS * 32) {
+                const int at = i / W, chunk = i % W;
+                const bool ok = r + at < N;
+                cp16(smem_u32(smem + s % 2 * S * D + at16(at, chunk, D)), x + (ok ? (int64_t)(r + at) * D : 0) + chunk * 8, ok);
+            }
+            if (gain && tid < S * S / 4) {
+                const bool ok = r + tid / 4 < N;
+                cp16(smem_u32(held + s % 2 * S * S + tid * 4), c + (ok ? (int64_t)(r + tid / 4) * S : 0) + tid % 4 * 4, ok);
+            }
+        }
+        cp_commit();
+    };
+    float sum[W / 16][2][4] = {}, own = 0.f;
+    fetch(0), fetch(1);
+    for (int s = 0; first + s * S < end; ++s) {
+        cp_wait<1>();
+        __syncthreads();
+        const Hf* slot = smem + s % 2 * S * D;
+        float *old = held + s % 2 * S * S, num[2][4] = {};
+        uint32_t a[4];
+#pragma unroll
+        for (int k = 0; k < W / 16; ++k) {
+            ldsm(slot + at16(lane & 15, warp * W / 8 + k * 2 + (lane >> 4), D), a);
+            mma16816(num[0], a, bases[k][0], bases[k][1]), mma16816(num[1], a, bases[k][2], bases[k][3]);
+        }
+#pragma unroll
+        for (int n = 0; n < 2; ++n)
+#pragma unroll
+            for (int j = 0; j < 4; ++j) part[(warp * S + (lane >> 2) + (j >> 1) * 8) * S + n * 8 + (lane & 3) * 2 + (j & 1)] = num[n][j];
+        __syncthreads();
+        v = 0.f;
+#pragma unroll
+        for (int p = 0; p < WARPS; ++p) v += part[p * S * S + tid];
+        if (gain) {
+            old[tid] *= gain[column];
+        } else {
+            now[tid] = v;
+            __syncthreads();
+            float most = now[row * S], all = 0.f;
+#pragma unroll
+            for (int i = 1; i < S; ++i) most = fmaxf(most, now[row * S + i]);
+#pragma unroll
+            for (int i = 0; i < S; ++i) all += expf(now[row * S + i] - most);
+            old[tid] = expf(v - most) / all;
+        }
+        __syncthreads();
+        float den = EPS / scale[column];
+#pragma unroll
+        for (int i = 0; i < S; ++i) den += old[row * S + i] * g[i * S + column];
+        v = old[tid] * v / den;
+        now[tid] = v, half[tid] = __float2half_rn(v);
+        const int r = first + s * S + row;
+        if (r < N) {
+            if (out) c[(int64_t)r * S + column] = v;
+            else c16[(int64_t)r * S + column] = __float2half_rn(v);
+        }
+        __syncthreads();
+        if (out) {
+            uint32_t b[4];
+            ldsm_t(half + (lane & 15) * S + (lane >> 4) * 8, b);
+#pragma unroll
+            for (int m = 0; m < W / 16; ++m) {
+                ldsm_t(slot + at16((lane & 7) + (lane >> 4) * 8, warp * W / 8 + m * 2 + (lane >> 3 & 1), D), a);
+                mma16816(sum[m][0], a, b[0], b[1]), mma16816(sum[m][1], a, b[2], b[3]);
+            }
+#pragma unroll
+            for (int i = 0; i < S; ++i) own += now[i * S + row] * now[i * S + column];
+        }
+        __syncthreads();
+        fetch(s + 2);
+    }
+    cp_wait_all();
+    if (!out) return;
+    out += (int64_t)blockIdx.x * (D + S) * S;
+    out[D * S + tid] = own;
+#pragma unroll
+    for (int m = 0; m < W / 16; ++m)
+#pragma unroll
+        for (int n = 0; n < 2; ++n)
+#pragma unroll
+            for (int j = 0; j < 4; j += 2)
+                *reinterpret_cast<float2*>(out + (warp * W + m * 16 + (lane >> 2) + (j >> 1) * 8) * S + n * 8 + (lane & 3) * 2) =
+                    make_float2(sum[m][n][j], sum[m][n][j + 1]);
+}
+#define STEP(D_)                                                                                                                              \
+    extern "C" __global__ void __launch_bounds__(WARPS * 32) step_##D_(const Hf* x, const Hf* b16, const float* gram, const float* scale,     \
+                                                                       const float* gain, float* c, float* out, Hf* c16, int N, int rows) { \
+        step<D_ / WARPS>(x, b16, gram, scale, gain, c, out, c16, N, D_, rows);                                                              \
+    }
+STEP(256)
+STEP(512)
+STEP(1024)
+
+// Blocks of 64 columns of x; sums: the `parts` outputs of `step`
+extern "C" __global__ void __launch_bounds__(WARPS * 32) update_bases16(const float* __restrict__ sums, const float* __restrict__ scale,
+                                                                        float* __restrict__ b, Hf* __restrict__ b16, float* __restrict__ gram,
+                                                                        float* __restrict__ new_scale, float* __restrict__ gain, int N, int D,
+                                                                        int parts) {
+    __shared__ float cc[S * S], old[64 * S], now[64 * S];
+    const int tid = threadIdx.x, tile = blockIdx.x, stride = (D + S) * S;
+    float v = 0.f;
+    for (int p = 0; p < parts; ++p) v += sums[(int64_t)p * stride + D * S + tid];
+    cc[tid] = v;
+    b += tile * 64 * S, b16 += tile * 64 * S, gram += tile * S * S, sums += tile * 64 * S;
+#pragma unroll
+    for (int i = tid; i < 64 * S; i += WARPS * 32) old[i] = b[i];
+    __syncthreads();
+    const int r = tid % S;
+    const float g = cc[r * (S + 1)] > 0.f ? sqrtf(N / cc[r * (S + 1)]) : 1.f;
+    if (tile == 0 && tid < S) gain[r] = g, new_scale[r] = scale[r] * g;
+#pragma unroll
+    for (int i = tid; i < 64 * S; i += WARPS * 32) {
+        float num = 0.f, den = EPS * scale[r];
+        for (int p = 0; p < parts; ++p) num += sums[(int64_t)p * stride + i];
+#pragma unroll
+        for (int k = 0; k < S; ++k) den += old[i - r + k] * cc[k * S + r];
+        v = old[i] * num / den / g;
+        now[i] = v, b[i] = v, b16[i] = __float2half_rn(v);
+    }
+    __syncthreads();
+    v = 0.f;
+#pragma unroll
+    for (int d = 0; d < 64; ++d) v += now[d * S + tid / S] * now[d * S + r];
+    gram[tid] = v;
 }

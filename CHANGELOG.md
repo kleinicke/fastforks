@@ -18,6 +18,8 @@
   9 to 15 % less, with less memory in use and results closer to float32's.
 - `segmentation`: DINOv2 linear in kernels mode at 1024 x 2048: S 9.9 -> 5.8 ms, B 18.7 -> 15.0 ms, L 49.8 -> 46.3 ms, with
   33 to 76 % less memory.
+- `segmentation`: SegNeXt in kernels mode takes 7 to 11 % less time (L at 1024 x 2048 11.6 -> 10.4 ms, T 2.9 -> 2.6 ms), L with 11 % less
+  memory.
 - `edges`, kernels mode: AnyLine 9.4 -> 8.3 ms and TEED 1.71 -> 1.62 ms at 1080p, with less memory.
 - `flow`: MemFlow in kernels mode 277 -> 204 ms at 1080p and 27.5 -> 25.5 ms at 480p, with 19 % and 40 % less memory.
   NeuFlow v2 31.7 -> 27.6 ms with 22 % less memory, GMFlow with refinement 294 -> 269 ms at 1080p.

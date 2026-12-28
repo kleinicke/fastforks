@@ -165,8 +165,10 @@ class MSCAN(nn.Module):
         return outs
 
 
-def nmf(x: torch.Tensor, bases: torch.Tensor) -> torch.Tensor:
-    """Rank-`R` non-negative approximation of `x` `[B, N, D]` (>= 0) from start `bases` `[B, D, R]`: `[B, N, D]`.
+def nmf(x: torch.Tensor, bases: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rank-`R` non-negative factors `[B, N, R]`, `[B, D, R]` of `x` `[B, N, D]` (>= 0) from start `bases` `[B, D, R]`.
+
+    `x` is near `coef @ bases.mT`.
 
     Upstream `NMF2D` (`inv_t = 1`): softmax start coefficients, `NMF_STEPS` multiplicative updates of coefficients and
     bases, one more of the coefficients.
@@ -176,8 +178,7 @@ def nmf(x: torch.Tensor, bases: torch.Tensor) -> torch.Tensor:
     for _ in range(NMF_STEPS):
         coef = coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
         bases = bases * (xt @ coef) / (bases @ (coef.transpose(1, 2) @ coef) + NMF_EPS)
-    coef = coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
-    return coef @ bases.transpose(1, 2)
+    return coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS), bases
 
 
 def _bn_affine(bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:

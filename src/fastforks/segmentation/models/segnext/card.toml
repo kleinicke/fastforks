@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "seg_up", "group_silu", "torch_ln", "dw_conv", "torch_resize"]
+kernels = ["cudnn_hacc", "fvm_conv", "seg_up", "group_silu", "torch_ln", "dw_conv", "torch_resize", "nmf"]
 # Every depthwise conv of the blocks as one direct NHWC kernel (cuDNN's channels-last depthwise convs are 2.5-5x
 # slower than PyTorch's NCHW one, which the portable runner uses), the others on the fused conv (bias, GELU and
 # residual in its pass), the two logits resizes as one `seg_up` pass, a CUDA graph per repeated network input shape (every

@@ -197,7 +197,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `mvsanywhere` | mvsanywhere |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
-| `nmf` | geocalib |
+| `nmf` | geocalib, segnext |
 | `norm_act` | codeformer, lightglue, waft_stereo |
 | `ocr_levels` | ppocrv5, ppocrv6, rtmdet, yolox |
 | `omni_cg` | omni_dc |

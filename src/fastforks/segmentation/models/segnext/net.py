@@ -66,12 +66,17 @@ class Hamburger(nn.Module):
         start = torch.rand((1, c, NMF_RANK), generator=torch.Generator().manual_seed(NMF_SEED))
         self.register_buffer("bases", F.normalize(start, dim=1), persistent=False)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, C, H, W]` -> `[B, C, H, W]`."""
+    def product(self, x: torch.Tensor) -> torch.Tensor:
+        """`ham_out.conv(nmf(ham_in(x)))`: the weight times the bases first (`R` outputs), the coefficients then."""
         b, c, h, w = x.shape
         y = self.ham_in(x).float().permute(0, 2, 3, 1).reshape(b, h * w, c)  # no copy of a channels-last map
-        y = nmf(y, self.bases.float().expand(b, -1, -1)).to(x.dtype)
-        return self.ham_out(y.view(b, h, w, c).permute(0, 3, 1, 2), x)
+        coef, bases = nmf(y, self.bases.float().expand(b, -1, -1))
+        y = coef @ (self.ham_out.conv.weight.float().flatten(1) @ bases).transpose(1, 2)
+        return y.to(x.dtype).view(b, h, w, c).permute(0, 3, 1, 2)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """`[B, C, H, W]` -> `[B, C, H, W]`."""
+        return F.relu(self.ham_out.gn(self.product(x)) + x)
 
 
 class LightHamHead(nn.Module):

@@ -6,10 +6,14 @@ from typing import Any
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks import segmentation
 from fastforks._core.errors import WeightsError
-from fastforks.segmentation.models.segnext.net import build
+from fastforks.kernels import group_silu, nmf
+from fastforks.segmentation.models.segnext.model import _hamburger
+from fastforks.segmentation.models.segnext.net import Hamburger, build
+from fastforks.shared import mscan
 from fastforks.shared.mscan import fold
 
 
@@ -56,3 +60,38 @@ def test_kernels_graph_at_the_test_size() -> None:
     assert first.data_ptr() != second.data_ptr()
     m.release_graphs()
     assert not g.cache.graphs
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("d", [256, 512, 1024])
+@pytest.mark.parametrize("n", [1, 77, 4100])
+def test_kernel_nmf_rank_16_matches_float64(n: int, d: int) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    x = (3 * torch.rand(n, d, device="cuda") * (torch.rand(n, d, device="cuda") > 0.4)).half()
+    bases = F.normalize(torch.rand(d, 16, device="cuda"), dim=0)
+    want_c, want_b = mscan.nmf(x.double()[None], bases.double()[None])
+    want = (want_c @ want_b.mT)[0]
+    coef, b = nmf.factorise16(x, bases, mscan.NMF_STEPS)
+    error = (coef.double() @ b.double().T - want).norm() / want.norm()
+    assert error < 5e-4, float(error)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("fits", [True, False])
+def test_kernel_hamburger_matches_modules(fits: bool, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: FBT001
+    """A batch of two, of an odd size; also without the kernel (Turing, 1024 channels)."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    if not fits:
+        monkeypatch.setattr(nmf, "fits16", lambda _: False)
+    group_silu.load(torch.device("cuda"))
+    torch.manual_seed(0)
+    ham = Hamburger(512).cuda().eval()
+    x = torch.rand(2, 512, 9, 13, device="cuda")
+    with torch.inference_mode():
+        want = ham(x)
+        ham.ham_in.half(), ham.ham_out.conv.half()
+        got = _hamburger(ham, x.half().contiguous(memory_format=torch.channels_last))
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=1e-2)

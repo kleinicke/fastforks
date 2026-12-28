@@ -8,9 +8,9 @@ Test-time protocol of the configs (mmseg `test_pipeline`, `SegDataPreProcessor` 
 `portable` runs the folded network (`mscan.fold`) as plain PyTorch, fp16 channels-last on CUDA with the depthwise strip
 convs in NCHW (PyTorch's native kernel). `kernels` runs every depthwise conv as one direct NHWC kernel (`fvm_conv`, the
 MLP's 3x3 with its GELU), the other convs on `cudnn_hacc` with their GELUs and residuals fused, each GroupNorm of the
-head with its ReLU in one pass (`group_norm_act`), the logits resize as one `seg_up` pass, and replays a CUDA graph per
-repeated network input shape. On Apple MLX both modes are `mlx_net`: the folded network written in `mlx.core`
-operations, its depthwise convs as Metal kernels.
+head with its ReLU in one pass (`group_norm_act`), the head's factorisation in two kernels per step (`nmf`), the
+logits resize as one `seg_up` pass, and replays a CUDA graph per repeated network input shape. On Apple MLX both modes
+are `mlx_net`: the folded network written in `mlx.core` operations, its depthwise convs as Metal kernels.
 
 One deviation from upstream: the head's matrix factorisation starts from fixed bases (`net.Hamburger`), so the same
 image always gives the same logits; upstream draws random ones on every call.
@@ -28,13 +28,13 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import tf32_matmul
 from fastforks._core.patch import override
 from fastforks._optimize.conv_ops import RELU
-from fastforks.kernels import cudnn_hacc, group_silu
+from fastforks.kernels import cudnn_hacc, group_silu, nmf
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.segnext import net as sn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.group_norm import group_norm_act
-from fastforks.shared.mscan import fold
+from fastforks.shared.mscan import NMF_STEPS, fold
 from fastforks.shared.mscan import kernels as mscan_kernels
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
@@ -125,19 +125,33 @@ def _conv_module(self: sn.ConvModule, x: torch.Tensor, res: torch.Tensor | None 
     return group_norm_act(self.gn, self.conv(x), RELU, res)
 
 
+def _hamburger(self: sn.Hamburger, x: torch.Tensor) -> torch.Tensor:
+    if not nmf.fits16(x):
+        return group_norm_act(self.ham_out.gn, self.product(x), RELU, x)
+    out, conv, size = torch.empty_like(x), self.ham_out.conv, (1, *x.shape[2:], -1)
+    for y, to in zip(self.ham_in(x).split(1), out.split(1), strict=True):
+        coef, bases = nmf.factorise16(y[0].flatten(1).T, self.bases[0], NMF_STEPS)
+        weight = (conv.weight.float().flatten(1) @ bases).half()[:, :, None, None]
+        cudnn_hacc.conv_half_acc(coef.view(size).permute(0, 3, 1, 2), weight, None, (0, 0), (1, 1), out=to)
+    return group_norm_act(self.ham_out.gn, out, RELU, x)
+
+
 def _prepare_kernels(net: sn.EncoderDecoder, device: torch.device) -> None:
-    """The encoder on `mscan.kernels`, the head's convs on `cudnn_hacc` and its GroupNorms on `group_silu`.
+    """The encoder on `mscan.kernels`; the head's convs on `cudnn_hacc`, its GroupNorms on `group_silu`, `nmf`.
 
     Raises:
         KernelUnavailableError: A library has no binary for this GPU / driver.
     """
     cudnn_hacc.load(device)
     group_silu.load(device)
+    nmf.load(device)
     mscan_kernels.prepare(net.backbone, device)
     cudnn_hacc.route_convs(net.decode_head.modules())
     for m in net.decode_head.modules():
         if isinstance(m, sn.ConvModule):
             override(m, _conv_module)
+        elif isinstance(m, sn.Hamburger):
+            override(m, _hamburger)
         elif isinstance(m, torch.nn.GroupNorm):
             m.float()
 
@@ -155,7 +169,7 @@ class Kernels(Portable):
             self._eager, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=sys.platform != "linux"
         )
 
-    @tf32_matmul()  # the NMF's products on the tensor cores, still float32 sums
+    @tf32_matmul()  # the NMF's small products (Turing, 1024 channels: all) on the tensor cores, still float32 sums
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
 

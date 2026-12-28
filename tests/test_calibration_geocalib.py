@@ -203,7 +203,8 @@ def test_kernel_nmf_matches_float32(n: int, d: int) -> None:
     torch.manual_seed(0)
     x = 3 * torch.rand(n, d, device="cuda") * (torch.rand(n, d, device="cuda") > 0.4)
     bases = F.normalize(torch.rand(d, nmf.RANK, device="cuda"), dim=0)
-    want = mscan.nmf(x.half().float()[None], bases[None])[0]
+    want_c, want_b = mscan.nmf(x.half().float()[None], bases[None])
+    want = (want_c @ want_b.mT)[0]
     coef, b = nmf.factorise(x.half(), bases, mscan.NMF_STEPS)
     error = (coef.float() @ b.float() - want).norm() / want.norm()
     assert error < 2e-3, float(error)

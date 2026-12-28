@@ -138,7 +138,8 @@ class Hamburger(nn.Module):
         """The factorisation of `x` `[B, C, H, W]` (>= 0), channels-last."""
         b, c, h, w = x.shape
         y = to_float32(x).permute(0, 2, 3, 1).reshape(b, h * w, c)  # no copy of a channels-last map
-        y = to_run_dtype(nmf(y, self.bases.expand(b, -1, -1)), x.dtype)
+        coef, bases = nmf(y, self.bases.expand(b, -1, -1))
+        y = to_run_dtype(coef @ bases.transpose(1, 2), x.dtype)
         return y.view(b, h, w, c).permute(0, 3, 1, 2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
