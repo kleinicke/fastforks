@@ -146,6 +146,7 @@ def _deform(conv: DeformableConv2d, x: torch.Tensor) -> torch.Tensor:
     """`bn(conv(x))` of a `fuse_deform` convolution: channels-last float16."""
     limit = max(x.shape[2:]) / 4.0
     offsets = conv.offset_conv(x).clamp_(-limit, limit)
+    offsets = offsets.contiguous(memory_format=torch.channels_last)  # PyTorch's own convolution on AMD GPUs may not be
     weight, s, t, out_channels = vars(conv)["deform_params"]
     return deform_kernels.deform_conv(x, offsets, weight, out_channels, _K3, _ONE, _ONE, _ONE, 1, None, s, t)
 
