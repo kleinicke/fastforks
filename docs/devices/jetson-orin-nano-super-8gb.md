@@ -10,7 +10,7 @@
 | hardware | Ampere, sm_87, 6-core Arm CPU, 25 W power mode |
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
-| measured | 2026-12-13 to 2026-12-20 |
+| measured | 2026-12-13 to 2026-12-28 |
 | rows | 1253 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
@@ -71,7 +71,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`las2-s`](../models/stereo.md#las2) | 226 | – | 107 | 2.1x | 535 / 606 | 226 / 354 |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 7739 | – | 3899 | 2.0x | 1603 / 1924 | 1376 / 1686 |
 | [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | – | – | 3790 | – | – | 1376 / 1744 |
-| [`monster-mix-all`](../models/stereo.md#monster) | 12100 | – | 4951 | 2.4x | 1923 / 2250 | 1860 / 2192 |
+| [`monster-mix-all`](../models/stereo.md#monster) | 12096 | – | 4941 | 2.4x | 1922 / 2224 | 1860 / 2192 |
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12623 | – | 5043 | 2.5x | 2165 / 2604 | 1856 / 2166 |
 | [`monster-sceneflow`](../models/stereo.md#monster) | 12070 | – | 4905 | 2.5x | 1923 / 2250 | 1860 / 2192 |
 | [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 1562 | – | 1186 | 1.3x | 1146 / 1500 | 717 / 908 |
@@ -597,7 +597,7 @@ Note: the card has no kernels mode.
 | [`c-radio-v3-g`](../models/features.md#c_radio) | 76.8 | 71.0 | 1.1x | 2277 / 2604 | 2266 / 2370 |
 | [`c-radio-v3-h`](../models/features.md#c_radio) | 43.5 | 43.9 | 1.0x | 1308 / 1540 | 1286 / 1422 |
 | [`c-radio-v3-l`](../models/features.md#c_radio) | 28.2 | 22.9 | 1.2x | 647 / 768 | 646 / 708 |
-| [`c-radio-v4-h`](../models/features.md#c_radio) | 45.5 | 47.9 | 0.9x | 1308 / 1540 | 1286 / 1422 |
+| [`c-radio-v4-h`](../models/features.md#c_radio) | 47.4 | 47.8 | 1.0x | 1308 / 1540 | 1286 / 1422 |
 | [`c-radio-v4-so400m`](../models/features.md#c_radio) | 33.3 | 33.5 | 1.0x | 879 / 1076 | 872 / 920 |
 | [`clip-b16-laion2b`](../models/features.md#clip) | 14.5 | 8.35 | 1.7x | 191 / 368 | 187 / 216 |
 | [`clip-b16-openai`](../models/features.md#clip) | 15.5 | 8.29 | 1.9x | 193 / 368 | 187 / 236 |
@@ -634,7 +634,7 @@ Note: the card has no kernels mode.
 | [`pe-core-s16-384`](../models/features.md#perception_encoder) | 22.2 | 4.50 (golden fail) | – | 60 / 124 | – |
 | [`pe-core-t16-384`](../models/features.md#perception_encoder) | 22.3 | 2.98 | 7.5x | 24 / 44 | 24 / 42 |
 | [`pe-spatial-b16-512`](../models/features.md#perception_encoder) | 21.1 | 8.59 | 2.5x | 192 / 348 | 188 / 232 |
-| [`pe-spatial-g14-448`](../models/features.md#perception_encoder) | – | OOM | – | – | – |
+| [`pe-spatial-g14-448`](../models/features.md#perception_encoder) | – | 122 | – | – | 3561 / 3856 |
 | [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 42.8 | 31.8 | 1.3x | 602 / 706 | 602 / 630 |
 | [`pe-spatial-s16-512`](../models/features.md#perception_encoder) | 22.7 | 4.36 | 5.2x | 56 / 122 | 56 / 88 |
 | [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 21.9 | 2.87 | 7.6x | 23 / 42 | 23 / 42 |
@@ -702,10 +702,10 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|
 | [`anysplat`](../models/multiview.md#anysplat) | OOM | OOM | – | – | – |
 | [`depthsplat-small-re10k`](../models/multiview.md#depthsplat) | 929 | 579 | 1.6x | 747 / 1196 | 546 / 1190 |
-| [`mapanything-apache`](../models/multiview.md#mapanything) | 3372 | OOM | – | 3254 / 3982 | – |
+| [`mapanything-apache`](../models/multiview.md#mapanything) | 3400 | 3246 | 1.0x | 3253 / 3934 | 3153 / 3786 |
 | [`mvsplat-re10k`](../models/multiview.md#mvsplat) | 1583 | 929 | 1.7x | 905 / 1474 | 991 / 1240 |
-| [`pi3`](../models/multiview.md#pi3) | 5035 | OOM | – | 2188 / 2398 | – |
-| [`vggt-1b`](../models/multiview.md#vggt) | OOM | 3447 | – | – | 3679 / 4318 |
+| [`pi3`](../models/multiview.md#pi3) | 4992 | 4199 | 1.2x | 2188 / 2398 | 2196 / 2462 |
+| [`vggt-1b`](../models/multiview.md#vggt) | 4127 | 3447 | 1.2x | 3486 / 4210 | 3679 / 4318 |
 | [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 4644 | 2993 | 1.6x | 3116 / 3456 | 2958 / 3070 |
 
 ### Multiview, synthetic, 512x512
@@ -914,6 +914,88 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`totalsegmentator-v3-total-single`](../models/volume.md#totalsegmentator) | OOM | OOM | – | – | – |
 | [`totalsegmentator-v3-total-small`](../models/volume.md#totalsegmentator) | 29754 | 13042 | 2.3x | 1624 / 3174 | 1093 / 1872 |
 | [`totalsegmentator-v3-total-small-3mm`](../models/volume.md#totalsegmentator) | 716 | 393 | 1.8x | 1061 / 1234 | 1065 / 1238 |
+
+## TensorRT
+
+TensorRT fp16 engines of 136 models, measured 2026-12-17 (`docs/data/speed-tensorrt/jetson-orin-nano-super-8gb.jsonl`): 65 ran, 71 did not. TensorRT is faster than `kernels` on 35 of the 44 models whose engine does the same work as the `kernels` row. Speed only: the task accuracy of these engines was not checked on this device. The `portable` and `kernels` columns are the rows above.
+
+| model | input | portable | kernels | TensorRT fp16 | engine build |
+|---|---|---|---|---|---|
+| [`hitnet-eth3d`](../models/stereo.md#hitnet) | 994x1482 | 534 ms | 187 ms | 260 ms | 406 s |
+| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 994x1482 | 1370 ms | 397 ms | 1140 ms | 673 s |
+| [`las2-m`](../models/stereo.md#las2) | 994x1482 | 285 ms | 136 ms | 284 ms | 352 s |
+| [`zipdepth-base-npu`](../models/depth.md#zipdepth) | 994x1482 | 16.7 ms | 8.37 ms | 4.93 ms | 195 s |
+| [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | 224x224 | 25.0 ms | 3.17 ms | 2.45 ms | 68.7 s |
+| [`efficientformerv2_s0.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 224x224 | 25.8 ms | 3.10 ms | 2.44 ms | 47.1 s |
+| [`efficientformerv2_s1.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 224x224 | 30.9 ms | 3.60 ms | 3.07 ms | 48.8 s |
+| [`efficientformerv2_s2.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 224x224 | 45.9 ms | 5.11 ms | 4.71 ms | 52.9 s |
+| [`fastvit_t12.apple_dist_in1k`](../models/classification.md#fastvit) | 256x256 | 14.7 ms | 3.43 ms | 2.98 ms | 53.8 s |
+| [`fastvit_t8.apple_dist_in1k`](../models/classification.md#fastvit) | 256x256 | 13.5 ms | 2.97 ms | 2.32 ms | 33.0 s |
+| [`hgnetv2_b1.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 224x224 | 17.7 ms | 2.75 ms | 1.49 ms | 72.2 s |
+| [`hgnetv2_b2.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 224x224 | 23.2 ms | 3.44 ms | 2.08 ms | 79.6 s |
+| [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 224x224 | 14.9 ms | 2.19 ms | 1.25 ms | 41.1 s |
+| [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 224x224 | 8.91 ms | 2.02 ms | 0.950 ms | 33.5 s |
+| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 224x224 | 9.92 ms | 1.78 ms | 0.963 ms | 35.1 s |
+| [`repvit_m0_9.dist_450e_in1k`](../models/classification.md#repvit) | 224x224 | 25.9 ms | 2.96 ms | 2.08 ms | 37.7 s |
+| [`repvit_m1_0.dist_300e_in1k`](../models/classification.md#repvit) | 224x224 | 26.1 ms | 3.10 ms | 2.33 ms | 36.5 s |
+| [`repvit_m1_0.dist_450e_in1k`](../models/classification.md#repvit) | 224x224 | 26.2 ms | 3.08 ms | 2.33 ms | 36.5 s |
+| [`repvit_m1_1.dist_300e_in1k`](../models/classification.md#repvit) | 224x224 | 24.1 ms | 3.10 ms | 2.23 ms | 37.1 s |
+| [`repvit_m1_1.dist_450e_in1k`](../models/classification.md#repvit) | 224x224 | 24.0 ms | 3.06 ms | 2.23 ms | 37.1 s |
+| [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 224x224 | 17.9 ms | 3.15 ms | 1.55 ms | 37.0 s |
+| [`shvit_s2.in1k`](../models/classification.md#shvit) | 224x224 | 29.9 ms | 2.99 ms | 2.17 ms | 41.9 s |
+| [`shvit_s3.in1k`](../models/classification.md#shvit) | 224x224 | 31.5 ms | 2.89 ms | 2.39 ms | 39.9 s |
+| [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 224x224 | 9.05 ms | 1.72 ms | 0.792 ms | 27.1 s |
+| [`starnet_s1.in1k`](../models/classification.md#starnet) | 224x224 | 19.3 ms | 2.62 ms | 1.94 ms | 171 s |
+| [`starnet_s2.in1k`](../models/classification.md#starnet) | 224x224 | 14.7 ms | 2.37 ms | 1.93 ms | 166 s |
+| [`starnet_s3.in1k`](../models/classification.md#starnet) | 224x224 | 20.6 ms | 2.86 ms | 2.57 ms | 170 s |
+| [`starnet_s4.in1k`](../models/classification.md#starnet) | 224x224 | 27.4 ms | 3.52 ms | 3.67 ms | 171 s |
+| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 224x224 | 21.1 ms | 4.29 ms | 3.43 ms | 111 s |
+| [`u2netp`](../models/matting.md#u2net) | 1080x1920 | 47.7 ms | 15.9 ms | 14.5 ms | 159 s |
+| [`anyline`](../models/edges.md#anyline) | 1080x1920 | 269 ms | 76.9 ms | 238 ms (full line map only; memory estimated) | 194 s |
+| [`lineart`](../models/edges.md#lineart) | 1080x1920 | 136 ms | 71.2 ms | 89.9 ms | 86.0 s |
+| [`lineart-coarse`](../models/edges.md#lineart) | 1080x1920 | 136 ms | 71.0 ms | 90.0 ms | 86.1 s |
+| [`mlsd`](../models/edges.md#mlsd) | 1080x1920 | 53.1 ms | 35.3 ms | 23.2 ms | 150 s |
+| [`pidinet`](../models/edges.md#pidinet) | 1080x1920 | 96.5 ms | 66.2 ms | 60.8 ms | 304 s |
+| [`teed`](../models/edges.md#teed) | 1080x1920 | 36.8 ms | 10.9 ms | 19.9 ms | 55.1 s |
+| [`deim-n-coco`](../models/detection.md#dfine) | 800x1344 | 47.4 ms | 9.90 ms | 7.70 ms | 469 s |
+| [`deim-s-coco`](../models/detection.md#dfine) | 800x1344 | 54.7 ms | 16.2 ms | 14.8 ms | 534 s |
+| [`dfine-m-coco`](../models/detection.md#dfine) | 800x1344 | 68.1 ms | 24.9 ms | 21.7 ms | 508 s |
+| [`dfine-n-coco`](../models/detection.md#dfine) | 800x1344 | 48.9 ms | 9.82 ms | 7.66 ms | 435 s |
+| [`dfine-s-coco`](../models/detection.md#dfine) | 800x1344 | 54.4 ms | 16.3 ms | 14.7 ms | 471 s |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 800x1344 | 55.6 ms | 16.2 ms | 15.2 ms | 517 s |
+| [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 800x1344 | 37.0 ms | 6.07 ms | 3.12 ms | 236 s |
+| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 1080x1920 | 784 ms | 259 ms | 24.0 ms (text detection network only) | 107 s |
+| [`ppocrv6-small`](../models/ocr.md#ppocrv6) | 1080x1920 | 710 ms | 259 ms | 39.3 ms (text detection network only) | 134 s |
+| [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | 1080x1920 | 347 ms | 109 ms | 24.2 ms (text detection network only) | 109 s |
+| [`dwpose-s`](../models/pose.md#rtmpose) | 1080x1920 | 28.6 ms | 16.1 ms | 9.53 ms (network on person crops only) | 255 s |
+| [`dwpose-t`](../models/pose.md#rtmpose) | 1080x1920 | 25.6 ms | 15.4 ms | 8.27 ms (network on person crops only) | 256 s |
+| [`retinaface-mobilenet0.25`](../models/pose.md#retinaface) | 1080x1920 | 21.0 ms | 15.9 ms | 9.51 ms (network only) | 208 s |
+| [`rtmpose-m`](../models/pose.md#rtmpose) | 1080x1920 | 41.5 ms | 27.0 ms | 17.2 ms (network on person crops only) | 265 s |
+| [`rtmpose-m-384`](../models/pose.md#rtmpose) | 1080x1920 | 85.9 ms | 55.4 ms | 35.3 ms (network on person crops only) | 296 s |
+| [`rtmpose-m-ap10k`](../models/pose.md#rtmpose) | 1080x1920 | 53.3 ms | 34.0 ms | 21.5 ms (network on person crops only) | 270 s |
+| [`rtmpose-m-halpe26`](../models/pose.md#rtmpose) | 1080x1920 | 41.6 ms | 27.0 ms | 17.2 ms (network on person crops only) | 265 s |
+| [`rtmpose-m-halpe26-384`](../models/pose.md#rtmpose) | 1080x1920 | 85.9 ms | 55.8 ms | 35.3 ms (network on person crops only) | 298 s |
+| [`rtmpose-m-hand5`](../models/pose.md#rtmpose) | 1080x1920 | 53.7 ms | 34.1 ms | 21.6 ms (network on person crops only) | 268 s |
+| [`rtmpose-s`](../models/pose.md#rtmpose) | 1080x1920 | 26.1 ms | 14.0 ms | 8.07 ms (network on person crops only) | 256 s |
+| [`rtmpose-s-face6`](../models/pose.md#rtmpose) | 1080x1920 | 35.1 ms | 19.9 ms | 11.0 ms (network on person crops only) | 257 s |
+| [`rtmpose-s-halpe26`](../models/pose.md#rtmpose) | 1080x1920 | 26.1 ms | 14.3 ms | 8.14 ms (network on person crops only) | 255 s |
+| [`rtmpose-t`](../models/pose.md#rtmpose) | 1080x1920 | 23.1 ms | 13.5 ms | 6.90 ms (network on person crops only) | 256 s |
+| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 1080x1920 | 31.1 ms | 18.7 ms | 9.38 ms (network on person crops only) | 260 s |
+| [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 1080x1920 | 23.6 ms | 13.7 ms | 6.96 ms (network on person crops only) | 255 s |
+| [`yunet-n`](../models/pose.md#yunet) | 1080x1920 | 27.9 ms | 14.6 ms | 8.36 ms (network only) | 27.8 s |
+| [`yunet-s`](../models/pose.md#yunet) | 1080x1920 | 24.0 ms | 12.1 ms | 6.91 ms (network only) | 28.9 s |
+| [`sea-raft-s-spring`](../models/flow.md#sea_raft) | 1080x1920 | 235 ms | 98.7 ms | 145 ms | 97.3 s |
+| [`realesr-general-x4v3`](../models/restoration.md#compact) | 512x512 | 204 ms | 97.5 ms | 99.8 ms | 79.6 s |
+
+Not running with TensorRT:
+
+- this TensorRT version cannot parse ScatterND: aanet-plus-sceneflow, aanet-sceneflow, fast-acvnet-generalization, fast-acvnet-kitti12, fast-acvnet-kitti15, fast-acvnet-plus-generalization, fast-acvnet-plus-kitti12, fast-acvnet-plus-kitti15, fast-acvnet-plus-sceneflow, fast-acvnet-sceneflow, patchmatchnet, gmflow-scale1-mixdata, gmflow-scale1-things, gmflow-scale2-mixdata, gmflow-scale2-regrefine6-kitti, gmflow-scale2-regrefine6-mixdata, gmflow-scale2-regrefine6-sintelft, gmflow-scale2-regrefine6-things, gmflow-scale2-sintel, gmflow-scale2-things, loftr-indoor, loma-b64, rife-4.25-lite, rife-4.26, realesrgan-x4plus-anime-6b.
+- export or engine build took over 15 min: great-igev-eth3d, great-igev-kitti, great-igev-middlebury, igev-plusplus-eth3d, igev-plusplus-kitti12, igev-plusplus-kitti15, igev-plusplus-middlebury, raft-stereo-eth3d, raft-stereo-sceneflow, flowformer-small-chairs, flowformer-small-sintel, flowformer-small-things, memflow-sintel, ema-vfi-small.
+- ONNX export failed: las2-h, selective-igev-eth3d-finetune, selective-igev-eth3d-train, selective-igev-kitti12, selective-igev-kitti15, selective-igev-middlebury-finetune, selective-igev-middlebury-train, dat-light-x4, span-x2, span-x4.
+- out of memory: segformer-b0-ade20k, segnext-mscan-s-ade20k, segnext-mscan-t-ade20k, memflow-kitti, raft-large-kitti, raft-large-things, raft-small, sea-raft-s, sea-raft-s-kitti.
+- engine build failed: igev-stereo-eth3d, igev-stereo-kitti12, igev-stereo-kitti15, igev-stereo-middlebury, parseq-tiny, neuflow-v2-sintel, neuflow-v2-things, locotrack-s.
+- no ONNX export: disk-lightglue, xfeat, xfeat-lighterglue, alltracker-tiny.
+- wrong output (NaN): pe-spatial-t16-512.
 
 ## Random-weight estimates
 

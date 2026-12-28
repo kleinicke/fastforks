@@ -889,6 +889,8 @@ _ENGINE_PART = {
     "nninteractive": "U-Net on one prepared 8-channel, 192³ patch; memory estimated",
     "anyline": "full line map; memory estimated",
     "locotrack": "8 frames with 16 queries",
+    "ppocrv5": "text detection network",  # recognition of the found lines runs outside the engine
+    "ppocrv6": "text detection network",
 }  # task / family: `module()`
 
 
@@ -2720,9 +2722,67 @@ def _device_block(dev: _devices.Device) -> str:
         out += ["", f"## {task.capitalize().replace('_', ' ')}"]
         for (size, scene), by in sorted(groups.items(), key=lambda kv: _pixels(kv[0][0])):
             out += ["", f"### {task.capitalize().replace('_', ' ')}, {scene}, {size}", "", *_device_group(by, models)]
+    out += _tensorrt_block(dev, models)
     out += _random_block(dev, models)
     out.append(_DEV_END)
     return "\n".join(out)
+
+
+_TRT_FAILS = (  # (text in the recorded failure, reason shown)
+    ("all NaN", "wrong output (NaN)"),
+    ("timeout", "export or engine build took over 15 min"),
+    ("ScatterND", "this TensorRT version cannot parse ScatterND"),
+    ("out of memory", "out of memory"),
+    ("NVML_SUCCESS", "out of memory"),
+    ("export_onnx is not available", "no ONNX export"),
+    ("Failed to convert", "ONNX export failed"),
+)
+
+
+def _tensorrt_block(dev: _devices.Device, models: dict[str, tuple[str, str]]) -> list[str]:
+    """TensorRT times of a survey device next to its portable and kernels rows at the same input, then the failures."""
+    rows = sorted(_devices.tensorrt_rows(dev), key=lambda r: (registry.TASKS.index(r["task"]), r["ref"]))
+    if not rows:
+        return []
+    own = {(r["ref"], r["mode"], r["input"]): r["ms"] for r in _devices.rows(dev) if r.get("status") == "ok"}
+    timed = [r for r in rows if r.get("ms") and not r.get("fails")]
+    body, ratios = [], []
+    for r in timed:
+        size, part = r.get("comparison_input", r["input"]), _backend_part(r)
+        base, fast = (own.get((r["ref"], mode, size)) for mode in ("portable", "kernels"))
+        if fast and not part:
+            ratios.append(fast / r["ms"])
+        cells = [f"{_ms_str(v)} ms" if v else DASH for v in (base, fast, r["ms"])]
+        cells[2] += part
+        body.append([_model_link(r["ref"], models, "../"), size, *cells, f"{_ms_str(r['engine_build_s'])} s"])
+    failed: dict[str, list[str]] = {}
+    for r in rows:
+        if text := r.get("fails"):
+            failed.setdefault(next((why for key, why in _TRT_FAILS if key in text), "engine build failed"), []).append(
+                r["ref"]
+            )
+    data = (_devices.DATA / "speed-tensorrt" / f"{dev.slug}.jsonl").relative_to(ROOT)
+    when = " to ".join(sorted({min(r["date"] for r in rows), max(r["date"] for r in rows)}))
+    return [
+        "",
+        "## TensorRT",
+        "",
+        (
+            f"TensorRT fp16 engines of {len(rows)} models, measured {when} (`{data}`): {len(timed)} "
+            f"ran, {len(rows) - len(timed)} did not. TensorRT is faster than `kernels` on {sum(x > 1 for x in ratios)} "
+            f"of the {len(ratios)} models whose engine does the same work as the `kernels` row. Speed only: the task "
+            "accuracy of these engines was not checked on this device. The `portable` and `kernels` columns are the "
+            "rows above."
+        ),
+        "",
+        "| model | input | portable | kernels | TensorRT fp16 | engine build |",
+        "|---|---|---|---|---|---|",
+        *("| " + " | ".join(r) + " |" for r in body),
+        "",
+        "Not running with TensorRT:",
+        "",
+        *(f"- {why}: {', '.join(refs)}." for why, refs in sorted(failed.items(), key=lambda kv: -len(kv[1]))),
+    ]
 
 
 def _random_block(dev: _devices.Device, models: dict[str, tuple[str, str]]) -> list[str]:
