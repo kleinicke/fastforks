@@ -20,7 +20,7 @@ import sys
 import weakref
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -31,6 +31,7 @@ from fastforks._core.mps import release
 from fastforks._core.patch import base_type, override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
+from fastforks._optimize import conv_ops
 from fastforks.flow._raft import volume_wont_fit, window_lookup
 from fastforks.interpolation._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, ema_warp, gimm_splat
@@ -38,7 +39,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import GIMMVFI_R
-from .net.modules.fi_components import ResBlock
+from .net.modules.fi_components import LateralBlock, ResBlock
 from .net.modules.fi_utils import normalize_flow, resize, unnormalize_flow, warp
 from .net.modules.layers import Sine
 from .net.modules.softsplat import softsplat
@@ -793,6 +794,28 @@ def _sr_convblock(cb: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     return conv(plan.last, y, plan.last[1].numel(), scale=1.0)
 
 
+def _fused_chain(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """`seq(x)`, convs, leaky ReLUs and `LateralBlock`s: each residual and activation in the pass of the conv before."""
+    steps: list[tuple[torch.nn.Conv2d, bool, float]] = []  # conv, whether it adds its block's input, slope
+    for m in seq:
+        if isinstance(m, torch.nn.LeakyReLU):
+            steps[-1] = (*steps[-1][:2], m.negative_slope)
+        elif isinstance(m, LateralBlock):
+            first, act, second = m.layers
+            steps += [
+                (cast("torch.nn.Conv2d", first), False, cast("torch.nn.LeakyReLU", act).negative_slope),
+                (cast("torch.nn.Conv2d", second), True, 1.0),
+            ]
+        else:
+            steps.append((cast("torch.nn.Conv2d", m), False, 1.0))
+    x = before = x.to(torch.float16, memory_format=torch.channels_last)
+    for conv, adds, slope in steps:
+        act = conv_ops.SLOPE if slope != 1 else 0
+        y = cudnn_hacc.module_conv(conv, x, res=before if adds else None, act=act, affine=(slope, 0.0))
+        before, x = x, y
+    return x
+
+
 def _loaded(ctx: Context) -> GIMMVFI_R:
     """The checkpoint's network on the CPU in float32, eval mode, without the overrides (`mlx_net.prepare`'s input)."""
     net = GIMMVFI_R(_config())
@@ -939,6 +962,8 @@ class Kernels(Portable):
             if base_type(m) is torch.nn.Conv2d:
                 m.half()
         cudnn_hacc.route_convs(self.net.modules())
+        for chain in (self.net.cnn_encoder, self.net.res_conv):
+            override(chain, _fused_chain)
         update = self.net.flow_estimator.update_block  # the module path of small inputs
         update._nhwc = True  # noqa: SLF001 - read by `_raft` and `_update`
         # thousands of small launches (RAFT's 2 x 20 lookups and updates at 1/8): one graph replay for small inputs

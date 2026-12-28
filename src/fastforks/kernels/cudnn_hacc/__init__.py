@@ -596,9 +596,12 @@ def conv_half_acc(  # noqa: PLR0913, PLR0917 - the conv geometry
     out: torch.Tensor | None = None,
     after: bool = False,
     exact: bool = False,
+    affine: tuple[float, float] = (1.0, 0.0),
 ) -> torch.Tensor:
     """`CudnnHalfConv.conv` of the process-wide instance."""
-    return _instance().conv(x, w, b, padding, stride, dilation, res=res, act=act, out=out, after=after, exact=exact)
+    return _instance().conv(
+        x, w, b, padding, stride, dilation, res=res, act=act, out=out, after=after, exact=exact, affine=affine
+    )
 
 
 def _bordered(x: torch.Tensor, padding: Sequence[int], mode: str) -> torch.Tensor:
@@ -627,6 +630,7 @@ def module_conv(  # noqa: PLR0913 - the epilogue's options
     act: int = 0,
     after: bool = False,
     out: torch.Tensor | None = None,
+    affine: tuple[float, float] = (1.0, 0.0),
 ) -> torch.Tensor:
     """`act(conv(x) (+ res))` as `conv_half_acc` on `x.half()` (into `out`), for `override(conv, module_conv)`.
 
@@ -647,6 +651,7 @@ def module_conv(  # noqa: PLR0913 - the epilogue's options
         out=out,
         after=after,
         exact=vars(conv).get("_exact", False),
+        affine=affine,
     )
 
 
