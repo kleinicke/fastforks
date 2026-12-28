@@ -24,6 +24,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import override
+from fastforks._optimize.conv_ops import copy_into
 from fastforks.flow._runner import encoded_pairs
 from fastforks.kernels import dpt_fused, stereo_warp
 from fastforks.shared import cnn_kernels
@@ -119,6 +120,7 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     out_conv.weight = nn.Parameter(F.pad(out_conv.weight.data, (0, 0, 0, 0, 0, 0, 0, extra)), requires_grad=False)
     out_conv.bias = nn.Parameter(F.pad(out_conv.bias.data, (0, extra)), requires_grad=False)
     out_conv.out_channels += extra
+    cnn_kernels.fuse_acts(net)  # the ReLUs of the flow and upsampling heads
     cnn_kernels.prepare_generic(net, device)
 
 
@@ -193,9 +195,9 @@ def _decode(net: ViTWarpV8, fmap1: torch.Tensor, fmap2: torch.Tensor, padder: Pa
     c = fmap1.shape[1]
     shape = (n, net.warp_linear.in_channels, h // 2, w // 2)
     warp_in = torch.empty(shape, dtype=fmap1.dtype, device=fmap1.device, memory_format=CL)
-    warp_in[:, :c] = fmap1
+    copy_into(warp_in[:, :c], fmap1)
     del fmap1
-    warp_in[:, 2 * c : 3 * c] = hidden
+    copy_into(warp_in[:, 2 * c : 3 * c], hidden)
     hidden = warp_in[:, 2 * c : 3 * c]
     warp_in[:, 3 * c + 2 :] = 0  # `prepare_kernels`' zero-weight channels
     for _ in range(iters):
@@ -205,8 +207,8 @@ def _decode(net: ViTWarpV8, fmap1: torch.Tensor, fmap2: torch.Tensor, padder: Pa
         refine_in = torch.empty(
             (n, out.shape[1] + c, *out.shape[2:]), dtype=out.dtype, device=out.device, memory_format=CL
         )
-        refine_in[:, : out.shape[1]] = out
-        refine_in[:, out.shape[1] :] = hidden
+        copy_into(refine_in[:, : out.shape[1]], out)
+        copy_into(refine_in[:, out.shape[1] :], hidden)
         del out
         conv_ep(net.refine_transform, refine_in, out=hidden)
         del refine_in

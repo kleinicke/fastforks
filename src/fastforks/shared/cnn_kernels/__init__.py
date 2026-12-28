@@ -518,6 +518,7 @@ def fuse_acts(model: Patched) -> None:
 
     The activation joins the epilogue of the module before it (`prepare_convs`, `patch_norms`), its slot becomes
     `nn.Identity`. Exact for ReLU, one rounding to fp16 less for the others.
+    A conv whose `forward` is replaced afterwards must apply its `_act` itself, or the activation is lost.
     """
     for seq in [m for m in model.modules() if isinstance(m, nn.Sequential)]:
         for (_, m), (name, nxt) in itertools.pairwise(list(seq._modules.items())):  # noqa: SLF001

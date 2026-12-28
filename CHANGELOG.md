@@ -10,6 +10,7 @@
 - `stereo`: S2M2 in kernels mode writes feature maps in place instead of joining them: `s2m2-s` 57.7 -> 56.1 ms at 1280 x 736 with 3 % less
   memory, `s2m2-l` 203 -> 201 ms, the same output.
 - `interpolation`: GIMM-VFI in kernels mode 126 -> 124 ms at 832 x 448, 749 -> 733 ms at 1080p.
+- `flow`: WAFT in kernels mode 50.3 -> 49.3 ms at 960 x 540, 325 -> 320 ms at 1080p, the same output.
 - `stereo`: LAS2 in kernels mode copies less: `las2-m` 11.7 -> 10.7 ms and `las2-l` 20.9 -> 20.0 ms at 1482 x 994, `las2-s` and
   `las2-h` 1 to 3 % faster, with the same or less memory.
 - `interpolation`, kernels mode at 1080p: EMA-VFI 123 -> 82 ms, `ema-vfi-small` 47 -> 29 ms, with 15 % less memory. RIFE 4.25
