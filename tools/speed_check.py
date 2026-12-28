@@ -99,7 +99,9 @@ WARMUP, RUNS, ROUNDS = 15, 5, 3  # as fastforks._core.bench, which the python of
 WARMUP_S = 5.0  # a model this slow is not launch-bound: 3 warm-up calls
 WARMUP_AMD_S = 3.0  # warm-up on AMD GPUs, at least: they take 1 s of calls to reach their speed (teed 4.5 -> 0.83 ms)
 PROTOCOL = f"first call, {WARMUP} warm-up, peak of all calls, median of {ROUNDS} rounds x median of {RUNS}"
+RUNS_AMD, SHORT_AMD_S = 25, 0.1  # timed calls per round on AMD GPUs if a call is shorter: single calls vary by 20 %
 PROTOCOL_AMD = PROTOCOL.replace(" warm-up", f" warm-up and at least {WARMUP_AMD_S:g} s of them")
+PROTOCOL_AMD += f" ({RUNS_AMD} below {1e3 * SHORT_AMD_S:g} ms)"
 TOL_MS, TOL_MB, TOL_MB_ABS, TOL_STATIC = 0.05, 0.05, 8, 0.03
 SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the next frame _11), under $FASTFORKS_DATA
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
@@ -357,10 +359,11 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
             break
         call()
         _sync()
+    runs = RUNS_AMD if torch.version.hip and spent < SHORT_AMD_S * i else RUNS
     rounds, allt = [], []
     for _ in range(ROUNDS):
         ts = []
-        for _ in range(RUNS):
+        for _ in range(runs):
             _sync()
             t0 = time.perf_counter()
             call()
