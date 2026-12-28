@@ -52,6 +52,12 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   at the same command, and never with a wait after each launch. `HSA_NO_SCRATCH_RECLAIM=1` and
   `HSA_ENABLE_SCRATCH_ASYNC_RECLAIM=0` did not help. Now the first launch with more scratch memory waits for the GPU, and a
   shared library reserves 512 bytes a thread when it loads (`_SCRATCH` in _core/kernels.py, `hip/scratch.cpp`).
+- `fvm_deconv` on AMD GPUs took the next row's first pixel for the last column's tap beyond the map (up to 2026-12-28: a filter's
+  row read as one tap in `hip/fused_conv.h`, right only where it ends inside the map), and at the end of the map whatever lay behind
+  it: MonSter and OMNI-DC returned NaN on some calls. How it was found: the same calls failed in every run, whatever the settings;
+  then free memory was filled with NaN and a `TorchDispatchMode` looked for the first operation that got one.
+- The GPU of the first rented machine stopped at 07:21 UTC on 2026-12-28 after SeedVR2-3B's portable row: every process stalled at
+  its first launch, also after a restart of the container. A new machine was the only way out.
 - 76 of 1110 kernels have scratch memory (2026-12-28, `llvm-readelf --notes`; without `reserve_kernel` and the `nvidia_*` ones that
   AMD GPUs never launch 60 or so). The largest that run: ransac 64 KB a thread, halo_conv 13 (off on AMD), aliked_stem 2, dw_conv
   7 x 7 1.2, ocr_levels 1, s2m2 1, gdino 0.8, torch_ln 0.7. Candidates for a faster `.hip.cu` or smaller tile.

@@ -435,6 +435,20 @@ def test_empty_inputs_and_too_small_maps() -> None:
         conv_ops.conv_fused(x, w, b, None, (0, 0), one, 0)
 
 
+@pytest.mark.parametrize("channels", [(16, 8), (160, 192)])
+@pytest.mark.parametrize(("size", "padding", "extra"), [(3, 1, 1), (3, 0, 0), (4, 1, 0), (5, 2, 1)])
+def test_deconv_reads_only_its_input(channels: tuple[int, int], size: int, padding: int, extra: int) -> None:
+    """The last columns' filters reach beyond the map: not into the next row, nor into the NaN behind the last one."""
+    (c, k), h, wide = channels, 7, 9
+    g = torch.Generator("cuda").manual_seed(0)
+    memory = torch.full((3, h, wide, c), torch.nan, device="cuda", dtype=torch.half)
+    memory[1] = _ints(g, 8, h, wide, c)
+    x, w = memory[1:2].permute(0, 3, 1, 2), _ints(g, 2, c, k, size, size)
+    want = F.conv_transpose2d(x.float(), w.float(), stride=2, padding=padding, output_padding=extra)
+    y = conv_ops.Deconv(w, (padding,) * 2, (2, 2), (extra,) * 2)(x)
+    torch.testing.assert_close(y.float(), want, rtol=4e-3, atol=1e-2)
+
+
 def test_a_plane_padded_in_depth() -> None:
     """The one output plane lies in the padding."""
     x = torch.ones(1, 16, 1, 5, 6, device="cuda").half().contiguous(memory_format=CL3)

@@ -572,7 +572,8 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
         winograd_kernel<<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }
-    if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C) p.C *= p.S, p.S = 1;  // a row of the filter reads consecutive values: one tap
+    // A row of the filter reads consecutive values: one tap. Not where the last one reaches beyond the map's right edge (`fvm_deconv`)
+    if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C && (p.Q - 1) * p.sw + p.S <= p.W) p.C *= p.S, p.S = 1;
     if (p.T * p.R * p.S == 1 && p.K > 32) {  // the weights are most of what a wave reads: more rows for them
         if (each > 2 && each <= 16) return run<Alone<2, 2, Volume>>(p, e, s);
         const bool large = each >= 36 && rows * p.K * p.C >= 900000000;
