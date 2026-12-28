@@ -52,7 +52,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 628 models, 1253 rows, measured 2026-12-13 to 2026-12-20.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 628 models, 1253 rows, measured 2026-12-13 to 2026-12-28.
 
 ### Across devices
 
@@ -110,7 +110,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`las2-s`](models/stereo.md#las2) | – | 123 ms · kernels fp16 | 119 ms · portable fp16 | 23.0 ms · kernels fp16 | 15.3 ms · kernels fp16 | 16.9 ms · kernels fp16 | 15.7 ms · kernels fp16 | 4.99 ms · kernels fp16 | 107 ms · kernels fp16 |
 | [`mocha-v1-sceneflow`](models/stereo.md#mocha_stereo) | – | 6693 ms · kernels fp16 | 5064 ms · portable fp16 | 631 ms · kernels fp16 | 224 ms · kernels fp16 | 527 ms · kernels fp16 | 227 ms · kernels fp16 | 116 ms · kernels fp16 | 3899 ms · kernels fp16 |
 | [`mocha-v2-sceneflow`](models/stereo.md#mocha_stereo) | – | 6501 ms · kernels fp16 | 4964 ms · portable fp16 | 655 ms · kernels fp16 | 233 ms · kernels fp16 | 516 ms · kernels fp16 | – | 115 ms · kernels fp16 | 3790 ms · kernels fp16 |
-| [`monster-mix-all`](models/stereo.md#monster) | – | 9646 ms · kernels fp16 | 8394 ms · portable fp16 | 947 ms · kernels fp16 | 285 ms · kernels fp16 | 758 ms · kernels fp16 | – | 164 ms · kernels fp16 | 4951 ms · kernels fp16 |
+| [`monster-mix-all`](models/stereo.md#monster) | – | 9646 ms · kernels fp16 | 8394 ms · portable fp16 | 947 ms · kernels fp16 | 285 ms · kernels fp16 | 758 ms · kernels fp16 | – | 164 ms · kernels fp16 | 4941 ms · kernels fp16 |
 | [`monster-plusplus-mix-all`](models/stereo.md#monster_plusplus) | – | 10202 ms · kernels fp16 | 8824 ms · portable fp16 | 949 ms · kernels fp16 | 288 ms · kernels fp16 | 792 ms · kernels fp16 | 289 ms · kernels fp16 | 167 ms · kernels fp16 | 5043 ms · kernels fp16 |
 | [`monster-sceneflow`](models/stereo.md#monster) | – | 9642 ms · kernels fp16 | 8390 ms · portable fp16 | 951 ms · kernels fp16 | 287 ms · kernels fp16 | 783 ms · kernels fp16 | 286 ms · kernels fp16 | 164 ms · kernels fp16 | 4905 ms · kernels fp16 |
 | [`nmrf-sceneflow`](models/stereo.md#nmrf) | – | 1180 ms · kernels fp16 | 1121 ms · portable fp16 | 239 ms · kernels fp16 | 64.6 ms · kernels fp16 | 173 ms · kernels fp16 | 84.4 ms · kernels fp16 | 37.7 ms · kernels fp16 | 1186 ms · kernels fp16 |
@@ -530,7 +530,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`c-radio-v3-g`](models/features.md#c_radio) | 155 ms · portable fp16 | 160 ms · portable fp16 | 17.4 ms · portable fp16 | 5.56 ms · kernels fp16 | 13.0 ms · kernels fp16 | – | – | 71.0 ms · kernels fp16 |
 | [`c-radio-v3-h`](models/features.md#c_radio) | 85.2 ms · portable fp16 | 88.0 ms · portable fp16 | 13.2 ms · portable fp16 | 3.62 ms · kernels fp16 | 8.80 ms · kernels fp16 | – | – | 43.5 ms · portable fp16 |
 | [`c-radio-v3-l`](models/features.md#c_radio) | 50.1 ms · portable fp16 | 48.9 ms · portable fp16 | 5.08 ms · kernels fp16 | 2.28 ms · kernels fp16 | 3.67 ms · kernels fp16 | – | – | 22.9 ms · kernels fp16 |
-| [`c-radio-v4-h`](models/features.md#c_radio) | 86.2 ms · portable fp16 | 88.1 ms · portable fp16 | 10.9 ms · kernels fp16 | 3.62 ms · kernels fp16 | 8.85 ms · kernels fp16 | – | – | 45.5 ms · portable fp16 |
+| [`c-radio-v4-h`](models/features.md#c_radio) | 86.2 ms · portable fp16 | 88.1 ms · portable fp16 | 10.9 ms · kernels fp16 | 3.62 ms · kernels fp16 | 8.85 ms · kernels fp16 | – | – | 47.4 ms · portable fp16 |
 | [`c-radio-v4-so400m`](models/features.md#c_radio) | 58.1 ms · portable fp16 | 61.8 ms · portable fp16 | 6.91 ms · kernels fp16 | 2.69 ms · kernels fp16 | 5.86 ms · kernels fp16 | – | – | 33.3 ms · portable fp16 |
 | [`clip-b16-laion2b`](models/features.md#clip) | 15.5 ms · portable fp16 | 15.1 ms · portable fp16 | 1.83 ms · kernels fp16 | 1.13 ms · kernels fp16 | 1.48 ms · kernels fp16 | – | – | 8.35 ms · kernels fp16 |
 | [`clip-b16-openai`](models/features.md#clip) | 15.9 ms · portable fp16 | 14.4 ms · portable fp16 | 1.81 ms · kernels fp16 | 1.13 ms · kernels fp16 | 1.48 ms · kernels fp16 | – | – | 8.29 ms · kernels fp16 |
@@ -568,7 +568,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`pe-core-s16-384`](models/features.md#perception_encoder) | 10.5 ms · kernels fp16 | 6.24 ms · portable fp16 | 8.55 ms · portable fp16 | 6.14 ms · portable fp16 | 5.00 ms · portable fp16 | – | – | 22.2 ms · portable fp16 |
 | [`pe-core-t16-384`](models/features.md#perception_encoder) | 7.43 ms · portable fp32 | 3.22 ms · portable fp16 | 0.982 ms · kernels fp16 | 0.757 ms · kernels fp16 | 0.894 ms · kernels fp16 | – | – | 2.98 ms · kernels fp16 |
 | [`pe-spatial-b16-512`](models/features.md#perception_encoder) | 15.9 ms · kernels fp16 | 14.7 ms · portable fp16 | 1.87 ms · kernels fp16 | 1.15 ms · kernels fp16 | 1.52 ms · kernels fp16 | – | – | 8.59 ms · kernels fp16 |
-| [`pe-spatial-g14-448`](models/features.md#perception_encoder) | 376 ms · portable fp32 | 250 ms · portable fp16 | 29.7 ms · kernels fp16 | 9.13 ms · kernels fp16 | 19.6 ms · kernels fp16 | – | – | OOM |
+| [`pe-spatial-g14-448`](models/features.md#perception_encoder) | 376 ms · portable fp32 | 250 ms · portable fp16 | 29.7 ms · kernels fp16 | 9.13 ms · kernels fp16 | 19.6 ms · kernels fp16 | – | – | 122 ms · kernels fp16 |
 | [`pe-spatial-l14-448`](models/features.md#perception_encoder) | 69.8 ms · kernels fp16 | 54.2 ms · portable fp16 | 6.57 ms · kernels fp16 | 2.61 ms · kernels fp16 | 5.55 ms · kernels fp16 | – | – | 31.8 ms · kernels fp16 |
 | [`pe-spatial-s16-512`](models/features.md#perception_encoder) | 8.31 ms · kernels fp16 | 6.06 ms · portable fp16 | 1.16 ms · kernels fp16 | 0.839 ms · kernels fp16 | 1.05 ms · kernels fp16 | – | – | 4.36 ms · kernels fp16 |
 | [`pe-spatial-t16-512`](models/features.md#perception_encoder) | 5.91 ms · kernels fp16 | 3.72 ms · portable fp32 | 8.24 ms · portable fp16 | 5.62 ms · portable fp16 | 4.68 ms · portable fp16 | – | – | 2.87 ms · kernels fp16 |
@@ -2893,11 +2893,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | yolox-x | 800x1344 | 11.3 ms | 11.3 ms | 5.28 ms | 5.96 ms | 15.8 s | 24.1 s | 246 / 280 | 265 / 296 | 243 / 340 | 432 / 478 |
 | parseq | 32x128 | 2.60 ms | 8.80 ms | 1.67 ms | 1.64 ms | 19.9 s | 114 s | 114 / 202 | 111 / 118 | 114 / 202 | 148 / 168 |
 | parseq-tiny | 32x128 | 1.69 ms | 1.54 ms | 1.67 ms | 1.44 ms | 18.0 s | 102 s | 78 / 116 | 76 / 94 | 78 / 116 | 82 / 90 |
-| ppocrv5-mobile | 1080x1920 | 101 ms | 115 ms | 2.68 ms (text detector only) | 24.6 ms | 75.0 s | 156 s | 303 / 372 | 292 / 448 | 231 / 394 | 241 / 268 |
-| ppocrv5-server | 1080x1920 | 241 ms | 277 ms | 25.1 ms (text detector only) | 71.8 ms | 105 s | 40.6 s | 615 / 732 | 958 / 1132 | 475 / 672 | 1131 / 1146 |
-| ppocrv6-medium | 1080x1920 | 215 ms | 230 ms | 17.4 ms (text detector only) | 58.5 ms | 42.0 s | 66.3 s | 663 / 680 | 2876 / 2904 | 351 / 400 | 505 / 526 |
-| ppocrv6-small | 1080x1920 | 78.2 ms | 143 ms | 4.49 ms (text detector only) | 24.3 ms | 46.8 s | 54.2 s | 295 / 336 | 1377 / 1394 | 184 / 316 | 224 / 270 |
-| ppocrv6-tiny | 1080x1920 | 40.5 ms | 55.0 ms | 2.00 ms (text detector only) | 14.4 ms | 50.2 s | 46.1 s | 262 / 308 | 703 / 718 | 142 / 208 | 228 / 298 |
+| ppocrv5-mobile | 1080x1920 | 101 ms | 115 ms | 2.68 ms (text detection network only) | 24.6 ms | 75.0 s | 156 s | 303 / 372 | 292 / 448 | 231 / 394 | 241 / 268 |
+| ppocrv5-server | 1080x1920 | 241 ms | 277 ms | 25.1 ms (text detection network only) | 71.8 ms | 105 s | 40.6 s | 615 / 732 | 958 / 1132 | 475 / 672 | 1131 / 1146 |
+| ppocrv6-medium | 1080x1920 | 215 ms | 230 ms | 17.4 ms (text detection network only) | 58.5 ms | 42.0 s | 66.3 s | 663 / 680 | 2876 / 2904 | 351 / 400 | 505 / 526 |
+| ppocrv6-small | 1080x1920 | 78.2 ms | 143 ms | 4.49 ms (text detection network only) | 24.3 ms | 46.8 s | 54.2 s | 295 / 336 | 1377 / 1394 | 184 / 316 | 224 / 270 |
+| ppocrv6-tiny | 1080x1920 | 40.5 ms | 55.0 ms | 2.00 ms (text detection network only) | 14.4 ms | 50.2 s | 46.1 s | 262 / 308 | 703 / 718 | 142 / 208 | 228 / 298 |
 | dwpose-l | 1080x1920 | 7.56 ms | 5.75 ms | 3.33 ms (network on person crops only) | 3.67 ms | 14.8 s | 20.0 s | 204 / 282 | 197 / 216 | 175 / 226 | 277 / 294 |
 | dwpose-l-384 | 1080x1920 | 16.1 ms | 11.9 ms | 7.46 ms (network on person crops only) | 7.20 ms | 14.9 s | 20.6 s | 300 / 380 | 253 / 296 | 234 / 340 | 347 / 370 |
 | dwpose-m | 1080x1920 | 5.27 ms | 3.80 ms | 2.13 ms (network on person crops only) | 2.48 ms | 12.9 s | 18.9 s | 162 / 218 | 156 / 174 | 141 / 200 | 203 / 228 |

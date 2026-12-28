@@ -93,8 +93,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv5-server` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 762<br>241<br>71.8<br>277<br>25.1 (text detector only) | 2355 / 2901<br>615 / 732<br>475 / 672<br>958 / 1132<br>1131 / 1146 |
-| `ppocrv5-mobile` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 619<br>418<br>101<br>24.6<br>115<br>2.68 (text detector only) | 476 / 1094<br>393 / 1005<br>303 / 372<br>231 / 394<br>292 / 448<br>241 / 268 |
+| `ppocrv5-server` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 762<br>241<br>71.8<br>277<br>25.1 (text detection network only) | 2355 / 2901<br>615 / 732<br>475 / 672<br>958 / 1132<br>1131 / 1146 |
+| `ppocrv5-mobile` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 619<br>418<br>101<br>24.6<br>115<br>2.68 (text detection network only) | 476 / 1094<br>393 / 1005<br>303 / 372<br>231 / 394<br>292 / 448<br>241 / 268 |
 
 <details><summary>Details</summary>
 
@@ -155,9 +155,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>40.5<br>14.4<br>55.0<br>2.00 (text detector only) | 196 / 355<br>262 / 308<br>142 / 208<br>703 / 718<br>228 / 298 |
-| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>78.2<br>24.3<br>143<br>4.49 (text detector only) | 415 / 1024<br>295 / 336<br>184 / 316<br>1377 / 1394<br>224 / 270 |
-| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>215<br>58.5<br>230<br>17.4 (text detector only) | 516 / 950<br>663 / 680<br>351 / 400<br>2876 / 2904<br>505 / 526 |
+| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>40.5<br>14.4<br>55.0<br>2.00 (text detection network only) | 196 / 355<br>262 / 308<br>142 / 208<br>703 / 718<br>228 / 298 |
+| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>78.2<br>24.3<br>143<br>4.49 (text detection network only) | 415 / 1024<br>295 / 336<br>184 / 316<br>1377 / 1394<br>224 / 270 |
+| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>215<br>58.5<br>230<br>17.4 (text detection network only) | 516 / 950<br>663 / 680<br>351 / 400<br>2876 / 2904<br>505 / 526 |
 
 <details><summary>Details</summary>
 

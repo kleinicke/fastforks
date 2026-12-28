@@ -207,6 +207,14 @@ def random_rows(dev: Device) -> list[dict[str, Any]]:
     return [r for r in found if r["ref"] not in real]
 
 
+def tensorrt_rows(dev: Device) -> list[dict[str, Any]]:
+    """TensorRT rows of a survey device (docs/data/speed-tensorrt/<slug>.jsonl; the reference: speed_compile.jsonl)."""
+    path = DATA / "speed-tensorrt" / f"{dev.slug}.jsonl"
+    if dev.reference or not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
 def rows(dev: Device) -> list[dict[str, Any]]:
     """The device's rows: the floor as recorded for the reference, else the checked survey rows."""
     if not dev.reference:
