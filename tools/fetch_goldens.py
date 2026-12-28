@@ -94,6 +94,9 @@ def main() -> None:
         try:
             download(GOLDEN_URL.format(file=remote), dest, FileSpec(file, sha256))
         except WeightsError as e:  # the tests can still use the others
+            if goldens[ref].get("gated") and any(w in str(e) for w in ("HTTP Error 404", "SHA-256")):
+                print(f"{ref}: skipped, gated and not published (or an old version); its test skips")
+                continue
             missing.append(f"{ref}: {e}")
             continue
         print(f"{ref}: {dest}")

@@ -13,6 +13,7 @@ gpu_p99 = 0.6
 gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.0007, 0.003], ["vertices", 0.0007, 0.004], ["joint_coords", 0.0007, 0.004], ["translation", 0.0002, 0.0004], ["global_rot", 0.002, 0.003], ["body_pose", 0.006, 0.1], ["hand_pose", 0.04, 0.25], ["scale_params", 0.025, 0.13], ["shape_params", 0.006, 0.06], ["expression_params", 0.05, 0.3], ["model_params", 0.015, 0.18], ["hand_boxes", 0.0002, 0.0004]]
 
 [refs."sam-3d-body-dinov3-h@1"]
+gated = true
 # float16 kernels (fused fp16 attention / GEMMs, the rig kernels) against the fp32 CPU golden, RTX 5060 Ti 2026-12-07:
 # keypoints mean 0.167 / p99 0.76 px (portable fp16: 0.061 / 0.26), the rows below within 1.4x of the measured error.
 gpu_mean_kernels = 0.23

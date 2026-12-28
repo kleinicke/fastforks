@@ -40,6 +40,7 @@ upstream = "https://huggingface.co/ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d
 settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
 
 [refs."rmbg-2.0@1"]
+gated = true
 sha256 = "4b8dca8898bdf76e80a2a697479651b930796994365f2e43321a47b5a428877f"
 upstream = "https://huggingface.co/briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6"
 settings = "CPU float32, HF birefnet.py + weights briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"

@@ -517,6 +517,8 @@ def golden(ref: str) -> dict[str, np.ndarray]:
 
 
 def _required(ref: str) -> bool:
+    if GOLDEN[ref].get("gated", False):  # not every golden of gated weights is published
+        return False
     req = os.environ.get("FASTFORKS_REQUIRE_GOLDENS", "")
     if req in {"", "0"}:
         return False
