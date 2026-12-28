@@ -52,8 +52,9 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   at the same command, and never with a wait after each launch. `HSA_NO_SCRATCH_RECLAIM=1` and
   `HSA_ENABLE_SCRATCH_ASYNC_RECLAIM=0` did not help. Now the first launch with more scratch memory waits for the GPU, and a
   shared library reserves 512 bytes a thread when it loads (`_SCRATCH` in _core/kernels.py, `hip/scratch.cpp`).
-- 177 of 1251 kernels have scratch memory: ransac 64 KB a thread, halo_conv 13, sam3_tracker 9, s2m2 8, kept_attention 4,
-  swin_mlp 4, aliked_stem 2, igevpp 2, swin_attn 1.4, dw_conv 1.2. Each is a candidate for a faster `.hip.cu`.
+- 76 of 1110 kernels have scratch memory (2026-12-28, `llvm-readelf --notes`; without `reserve_kernel` and the `nvidia_*` ones that
+  AMD GPUs never launch 60 or so). The largest that run: ransac 64 KB a thread, halo_conv 13 (off on AMD), aliked_stem 2, dw_conv
+  7 x 7 1.2, ocr_levels 1, s2m2 1, gdino 0.8, torch_ln 0.7. Candidates for a faster `.hip.cu` or smaller tile.
 - rocBLAS is slow on products that sum over thousands of rows (256 x 8192 times 8192 x 16 in fp32 226 us, in 16 parts 37).
 - Under WSL2 the first launch after an idle GPU costs 75 to 100 us, and so does waiting for its end; no setting of the runtime
   changed that. A MobileNet of 0.6 ms spends a third of its call there, in both modes.
