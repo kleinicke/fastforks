@@ -165,6 +165,21 @@ def test_register_prefix_pins_what_the_os_allows(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.gpu
+def test_a_refused_registration_leaves_no_error() -> None:
+    torch.cuda.init()
+    buf = torch.empty(1 << 20, dtype=torch.uint8)
+    cudart = torch.cuda.cudart()
+    assert int(cudart.cudaHostRegister(buf.data_ptr(), buf.numel(), 0)) == 0
+    try:
+        assert int(cudart.cudaHostRegister(buf.data_ptr(), buf.numel(), 0)) != 0  # registered already
+        host_blocks._clear_last_error()
+        torch.cuda.empty_cache()
+        assert torch.ones(1 << 20, device="cuda").sum().item() == 1 << 20
+    finally:
+        cudart.cudaHostUnregister(buf.data_ptr())
+
+
+@pytest.mark.gpu
 @pytest.mark.slow
 def test_stream_false_is_bit_identical() -> None:
     """The resident path (`stream=False`) gives the streamed default's output bit for bit (3 B, small frame)."""

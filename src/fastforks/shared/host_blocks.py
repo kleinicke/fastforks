@@ -166,13 +166,14 @@ def _register_prefix(ptr: int, ends: list[int]) -> int:
 
 @functools.cache
 def _runtime() -> ctypes.CDLL | None:
-    """The CUDA runtime library torch loaded (the same instance, hence the same error state); None if not found."""
+    """The CUDA or HIP runtime library torch loaded (the same instance and error state); None if not found."""
     if sys.platform == "win32":
         return _windows_runtime()
     try:
         maps = Path("/proc/self/maps").read_text(encoding="utf-8")
+        name = "/libamdhip64.so" if torch.version.hip else "/libcudart.so"
         # The path is the sixth field and may hold spaces.
-        found = {line.split(None, 5)[5] for line in maps.splitlines() if "/libcudart.so" in line}
+        found = {line.split(None, 5)[5] for line in maps.splitlines() if name in line}
         if len(found) == 1:
             return ctypes.CDLL(found.pop())
     except OSError:
@@ -195,12 +196,15 @@ def _windows_runtime() -> ctypes.CDLL | None:
 
 
 def _clear_last_error() -> None:
-    """Reset the CUDA runtime's last error (`cudaGetLastError`), which a failed `cudaHostRegister` leaves set."""
+    """Reset the runtime's last error (`cudaGetLastError`), which a failed `cudaHostRegister` leaves set."""
     lib = _runtime()
     if lib is None:
-        msg = "cudaHostRegister failed, and the CUDA runtime library to reset its error was not found"
+        msg = "cudaHostRegister failed, and the runtime library to reset its error was not found"
         raise RuntimeError(msg)
-    lib.cudaGetLastError()
+    if torch.version.hip:
+        lib.hipGetLastError()
+    else:
+        lib.cudaGetLastError()
 
 
 def choose_kept(sizes: list[int], starts: list[int], pinned: int, budget: int) -> list[int]:
