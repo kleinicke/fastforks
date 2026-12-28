@@ -182,7 +182,9 @@ def test_launch_ends_its_parameters_as_the_driver_expects(monkeypatch, hip, end)
     monkeypatch.setattr(torch.version, "hip", hip)
     raised = []
     lib = types.SimpleNamespace(
-        cuLaunchKernel=kernels._libcuda.cuLaunchKernel, cuFuncSetAttribute=lambda *_a: raised.append(1) or 0
+        cuLaunchKernel=kernels._libcuda.cuLaunchKernel,
+        cuFuncSetAttribute=lambda *_a: raised.append(1) or 0,
+        cuFuncGetAttribute=lambda *_a: 0,
     )
     monkeypatch.setattr(kernels, "_driver", lambda: lib)
     monkeypatch.setattr(kernels, "_libcuda", lambda: lib)
@@ -199,9 +201,40 @@ def test_parameters_reach_the_end_of_a_last_struct_on_amd(monkeypatch, hip, size
         monkeypatch, "pi", lambda *args: got.append(ctypes.cast(args[-1][3], ctypes.POINTER(ctypes.c_size_t))[0])
     )
     monkeypatch.setattr(torch.version, "hip", hip)
-    monkeypatch.setattr(kernels, "_driver", lambda lib=kernels._libcuda: lib)
+    lib = types.SimpleNamespace(cuLaunchKernel=kernels._libcuda.cuLaunchKernel, cuFuncGetAttribute=lambda *_a: 0)
+    monkeypatch.setattr(kernels, "_driver", lambda: lib)
     module.launch("example", (1, 1, 1), (1, 1, 1), None, 1)
     assert got == [size]
+
+
+@pytest.mark.parametrize(
+    ("has", "capturing", "want"),
+    [
+        (0, False, ["wait", "launch", "wait", "launch"]),
+        (4096, False, ["launch", "launch"]),
+        (0, True, ["launch", "launch"]),
+    ],
+)
+def test_first_launch_that_needs_more_scratch_memory_waits_on_amd(monkeypatch, has, capturing, want):
+    """AMD's runtime enlarges a queue's scratch memory: not while the GPU works, and never inside a capture."""
+    got = []
+    module = _cubin_module(monkeypatch, "p", lambda *_a: got.append("launch") or 0)
+    monkeypatch.setattr(torch.version, "hip", "7.17.0")
+    monkeypatch.setattr(kernels, "_SCRATCH", {0: has})
+
+    def attribute(value, code, _func) -> int:
+        assert code == 3  # HIP_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES
+        value._obj.value = 1024
+        return 0
+
+    lib = types.SimpleNamespace(cuLaunchKernel=kernels._libcuda.cuLaunchKernel, cuFuncGetAttribute=attribute)
+    monkeypatch.setattr(kernels, "_driver", lambda: lib)
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda *_a: got.append("wait"))
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: capturing)
+    for _ in range(2):
+        module.launch("example", (1, 1, 1), (1, 1, 1), None)
+    assert got == want
+    assert {0: has if capturing else max(has, 1024)} == kernels._SCRATCH
 
 
 ALL_LIBS = sorted(p.parent for p in LIBS.glob("*/__init__.py") if p.parent != LIBS)

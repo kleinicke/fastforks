@@ -24,13 +24,14 @@ from build_kernels import LIBS, ROOT, URL, c_exports, check_no_home_path, lf_byt
 
 HEADERS = LIBS / "hip"
 TARGETS = ("gfx1100",)
-RECIPE = "6"  # bump when the command line changes: it is part of the build id
+RECIPE = "7"  # bump when the command line changes: it is part of the build id
 # The largest block of a kernel without `__launch_bounds__`: with clang's 1024 it gets 96 registers and keeps the rest
 # in scratch memory. A larger launch fails.
 THREADS = "--gpu-max-threads-per-block=256"
 # A group's waves on one compute unit: they share its cache and get all of its shared memory's bandwidth
 COMMON = (THREADS, "-mcumode", "-include", "hip/cuda_runtime.h")  # nvcc includes its own by itself
 SHARED = ("-shared", "-fPIC", "-Wl,--strip-all", "-fno-rtlib-add-rpath")
+SCRATCH_BYTES = 512  # private memory per thread that a shared library reserves (hip/scratch.cpp): its kernels' largest
 # nvcc flag -> clang's; the others are the same in both
 FLAGS = {"--expt-relaxed-constexpr": None, "--use_fast_math": "-ffast-math", "--fmad=false": "-ffp-contract=off"}
 
@@ -89,7 +90,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     for path in sources:
         src.update(lf_bytes(path))
     build = hashlib.sha256(f"{RECIPE} {hip} {sorted(tools.items())} {src.hexdigest()}".encode())
-    for path in (*compiled, *sorted(HEADERS.glob("*.h"))):
+    for path in (*compiled, *sorted(HEADERS.glob("*.h")), *HEADERS.glob("*.cpp")):
         build.update(lf_bytes(path))
     build_id = build.hexdigest()[:12]
     out = ROOT / "build" / "kernels" / name
@@ -99,18 +100,27 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     if len(units) != 1 and not shared:
         sys.exit(f"{name}: {len(units)} .cu files; a code object is built from one")
     exports = out / f".{name}-{build_id}.exports"  # linker version script, not part of the output
-    names = sorted({*c_exports(lib, cfg), *c_exports(lib, {"sources": [p.name for p in compiled]})})
+    if shared:
+        units.append("hip/scratch.cpp")
+    names = sorted(
+        {
+            *(["reserve_scratch"] if shared else []),
+            *c_exports(lib, cfg),
+            *c_exports(lib, {"sources": [p.name for p in compiled]}),
+        }
+    )
     exports.write_text(f"{{ global: {'; '.join(names)}; local: *; }};\n", encoding="utf-8")
     kind = [*SHARED, f"-Wl,--version-script={exports}"] if shared else ["--offload-device-only"]
     files = []
     code = out / f".{name}-{build_id}"  # the kernels directory, translated
-    for path in (*LIBS.glob("*.h"), *LIBS.glob("*/*.h"), *lib.glob("*.cu")):
+    for path in (*LIBS.glob("*.h"), *LIBS.glob("hip/*.cpp"), *LIBS.glob("*/*.h"), *lib.glob("*.cu")):
         copy = code / path.relative_to(LIBS)
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text(translate(path.read_text(encoding="utf-8")), encoding="utf-8")
     for target in targets:
         path = out / f"{name}-{build_id}-{target}.{'so' if shared else 'hsaco'}"
         cmd = [clang, "-x", "hip", f"--offload-arch={target}", *COMMON, *kind, *flags, "-I", "hip", "-I", "."]
+        cmd += [f"-DSCRATCH_BYTES={SCRATCH_BYTES}"]
         # relative paths: no path of this machine gets into the binary
         subprocess.run([*cmd, "-I", name, *units, "-o", str(path)], check=True, cwd=code)
         check_no_home_path(path)

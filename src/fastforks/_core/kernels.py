@@ -711,6 +711,15 @@ class CubinModule:
         prepared(grid, block, *args, smem=smem)
 
 
+_SCRATCH: dict[int, int] = {}
+"""AMD GPUs: the bytes of scratch memory per thread that the queue of a device has, as far as known.
+
+A kernel that needs more makes the runtime give the queue a larger one. If the GPU still has work then, it can end in
+`HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION` and a dead queue (C-FoundationStereo's first call, ROCm 10.2 under WSL2),
+so the first launch of such a kernel waits for the GPU before and after.
+"""
+
+
 class PreparedLaunch:
     """`CubinModule.launch` of one kernel with its parameter buffer allocated once.
 
@@ -739,6 +748,28 @@ class PreparedLaunch:
         # CU_LAUNCH_PARAM_BUFFER_POINTER, buffer, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END (HIP's is 3)
         end = 3 if torch.version.hip else 0
         self._extra = (ctypes.c_void_p * 5)(1, ctypes.addressof(self._buf), 2, ctypes.addressof(self._size), end)
+        if torch.version.hip:
+            scratch = ctypes.c_int()
+            status = _driver().cuFuncGetAttribute(ctypes.byref(scratch), 3, self._func)  # ..._LOCAL_SIZE_BYTES
+            _check(status, f"hipFuncGetAttribute {kernel}")
+            if scratch.value > _SCRATCH.get(self._index, 0):
+                self._cu = functools.partial(self._launch_idle, scratch.value)
+
+    def _launch_idle(self, scratch: int, *args: Any) -> int:  # noqa: ANN401 - `cuLaunchKernel`'s
+        """The first launch of a kernel with more scratch memory than the queue has: see `_SCRATCH`."""
+        launch = _driver().cuLaunchKernel
+        if scratch > _SCRATCH.get(self._index, 0):
+            if torch.cuda.is_current_stream_capturing():  # cannot wait here; its eager call was the first launch
+                return launch(*args)
+            torch.cuda.synchronize(self._index)
+            if status := launch(*args):
+                return status
+            torch.cuda.synchronize(self._index)
+            _SCRATCH[self._index] = scratch
+            self._cu = launch
+            return 0
+        self._cu = launch
+        return launch(*args)
 
     def __call__(
         self, grid: tuple[int, int, int], block: tuple[int, int, int], *args: torch.Tensor | float | None, smem: int = 0
@@ -902,6 +933,16 @@ def _load_dll_image(image: bytes, name: str) -> ctypes.CDLL:
         retried = True
 
 
+def _reserve_scratch(lib: ctypes.CDLL, name: str, device: torch.device) -> None:
+    """Give the queue the scratch memory of the kernels in `lib`: see `_SCRATCH`."""
+    with torch.cuda.device(device):
+        torch.cuda.synchronize()
+        if (size := lib.reserve_scratch()) < 0:
+            _check(-size, f"{name} reserve_scratch")
+        index = torch.cuda.current_device()
+        _SCRATCH[index] = max(size, _SCRATCH.get(index, 0))
+
+
 def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, str]:
     """Load the `.so` (Windows: `.dll`) of a shared kernel library for `device`; returns it and its tag.
 
@@ -926,6 +967,8 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
             lib = _load_image(image, path.name)
     except OSError as e:
         raise KernelUnavailableError(m.name, f"cannot load {path.name}: {e}") from e
+    if m.system == "hip":
+        _reserve_scratch(lib, m.name, device)
     return lib, f"{m.tag}:{target}"
 
 

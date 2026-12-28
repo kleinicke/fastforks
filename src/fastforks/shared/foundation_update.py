@@ -152,6 +152,7 @@ class _Level(NamedTuple):
 
 
 def _conv(m: Patched, x: torch.Tensor, act: int = RELU, out: torch.Tensor | None = None) -> torch.Tensor:
+    x = x if x.shape[1] == m.weight.shape[1] else cudnn_hacc.pad8(x)  # a stem that `prepare_convs` padded
     return conv_half_acc(x, m.weight, m.bias, m.padding, m.stride, act=act, out=out)
 
 
