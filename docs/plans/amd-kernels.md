@@ -182,3 +182,29 @@ used. Open: choose it per model.
 4. Small ViTs: vit_base takes 1.76 ms, `portable` 1.90. SigLIP 2 has not been measured again.
 5. Native Linux and native Windows (own builds of the shared libraries, ROCm PyTorch for Windows), then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
 6. Publish the binaries and the manifests.
+
+## Misses against the reference outputs (2026-12-28)
+
+`rf-detr-seg-l/s-coco`, `moge-2-vits-normal`, `rtmpose-x-halpe26-384` and `mobile-sam` pass in portable and miss
+narrowly with kernels on the RX 7900 XTX. Both modes against portable float32 on the same card, 8 inputs with noise of
+up to 2 grey levels, mean error of the output that misses (range over the inputs):
+
+| Model | Output | portable | kernels |
+|---|---|---|---|
+| rf-detr-seg-l-coco | boxes, px | 0.29-0.57 | 0.13-0.64 |
+| rf-detr-seg-s-coco | boxes, px | 0.10-0.55 | 0.13-0.56 |
+| moge-2-vits-normal | depth, relative | 0.010-0.012 | 0.0016-0.0032 |
+| rtmpose-x-halpe26-384 | keypoints, px | 0.06-0.10 | 0.04-0.14, one input 0.50 |
+| mobile-sam | IoU scores, relative | 0.0002-0.0021 | 0.0010-0.0036 |
+
+Float16 rounding, not a faulty AMD kernel. MobileSAM's kernels are about twice as far off as portable, and miss the same
+limit on NVIDIA's L4, L40S and A10. RTMPose-x (L40S, Jetson), `nafnet-gopro` (A10, Jetson) and `marigold-v2-depth` (L4
+portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also miss there.
+
+## The originals on AMD (2026-12-28, code read, no model run yet)
+
+Of 663 models: 579 without a blocker in the code, 69 need a package or extension built for AMD (mmcv: 54), 11 are not
+PyTorch (PP-OCR, PP-LCNet, HitNet, MediaPipe, CREStereo), 4 have CUDA-only code (GIMM-VFI: CuPy kernels, SeedVR2:
+`flash_attn`). PyTorch's ROCm build translates a `CUDAExtension` by itself: RAFT-Stereo, FlowFormer and ReSplat build
+unchanged; NMRF and UniDepth V2 after removing `CUDA_HOME is not None` from `setup.py`; OMNI-DC fails on a PyTorch call
+that 2.14 no longer accepts. RAFT-Stereo's sampler and NMRF's deformable attention match plain PyTorch (1e-5, 4e-7).
