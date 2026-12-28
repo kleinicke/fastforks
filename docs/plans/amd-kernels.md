@@ -94,6 +94,14 @@ prompt-depth-anything-s 13.4 -> 10.9, SigLIP so400m 14.4 -> 12.5 (the last two a
 MVSAnywhere's cost volume (`mvsa_cv_amd`): an MLP of 23-32-32-2 on 9.2 million samples, in fp32 one value at a time 24.7 ms. A wave
 now takes 16 pixels x 8 planes with the weights in registers and multiplies fp16 tiles: the model 63 -> 33.6 ms (RTX 5060 Ti 33.9).
 
+Grounding DINO's text and image products (`gdino.hip.cu`): the translated CUDA kernels took 2.9 and 3.3 ms a layer (4.5 GMAC each),
+these 0.4 and 0.7. The image side multiplies with the values turned beforehand, the text side transposes tiles of both factors.
+Model 39.5 -> 23.7 ms (RTX 5060 Ti 26.8). GMFlow's global matching (`match.hip.cu`, 32640 x 32640 x 128): 17.8 -> 7.6 ms with keys
+shared by 4 waves; with the shared-key attention scale1 139 -> 94 ms (RTX 5060 Ti 95), scale2-things 304 -> 209 (227).
+
+How to find such kernels: a wait at every launch, then compare the time of a kernel with its multiply-adds at 25 to 30 TMAC/s. Those
+translated from `mma16816` reach 1 to 5.
+
 Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
 
 MIOpen has a Winograd conv with larger tiles, for NCHW only. PyTorch's layout conversions cost more than it saves (2 ms for 192

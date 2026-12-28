@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library, linear
 
@@ -18,7 +19,10 @@ SIGNATURES = {
     "to_text": "ppppiii",
     "deform": "pppppiiii",
 }
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+# gdino.hip.cu: a wave for 32 image tokens x 128 channels, and for 64 text columns x 64 channels
+_AMD = {"to_image_amd": SIGNATURES["to_image"], "to_text_amd": SIGNATURES["to_text"]}
+_AMD_WAVES = 768  # of `to_text_amd` at least, if the image has as many parts of 256 tokens: 4 a SIMD
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 
 
 def _need(what: str, t: torch.Tensor, shape: tuple[int, ...]) -> None:
@@ -56,23 +60,18 @@ def fusion(  # noqa: PLR0913, PLR0917 - the image tokens with their positions, t
     lib.launch("stats", (blocks, heads, 1), (128, 1, 1), s, rows_log, part, rows, cols, heads, chunk)
     lib.launch("join", *linear(columns, 128), part, columns_log, 4 * blocks, cols, heads)
     out, moved, block = torch.empty_like(x), torch.empty_like(x), (4 * _ROWS, 1, 1)
-    lib.launch(
-        "to_image",
-        (-(-rows // _ROWS), 1, 1),
-        block,
-        *(s, rows_log, values, x, bias, pos),
-        out,
-        moved,
-        rows,
-        cols,
-        heads,
-    )
+    name, grid, amd = "to_image", (-(-rows // _ROWS), 1, 1), torch.version.hip is not None
+    if amd:  # the values by channels, rows of whole tiles
+        name, grid, block = "to_image_amd", (-(-rows // 32), 2, 1), (32, 1, 1)
+        values = F.pad(values.t(), (0, -columns % 16)).contiguous()
+    lib.launch(name, grid, block, s, rows_log, values, x, bias, pos, out, moved, rows, cols, heads)
     tiles = -(-columns // _ROWS)
-    parts = max(1, min(4 * sms // tiles, rows // 256))
+    parts = max(1, min(-(-_AMD_WAVES // (4 * tiles)) if amd else 4 * sms // tiles, rows // 256))
     step = -(-rows // parts)
     parts = -(-rows // step)
     means = x.new_empty((parts, columns, WIDTH), dtype=torch.float32)
-    lib.launch("to_text", (tiles, parts, 1), block, s, columns_log, x, means, rows, columns, step)
+    name, grid = ("to_text_amd", (tiles, 4, parts)) if amd else ("to_text", (tiles, parts, 1))
+    lib.launch(name, grid, block, s, columns_log, x, means, rows, columns, step)
     return out, moved, means.sum(0)
 
 

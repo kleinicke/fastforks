@@ -25,5 +25,8 @@ def expected_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) 
     out = value.new_empty((b, n, 2))
     grid = (-(-n // _ROWS), b, 1)
     args = (q, k, value.contiguous(), out, n, m, CHANNELS**-0.5)
-    load(query.device).launch("match_half", grid, (256, 1, 1), *args, smem=_SMEM)
+    if torch.version.hip:  # match.hip.cu: shared memory of a fixed size
+        load(query.device).launch("match_half", grid, (_ROWS, 1, 1), *args)
+    else:
+        load(query.device).launch("match_half", grid, (256, 1, 1), *args, smem=_SMEM)
     return out
