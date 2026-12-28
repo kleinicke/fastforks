@@ -91,6 +91,8 @@ used. Open: choose it per model.
 - NAFNet's golden misses by a little on the saturated synthetic image. On photo-like images its error against fp32 equals
   that of `portable`. MobileSAM's scores miss the same way: on 12 varied images the worst error is 0.0012, `portable`
   0.0010. No tolerance was changed.
+- MoGe-2 is at its limit: the mean depth error with `kernels` is 0.0028 to 0.0031 from run to run, the limit 0.003, so its
+  golden sometimes fails. `portable` is at 0.0114, within its own wider limit.
 - RAFT's correlation tile is 1.7 to 4.4 times as fast as the translated one on smooth flow only; on very rough flow 0.95 to
   1.75 times.
 - Tests that fail on AMD because they assume NVIDIA: the routing assertions of `flash_hacc`, kernel names in the
