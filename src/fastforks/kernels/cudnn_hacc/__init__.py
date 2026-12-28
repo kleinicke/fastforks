@@ -19,7 +19,7 @@ cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin) runs every conv but the
 poor: all precompiled plans and torch's conv are timed on a geometry's first call and the fastest stays (`_fastest`;
 under a CUDA graph capture, which cannot time: the first plan). Deep 3-D convs are timed on `TUNE_DEPTH` slices. Where
 our fused conv fits it is timed too, against the fastest of those with its epilogue (`_fused_wins`): on an Orin Nano it
-takes 0.5-0.85x the time for 1x1 and 5x5 convs, 0.7-1.7x for 3x3 ones.
+takes 0.6-1.05x the time for 1x1 and 5x5 convs, 0.7-1.4x for 3x3 ones.
 
 AMD GPUs have no cuDNN: there PyTorch's conv (MIOpen) runs what our kernels do not take.
 
