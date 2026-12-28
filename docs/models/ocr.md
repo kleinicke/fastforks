@@ -136,7 +136,7 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
 | `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `igev@bbdce20417ff:sm_120`, `ocr_levels@6d471d7028a5:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `ppocrv5-mobile` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `igev@bbdce20417ff:sm_120`, `ocr_levels@6d471d7028a5:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `ppocrv5-mobile` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `igev@bbdce20417ff:sm_120`, `ocr_levels@6d471d7028a5:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 

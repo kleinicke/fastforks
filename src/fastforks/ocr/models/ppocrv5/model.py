@@ -245,9 +245,8 @@ _CL = torch.channels_last
 class _FvmRep(torch.nn.Module):
     """A folded `_RepLayer` (`fold_affine`) on fvm_conv, float16 channels-last: conv + bias + hardswish in one kernel.
 
-    An `act_lab` that is still there runs in the depthwise kernel, or behind a 1 x 1 layer as an `epilogue` pass. 1080p
-    page (22 lines): recogniser 55.7 -> 23.9 ms, detector 7.1 -> 5.9 ms; texts as before and the recogniser's argmax as
-    close to float32 (3 vs 5 of 7.4k positions differ).
+    An `act_lab` that is still there runs in the same kernel. The recogniser's argmax is as close to float32 as
+    PyTorch's float16 (3 vs 5 of 7.4k positions of a 1080p page differ).
     """
 
     def __init__(self, layer: _RepLayer) -> None:
@@ -262,18 +261,14 @@ class _FvmRep(torch.nn.Module):
         w = conv.weight.detach()
         self.weight = conv_ops.rsc(w) if self.depthwise else w.contiguous(memory_format=_CL)
         self.bias = conv.bias.detach()
-        a, c = _affine(layer.act_lab) if layer.act_lab is not None else (1.0, 0.0)
-        k = conv.out_channels
-        self.affine: tuple[torch.Tensor, torch.Tensor] | None = None
-        self.consts = (a, c)
-        if self.consts != (1.0, 0.0):
-            self.affine = (w.new_full((k,), a, dtype=torch.float32), w.new_full((k,), c, dtype=torch.float32))
+        self.affine = _affine(layer.act_lab) if layer.act_lab is not None else (1.0, 0.0)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
-            return conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act, affine=self.consts)
-        y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
-        return y if self.affine is None else conv_ops.epilogue(y, scale=self.affine[0], shift=self.affine[1], out=y)
+            return conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act, affine=self.affine)
+        return conv_ops.conv_fused(
+            x, self.weight, self.bias, None, self.padding, self.stride, self.act, affine=self.affine
+        )
 
 
 def _geometry(conv: torch.nn.Conv2d) -> tuple[tuple[int, int], tuple[int, int]]:
