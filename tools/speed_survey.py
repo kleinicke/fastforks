@@ -624,7 +624,11 @@ def _measure(
         got = (
             [json.loads(s) for s in out.read_text(encoding="utf-8").splitlines() if s.strip()] if out.is_file() else []
         )
-    return got if any(g.get("input") != GOLDEN for g in got) else [{"error": f"worker {tail}"}]
+    if not any(g.get("input") != GOLDEN for g in got):
+        return [{"error": f"worker {tail}"}]
+    if dev.backend not in LOCAL and not any(g.get("input") == GOLDEN or g.get("error") for g in got):
+        got.append({"input": GOLDEN, "golden": "fail", "error": f"golden: no result, worker {tail}"})
+    return got
 
 
 def _disk_ok() -> bool:

@@ -144,6 +144,10 @@ def _test_golden() -> ModuleType:
     for d in ("tools", "tests"):  # pytest `pythonpath`: tests/ first
         if str(ROOT / d) not in sys.path:
             sys.path.insert(0, str(ROOT / d))
+    if sys.version_info < (3, 11):  # as tests/conftest.py, which only pytest loads
+        import tomli  # noqa: PLC0415
+
+        sys.modules.setdefault("tomllib", tomli)
     return importlib.import_module("test_golden")
 
 
