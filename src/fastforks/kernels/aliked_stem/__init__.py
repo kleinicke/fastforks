@@ -43,7 +43,12 @@ SIGNATURES = {
     "aliked_nms_f32": "piip",
     "aliked_block2_f16": "piippp",
 }
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD = {  # aliked_stem.hip.cu
+    "aliked_score_amd": SIGNATURES["aliked_score_f32"],
+    "aliked_stem_fine_amd": SIGNATURES["aliked_stem_fine_f16"],
+    "aliked_block2_amd": SIGNATURES["aliked_block2_f16"],
+}
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 TILE = (16, 32)  # rows, columns per block of the stem kernels; the padded size is a multiple of 32
 SCORE_STRIP = (96, 58)  # aliked_score_f32: rows, columns per block (it walks down its strip two rows per step)
 BLOCK2_TILE = 16  # aliked_block2_f16: 16 x 16 output pixels per block; the pool's size is a multiple of 16
@@ -102,6 +107,15 @@ def _fragments(weight: torch.Tensor) -> torch.Tensor:
     return w.contiguous().view(torch.int32).flatten()
 
 
+def _rows(weight: torch.Tensor) -> torch.Tensor:
+    """The same operand as `aliked_block2_amd` reads it: `[k16 step, 16 outputs, output, k]` fp16, as int32."""
+    w = weight.half()
+    if not torch.isfinite(w).all():
+        msg = "aliked_stem: block2's weights overflow float16"
+        raise ValueError(msg)
+    return w.reshape(-1, 16, 2, 16).permute(0, 2, 3, 1).contiguous().view(torch.int32).flatten()
+
+
 @torch.no_grad()
 def pack_block2(aliked: ALIKED) -> torch.Tensor:
     """`block2`'s parameter buffer (int32) for an ALIKED-n16.
@@ -123,7 +137,8 @@ def pack_block2(aliked: ALIKED) -> torch.Tensor:
         aliked.conv2.weight[:, :, 0, 0].t(),
     ]
     shifts = torch.cat([s1, t1, s2, t2 + ds.bias]).float().contiguous().view(torch.int32)
-    return torch.cat([_fragments(torch.cat(weights).float()), shifts])
+    operand = torch.cat(weights).float()
+    return torch.cat([_rows(operand) if torch.version.hip else _fragments(operand), shifts])
 
 
 def block2(pooled: torch.Tensor, params: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -146,7 +161,8 @@ def block2(pooled: torch.Tensor, params: torch.Tensor) -> tuple[torch.Tensor, to
     pool4 = _empty_cl(pooled.device, b, 32, h // 4, w // 4)
     if b:
         grid = (w // BLOCK2_TILE, h // BLOCK2_TILE, b)
-        load(pooled.device).launch("aliked_block2_f16", grid, (128, 1, 1), pooled, h, w, params, level2, pool4)
+        name = "aliked_block2_amd" if torch.version.hip else "aliked_block2_f16"
+        load(pooled.device).launch(name, grid, (128, 1, 1), pooled, h, w, params, level2, pool4)
     return level2, pool4
 
 
@@ -192,9 +208,9 @@ def stem_fine(
     fine = _empty_cl(x.device, b, 32, hp, wp)
     if b:
         grid = (wp // TILE[1], hp // TILE[0], b)
-        load(x.device).launch(
-            "aliked_stem_fine_f16", grid, (128, 1, 1), x, h, w, top, left, hp, wp, params, pooled, score1, fine
-        )
+        name = "aliked_stem_fine_amd" if torch.version.hip else "aliked_stem_fine_f16"
+        args = x, h, w, top, left, hp, wp, params, pooled, score1, fine
+        load(x.device).launch(name, grid, (128, 1, 1), *args)
     return pooled, score1, fine
 
 
@@ -223,9 +239,8 @@ def score(
     out = score1.new_empty(b, 1, h, w)
     if b:
         grid = (-(-wp // SCORE_STRIP[1]), -(-hp // SCORE_STRIP[0]), b)
-        load(score1.device).launch(
-            "aliked_score_f32", grid, (256, 1, 1), score1, *t, hp, wp, h, w, top, left, int(nhwc), params, out
-        )
+        name = "aliked_score_amd" if torch.version.hip else "aliked_score_f32"
+        load(score1.device).launch(name, grid, (256, 1, 1), score1, *t, hp, wp, h, w, top, left, int(nhwc), params, out)
     return out
 
 

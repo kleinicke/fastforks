@@ -106,8 +106,15 @@ ms of 44: the resizes of 250 masks, not the product, take most of it.
 In turn as well: Restormer with `gram{D}_amd` (one wave per partial sum, tiles transposed in the kernel) 64.8 -> 57.9 ms, TAPNext
 with `recurrent_update_amd` 270.8 -> 258.5, DAT light 51.9 -> 51.3. Many small launches keep most of the time of these.
 
+ALIKED's kernels (`aliked_stem.hip.cu`) ran out of registers: 212 values of the score head, 500 of the stem and 155 of block2 went
+through scratch memory. Without that: score head 5.65 -> 0.6 ms a call, stem 2.98 -> 0.40, block2 1.98 -> < 0.35; in turn LightGlue
+20.5 -> 11.6 ms, FlexGlue 67.6 -> 62.9. Compile with `-S --offload-device-only` and read `.private_segment_fixed_size` and
+`.vgpr_spill_count` of each kernel. The cause is an unrolled loop whose loads all run ahead: `#pragma unroll 1` on the outer loop, and
+weights that a whole wave shares through scalar loads (address space 4). Of the others that spill, AMD GPUs do not launch halo_conv's
+and dw_conv's unrolled 7 x 7 (`dw_tile7` is 2 to 4 times faster there); not looked at: ocr_levels' db_head, fs, cfs, ransac.
+
 How to find such kernels: a wait at every launch, then compare the time of a kernel with its multiply-adds at 25 to 30 TMAC/s. Those
-translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: aliked_stem, ema_vfi, fvm_mb, halo_conv,
+translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: ema_vfi, fvm_mb, halo_conv,
 key_sampling, nmf, ocr_levels, sparse_conv.
 
 Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
