@@ -50,6 +50,7 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | Step | Choice |
 |---|---|
 | 3 x 3 conv, 48 to 96 filters, more than 128 channels, large image | Winograd F(2 x 2, 3 x 3), 256 -> 96 at 270 x 480: 1.52 -> 0.98 ms |
+| Real-ESRGAN's trunk from 160 x 160 on | PyTorch's convs on NCHW slices of one buffer (`_planar_blocks`): 512 x 512 194 -> 116 ms |
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
 | grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
@@ -57,6 +58,11 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
 | attention below 64 rows per SIMD | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
 | memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
+
+MIOpen has a Winograd conv with larger tiles, for NCHW only. From 192 channels on large images it beats ours (us): 192 -> 32 at
+512 x 512 261 and 671, 192 -> 64 471 and 828, 384 -> 256 at 248 x 368 1157 and 1957; below, ours: 64 -> 64 at 512 x 512 274 and
+439, 128 -> 128 at 256 x 256 283 and 411. Its error is 2 to 5 times ours, and PyTorch's layout conversions cost more than it
+saves (2 ms for 192 channels at 512 x 512), so it pays only where a whole block stays in NCHW.
 
 Our Winograd kernel has about half the rounding error of PyTorch's fp16 convolution. Larger Winograd tiles are not accurate
 enough in fp16.

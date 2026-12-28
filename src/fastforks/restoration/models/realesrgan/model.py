@@ -207,9 +207,40 @@ def _dense_blocks(feature: torch.Tensor, blocks: _Blocks) -> torch.Tensor:
     return first[i]
 
 
+def _planar_blocks(feature: torch.Tensor, blocks: _Blocks) -> torch.Tensor:
+    """`_dense_blocks` for AMD GPUs, by PyTorch's convolutions on NCHW tensors, one image at a time.
+
+    MIOpen has a Winograd convolution for NCHW only, up to 2.6 times as fast as ours from 192 channels on. The channel
+    slices of one image are contiguous there: nothing is concatenated, nothing converted between the blocks.
+    """
+    _, c, h, w = feature.shape
+    out = torch.empty_like(feature, memory_format=torch.channels_last)
+    size = (1, blocks[0].projection[0].shape[1], h, w)
+    pair = [torch.empty(size, device=feature.device, dtype=feature.dtype) for _ in range(2)]
+    for image, to in zip(feature.split(1), out.split(1), strict=True):
+        pair[0][:, :c].copy_(image)
+        start = pair[0][:, :c].clone()
+        i = 0
+        for growth, projection, last in blocks:
+            packed, x, y = pair[i], pair[i][:, :c], pair[1 - i][:, :c]
+            k = c
+            for weight, bias in growth:
+                grown = F.conv2d(packed[:, :k], weight, bias, padding=1)
+                torch._C._nn.leaky_relu(grown, 0.2, out=packed[:, k : k + len(weight)])  # noqa: SLF001 - F's has no `out`
+                k += len(weight)
+            torch.add(x, F.conv2d(packed, *projection, padding=1), alpha=0.2, out=y)
+            if last:
+                torch.add(start, y, alpha=0.2, out=y)
+                start.copy_(y)
+            i = 1 - i
+        to.copy_(pair[i][:, :c])
+    return out
+
+
 def _fused_trunk(m: RRDBNet, feature: torch.Tensor, blocks: _Blocks) -> torch.Tensor:
     # Let the temporary views and the other packed buffer go before allocating the final convolution output.
-    last_out = _dense_blocks(feature, blocks)
+    planar = blocks[0].projection[0].is_contiguous()  # the weights' layout says which
+    last_out = (_planar_blocks if planar else _dense_blocks)(feature, blocks)
     lib = sr_conv.load(feature.device)
     out = torch.empty_like(feature, memory_format=torch.channels_last)
     return lib.conv(last_out, m.conv_body.weight, m.conv_body.get_parameter("bias"), out, residual=feature, scale=1.0)
@@ -236,6 +267,9 @@ class Kernels(Portable):
     """float16, channels-last, fused convolutions (`cudnn_hacc`)."""
 
     module = Runner.module  # our kernels are not exportable operators
+    # AMD: `_planar_blocks` from this size of the feature maps on. RX 7900 XTX, x4plus, ms (`_dense_blocks`): 128² 14.7
+    # (12.4), 192² 19.1 (26.1), 339 x 510 63 (128), 512² 116 (194)
+    _PLANAR_PIXELS = 160 * 160
     # fixed: launch-bound x2 patches before pixel unshuffle; without it the forwards are GPU-bound at this size
     _GRAPH_PIXELS = 192 * 256
 
@@ -249,6 +283,12 @@ class Kernels(Portable):
         self.blocks = _blocks(self.net) if _fusable(self.net) else None
         if self.blocks is not None:
             sr_conv.load(ctx.device)
+        self.planar: _Blocks | None = None
+        if self.blocks is not None and torch.version.hip:
+            self.planar = [
+                _Block(tuple((w.contiguous(), b) for w, b in g), (p[0].contiguous(), p[1]), last)
+                for g, p, last in self.blocks
+            ]
         # 4 instead of 9 multiply-adds per pixel and no upsampled maps
         self.ups: _Ups = [
             (Deconv(up_deconv_weight(c.weight.detach()), (1, 1), (2, 2)), c.get_parameter("bias"))
@@ -269,7 +309,8 @@ class Kernels(Portable):
         )
 
     def _upscale(self, image: torch.Tensor) -> torch.Tensor:
-        return _stripe_forward(self.net, image, self.ups, blocks=self.blocks)
+        large = image.shape[-2] * image.shape[-1] >= self._PLANAR_PIXELS * self.net.unshuffle**2
+        return _stripe_forward(self.net, image, self.ups, blocks=self.planar if large and self.planar else self.blocks)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""

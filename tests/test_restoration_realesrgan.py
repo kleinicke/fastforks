@@ -212,3 +212,13 @@ def test_bounded_upsample_blends_exactly_at_stripe_edges(monkeypatch: pytest.Mon
         want = model._upsample(m, feature)
         got = model._upsample_stripes(m, feature)
     torch.testing.assert_close(got, want, rtol=0, atol=1e-6)
+
+
+def test_planar_blocks_compute_the_body() -> None:
+    """The trunk of AMD GPUs, in slices of NCHW buffers, against the network's own; two images."""
+    from fastforks.restoration.models.realesrgan import model  # noqa: PLC0415
+
+    net = RRDBNet(3, 3, num_feat=16, num_block=2, num_grow_ch=8).eval()
+    x = torch.randn(2, 16, 12, 9, generator=torch.Generator().manual_seed(0)).to(memory_format=torch.channels_last)
+    with torch.inference_mode():
+        torch.testing.assert_close(model._planar_blocks(x, model._blocks(net)), net.body(x), rtol=0, atol=1e-5)
