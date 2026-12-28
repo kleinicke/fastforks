@@ -98,8 +98,10 @@ def lin(
     return y.permute(0, 2, 3, 1).view(*x.shape[:-1], w.shape[0])
 
 
-def run_seq(seq: nn.Module, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
-    """nn.Sequential with each conv's activation in its epilogue; r = residual of the last module, a conv."""
+def run_seq(
+    seq: nn.Module, x: torch.Tensor, r: torch.Tensor | None = None, out: torch.Tensor | None = None
+) -> torch.Tensor:
+    """nn.Sequential with each conv's activation in its epilogue; r, out: residual and destination of the last conv."""
     mods = list(cast("nn.Sequential", seq))
     while mods:
         m = mods.pop(0)
@@ -109,8 +111,28 @@ def run_seq(seq: nn.Module, x: torch.Tensor, r: torch.Tensor | None = None) -> t
         act = ACT.get(base_type(mods[0]), 0) if mods else 0
         if act:
             mods.pop(0)
-        x = conv(m, x, act, None if mods else r)
+        x = conv(m, x, act, *((None, None) if mods else (r, out)))
     return x
+
+
+def joined(size: tuple[int, int], *parts: tuple[nn.Module | None, torch.Tensor]) -> torch.Tensor:
+    """torch.cat of the maps m(x) for the (m, x) in parts, of one image and rows x columns `size`, each written in place
+    by its last conv; without m: x itself, copied."""
+
+    def channels(m: nn.Module | None, x: torch.Tensor) -> int:
+        convs = [] if m is None else [c for c in m.modules() if isinstance(c, (nn.Conv2d, nn.ConvTranspose2d))]
+        return convs[-1].out_channels if convs else x.shape[1]
+
+    ks = [channels(*part) for part in parts]
+    y = torch.empty((1, sum(ks), *size), dtype=torch.half, device=parts[0][1].device, memory_format=CL)
+    for (m, x), dst in zip(parts, y.split(ks, 1), strict=True):
+        if m is None:
+            conv_ops.copy_into(dst, x)
+        elif isinstance(m, nn.ConvTranspose2d):
+            cudnn_hacc.module_deconv(m, x, out=dst)
+        else:
+            run_seq(m if isinstance(m, nn.Sequential) else [m], x, out=dst)
+    return y
 
 
 STRIP_BYTES = 32 * 2**20  # inputs of one row strip of a local (conv / row-attention) block
@@ -201,7 +223,7 @@ def ff_up(ff: nn.Module, z_skip: torch.Tensor, seq: nn.Module, z_low: torch.Tens
         for r0 in range(0, H, rows):
             r1 = min(H, r0 + rows)
             zc = torch.empty((1, 2 * C, r1 - r0, W), device=y.device, dtype=y.dtype, memory_format=CL)
-            zc[:, :C] = z_skip[i : i + 1, :, r0:r1]
+            conv_ops.copy_into(zc[:, :C], z_skip[i : i + 1, :, r0:r1])
             _up2x_into(y[i : i + 1], zc[:, C:], 2 * C, r0, r1 - r0)
             _ff_core(ff, zc, 0, out[i : i + 1, :, r0:r1])
             del zc
@@ -217,7 +239,7 @@ def ff_down(ff: nn.Module, z_skip: torch.Tensor, seq: nn.Module, z_hi: torch.Ten
     zc = torch.empty((N, 2 * C, H, W), device=p.device, dtype=p.dtype, memory_format=CL)
     conv(conv1, p, out=zc[:, C:])
     del p
-    zc[:, :C] = z_skip
+    conv_ops.copy_into(zc[:, :C], z_skip)
     return strips_into(lambda t, top, n, dst: _ff_core(ff, t[0], top, dst), [zc], 0, C)
 
 
@@ -244,7 +266,11 @@ def _ln(x: torch.Tensor) -> torch.Tensor:
 # ------------------------------------------------------------------------------------------------ conv blocks
 def _ff_forward(self: nn.Module, z0: torch.Tensor, z1: torch.Tensor) -> torch.Tensor:
     """The FeatureFusion with 3x3 convs, in row strips."""
-    return strips_into(lambda t, top, n, dst: _ff_core(self, torch.cat(t, 1), top, dst), [z0, z1], 1, z0.shape[1])
+
+    def core(t: list[torch.Tensor], top: int, n: int, dst: torch.Tensor) -> None:
+        _ff_core(self, joined(t[0].shape[2:], (None, t[0]), (None, t[1])), top, dst)
+
+    return strips_into(core, [z0, z1], 1, z0.shape[1])
 
 
 def _convblock_forward(self: nn.Module, z: torch.Tensor) -> torch.Tensor:
@@ -676,9 +702,9 @@ def _group_norm_(x: torch.Tensor, gn: nn.Module) -> torch.Tensor:
 STEM_HALO = 8  # full-res rows: conv1_down 5x5/2 (2) + 3x3 at 1/2 (2), kept even
 
 
-def _encoder_forward(self: nn.Module, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def _encoder_forward(self: nn.Module, x: torch.Tensor, out: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """conv0 + conv1_down (full-res part, local) in row strips, GroupNorm on the whole 1/2-res map (2 passes),
-    conv2 + residual in strips."""
+    conv2 + residual in strips; the 1/4-res map goes to out."""
 
     def stem(t: torch.Tensor) -> torch.Tensor:
         return run_seq(self.conv1_down, run_seq(self.conv0, t))
@@ -692,7 +718,7 @@ def _encoder_forward(self: nn.Module, x: torch.Tensor) -> tuple[torch.Tensor, to
         return run_seq(self.conv2, t, r=t)
 
     x2 = strips_inplace(blk, x2, 2)
-    return self.conv2_down(x2), x2
+    return run_seq(self.conv2_down, x2, out=out), x2
 
 
 # ------------------------------------------------------------------------------------------------ disparity init
@@ -1006,20 +1032,19 @@ def _local_refiner_forward(
     conf_logit = conf.logit(eps=1e-2)
     occ_logit = occ.logit(eps=1e-2)
     c1, c2 = cv_fn(disp)
-    cf1 = run_seq(self.corr_feat1, c1 / 16)
-    cf2 = run_seq(self.corr_feat2, c2 / 16)
-    df = run_seq(self.disp_feat, _cl((disp / 1e2).half()))
-    co = run_seq(self.conf_occ_feat, _cl(torch.cat([conf_logit, occ_logit], dim=1).half()))
+    d, logits = _cl((disp / 1e2).half()), _cl(torch.cat([conf_logit, occ_logit], dim=1).half())
+    parts = [(self.disp_feat, d), (self.corr_feat1, c1 / 16), (self.corr_feat2, c2 / 16)]
+    parts += [(None, ctx), (self.conf_occ_feat, logits)]
     if self._lowmem:  # cat + conv in row strips: no full-size concat buffer
         k = max(m.kernel_size[0] for m in self.disp_corr_ctx_cat if isinstance(m, nn.Conv2d))
         x = strips(
             lambda *t: run_seq(self.disp_corr_ctx_cat, torch.cat([_cl(u) for u in t], dim=1)),
-            [df, cf1, cf2, ctx, co],
+            [x if m is None else run_seq(m, x) for m, x in parts],
             k // 2,
         )
     else:
-        x = run_seq(self.disp_corr_ctx_cat, torch.cat([df, cf1, cf2, ctx, co], dim=1))
-    del df, cf1, cf2, co
+        x = run_seq(self.disp_corr_ctx_cat, joined(disp.shape[2:], *parts))
+    del parts, c1, c2, d, logits
     refine = self.refine_unet(x)[0]
     del x
     if self._lowmem:
@@ -1060,21 +1085,15 @@ def _filter2x_multi(X: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
 
 def _upmask4_forward(self: nn.Module, fx: torch.Tensor, fy: torch.Tensor, fy_done: bool = False) -> torch.Tensor:
     """fy_done: fy is conv_y(feature) already (computed early so the 1/2-res feature need not be kept)."""
-    return run_seq(self.conv_concat, torch.cat([self.conv_x(fx), fy if fy_done else self.conv_y(fy)], dim=1))
+    parts = (self.conv_x, fx), (None if fy_done else self.conv_y, fy)
+    return run_seq(self.conv_concat, joined(fy.shape[2:], *parts))
 
 
 def _upmask1_forward(
     self: nn.Module, disp: torch.Tensor, rgb: torch.Tensor, ctx: Sequence[Any], ctx_done: bool = False
 ) -> torch.Tensor:
-    cat = torch.cat(
-        [
-            run_seq(self.conv_disp, disp),
-            run_seq(self.conv_rgb, rgb),
-            ctx if ctx_done else self.conv_ctx(ctx),
-        ],
-        dim=1,
-    )
-    return run_seq(self.conv_concat, cat)
+    parts = (self.conv_disp, disp), (self.conv_rgb, rgb), (None if ctx_done else self.conv_ctx, ctx)
+    return run_seq(self.conv_concat, joined(rgb.shape[2:], *parts))
 
 
 # ------------------------------------------------------------------------------------------------ model
@@ -1100,7 +1119,10 @@ def forward_fast(
     self.refiner._lowmem = lowmem  # per model, not a module global: two S2M2 models may run in one process
     n0 = _cl(((img0 / 255.0 - 0.5) * 2).half())
     n1 = _cl(((img1 / 255.0 - 0.5) * 2).half())
-    f4_0, f2_0 = self.cnn_backbone(n0)
+    feature_4x = torch.empty(
+        (2, C, img0.shape[-2] // 4, img0.shape[-1] // 4), dtype=torch.half, device=n0.device, memory_format=CL
+    )
+    _, f2_0 = self.cnn_backbone(n0, feature_4x[:1])
     # the 1/2-res left feature is only used by two convs of the upsampling heads (conv_y 3x3 -> 64 ch, conv_ctx 2x2/2 ->
     # 16 ch at full res): for C > 128 apply them now and drop the C-channel map (XL 12 MP: 2.4 GB held -> 0.8 GB). Exact.
     early = f2_0.shape[1] > 128
@@ -1116,10 +1138,8 @@ def forward_fast(
             )
             for t in f2_0
         )
-    f4_1, _ = self.cnn_backbone(n1)
+    self.cnn_backbone(n1, feature_4x[1:])
     del n1, _
-    feature_4x = torch.cat([f4_0, f4_1], dim=0)
-    del f4_0, f4_1
     py4, py8, py16, py32 = self.feat_pyramid(feature_4x)
     del feature_4x
     py0 = py4[0:1].clone(memory_format=CL)  # the transformer overwrites its inputs: keep image 0 for the feature fusion

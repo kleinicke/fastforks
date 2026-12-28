@@ -668,9 +668,10 @@ def module_deconv(
     *,
     res: torch.Tensor | None = None,
     act: int = 0,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`module_conv` of a transposed conv that `fuse_deconv` has prepared."""
-    return deconv._deconv(x.half(), deconv.bias, None if res is None else res.half(), act)  # noqa: SLF001
+    return deconv._deconv(x.half(), deconv.bias, None if res is None else res.half(), act, out=out)  # noqa: SLF001
 
 
 def fuse_depthwise(m: Any) -> bool:  # noqa: ANN401 - a `Conv2d`
