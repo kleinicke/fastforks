@@ -126,8 +126,10 @@ def _resblock(
     """
     out = leaky(m.conv1, x)
     out = leaky(m.conv2, interp(out, m.scale_factor))
-    if m.scale_factor > 1 and up_add is not None:
-        return up_add(m.skip(x), out)
+    if up_add is not None:  # kernels
+        if m.scale_factor > 1:
+            return up_add(m.skip(x), out)
+        return cudnn_hacc.module_conv(m.skip, interp(x, m.scale_factor), res=out)
     return out + (interp(m.skip(x), m.scale_factor) if m.scale_factor > 1 else m.skip(interp(x, m.scale_factor)))
 
 
@@ -146,6 +148,24 @@ def _seg_up_add(z: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
     return out
 
 
+def _finish(out: torch.Tensor, noise: torch.Tensor, sft: tuple[Any, Any, torch.Tensor] | None = None) -> torch.Tensor:
+    """A StyleConv behind its convolution, in place, then the SFT `(scale, shift, feature)` of the second half."""
+    out = F.leaky_relu_(out.add_(noise), 0.2)
+    if sft is not None:
+        scale, shift, feat = sft
+        out[:, out.shape[1] // 2 :].mul_(scale(feat)).add_(shift(feat))
+    return out
+
+
+def _finish_kernels(
+    out: torch.Tensor, noise: torch.Tensor, sft: tuple[Any, Any, torch.Tensor] | None = None
+) -> torch.Tensor:
+    if sft is None:
+        return style_weights.noise_act(out, noise)
+    scale, shift, feat = sft
+    return style_weights.noise_act(out, noise, scale(feat), shift(feat))
+
+
 def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selected ops
     m: GFPGANv1Clean,
     x: torch.Tensor,
@@ -155,6 +175,7 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
     up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     interp: Callable[[torch.Tensor, float], torch.Tensor] = _bilinear,
     leaky: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor] = _leaky,
+    finish: Callable[..., torch.Tensor] = _finish,
 ) -> torch.Tensor:
     """`GFPGANv1Clean.forward(x, return_rgb=False, randomize_noise=False)[0]` (v1.3 / v1.4 configs).
 
@@ -164,16 +185,15 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
     feat = leaky(m.conv_body_first, x)
     skips = []
     for block in m.conv_body_down:
-        feat = _resblock(block, feat, leaky, interp=interp)  # ty: ignore[invalid-argument-type]
+        feat = _resblock(block, feat, leaky, up_add, interp)  # ty: ignore[invalid-argument-type]
         skips.append(feat)
     feat = leaky(m.final_conv, feat)
     latent = m.final_linear(feat.flatten(1)).view(feat.shape[0], -1, m.num_style_feat)
     d = m.stylegan_decoder
     sqrt2 = 2**0.5
 
-    def style_conv(sc: Any, out: torch.Tensor, style: torch.Tensor, n: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
-        out = _modconv(sc.modulated_conv, out, style, sqrt2, sc.bias.view(-1), conv, pack, interp)
-        return F.leaky_relu_(out.add_(n), 0.2)
+    def style_conv(sc: Any, out: torch.Tensor, style: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
+        return _modconv(sc.modulated_conv, out, style, sqrt2, sc.bias.view(-1), conv, pack, interp)
 
     def to_rgb(tr: Any, out: torch.Tensor, style: torch.Tensor, skip: torch.Tensor | None) -> torch.Tensor:  # noqa: ANN401
         out = _modconv(tr.modulated_conv, out, style, 1.0, tr.bias.view(-1), conv, pack, interp)
@@ -182,18 +202,16 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
         return out.add_(interp(skip, 2))
 
     out = d.constant_input.weight.repeat(latent.shape[0], 1, 1, 1)
-    out = style_conv(d.style_conv1, out, latent[:, 0], noise[0])
+    out = finish(style_conv(d.style_conv1, out, latent[:, 0]), noise[0])
     skip = to_rgb(d.to_rgb1, out, latent[:, 1], None)
     convs = d.style_convs
     for j, (rgb, block) in enumerate(zip(d.to_rgbs, m.conv_body_up, strict=True)):
         i = 2 * j + 1
-        out = style_conv(convs[2 * j], out, latent[:, i], noise[i])
+        out = style_conv(convs[2 * j], out, latent[:, i])
         # Each resolution's SFT depends only on its current U-Net feature. Consume each map as it is produced.
         feat = _resblock(block, feat + skips.pop(), leaky, up_add, interp)  # ty: ignore[invalid-argument-type]
-        second = out[:, out.shape[1] // 2 :]
-        second.mul_(m.condition_scale[j](feat)).add_(m.condition_shift[j](feat))
-        del second
-        out = style_conv(convs[2 * j + 1], out, latent[:, i + 1], noise[i + 1])
+        out = finish(out, noise[i], (m.condition_scale[j], m.condition_shift[j], feat))
+        out = finish(style_conv(convs[2 * j + 1], out, latent[:, i + 1]), noise[i + 1])
         skip = to_rgb(rgb, out, latent[:, i + 2], skip)
     return skip
 
@@ -271,7 +289,10 @@ class Kernels(Portable):
     def _eager(self, image: torch.Tensor) -> torch.Tensor:
         x = (image.to(torch.float16) * 2 - 1).contiguous(memory_format=self.fmt)
         ops = (_hacc, _cuda_weights, _seg_up_add)
-        out = [_forward(self.net, x[i : i + 1], self.noise, *ops, self.interp, _leaky_hacc) for i in range(x.shape[0])]
+        out = [
+            _forward(self.net, x[i : i + 1], self.noise, *ops, self.interp, _leaky_hacc, _finish_kernels)
+            for i in range(x.shape[0])
+        ]
         faces = out[0] if len(out) == 1 else torch.cat(out)
         return (faces.float() + 1) / 2
 

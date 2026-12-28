@@ -5,6 +5,7 @@
 - `restoration`: `video()` works with every model except the inpainting ones, and restoration and interpolation results have
   `uint8()` next to `save()`: the image as 8-bit RGB, for a video writer. 1080p to 4K with `span-x2`: 43 ms per frame, 155 ms when the float
   result is copied and converted on the CPU (RTX 5060 Ti).
+- `restoration`: GFPGAN in kernels mode 9.0 -> 8.3 ms per face.
 - `stereo`: LAS2 in kernels mode copies less: `las2-m` 11.7 -> 10.7 ms and `las2-l` 20.9 -> 20.0 ms at 1482 x 994, `las2-s` and
   `las2-h` 1 to 3 % faster, with the same or less memory.
 - `interpolation`, kernels mode at 1080p: EMA-VFI 123 -> 82 ms, `ema-vfi-small` 47 -> 29 ms, with 15 % less memory. RIFE 4.25

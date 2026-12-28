@@ -6,10 +6,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks import restoration
 from fastforks._core import registry
 from fastforks._core.errors import InputError, WeightsError
+from fastforks.kernels import style_weights
 from fastforks.restoration.models.gfpgan.model import from_checkpoint
 from fastforks.restoration.models.gfpgan.net import GFPGANv1Clean
 
@@ -79,3 +81,23 @@ def test_style_weights_match_reference(kernel: int, channels: int, demodulate: b
     )
     assert got.is_contiguous(memory_format=torch.channels_last)
     torch.testing.assert_close(got, expected, rtol=0.001 if demodulate else 0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("channels", "size"), [(16, (1, 3)), (64, (5, 7)), (512, (33, 17))])
+def test_kernel_noise_act_matches_pytorch(channels: int, size: tuple[int, int]) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+
+    def fp16(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, device="cuda").half().contiguous(memory_format=torch.channels_last)
+
+    x, noise = fp16(1, channels, *size), fp16(1, 1, *size)
+    scale, shift = fp16(1, channels // 2, *size), fp16(1, channels // 2, *size)
+    want = F.leaky_relu(x.float() + noise.float(), 0.2)
+    plain = style_weights.noise_act(x.clone(), noise)
+    torch.testing.assert_close(plain, want.half(), rtol=1e-3, atol=1e-6)
+    want[:, channels // 2 :] = want[:, channels // 2 :] * scale.float() + shift.float()
+    got = style_weights.noise_act(x.clone(), noise, scale, shift)
+    torch.testing.assert_close(got, want.half(), rtol=1e-3, atol=1e-3)
