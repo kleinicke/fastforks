@@ -81,13 +81,15 @@ _TILES = {
 _DENSE = {2, 3, 4, 12, 13, 14}  # the tiles that `fused_conv.h` also has with `Dense` stages
 _HALF_RATE = {0: 775, 1: 423, 2: 452, 3: 233, 4: 294, 5: 341, 6: 417, 12: 509, 13: 988, 14: 146}
 _FULL_RATE = {0: 775, 1: 500, 2: 496, 3: 275, 4: 367, 5: 341, 6: 518, 7: 852, 8: 1481, 12: 592, 13: 939}
+_INTEGRATED = {0: 775, 1: 1653, 2: 510, 3: 296, 4: 393, 5: 448, 6: 580, 7: 807, 12: 603, 13: 1102}
 """The tiles for cards with fp32 sums at half and at full rate, and their costs per stage of 32 weights.
 
 Measured on GEMMs and convs of our models; the choice against the best tile of each, geometric mean. GeForce: 868
 on an RTX 5060 Ti, 0.5 % slower; tile 8 is never better. Full rate: 409 on an L4, 0.4 %, which computes at its power
 limit, where larger tiles need less power and run at a higher clock; 307 on an A100, which rarely reaches its limit,
 1 % without tile 8. Tile 14, for up to 16 output channels: 284 on an RTX 5060 Ti; not measured at full rate, so not
-offered there.
+offered there. Integrated GPUs share their memory with the CPU: fitted on 1834 convs and GEMMs on a Jetson Orin Nano,
+where the choice takes 3.5 % more time than the best tile (held-out shapes); tiles 8 and 14 bring nothing there.
 """
 _TALL = 192
 """Rows of a tile whose block costs half a stage more: setting it up and storing its output."""
@@ -106,23 +108,13 @@ def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
     """
     p = torch.cuda.get_device_properties(device)
     half_rate = half_rate_fp32_acc(torch.device("cuda", device))
-    costs = _HALF_RATE if half_rate else _FULL_RATE
+    costs = _INTEGRATED if p.is_integrated else _HALF_RATE if half_rate else _FULL_RATE
     acc = 0 if half_rate and not (taps > 1 and k <= 16) else ACC32  # noqa: PLR2004
     if (p.major, p.minor) in _ROOMY:
         costs = {t: c for t, c in costs.items() if t != 8}  # noqa: PLR2004
 
-    def waves(tm: int, tn: int) -> float:
-        return -(-m // tm) * -(-n // tn) / p.multi_processor_count
-
-    if p.is_integrated:
-        # Orin Nano, ViT GEMMs: 128x128 wins once it fills the SMs (128x64 7-30 % slower, 64x64 25-60 %), 128x256 only
-        # the MLP's fc2 of ViT-L and larger (11.3 TFLOPS against 8.6)
-        if n <= 32:  # noqa: PLR2004
-            return acc + (4 if waves(128, 32) >= 0.5 else 3)  # noqa: PLR2004
-        if k >= 4096 and waves(128, 256) >= 8:  # noqa: PLR2004
-            return acc + 8
-        return acc + (0 if waves(128, 128) >= 1 else 2 if waves(128, 64) >= 1 else 3)
-
+    if p.is_integrated and k >= 4096 and m * n >= 8 * 128 * 256 * p.multi_processor_count:  # noqa: PLR2004
+        return acc + 8  # Orin Nano: the last product of a ViT-L's MLP and larger (11.3 TFLOPS against 8.6 with tile 0)
     return acc + cheapest(costs, m, n, k, taps, p.multi_processor_count)
 
 
