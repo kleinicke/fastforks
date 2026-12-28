@@ -34,7 +34,11 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   994 x 1482; without scratch it takes 337 ms, `portable` 2125.
 - **Parameters:** HIP drops a struct at the end of the parameter buffer if its trailing padding is missing.
 - `__syncthreads()` inside a loop step keeps loads from moving across steps.
-- **A launch costs 15 to 19 us on the host** (WSL2). Small ViTs are limited by it, not by the GPU.
+- **Host time:** the launch itself takes 2 to 4 us, a whole step from Python about 15. Models that replay a CUDA graph (it works
+  on ROCm) do not pay it; there every launch costs about 7 us of GPU time, so fusing still helps.
+- **How to time a step:** capture a graph of some 50 copies and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
+  26 us cold, 7 warm) and with other weights in every copy (a ViT-B block takes 107 us on weights still in the caches and
+  126 in the network). Back-to-back calls from Python time the host.
 
 ## What runs where
 
@@ -42,8 +46,8 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 |---|---|
 | 3 x 3 conv, 48 to 96 filters, more than 128 channels, large image | Winograd F(2 x 2, 3 x 3), 256 -> 96 at 270 x 480: 1.52 -> 0.98 ms |
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
-| products above 2e9 multiply-adds with rows of at least 1024 | hipBLASLt (`F.linear`), then our epilogue |
-| plain products above 0.9e9 with rows of at least 3072 | hipBLASLt, 577 x 4096 -> 1024: 176 -> 67 us |
+| products with rows of at least 1024, or large ones (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
+| other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
 | attention below 64 rows per SIMD | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
 | memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
 
@@ -87,6 +91,6 @@ used. Open: choose it per model.
 2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), `ocr_levels` db_head_f16, `torch_ln` k16.
 3. Kernels that are still translated only: `dw_conv15` (MemFlow, SKFlow), `readout8`, `win_heads16/32` and `cos_heads`,
    `channel_attn`, `ocr_levels`, `deform_conv`, `mask_up`, `gmflow_match`.
-4. Fewer launches per block for small ViTs.
-5. Native Linux, then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
+4. Small ViTs: SigLIP 2 is still slower than `portable`. The patch convolution takes 57 us, PyTorch's on 3 channels 21.
+5. Native Linux and native Windows (own builds of the shared libraries, ROCm PyTorch for Windows), then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
 6. Publish the binaries and the manifests.

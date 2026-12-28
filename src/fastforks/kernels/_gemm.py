@@ -163,11 +163,14 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     On an H100 ours reach 330 TFLOPS and cuBLAS 600, but then an epilogue (not `plain`) is a second launch: 5-10 us
     more, and it reads and writes the output again, which dominates with small K (160: the smallest measured).
     An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
-    On AMD GPUs cuBLAS is hipBLASLt, faster for large products with long rows (RX 7900 XTX, 577 x 4096 -> 1024: 67 us,
-    ours 176; 197 x 768 -> 3072: 36 and 26).
+    On AMD GPUs cuBLAS is hipBLASLt, faster for large products and long rows. RX 7900 XTX in a graph, epilogue included,
+    weights not in the caches: 197 x 3072 -> 768 33 us, ours 46; 1370 x 1024 -> 4096 170 and 289; 577 x 768 -> 3072 58
+    and 52; 1370 x 1536 -> 384 42 and 36.
     """
     if torch.version.hip:
-        return macs > (9e8 if plain and k >= 3072 else 2e9) and k >= (256 if plain else 1024)  # noqa: PLR2004
+        if k >= 3072 or (k >= 1024 and not 6e8 < macs < 1e9):  # noqa: PLR2004
+            return True
+        return macs > 7e8 and k >= 256 if plain else macs > 2e9 and k >= 768  # noqa: PLR2004
     if _a100(device):
         return k >= 4096  # noqa: PLR2004
     return newer_tensor_cores(device) and (macs > 7e8 if plain else macs > 1e9 and k >= 160)  # noqa: PLR2004
