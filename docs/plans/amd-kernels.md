@@ -39,6 +39,11 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 - **How to time a step:** capture a graph of some 50 copies and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
   26 us cold, 7 warm) and with other weights in every copy (a ViT-B block takes 107 us on weights still in the caches and
   126 in the network). Back-to-back calls from Python time the host.
+- **Two speeds:** such a benchmark shows the card at its best. A model that writes little settles 1 to 3 s after loading at a
+  lower speed, in steps: efficientnet_v2_s 2.95 -> 3.42 -> 3.67 ms (`portable` 4.56 -> 5.12), vit_base 1.77 -> 2.04 ms
+  (`portable` stays at 1.91). Probably the memory clock, which WSL2 does not show. Writing 1 GB (6 ms) brings the high speed
+  back for as long; reads, small operations and calls of the model do not. The speed rows show the settled speed. Compare
+  whole models only after some seconds of calls.
 
 ## What runs where
 
@@ -46,6 +51,8 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 |---|---|
 | 3 x 3 conv, 48 to 96 filters, more than 128 channels, large image | Winograd F(2 x 2, 3 x 3), 256 -> 96 at 270 x 480: 1.52 -> 0.98 ms |
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
+| grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
+| conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
 | products with rows of at least 1024, or large ones (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
 | other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
 | attention below 64 rows per SIMD | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
@@ -91,6 +98,7 @@ used. Open: choose it per model.
 2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), `ocr_levels` db_head_f16, `torch_ln` k16.
 3. Kernels that are still translated only: `dw_conv15` (MemFlow, SKFlow), `readout8`, `win_heads16/32` and `cos_heads`,
    `channel_attn`, `ocr_levels`, `deform_conv`, `mask_up`, `gmflow_match`.
-4. Small ViTs: SigLIP 2 is still slower than `portable`. The patch convolution takes 57 us, PyTorch's on 3 channels 21.
+4. Small ViTs: faster than `portable` at the high speed (vit_base 1.77 and 1.91 ms), slower at the settled one (2.04), as
+   `portable` keeps the card at the high speed. Whether to keep it there on purpose is open.
 5. Native Linux and native Windows (own builds of the shared libraries, ROCm PyTorch for Windows), then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
 6. Publish the binaries and the manifests.

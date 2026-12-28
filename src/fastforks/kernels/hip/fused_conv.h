@@ -505,7 +505,7 @@ static int compute_units() {  // of the current GPU
 // layouts on 26 of 29 measured convs (RX 7900 XTX). `Staged` is for the narrow outputs of dense blocks: 3 x 3, 128 -> 32 channels
 // at 512 x 512 0.43 ms, `Alone` 0.60.
 template <bool Volume>
-static int run_tile(Conv const& p, EpiArgs const& e, cudaStream_t s) {
+static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / (2 * compute_units());  // tiles of 16 x 16 per SIMD
     if (p.K <= 16) return run<Alone<4, 1, Volume>>(p, e, s);
@@ -516,6 +516,7 @@ static int run_tile(Conv const& p, EpiArgs const& e, cudaStream_t s) {
         winograd_kernel<<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }
+    if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C) p.C *= p.S, p.S = 1;  // a row of the filter reads consecutive values: one tap
     if (p.T * p.R * p.S == 1 && p.K > 32) {  // the weights are most of what a wave reads: more rows for them
         if (each > 2 && each <= 16) return run<Alone<2, 2, Volume>>(p, e, s);
         if (each > 16 && each <= 80 && (long long)p.K * p.C <= 2500000) return run<Alone<2, 4, Volume>>(p, e, s);
