@@ -127,3 +127,12 @@ match = "Orin"
 memory = "8 GB unified"
 details = "Ampere, sm_87, 6-core Arm CPU, 25 W power mode"
 software = "JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3"
+
+[rx-7900-xtx-24gb-wsl2]
+name = "AMD Radeon RX 7900 XTX (WSL2)"
+backend = "rocm"
+match = "AMD Radeon RX 7900 XTX"
+memory = "24 GB"
+details = "sm_110"
+software = "torch 2.14.0+rocm10.2.0, hip 7.17.26434"
+hidden = true
