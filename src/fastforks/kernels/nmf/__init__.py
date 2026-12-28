@@ -11,7 +11,8 @@ from fastforks._core.kernels import cubin_library
 RANK = 64
 SIGNATURES = {"coefficients": "p" * 7 + "ii", "products": "pppiii", "update_bases": "p" * 7 + "iii"}
 SIGNATURES |= {f"step_{d}": "p" * 8 + "ii" for d in (256, 512, 1024)} | {"update_bases16": "p" * 7 + "iii"}
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD = {f"step_{d}_amd": SIGNATURES[f"step_{d}"] for d in (256, 512, 1024)}  # nmf.hip.cu: x in registers
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 _PARTS = 16  # fixed: of the rows, each summed up by a block
 
 
@@ -75,10 +76,11 @@ def factorise16(x: torch.Tensor, bases: torch.Tensor, steps: int) -> tuple[torch
     c, sums = torch.empty((n, 16), device=dev), torch.empty((parts, d + 16, 16), device=dev)
     split = b.view(tiles, 64, 16)
     gram, scale, gain = split.transpose(1, 2) @ split, torch.ones(16, device=dev), None
-    k, smem = load(dev), 64 * d + 12800
+    k, amd = load(dev), bool(torch.version.hip)
+    step, smem = (f"step_{d}_amd", 0) if amd else (f"step_{d}", 64 * d + 12800)
     for i in range(steps + 1):
         out = sums if i < steps else None
-        k.launch(f"step_{d}", (parts, 1, 1), block, x, b16, gram, scale, gain, c, out, c16, n, rows, smem=smem)
+        k.launch(step, (parts, 1, 1), block, x, b16, gram, scale, gain, c, out, c16, n, rows, smem=smem)
         if out is not None:
             new, gain = torch.empty(2, 16, device=dev)
             k.launch("update_bases16", (tiles, 1, 1), block, out, scale, b, b16, gram, new, gain, n, d, parts)
