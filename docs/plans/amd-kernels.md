@@ -103,9 +103,12 @@ Three more, old and new in turn on one GPU: CoTracker3's `correlate_amd` (a wave
 MemFlow's 15 x 15 depthwise conv (rows of the input times a band matrix of the taps) 199 -> 184. OneFormer's `mask_cls` 13.4 -> 8.5
 ms of 44: the resizes of 250 masks, not the product, take most of it.
 
+In turn as well: Restormer with `gram{D}_amd` (one wave per partial sum, tiles transposed in the kernel) 64.8 -> 57.9 ms, TAPNext
+with `recurrent_update_amd` 270.8 -> 258.5, DAT light 51.9 -> 51.3. Many small launches keep most of the time of these.
+
 How to find such kernels: a wait at every launch, then compare the time of a kernel with its multiply-adds at 25 to 30 TMAC/s. Those
-translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: aliked_stem, channel_attn, ema_vfi, fvm_mb, halo_conv,
-key_sampling, nmf, ocr_levels, sparse_conv, tapnext_state.
+translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: aliked_stem, ema_vfi, fvm_mb, halo_conv,
+key_sampling, nmf, ocr_levels, sparse_conv.
 
 Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
 

@@ -7,7 +7,8 @@ import torch
 from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {"history_update": "ppppppli", "history_eager": "ppppppli", "recurrent_update": "pppppppppii"}
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD = {"recurrent_update_amd": SIGNATURES["recurrent_update"]}  # state.hip.cu: a wave for 16 rows of a gate's block
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 _HEAD, _ROWS = 64, 64  # channels of a gate's block, rows of a CUDA block (state.cu)
 
 
@@ -74,7 +75,9 @@ def recurrent_update(  # noqa: PLR0913, PLR0917
     out = torch.empty_like(y)
     state = h if h is not None and inplace else y.new_empty(y.shape[1:], dtype=torch.float32)
     if rows := y.numel() // y.shape[-1]:
-        grid = -(-rows // _ROWS), heads, 1
+        name, block, threads = (
+            ("recurrent_update_amd", 16, 32) if torch.version.hip else ("recurrent_update", _ROWS, 128)
+        )
         args = y, conv, *gates, a_param, first, h, state, out, rows, heads
-        load(y.device).launch("recurrent_update", grid, (128, 1, 1), *args)
+        load(y.device).launch(name, (-(-rows // block), heads, 1), (threads, 1, 1), *args)
     return out, state

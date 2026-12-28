@@ -14,12 +14,15 @@ from fastforks._core.kernels import cubin_library
 
 DIMS = (16, 32, 48, 64, 96)  # the compiled head widths; others run on the next one
 SIGNATURES = {**{f"gram{d}": "ppll" + "iiii" for d in DIMS}, "scores": "ppiii", "products": "ppiiif"}
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD = {f"gram{d}_amd": SIGNATURES[f"gram{d}"] for d in DIMS}  # channel_attn.hip.cu: a partial sum per wave
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 _SHARE = 512  # tokens: at least so many per partial sum
 _SHARES = 128  # partial sums of a map
 _BLOCKS = 512  # partial sums of a call
 _BLOCK = 128
 _GROUP = 64  # channels a head of a 128-thread block
+_AMD_MORE = 3  # times as many partial sums there
+_TILE = 16  # channels that `gram{d}_amd` reads at a time
 
 
 def fits(tokens: torch.Tensor, heads: int) -> bool:
@@ -40,14 +43,18 @@ def scores(tokens: torch.Tensor, heads: int, *, scale: float | None = None) -> t
     b, n, c = tokens.shape
     c //= 3
     d = c // heads
-    share = max(_SHARE, -(-n // min(_SHARES, max(1, _BLOCKS // (b * heads)))))
+    amd = torch.version.hip is not None and c >= _TILE
+    more = _AMD_MORE if amd else 1
+    share = max(_SHARE // more, -(-n // min(more * _SHARES, max(1, more * _BLOCKS // (b * heads)))))
     share = -(-share // 64) * 64  # whole stages
     shares = -(-n // share)
     part = tokens.new_empty((b * heads, shares, d * d + 2 * d), dtype=torch.float32)
     out = tokens.new_empty((b, heads, d, d), dtype=torch.float32)
     k, dim = load(tokens.device), next(x for x in DIMS if x >= d)
     grid, block = (heads, shares, b), (128 if d <= _GROUP else 256, 1, 1)
-    k.launch(f"gram{dim}", grid, block, tokens, part, *tokens.stride()[:2], n, c, d, share)
+    if amd:
+        grid, block = (heads * (1 if d <= _GROUP else 2), shares, b), (32, 1, 1)
+    k.launch(f"gram{dim}{'_amd' * amd}", grid, block, tokens, part, *tokens.stride()[:2], n, c, d, share)
     name, last = ("scores", ()) if scale is None else ("products", (scale,))
     k.launch(name, (-(-out.numel() // _BLOCK), 1, 1), (_BLOCK, 1, 1), part, out, b * heads, d, shares, *last)
     return out
