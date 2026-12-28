@@ -209,3 +209,18 @@ PyTorch (PP-OCR, PP-LCNet, HitNet, MediaPipe, CREStereo), 4 have CUDA-only code 
 `flash_attn`). PyTorch's ROCm build translates a `CUDAExtension` by itself: RAFT-Stereo, FlowFormer and ReSplat build
 unchanged; NMRF and UniDepth V2 after removing `CUDA_HOME is not None` from `setup.py`; OMNI-DC fails on a PyTorch call
 that 2.14 no longer accepts. RAFT-Stereo's sampler and NMRF's deformable attention match plain PyTorch (1e-5, 4e-7).
+
+## How steady the timings are
+
+Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the three rounds of a model agree within about
+1 %. Below 100 ms they typically differ by 5 %, and single calls by 20 % and more (`rtdetrv2-ms-coco` portable:
+5th percentile 9 ms, median 11 ms, 95th percentile 22 ms). On the NVIDIA reference card it is below 1 %.
+
+- Portable mode of a small model is bound by the processor: the call returns after 10.8 of 10.9 ms, so the jitter is the
+  host's. With kernels the processor needs 1.5 of 4.2 ms and the rounds lie closer together.
+- No effect on the spread: `HSA_ENABLE_INTERRUPT=0`, four fixed cores, paused downloads. A negative niceness is not
+  permitted in the container.
+- `speed_check.py` therefore times 25 instead of 5 calls a round below 100 ms on AMD GPUs. The medians came out about 7 %
+  lower than those of 5 calls taken during downloads; the spread between the rounds stayed at 5 %.
+- Differences below about 10 % between two such rows say nothing. For a decision on a kernel, alternate both versions in
+  one session.
