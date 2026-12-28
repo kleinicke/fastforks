@@ -24,6 +24,7 @@ import platform
 import re
 import sys
 import threading
+import time
 import warnings
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
@@ -928,6 +929,8 @@ class Model:
                 raise
             if cuda and sys.platform == "win32":
                 self._warn_if_spilled()
+            if cuda and torch.version.hip:
+                _keep_amd_speed(self._device)
 
     def _warn_if_spilled(self) -> None:
         """Once per model on Windows, where the driver moves GPU memory to the RAM instead of failing: the card is full.
@@ -1725,6 +1728,31 @@ def _amd_channels_last() -> None:
     """
     if torch.version.hip:
         os.environ.setdefault("PYTORCH_MIOPEN_SUGGEST_NHWC", "1")
+
+
+_AMD_CALLS: dict[int | None, tuple[float, float]] = {}  # GPU: when the last call ended, when the last burst was sent
+
+
+def _amd_burst_due(index: int | None, now: float) -> bool:
+    """Whether a call that ends `now` sends a burst: every 0.5 s, while calls follow each other within 2 s."""
+    called, sent = _AMD_CALLS.get(index, (-math.inf, -math.inf))
+    due = now - called < 2 and now - sent >= 0.5  # noqa: PLR2004
+    _AMD_CALLS[index] = (now, now if due else sent)
+    return due
+
+
+def _keep_amd_speed(device: torch.device) -> None:
+    """Keep an AMD GPU at its high speed while models run on it: now and then a burst of writes to its memory.
+
+    A model that writes little gets slower 1 to 3 s after it was loaded, probably as the driver lowers the memory clock:
+    efficientnet_v2_s 2.95 -> 3.67 ms, portable 4.55 -> 5.12, vit_base 1.77 -> 2.04 (RX 7900 XTX, WSL2). 640 MB of
+    writes in a row, 1.4 ms, every 0.5 s prevent that; the same amount spread over the calls, or reads, do not.
+    """
+    if not _amd_burst_due(device.index, time.monotonic()) or torch.cuda.is_current_stream_capturing():
+        return
+    block = torch.ones(1 << 20, dtype=torch.float32, device=device)
+    for _ in range(160):
+        block.mul_(1.0)
 
 
 @functools.cache

@@ -39,11 +39,11 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 - **How to time a step:** capture a graph of some 50 copies and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
   26 us cold, 7 warm) and with other weights in every copy (a ViT-B block takes 107 us on weights still in the caches and
   126 in the network). Back-to-back calls from Python time the host.
-- **Two speeds:** such a benchmark shows the card at its best. A model that writes little settles 1 to 3 s after loading at a
-  lower speed, in steps: efficientnet_v2_s 2.95 -> 3.42 -> 3.67 ms (`portable` 4.56 -> 5.12), vit_base 1.77 -> 2.04 ms
-  (`portable` stays at 1.91). Probably the memory clock, which WSL2 does not show. Writing 1 GB (6 ms) brings the high speed
-  back for as long; reads, small operations and calls of the model do not. The speed rows show the settled speed. Compare
-  whole models only after some seconds of calls.
+- **Two speeds:** a model that writes little gets slower 1 to 3 s after loading, in steps: efficientnet_v2_s 2.95 -> 3.42 ->
+  3.67 ms (`portable` 4.55 -> 5.12), vit_base 1.77 -> 2.04 (`portable` stays at 1.91). Probably the memory clock, which WSL2
+  does not show. Every model call on AMD therefore sends 640 MB of writes, 1.4 ms, each 0.5 s (`_keep_amd_speed` in
+  `_core/model.py`): the high speed then lasts. The same amount spread over the calls, reads and small operations do nothing.
+  Measured on WSL2 with an RX 7900 XTX only.
 
 ## What runs where
 
@@ -98,7 +98,6 @@ used. Open: choose it per model.
 2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), `ocr_levels` db_head_f16, `torch_ln` k16.
 3. Kernels that are still translated only: `dw_conv15` (MemFlow, SKFlow), `readout8`, `win_heads16/32` and `cos_heads`,
    `channel_attn`, `ocr_levels`, `deform_conv`, `mask_up`, `gmflow_match`.
-4. Small ViTs: faster than `portable` at the high speed (vit_base 1.77 and 1.91 ms), slower at the settled one (2.04), as
-   `portable` keeps the card at the high speed. Whether to keep it there on purpose is open.
+4. Small ViTs: vit_base takes 1.76 ms, `portable` 1.90. SigLIP 2 has not been measured again.
 5. Native Linux and native Windows (own builds of the shared libraries, ROCm PyTorch for Windows), then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
 6. Publish the binaries and the manifests.
