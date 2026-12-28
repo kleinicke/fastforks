@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from fastforks._optimize import conv_ops
 from fastforks.kernels import fvm_conv
 
-CL = torch.channels_last
+CL, CL3 = torch.channels_last, torch.channels_last_3d
 
 
 @pytest.mark.parametrize(
@@ -58,3 +58,26 @@ def test_agrees_with_pytorch(size: tuple[int, int, int], c: int, k: int, monkeyp
     assert (wider[:, -8:] == 7).all()
     plain = conv_ops.conv_fused(x, w, None, None, (1, 1), (1, 1), 0)
     assert (plain.float() - y).abs().max() < 0.03
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(torch.version.hip is None, reason="needs an AMD GPU")
+@pytest.mark.parametrize(
+    ("x", "k", "taps", "stride", "pad"),
+    [((2, 16, 7, 33, 47), 24, 3, 1, 1), ((2, 24, 9, 40, 24), 32, 3, 2, 1), ((1, 32, 5, 8, 9), 32, 1, 1, 0)],
+)
+@pytest.mark.parametrize("after", [False, True])
+def test_volumes_agree_with_pytorch(  # noqa: PLR0913 - the geometry
+    x: tuple[int, ...], k: int, taps: int, stride: int, pad: int, *, after: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A volume's planes, stacked and computed in parts: batches, strides and paddings of the depth, a residual."""
+    monkeypatch.setattr(fvm_conv, "fits_miopen3d", lambda *_: True)
+    monkeypatch.setattr(fvm_conv, "_STACKED", 4 * 2 * taps * x[1] * x[3] * x[4])  # four planes at once
+    g = torch.Generator("cuda").manual_seed(0)
+    v = torch.randn(x, device="cuda", generator=g).half().contiguous(memory_format=CL3)
+    w = (torch.randn(k, x[1], taps, 3, 3, device="cuda", generator=g) * 0.05).half().contiguous(memory_format=CL3)
+    bias = torch.randn(k, device="cuda", generator=g).half()
+    y = F.conv3d(v.float(), w.float(), bias.float(), (stride, 1, 1), (pad, 1, 1))
+    res = torch.randn(y.shape, device="cuda", generator=g).half().contiguous(memory_format=CL3)
+    got = conv_ops.conv_fused(v, w, bias, res, (pad, 1, 1), (stride, 1, 1), 1, after=after)
+    assert (got.float() - ((y.relu() + res).relu() if after else (y + res).relu())).abs().max() < 0.03

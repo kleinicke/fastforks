@@ -44,6 +44,10 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   does not show. Every model call on AMD therefore sends 640 MB of writes, 1.4 ms, each 0.5 s (`_keep_amd_speed` in
   `_core/model.py`): the high speed then lasts. The same amount spread over the calls, reads and small operations do nothing.
   Measured on WSL2 with an RX 7900 XTX only.
+- The first second of calls is slow too (the clocks rise, and the graph cache tries both ways): TEED 4.5 ms, then 0.83. The survey
+  warms up for at least 3 s on AMD.
+- Under WSL2 the first launch after an idle GPU costs 75 to 100 us, and so does waiting for its end; no setting of the runtime
+  changed that. A MobileNet of 0.6 ms spends a third of its call there, in both modes.
 
 ## What runs where
 
@@ -66,6 +70,15 @@ channels-first sums (`planes_kernel`). us for conv + bias + ReLU, all steps incl
 and 299, 384 -> 256 at 248 x 368 1333 and 1953, 128 -> 64 at 256 x 256 127 and 154. Below 3 GMAC or 192 channels in and out ours
 stay (`fits_miopen`). Its mean error is 1.2e-3 of the mean output, ours 1.8e-4. Models: RAFT-Stereo 272 -> 231 ms, HED 5.6 ->
 3.5, Mask R-CNN 14.4 -> 13.2, DeepForest 11.1 -> 10.1.
+
+A 3-D conv is a 2-D one whose channels are those of the `T` input planes of each output plane, so `miopen_conv3d` stacks them, in
+parts of 128 MB: from 64 channels on 1.1 to 2 times as fast as our tiles (96 -> 96 at 12 x 62 x 92 386 us, ours 762), below slower.
+Other filters stay ours: 1 x 5 and 5 x 1 at 256 x 376 849 and 794 us, MIOpen 2081 and 1379; dilated, 5 x 5 and 7 x 7 up to 1.4 x.
+
+The rules in `cudnn_hacc` that keep a conv on cuDNN because it is faster than ours there sent it to PyTorch on AMD GPUs: 3-D convs
+of few channels (16 -> 16 at 12 x 288 x 768 17.5 ms the first time, ours 0.6), heads and stems (32 -> 1 at 540 x 960 365 us, ours
+107). They are ours now. With all of this: CFNet 278 -> 86 ms, IGEV-Stereo 266 -> 226, IGEV++ 368 -> 300, GREAT-IGEV 349 -> 288,
+CREStereo 218 -> 185, PSMNet 86 -> 76.
 
 HIP reports 48 compute units for the RX 7900 XTX, its pairs of units: `each` in `run_tile` counts tiles per pair and SIMD.
 

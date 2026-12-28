@@ -20,7 +20,7 @@ import torch
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from types import ModuleType
 
 _CTYPES = {
@@ -46,8 +46,10 @@ SIGNATURES = {
     "fvm_input_nhwc8": "ppiiilp",
 }
 
-AMD = {"fvm_to_planes": "ppiiip"}
+AMD = {"fvm_to_planes": "ppiiiiiiiiip"}
 """Only in the build for AMD GPUs (`fvm_conv.hip.cu`)."""
+_STACKED = 128 << 20
+"""Bytes of the stacked planes of a volume that `miopen_conv3d` computes at once."""
 
 
 class Volume(ctypes.Structure):
@@ -116,11 +118,21 @@ def load(device: torch.device) -> FvmLibrary:
     return _load(cuda_device(device))
 
 
-def _to_planes(x: torch.Tensor) -> torch.Tensor:
-    """A packed channels-last fp16 map `[N, C, H, W]` as a channels-first one."""
-    n, c, h, w = x.shape
-    y = torch.empty((n, c, h, w), dtype=x.dtype, device=x.device)
-    if rc := load(x.device).to_planes(x.data_ptr(), y.data_ptr(), n, c, h * w, current_stream()):
+def _to_planes(  # noqa: PLR0913, PLR0917 - the depth's geometry
+    x: torch.Tensor, taps: int = 1, stride: int = 1, pad: int = 0, first: int = 0, count: int | None = None
+) -> torch.Tensor:
+    """A packed channels-last fp16 map `[N, C, H, W]` as a channels-first one.
+
+    A volume `[N, C, D, H, W]`: of each output plane the `taps` input planes, stacked: `[count, taps * C, H, W]`, the
+    output planes of all N in a row from `first` on (all by default).
+    """
+    n, c, *_, h, w = x.shape
+    d = x.shape[2] if x.dim() == 5 else 1  # noqa: PLR2004 - NCDHW
+    o = (d + 2 * pad - taps) // stride + 1
+    count = n * o if count is None else count
+    y = torch.empty((count, taps * c, h, w), dtype=x.dtype, device=x.device)
+    geometry = d, c, h * w, taps, o, stride, pad, first, count
+    if rc := load(x.device).to_planes(x.data_ptr(), y.data_ptr(), *geometry, current_stream()):
         msg = f"fvm_to_planes failed with code {rc}: {(*x.shape,)}"
         raise RuntimeError(msg)
     return y
@@ -134,6 +146,15 @@ def fits_miopen(x: Sequence[int], w: Sequence[int]) -> bool:
     Its mean error is 1.2e-3 of the mean output, ours 1.8e-4.
     """
     return math.prod(x) * w[0] * 9 >= 3e9 and x[1] + w[0] >= 192  # noqa: PLR2004
+
+
+def fits_miopen3d(x: Sequence[int], w: Sequence[int]) -> bool:
+    """`fits_miopen` of a volume's stacked planes `[N * O, T * C, H, W]` and a weight `[K, C, T, 3, 3]`.
+
+    RX 7900 XTX, us: 96 -> 96 channels at 12 x 62 x 92 386, ours 762; 72 -> 32 at 16 x 256 x 384 3991 and 6995; 64 -> 64
+    at 24 x 128 x 188 1769 and 1948; 48 -> 48 at 24 x 124 x 184 1032 and 971; 32 -> 32 there 543 and 406.
+    """
+    return math.prod(x) * w[0] * 9 >= 3e9 and w[1] >= 64  # noqa: PLR2004
 
 
 def miopen_conv(
@@ -153,6 +174,33 @@ def miopen_conv(
     ):
         return None
     return torch.conv2d(_to_planes(x), _to_planes(w), None, 1, padding)
+
+
+def miopen_conv3d(
+    x: torch.Tensor, w: torch.Tensor, stride: Sequence[int], padding: Sequence[int], outputs: int
+) -> Iterator[tuple[int, torch.Tensor]] | None:
+    """`miopen_conv` of a volume, as a 2-D conv whose channels are the `T` input planes' of each output plane.
+
+    `(first, sums)`: the sums of some of the `outputs` output planes of all N in a row, from `first` on. In parts: the
+    stacked planes are `T` times the input.
+    """
+    k, c, taps, *size = w.shape
+    if (
+        not torch.version.hip
+        or size != [3, 3]
+        or {*stride[1:]} != {1}
+        or not fits_miopen3d((outputs, taps * c, *x.shape[3:]), w.shape)
+    ):
+        return None
+    planes = max(1, _STACKED // (2 * taps * c * math.prod(x.shape[3:])))
+    weight = _to_planes(w, taps).view(k, taps * c, 3, 3)
+
+    def parts() -> Iterator[tuple[int, torch.Tensor]]:
+        for first in range(0, outputs, planes):
+            stacked = _to_planes(x, taps, stride[0], padding[0], first, min(planes, outputs - first))
+            yield first, torch.conv2d(stacked, weight, None, 1, padding[1:])
+
+    return parts()
 
 
 @functools.cache

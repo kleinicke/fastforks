@@ -521,7 +521,7 @@ struct Square {
     DEVICE void store(int j, Hf* p) const { *reinterpret_cast<__attribute__((address_space(1))) Any4*>((uintptr_t)p) = Any4{v[j][0], v[j][1], v[j][2], v[j][3]}; }
 };
 
-// `products_kernel` of sums [N, K, P * Q]: 8 rows of 8 channels per thread, 64 x 64 per block.
+// `products_kernel` of sums [N * O, K, P * Q]: 8 rows of 8 channels per thread, 64 x 64 per block.
 template <class E>
 __global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kernel(Conv const p, E const e) {
     const int size = p.P * p.Q, high = (size + 63) / 64, wide = (p.K + 63) / 64, b = blockIdx.x, image = b / (high * wide);
@@ -595,7 +595,7 @@ static int run_conv(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     if (rows < 1) return 0;  // an empty batch: nothing to compute
     if (!p.w && cfg & PLANES) {
-        const int blocks = p.N * ((p.P * p.Q + 63) / 64) * ((p.K + 63) / 64);
+        const int blocks = p.N * p.O * ((p.P * p.Q + 63) / 64) * ((p.K + 63) / 64);
         planes_kernel<EpiArgs><<<blocks, 64, 0, s>>>(p, e);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }

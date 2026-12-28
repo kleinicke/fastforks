@@ -123,6 +123,8 @@ def fits_fused(
         return True
     if max(dilation) > 1:
         return False
+    if torch.version.hip:  # what is left goes to PyTorch: 16 -> 16 at 24 x 128 x 188 7 ms, ours 0.1
+        return True
     brick = conv_ops().fits_brick(shape, padding, stride)
     return k * c > 512 or (c == 8 and math.prod(shape) >= 1024) or brick  # noqa: PLR2004
 
@@ -144,7 +146,7 @@ def pads_to_fused(shape: tuple[int, ...], padding: tuple[int, ...], *, more: boo
     if len(size) == 3:  # noqa: PLR2004 - 3-D
         return min(size) > 1 and c > 2  # noqa: PLR2004
     taps = math.prod(size)
-    if exact and taps == 1:
+    if (exact and taps == 1) or (torch.version.hip and taps > 1):  # no cuDNN: 32 -> 1 at 540 x 960 365 us, ours 107
         return True
     if c % 8 == 0:
         return k > 4 or c >= 128  # noqa: PLR2004
