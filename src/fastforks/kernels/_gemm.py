@@ -81,15 +81,15 @@ _TILES = {
 _DENSE = {2, 3, 4, 12, 13, 14}  # the tiles that `fused_conv.h` also has with `Dense` stages
 _HALF_RATE = {0: 775, 1: 423, 2: 452, 3: 233, 4: 294, 5: 341, 6: 417, 12: 509, 13: 988, 14: 146}
 _FULL_RATE = {0: 775, 1: 500, 2: 496, 3: 275, 4: 367, 5: 341, 6: 518, 7: 852, 8: 1481, 12: 592, 13: 939}
-_INTEGRATED = {0: 775, 1: 1653, 2: 510, 3: 296, 4: 393, 5: 448, 6: 580, 7: 807, 12: 603, 13: 1102}
+_INTEGRATED = {0: 775, 1: 1155, 2: 496, 3: 272, 4: 378, 5: 340, 6: 371, 7: 871, 12: 585, 13: 1098}
 """The tiles for cards with fp32 sums at half and at full rate, and their costs per stage of 32 weights.
 
 Measured on GEMMs and convs of our models; the choice against the best tile of each, geometric mean. GeForce: 868
 on an RTX 5060 Ti, 0.5 % slower; tile 8 is never better. Full rate: 409 on an L4, 0.4 %, which computes at its power
 limit, where larger tiles need less power and run at a higher clock; 307 on an A100, which rarely reaches its limit,
 1 % without tile 8. Tile 14, for up to 16 output channels: 284 on an RTX 5060 Ti; not measured at full rate, so not
-offered there. Integrated GPUs share their memory with the CPU: fitted on 1834 convs and GEMMs on a Jetson Orin Nano,
-where the choice takes 3.5 % more time than the best tile (held-out shapes); tiles 8 and 14 bring nothing there.
+offered there. Integrated GPUs share their memory with the CPU: fitted on a Jetson Orin Nano to 1834 convs and
+152 products of ViT blocks, where the choice takes 3.4 % and 1.0 % more time than the best tile (held-out shapes).
 """
 _TALL = 192
 """Rows of a tile whose block costs half a stage more: setting it up and storing its output."""
@@ -113,8 +113,8 @@ def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
     if (p.major, p.minor) in _ROOMY:
         costs = {t: c for t, c in costs.items() if t != 8}  # noqa: PLR2004
 
-    if p.is_integrated and k >= 4096 and m * n >= 8 * 128 * 256 * p.multi_processor_count:  # noqa: PLR2004
-        return acc + 8  # Orin Nano: the last product of a ViT-L's MLP and larger (11.3 TFLOPS against 8.6 with tile 0)
+    if p.is_integrated and k >= 3072 and m * n * k >= 4.2e9:  # noqa: PLR2004
+        return acc + 8  # Orin Nano: the last product of a ViT-B's or larger MLP, 4 to 21 % faster than with tile 0
     return acc + cheapest(costs, m, n, k, taps, p.multi_processor_count)
 
 
@@ -151,11 +151,18 @@ def _a100(device: int) -> bool:
     return torch.cuda.get_device_capability(device) == (8, 0)
 
 
+@functools.lru_cache
+def _orin(device: int) -> bool:
+    return torch.cuda.get_device_capability(device) == (8, 7)
+
+
 def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     """Whether cuBLAS computes a GEMM of so many multiply-adds, K = `k`, sooner than our kernel.
 
     On an H100 ours reach 330 TFLOPS and cuBLAS 600, but then an epilogue (not `plain`) is a second launch: 5-10 us
     more, and it reads and writes the output again, which dominates with small K (160: the smallest measured).
+    On a Jetson Orin it is faster for the input projection of the attention, which needs no epilogue: 7 to 25 % on an
+    Orin Nano for widths up to 1024 and 300 to 2000 tokens, with width 384 also for more; beyond, ours is.
     An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
     On AMD GPUs cuBLAS is hipBLASLt, faster for large products and long rows. RX 7900 XTX in a graph, epilogue included,
     weights not in the caches: 197 x 3072 -> 768 33 us, ours 46; 1370 x 1024 -> 4096 170 and 289; 577 x 768 -> 3072 58
@@ -167,6 +174,8 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
         return macs > 7e8 and k >= 256 if plain else macs > 2e9 and k >= 768  # noqa: PLR2004
     if _a100(device):
         return k >= 4096  # noqa: PLR2004
+    if _orin(device):
+        return plain and k <= 1024 and macs >= 4.5e8 and (k <= 384 or macs < 6.3e6 * k)  # noqa: PLR2004
     return newer_tensor_cores(device) and (macs > 7e8 if plain else macs > 1e9 and k >= 160)  # noqa: PLR2004
 
 
@@ -181,7 +190,7 @@ def products(  # noqa: PLR0913, PLR0917 - the conv's arguments
     *,
     plain: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
-    """x, w and the bias as given, or for a large product on a datacentre card: (product, None, bias).
+    """x, w and the bias as given, or for a product on a datacentre card or a Jetson Orin: (product, None, bias).
 
     The product is cuBLAS's x @ w^T + bias (w `[N, K]`; the returned bias is None) or cuDNN's conv without bias, packed
     `[rows, N]`. The kernels of `fused_conv.h` take either; without a weight they run only the epilogue. `plain`: a GEMM
@@ -190,7 +199,7 @@ def products(  # noqa: PLR0913, PLR0917 - the conv's arguments
     divisible by 32 (cuDNN has no newer kernel: 60 x 180 channels take it 446 us and us 250).
     """
     amd, newer = torch.version.hip, newer_tensor_cores(x.get_device())
-    if not (amd or newer or _a100(x.get_device())):
+    if not (amd or newer or _a100(x.get_device()) or _orin(x.get_device())):
         return x, w, bias
     macs, n, k = rows * w.numel(), *w.shape[:2]
     if w.ndim == 2:  # noqa: PLR2004

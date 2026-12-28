@@ -350,19 +350,20 @@ class CudnnHalfConv:
         act: int,
         after: bool,
         exact: bool,
+        affine: tuple[float, float],
     ) -> bool:
         """Whether the fused conv beats cuDNN's tuned one and its epilogue, timed on the first call of a geometry.
 
         Under a CUDA graph capture, which cannot time, a geometry that has not been timed takes the fused conv.
         """
-        key = (x.shape, w.shape, g, b is None, res is None, act, after, exact, x.device.index)
+        key = (x.shape, w.shape, g, b is None, res is None, act, after, exact, affine, x.device.index)
         with self._lock:
             won = self._wins.get(key)
             if won is not None:
                 return won
             if torch.cuda.is_current_stream_capturing() or not x.shape[0]:
                 return True
-            args, kwargs = (x, w, b, *g), {"res": res, "act": act, "after": after, "exact": exact}
+            args, kwargs = (x, w, b, *g), {"res": res, "act": act, "after": after, "exact": exact, "affine": affine}
             events: list[list[tuple[torch.cuda.Event, torch.cuda.Event]]] = [[], []]
             for rep in range(1 + TUNE_REPS):  # one warm-up (it builds cuDNN's plan), then in turns: the clock may move
                 for fused in (True, False):
@@ -412,7 +413,7 @@ class CudnnHalfConv:
         shape = w.shape
         fused = x.shape[1] == shape[1]  # `_check_geometry` reports channels that do not fit
         if fused and self._tune_all:
-            fused = self._fused_wins(x, w, b, g, res=res, act=act, after=after, exact=exact)
+            fused = self._fused_wins(x, w, b, g, res=res, act=act, after=after, exact=exact, affine=affine)
         if fused and fits_fused(shape, g.dilation, g.padding, g.stride):
             if not w.is_contiguous(memory_format=mf):
                 with torch.inference_mode(False):  # a parameter takes no inference tensor as its data

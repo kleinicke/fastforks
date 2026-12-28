@@ -229,6 +229,9 @@ def test_old_cudnn_races_the_fused_conv(
     raced = 2 * (1 + cudnn_hacc.TUNE_REPS)
     assert runs[:raced] == ["fused", "cudnn"] * (raced // 2)
     assert runs[raced:] == ["fused" if fused_wins else "cudnn"] * 3
+    slope = conv.conv(x, w, b, (1, 1), (1, 1), act=cudnn_hacc.conv_ops().SLOPE, affine=(0.1, 0.0))
+    want = F.leaky_relu(F.conv2d(x.float(), w.float(), b.float(), padding=1), 0.1)
+    torch.testing.assert_close(slope.float(), want, rtol=0, atol=0.02)
 
 
 @pytest.mark.parametrize("torch_wins", [False, True])

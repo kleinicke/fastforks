@@ -67,8 +67,10 @@ def test_reflection_needs_a_larger_map() -> None:
         ((6, 6), (256, 64, 256, 9), False),
         ((0, 0), (1025, 384, 384, 1), True),
         ((8, 8), (4096, 1024, 4096, 1), True),
+        ((8, 8), (1370, 1024, 4096, 1), True),
         ((2, 2), (518400, 64, 64, 9), True),  # RAFT's encoder: 5.5 ms, 8.1 with 128 columns
         ((0, 0), (32400, 256, 128, 9), True),
+        ((0, 0), (1025, 4096, 1024, 1), True),  # 7 took 1.3x the time
     ],
 )
 @pytest.mark.parametrize("acc", ["fp16", "fp32"])
