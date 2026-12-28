@@ -99,8 +99,13 @@ these 0.4 and 0.7. The image side multiplies with the values turned beforehand, 
 Model 39.5 -> 23.7 ms (RTX 5060 Ti 26.8). GMFlow's global matching (`match.hip.cu`, 32640 x 32640 x 128): 17.8 -> 7.6 ms with keys
 shared by 4 waves; with the shared-key attention scale1 139 -> 94 ms (RTX 5060 Ti 95), scale2-things 304 -> 209 (227).
 
+Three more, old and new in turn on one GPU: CoTracker3's `correlate_amd` (a wave for a window, no shared memory) 77 -> 67 ms,
+MemFlow's 15 x 15 depthwise conv (rows of the input times a band matrix of the taps) 199 -> 184. OneFormer's `mask_cls` 13.4 -> 8.5
+ms of 44: the resizes of 250 masks, not the product, take most of it.
+
 How to find such kernels: a wait at every launch, then compare the time of a kernel with its multiply-adds at 25 to 30 TMAC/s. Those
-translated from `mma16816` reach 1 to 5.
+translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: aliked_stem, channel_attn, ema_vfi, fvm_mb, halo_conv,
+key_sampling, nmf, ocr_levels, sparse_conv, tapnext_state.
 
 Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
 

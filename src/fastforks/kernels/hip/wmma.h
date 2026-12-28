@@ -55,6 +55,15 @@ DEVICE Half16 all(Half8 own) {
     const Half8 got = __builtin_bit_cast(Half8, other), even = in_upper(got, own), odd = in_upper(own, got);
     return __builtin_shufflevector(even, odd, 0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
 }
+// 16 values of a row, of which each lane computed its 8: the lower lanes 0-7, the upper ones 8-15.
+DEVICE Half16 both(Half8 own) {
+    typedef unsigned Uint4 __attribute__((vector_size(16)));
+    Uint4 other = __builtin_bit_cast(Uint4, own);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) other[i] = opposite(other[i]);
+    const Half8 got = __builtin_bit_cast(Half8, other), low = in_upper(got, own), high = in_upper(own, got);
+    return __builtin_shufflevector(low, high, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+}
 // The columns of a tile whose rows the lanes have: a product with the identity.
 DEVICE Half16 transpose(Half16 row) {
     Half16 one = {};

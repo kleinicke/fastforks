@@ -25,7 +25,8 @@ SIGNATURES = {
     "sig_test": "ppi",
     **{f"mask_cls{mt}": "ppp" + "i" * 15 for mt in _MT},
 }
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD = {f"mask_cls{mt}_amd": SIGNATURES[f"mask_cls{mt}"] for mt in _MT}  # mask_up.hip.cu
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 
 _TY = 16
 QPER = 32  # queries per block (8 / 16 / 32: 3.82 / 3.54 / 3.41 ms at 1080 x 1920)
@@ -100,7 +101,8 @@ def _cls_smem(
     c = math.ceil(_CTX * crop[1] / size[1]) + 2
     h = min(hm, math.ceil(r * hm / mid[0]) + 3)
     w = min(wm // 2, (math.ceil(c * wm / mid[1]) + 3) // 2 + 1)
-    return r, c, h, w, _CTY * _CTX * _SST * 2 + _KQ * (h + r) * c * 4 + (r + h) * c * _TAP + (_KQ + 1) * h * w * 4
+    activated = 0 if torch.version.hip else _CTY * _CTX * _SST * 2  # in registers on AMD GPUs
+    return r, c, h, w, activated + _KQ * (h + r) * c * 4 + (r + h) * c * _TAP + (_KQ + 1) * h * w * 4
 
 
 def classify_supported(
@@ -146,10 +148,12 @@ def classify(  # noqa: PLR0913, PLR0917 - the three sizes
     kc = -(-q // _KQ) * _KQ // 16
     a = probs.new_zeros((16 * mt, kc * 16))
     a[:c, :q] = probs[0].T
-    # fragment order [chunk][class tile][lane = row * 4 + column pair][register = k half * 2 + row half][pair]
-    a = a.view(mt, 2, 8, kc, 2, 4, 2).permute(3, 0, 2, 5, 4, 1, 6).contiguous()
+    if amd := torch.version.hip is not None:  # [chunk][class][query]
+        a = a.view(16 * mt, kc, 16).transpose(0, 1).contiguous()
+    else:  # fragment order [chunk][class tile][lane = row * 4 + column pair][register = k half * 2 + row half][pair]
+        a = a.view(mt, 2, 8, kc, 2, 4, 2).permute(3, 0, 2, 5, 4, 1, 6).contiguous()
     r, cc, h, nw, smem = _cls_smem(masks, mid, crop, size)
     load(masks.device).launch(
-        f"mask_cls{mt}", (-(-size[1] // _CTX), -(-size[0] // _CTY), 1), (_CTY * 32, 1, 1),
+        f"mask_cls{mt}{'_amd' * amd}", (-(-size[1] // _CTX), -(-size[0] // _CTY), 1), (_CTY * 32, 1, 1),
         masks, a, out, q, c, *masks.shape[2:], *mid, *crop, *size, r, cc, h, nw, int(not labels), smem=smem,
     )  # fmt: skip

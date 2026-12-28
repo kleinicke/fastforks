@@ -15,10 +15,12 @@ from fastforks._core.kernels import cubin_library, linear
 
 # p: pointer, i: int32, l: int64 (must match the extern "C" kernels in window.cu)
 SIGNATURES = {"gather8": "pppppiiiil", "correlate": "pppppiiiil"}
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_AMD = {"correlate_amd": SIGNATURES["correlate"]}  # window.hip.cu: a wave per window
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
 _WINDOW = 8
 _CHANNELS = 128  # fixed: the correlate kernel's feature width (CoTracker3 latent_dim)
 _SMS_TARGET = 36 * 16  # fixed: aim for about 16 blocks per SM on a 36-SM GPU
+_AMD_WAVES = 2304  # fixed: aim for about 12 per SIMD on an RX 7900 XTX
 
 
 def window(feat: torch.Tensor, frames: torch.Tensor, coords: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | None:
@@ -60,9 +62,13 @@ def correlate(
     except KernelUnavailableError:
         return False
     if n and s:
-        chunks = min(s, max(1, 2 * _SMS_TARGET // n))
+        name, waves, threads = "correlate", 2 * _SMS_TARGET, 128
+        if torch.version.hip:
+            name, waves, threads = "correlate_amd", _AMD_WAVES, 32
+            support = support.transpose(1, 2).contiguous()
+        chunks = min(s, max(1, waves // n))
         lib.launch(
-            "correlate", (n, chunks, 1), (128, 1, 1), feat, frames.contiguous(), coords.contiguous(), support, out,
+            name, (n, chunks, 1), (threads, 1, 1), feat, frames.contiguous(), coords.contiguous(), support, out,
             time, height, width, s, out.stride(0),
         )  # fmt: skip
     return True
