@@ -31,6 +31,8 @@ def conv(monkeypatch: pytest.MonkeyPatch) -> cudnn_hacc.CudnnHalfConv:
     """cuDNN for every geometry, never the fused conv."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+    if torch.version.hip:
+        pytest.skip("AMD GPUs have no cuDNN")
     monkeypatch.setattr(cudnn_hacc, "fits_fused", lambda *_: False)
     cudnn_hacc.load(torch.device("cuda"))
     assert cudnn_hacc._works(torch.device("cuda", 0))
@@ -261,6 +263,7 @@ def test_unsupported_geometry_raises(  # noqa: PLR0913, PLR0917 - one geometry p
         conv._build(xt, wt, _geometry(pad, stride, dil))
 
 
+@pytest.mark.skipif(torch.version.hip is not None, reason="AMD GPUs have no cuDNN")
 def test_plan_outlives_its_instance() -> None:
     """A plan keeps its cuDNN handle alive; the handle is destroyed (`cudnnDestroy`) once nothing uses it."""
     if not torch.cuda.is_available():
@@ -453,7 +456,7 @@ def test_route_convs_runs_activation_and_residual_with_the_conv(fn: nn.Module, m
     x = 3 * torch.randn(1, 32, 48, 48, device="cuda").half()
     want = net.cuda()(x.float())
     cudnn_hacc.route_convs(net.half().modules())
-    for fused, plans in ((FITS_FUSED, 0), (lambda *_: False, 2)):
+    for fused, plans in ((FITS_FUSED, 0), (lambda *_: False, 0 if torch.version.hip else 2)):  # AMD: PyTorch's conv
         conv = cudnn_hacc.CudnnHalfConv()
         monkeypatch.setattr(cudnn_hacc, "_instance", lambda conv=conv: conv)
         monkeypatch.setattr(cudnn_hacc, "fits_fused", fused)
