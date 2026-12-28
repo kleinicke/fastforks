@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import products, tile
+from fastforks.kernels._gemm import PLANES, products, tile
+from fastforks.kernels.fvm_conv import miopen_conv
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -193,7 +194,10 @@ class SrConvs:
         if torch.cuda.current_device() != self.device.index:
             msg = f"sr_conv: expected current CUDA device {self.device}"
             raise RuntimeError(msg)
-        sums, taps, _ = products(x, weight, None, n * h * w, (1, 1), (1, 1))
+        if (sums := miopen_conv(x, weight, (1, 1), (1, 1))) is not None:
+            cfg, taps = cfg | PLANES, None
+        else:
+            sums, taps, _ = products(x, weight, None, n * h * w, (1, 1), (1, 1))
         at = None if taps is None else taps.data_ptr()
         rc = self.lib.sr_conv3x3(cfg, sums.data_ptr(), xs, at, n, h, w, c, k, ctypes.byref(e), current_stream())
         if rc:

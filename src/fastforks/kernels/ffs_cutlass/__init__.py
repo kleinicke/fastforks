@@ -20,7 +20,8 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import need_act, products, tile
+from fastforks.kernels._gemm import PLANES, need_act, products, tile
+from fastforks.kernels.fvm_conv import miopen_conv
 
 ACT_NONE, ACT_RELU, ACT_GELU, ACT_LEAKY, ACT_SIGMOID, ACT_TANH = 0, 1, 5, 8, 9, 10  # LeakyReLU(0.01); GELU (erf)
 _V = 8  # channels per 16-byte fp16 vector
@@ -154,7 +155,10 @@ class FfsCutlass:
         g = (_I * 15)(n, *one, *dhw, c, k, *one, *trs, *pad, *stride)
         cfg = tile(n * math.prod(zpq), k, c, x.get_device(), taps=math.prod(trs))
         ptrs = (_ptr(b), _ptr(res), _ptr(gate), y.data_ptr())
-        sums, weight, _ = products(x, w, b, n * math.prod(zpq), stride[-len(dhw) :], pad[-len(dhw) :])
+        if (sums := miopen_conv(x, w, stride[-len(dhw) :], pad[-len(dhw) :])) is not None:
+            cfg, weight = cfg | PLANES, None
+        else:
+            sums, weight, _ = products(x, w, b, n * math.prod(zpq), stride[-len(dhw) :], pad[-len(dhw) :])
         rc = self.lib.ffs_conv(cfg, sums.data_ptr(), _ptr(weight), g, *ptrs, ldy, act, current_stream())
         _check("conv", rc, f"{tuple(x.shape)} * {tuple(w.shape)}")
 

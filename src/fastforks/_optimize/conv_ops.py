@@ -21,7 +21,17 @@ from torch import nn
 from fastforks._core.kernels import current_stream, half_rate_fp32_acc, note_fallback, shared_memory
 from fastforks._core.patch import override, reachable
 from fastforks.kernels import fvm_conv
-from fastforks.kernels._gemm import ACC32, EXACT, by_cublas, need_act, pixel_stride, products, tile, torch_linear
+from fastforks.kernels._gemm import (
+    ACC32,
+    EXACT,
+    PLANES,
+    by_cublas,
+    need_act,
+    pixel_stride,
+    products,
+    tile,
+    torch_linear,
+)
 from fastforks.kernels.dw_conv import dwconv  # noqa: F401 - re-exported
 
 if TYPE_CHECKING:
@@ -331,7 +341,12 @@ def conv_fused(
         plain = act < SLOPE and affine == (1.0, 0.0)
         at, times, pitch, late = _rare(copy, extra, times, shape, ldy, plain=plain)
         more = _p(copy), _p(extra[1] if extra else None), _p(times)
-    sums, weight, _ = products(x, w, bias, shape[0] * shape[2] * shape[3], stride, padding, dilation)
+    sums = None if exact else fvm_conv.miopen_conv(x, w, stride, padding, dilation)
+    if sums is None:
+        sums, weight, _ = products(x, w, bias, shape[0] * shape[2] * shape[3], stride, padding, dilation)
+    else:
+        weight, ldx = None, 0
+        cfg |= PLANES
     ptrs = sums.data_ptr(), _p(weight), _p(bias), *_affine(k, scale, shift), _p(res), y.data_ptr(), *more
     args = fvm_conv.FUSED.pack(
         *ptrs, cfg, *geometry, act, after, ldx, ldy, at, shape[3] if minus_x else 1, pitch, *affine

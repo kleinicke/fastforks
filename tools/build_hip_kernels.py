@@ -99,7 +99,8 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     if len(units) != 1 and not shared:
         sys.exit(f"{name}: {len(units)} .cu files; a code object is built from one")
     exports = out / f".{name}-{build_id}.exports"  # linker version script, not part of the output
-    exports.write_text(f"{{ global: {'; '.join(c_exports(lib, cfg))}; local: *; }};\n", encoding="utf-8")
+    names = sorted({*c_exports(lib, cfg), *c_exports(lib, {"sources": [p.name for p in compiled]})})
+    exports.write_text(f"{{ global: {'; '.join(names)}; local: *; }};\n", encoding="utf-8")
     kind = [*SHARED, f"-Wl,--version-script={exports}"] if shared else ["--offload-device-only"]
     files = []
     code = out / f".{name}-{build_id}"  # the kernels directory, translated

@@ -84,6 +84,7 @@ struct Fp16Steps {};
 struct Fp32 {};
 static constexpr int ACC32 = 64;
 static constexpr int EXACT = 128;
+static constexpr int PLANES = 256;  // no weight, and the sums are channels-first
 static bool smem_attr(const void*, int, int*) { return true; }  // a kernel's dynamic shared memory needs no attribute
 
 struct Divide {  // n / by for 0 <= n < 2^31
@@ -493,6 +494,61 @@ __global__ void products_kernel(Conv const p, E const e, long long total) {
     store(e, row, n, p.K, v);
 }
 
+// Halfs i0 ... i0 + 7 of 8 lines, transposed.
+struct Square {
+    typedef unsigned Any4 __attribute__((ext_vector_type(4), aligned(2)));
+    unsigned v[8][4];
+    DEVICE void load(int line, const Hf* p) {
+        const Any4 a = *reinterpret_cast<GLOBAL Any4*>((uintptr_t)p);
+#pragma unroll
+        for (int k = 0; k < 4; ++k) v[line][k] = a[k];
+    }
+    DEVICE void turn() {
+        unsigned t[8][4];
+#pragma unroll
+        for (int j = 0; j < 8; ++j)
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const unsigned a = v[2 * k][j / 2], b = v[2 * k + 1][j / 2];
+                t[j][k] = j % 2 ? a >> 16 | (b & 0xffff0000u) : (a & 0xffffu) | b << 16;
+            }
+#pragma unroll
+        for (int j = 0; j < 8; ++j)
+#pragma unroll
+            for (int k = 0; k < 4; ++k) v[j][k] = t[j][k];
+    }
+    DEVICE uint4 line(int j) const { return make_uint4(v[j][0], v[j][1], v[j][2], v[j][3]); }
+    DEVICE void store(int j, Hf* p) const { *reinterpret_cast<__attribute__((address_space(1))) Any4*>((uintptr_t)p) = Any4{v[j][0], v[j][1], v[j][2], v[j][3]}; }
+};
+
+// `products_kernel` of sums [N, K, P * Q]: 8 rows of 8 channels per thread, 64 x 64 per block.
+template <class E>
+__global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kernel(Conv const p, E const e) {
+    const int size = p.P * p.Q, high = (size + 63) / 64, wide = (p.K + 63) / 64, b = blockIdx.x, image = b / (high * wide);
+    const int q = b % (high * wide) / wide * 64 + threadIdx.x / 8 * 8, n = b % wide * 64 + threadIdx.x % 8 * 8, count = min(8, size - q);
+    if (n >= p.K || count <= 0) return;
+    const Hf* from = p.x + ((long long)image * p.K + n) * size + q;
+    const Columns columns(p, n);
+    Square s;
+    if (count == 8) {
+#pragma unroll
+        for (int k = 0; k < 8; ++k) s.load(k, from + (long long)k * size);
+        s.turn();
+    }
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        if (i >= count) return;
+        float v[8] = {};
+        if (count == 8)
+            add(v, s.line(i));
+        else
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] = __half2float(from[(long long)k * size + i]);
+        columns(p, v);
+        store(e, (long long)image * size + q + i, n, p.K, v);
+    }
+}
+
 static int compute_units() {  // of the current GPU
     static int known[64] = {};
     int d = 0;
@@ -519,7 +575,10 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C) p.C *= p.S, p.S = 1;  // a row of the filter reads consecutive values: one tap
     if (p.T * p.R * p.S == 1 && p.K > 32) {  // the weights are most of what a wave reads: more rows for them
         if (each > 2 && each <= 16) return run<Alone<2, 2, Volume>>(p, e, s);
-        if (each > 16 && each <= 80 && (long long)p.K * p.C <= 2500000) return run<Alone<2, 4, Volume>>(p, e, s);
+        const bool large = each >= 36 && rows * p.K * p.C >= 900000000;
+        if (each > 16 && each <= 80 && !large && (long long)p.K * p.C <= 2500000) return run<Alone<2, 4, Volume>>(p, e, s);
+    } else if (p.K >= 256 && each >= 24 && each < 60) {
+        return run<Shared<2, 2, 2, 2, Volume>>(p, e, s);
     }
     if (p.K <= 32 && each >= 40 && p.C >= 96) return run<Staged<4, 2, 2, 1, Volume>>(p, e, s);
     if (p.K <= 32 && each > 8) return run<Alone<4, 2, Volume>>(p, e, s);
@@ -530,11 +589,16 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
 }
 
 template <bool Dense = true>
-static int run_conv(int, Conv const& p, EpiArgs const& e, cudaStream_t s) {
+static int run_conv(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
     const uintptr_t at = uintptr_t(p.x) | uintptr_t(p.bias) | uintptr_t(p.scale) | uintptr_t(p.shift) | uintptr_t(p.w);
     if (p.K % 8 || at % 16) return 1;
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     if (rows < 1) return 0;  // an empty batch: nothing to compute
+    if (!p.w && cfg & PLANES) {
+        const int blocks = p.N * ((p.P * p.Q + 63) / 64) * ((p.K + 63) / 64);
+        planes_kernel<EpiArgs><<<blocks, 64, 0, s>>>(p, e);
+        return cudaGetLastError() == cudaSuccess ? 0 : 3;
+    }
     if (!p.w) {
         const long long total = rows * (p.K / 8);
         products_kernel<EpiArgs><<<(total + 255) / 256, 256, 0, s>>>(p, e, total);

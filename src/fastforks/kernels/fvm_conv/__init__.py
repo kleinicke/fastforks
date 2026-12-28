@@ -10,17 +10,18 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import math
 import struct
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.kernels import cuda_device, shared_library
+import torch
+
+from fastforks._core.kernels import cuda_device, current_stream, shared_library
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from types import ModuleType
-
-    import torch
 
 _CTYPES = {
     "p": ctypes.c_void_p,
@@ -44,6 +45,9 @@ SIGNATURES = {
     "fvm_maxpool": "ppiiiiiiiiiiiip",
     "fvm_input_nhwc8": "ppiiilp",
 }
+
+AMD = {"fvm_to_planes": "ppiiip"}
+"""Only in the build for AMD GPUs (`fvm_conv.hip.cu`)."""
 
 
 class Volume(ctypes.Structure):
@@ -99,7 +103,8 @@ class FvmLibrary:
 
 @functools.cache
 def _load(device: torch.device) -> FvmLibrary:
-    return FvmLibrary(Path(__file__).with_name("manifest.toml"), device, SIGNATURES)
+    signatures = SIGNATURES | AMD if torch.version.hip else SIGNATURES
+    return FvmLibrary(Path(__file__).with_name("manifest.toml"), device, signatures)
 
 
 def load(device: torch.device) -> FvmLibrary:
@@ -109,6 +114,45 @@ def load(device: torch.device) -> FvmLibrary:
         KernelUnavailableError: No usable binary for this GPU / driver.
     """
     return _load(cuda_device(device))
+
+
+def _to_planes(x: torch.Tensor) -> torch.Tensor:
+    """A packed channels-last fp16 map `[N, C, H, W]` as a channels-first one."""
+    n, c, h, w = x.shape
+    y = torch.empty((n, c, h, w), dtype=x.dtype, device=x.device)
+    if rc := load(x.device).to_planes(x.data_ptr(), y.data_ptr(), n, c, h * w, current_stream()):
+        msg = f"fvm_to_planes failed with code {rc}: {(*x.shape,)}"
+        raise RuntimeError(msg)
+    return y
+
+
+def fits_miopen(x: Sequence[int], w: Sequence[int]) -> bool:
+    """Whether MIOpen's conv of a map `[N, C, H, W]` with a weight `[K, C, 3, 3]` is faster, layout changes included.
+
+    RX 7900 XTX, conv + bias + ReLU, us: 256 -> 256 channels at 100 x 152 180, ours 299; 384 -> 256 at 248 x 368 1333
+    and 1953; 128 -> 64 at 256 x 256 127 and 154; 512 -> 512 at 25 x 38 94 and 76; 64 -> 64 at 400 x 608 277 and 253.
+    Its mean error is 1.2e-3 of the mean output, ours 1.8e-4.
+    """
+    return math.prod(x) * w[0] * 9 >= 3e9 and x[1] + w[0] >= 192  # noqa: PLR2004
+
+
+def miopen_conv(
+    x: torch.Tensor, w: torch.Tensor, stride: Sequence[int], padding: Sequence[int], dilation: Sequence[int] = (1, 1)
+) -> torch.Tensor | None:
+    """On AMD GPUs, a large 3 x 3 conv without bias by MIOpen: channels-first sums for `_gemm.PLANES`, else `None`.
+
+    Its Winograd kernels are channels-first only, and compute larger tiles than ours.
+    """
+    if (
+        not torch.version.hip
+        or w.shape[2:] != (3, 3)
+        or {*stride, *dilation} != {1}
+        or not x.is_contiguous(memory_format=torch.channels_last)
+        or x.is_contiguous()
+        or not fits_miopen(x.shape, w.shape)
+    ):
+        return None
+    return torch.conv2d(_to_planes(x), _to_planes(w), None, 1, padding)
 
 
 @functools.cache
