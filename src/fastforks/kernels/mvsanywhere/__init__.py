@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import torch
+
 from fastforks._core.kernels import cubin_library
 
 NH = 32  # hidden width of the cost-volume MLP
@@ -22,5 +24,15 @@ SIGNATURES = {
     "mvsa_cv_fused": "ppppppppp" + "iii" + STRUCTS["MlpWeights"],
     "mvsa_stem_pool": "ppiiiiii",
 }
+# mvsanywhere_kernels.hip.cu: `mvsa_cv_fused` on AMD's matrix instructions, a wave for 16 pixels and 8 planes
+_AMD = {"mvsa_cv_amd": SIGNATURES["mvsa_cv_fused"]}
+_AMD_PLANES = 8
 
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | (_AMD if torch.version.hip else {}))
+
+
+def cv_launch(pixels: int, planes: int) -> tuple[str, tuple[int, int, int], tuple[int, int, int]]:
+    """The cost volume's kernel for this GPU, its grid and its block."""
+    if torch.version.hip and planes % _AMD_PLANES == 0:
+        return "mvsa_cv_amd", (-(-pixels // 16), planes // _AMD_PLANES, 1), (32, 1, 1)
+    return "mvsa_cv_fused", (-(-pixels // 128), planes, 1), (128, 1, 1)

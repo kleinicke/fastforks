@@ -13,6 +13,12 @@ DEVICE float add_all(Half8 v, float sum) {
     return sum;
 }
 
+template <int N>
+DEVICE SHARED Aligned16* shared_tiles() {  // N tiles of 16 x 16 halfs in the block's shared memory
+    __shared__ __align__(16) __half tiles[N * 256];
+    return (SHARED Aligned16*)(SHARED char*)tiles;
+}
+
 // Attention of MM x 16 queries from `q0` on by one wave, with DH columns (`cv` chunks of 8 that a row has, at most DH / 8). `rows`
 // has the addresses: query(i), key(j), value(j), out(i) (null: not written), and what is added to a query's scores:
 // bias(i).add(scores, key, nk) for the 8 keys key + 2 e + upper(), if BIAS. All sums are fp32, as fast as fp16 here.
@@ -20,7 +26,10 @@ DEVICE float add_all(Half8 v, float sum) {
 // A lane has one query. S^T = K Q^T gives it that query's scores, the softmax follows in place, and O^T = V^T P^T takes its
 // probabilities and one column of V (as wide as K, or DV columns). V is stored by rows: a product with the identity transposes a tile of it, for all of the
 // wave's queries.
-template <int DH, int MM, class Rows, int KT = (MM * ((DH + 15) / 16) <= 8 ? 2 : 1), int DV = DH>  // KT: tiles of keys at a time
+//
+// GROUP: the block's waves, each with queries of its own. Each loads 16 of GROUP x 16 keys and values (transposed) to shared memory,
+// for all of them: with thousands of keys, waves that read all of them by themselves wait for the memory.
+template <int DH, int MM, class Rows, int KT = (MM * ((DH + 15) / 16) <= 8 ? 2 : 1), int DV = DH, int GROUP = 1>  // KT: tiles of keys at a time
 DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2, int cv = DH / 8) {
     const int vv = DV == DH ? cv : DV / 8;
     constexpr int DT = (DH + 15) / 16, VT = (DV + 15) / 16;  // tiles of columns
@@ -44,7 +53,26 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
         for (int c = 0; c < DT; ++c)
             if (KEEP) kept[m][c] = query(m, c);
     }
+    SHARED Aligned16 *stage = nullptr, *stage_v = nullptr;
+    if constexpr (GROUP > 1) stage = shared_tiles<GROUP * (DT + VT)>(), stage_v = stage + GROUP * DT * 16;
     for (int key = 0; key < nk; key += 16 * KT) {
+        const int slot = key / 16 % GROUP;
+        if (GROUP > 1 && slot == 0) {
+            const int wave = threadIdx.x / 32, row = min(key + wave * 16 + lane, nk - 1);
+            Half16 kt[DT], vt[VT];
+#pragma unroll
+            for (int c = 0; c < DT; ++c) kt[c] = columns(rows.key(row), c, cv);
+#pragma unroll
+            for (int c = 0; c < VT; ++c) vt[c] = transpose(columns(rows.value(row), c, vv));
+            __syncthreads();
+            if (!upper()) {
+#pragma unroll
+                for (int c = 0; c < DT; ++c) stage[(wave * DT + c) * 16 + lane] = kt[c];
+#pragma unroll
+                for (int c = 0; c < VT; ++c) stage_v[(wave * VT + c) * 16 + lane] = vt[c];
+            }
+            __syncthreads();
+        }
         Float8 score[MM][KT];
 #pragma unroll
         for (int m = 0; m < MM; ++m)
@@ -60,7 +88,7 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
         for (int c = 0; c < DT; ++c) {
             Half16 kt[KT];
 #pragma unroll
-            for (int j = 0; j < KT; ++j) kt[j] = columns(kr[j], c, cv);
+            for (int j = 0; j < KT; ++j) kt[j] = GROUP > 1 ? Half16(stage[((slot + j) * DT + c) * 16 + lane]) : columns(kr[j], c, cv);
 #pragma unroll
             for (int m = 0; m < MM; ++m) {
                 const Half16 qt = KEEP ? kept[m][c] : query(m, c);
@@ -104,7 +132,7 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
         for (int c = 0; c < VT; ++c)
 #pragma unroll
             for (int j = 0; j < KT; ++j) {
-                const Half16 vt = transpose(columns(vr[j], c, vv));
+                const Half16 vt = GROUP > 1 ? Half16(stage_v[((slot + j) * VT + c) * 16 + lane]) : transpose(columns(vr[j], c, vv));
 #pragma unroll
                 for (int m = 0; m < MM; ++m) out[m][c] = multiply(vt, p[m][j], out[m][c]);
             }

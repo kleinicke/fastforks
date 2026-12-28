@@ -44,19 +44,25 @@ SIGNATURES = {
 HEAD_DIM = 64
 # AMD GPUs (flash_hacc.hip.cu): a block is one wave with 1, 2 or 4 tiles of 16 queries; no fp16 scores, no wide blocks
 _AMD_DIMS = {16: (4, 2, 1), 32: (4, 2, 1), **dict.fromkeys((48, 64, 80, 96, 128), (2, 1)), 192: (1,), 256: (1,)}
+# Blocks of 4 or 8 waves that load their keys and values once, for all of them: (head dim, tiles a wave, waves)
+_AMD_GROUPS = ((32, 2, 4), (48, 2, 4), (64, 2, 4), (64, 2, 8), (80, 1, 4), (96, 1, 4), (128, 1, 4))
+_AMD_GROUP = {d: (m, g) for d, m, g in _AMD_GROUPS if g == 4}  # noqa: PLR2004
+_AMD_LONG = 8192  # queries from which 8 waves are faster than 4
 _AMD_DIM = [next(n for n in _AMD_DIMS if n >= 8 * i) for i in range(DIMS[-1] // 8 + 1)]  # by d / 8
 _AMD_SIGNATURES = {
     **{f"flash{d}s_{m}": _ARGS for d, tiles in _AMD_DIMS.items() for m in tiles},
     **{f"flash{d}b_{m}": _ARGS + "plll" for d, tiles in _AMD_DIMS.items() for m in tiles},
+    **{f"flash{d}s_{m}x{g}": _ARGS for d, m, g in _AMD_GROUPS},
     **{name: SIGNATURES[name] for name in ("flash64s_rp", "flash64s_table", "varlen64s")},
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), _AMD_SIGNATURES if torch.version.hip else SIGNATURES)
 _ROWS, _WIDE = 64, 128  # query rows per block
 _AMD_ROWS = 32  # of the kernels with one form
 _AMD_WAVES = 4  # per SIMD, or a wave gets fewer rows
-# Where they beat PyTorch's on an RX 7900 XTX (192 SIMDs), in queries per SIMD: head dim 64 (up to 2.1x as fast), and
-# other dims up to 128 in many windows of at most 256 keys (up to 2.7x; with long keys 0.5-1.0x)
-_AMD_WORTH, _AMD_WORTH_WINDOWS, _AMD_WINDOW = 64, 400, 256
+# Where they beat PyTorch's on an RX 7900 XTX (192 SIMDs), in queries per SIMD: head dim 64 (up to 2.1x; blocks of
+# one wave from 64 on), 32 to 128 in blocks of 4 waves (1.0-2.6x, but 96 with 4096 keys 0.9x), 16 in many windows
+_AMD_WORTH, _AMD_WORTH_GROUP, _AMD_WORTH_WINDOWS, _AMD_WINDOW = 64, 40, 400, 256
+_AMD_WORTH_DIM, _AMD_KEYS_96 = 60, 2048
 _LOG2E = math.log2(math.e)  # the kernels' exp2 score scale
 _MAX_GRID = 65535  # CUDA's limit of batch and heads
 
@@ -87,6 +93,7 @@ def _launch(  # noqa: PLR0913 - the kernel options
     *extra: torch.Tensor | int,
     scale: float,
     rows: int = _ROWS,
+    threads: int | None = None,
     out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Run the kernel `flash{name}`; `out`, or a new `[B, H, Nq, d]` view of `[B, Nq, H, d]`."""
@@ -96,7 +103,7 @@ def _launch(  # noqa: PLR0913 - the kernel options
         strides = *q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3]
         grid = (-(-nq // rows), h, b)
         args = nq, k.shape[2], scale * _LOG2E, d // 8, *extra
-        threads = 32 if torch.version.hip else 128
+        threads = threads or (32 if torch.version.hip else 128)
         load(q.device).launch(f"flash{name}", grid, (threads, 1, 1), q, k, v, out, *strides, *args)
     return out
 
@@ -120,16 +127,30 @@ def _is_wide(device: torch.device, heads: int, nq: int, *, fp16_scores: bool) ->
     return narrow > (1.7 if half else 1.6) * wide and (wide > 1 or fp16_scores or not half)
 
 
-def _amd(q: torch.Tensor, kind: str) -> tuple[str, int]:
-    """The kernel of an AMD GPU for these queries, `kind` "s" or "b", and its query rows per block.
+def _amd_group(d: int, nq: int) -> tuple[int, int] | None:
+    """Tiles a wave and waves a block of the kernel that shares keys and values, if `nq` queries fill a block."""
+    dim = _AMD_DIM[d // 8]
+    tiles, waves = _AMD_GROUP.get(dim, (0, 0))
+    if not tiles or nq < 16 * tiles * waves:
+        return None
+    return tiles, 8 if dim == HEAD_DIM and nq >= _AMD_LONG else waves
 
-    The most tiles a wave that still give each SIMD a few waves: they share the transposed values.
+
+def _amd(q: torch.Tensor, kind: str) -> tuple[str, int, int]:
+    """The kernel of an AMD GPU for these queries, `kind` "s" or "b", its query rows and its threads per block.
+
+    Blocks that share their keys if there is such a kernel. Waves that read by themselves (10280 tokens, heads
+    interleaved: 38 ms, shared 7) get the most tiles that still give each SIMD a few waves: the tiles share the
+    transposed values.
     """
     b, h, nq, d = q.shape
     dim, simds = _AMD_DIM[d // 8], 2 * _gpu(q.device)[0]
+    if kind == "s" and (group := _amd_group(d, nq)):
+        m, waves = group
+        return f"{dim}s_{m}x{waves}", 16 * m * waves, 32 * waves
     tiles = _AMD_DIMS[dim]
     m = next((m for m in tiles if b * h * -(-nq // (16 * m)) >= _AMD_WAVES * simds), tiles[-1])
-    return f"{dim}{kind}_{m}", 16 * m
+    return f"{dim}{kind}_{m}", 16 * m, 32
 
 
 def _attention(  # noqa: PLR0913 - the kernel options
@@ -149,10 +170,10 @@ def _attention(  # noqa: PLR0913 - the kernel options
     amd = _amd(q, "s" if bias is None else "b") if torch.version.hip else None
     if bias is not None:
         strides = (0 if n == 1 else s for n, s in zip(bias.shape[:3], bias.stride()[:3], strict=True))
-        name, rows = amd or (f"{dim}b", _ROWS)
-        return _launch(name, q, k, v, bias, *strides, scale=scale, rows=rows, out=out)
+        name, rows, threads = amd or (f"{dim}b", _ROWS, None)
+        return _launch(name, q, k, v, bias, *strides, scale=scale, rows=rows, threads=threads, out=out)
     if amd:
-        return _launch(amd[0], q, k, v, scale=scale, rows=amd[1], out=out)
+        return _launch(amd[0], q, k, v, scale=scale, rows=amd[1], threads=amd[2], out=out)
     integrated = _gpu(q.device)[1]
     wide = d == HEAD_DIM and _is_wide(q.device, b * h, nq, fp16_scores=fp16_scores)
     # PyTorch's is faster with newer tensor cores (cuDNN's kernel, 0.5-0.9 times ours on an H100 over 31 shapes; it
@@ -286,8 +307,11 @@ def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
         return False
     if torch.version.hip and not masked:
         rows = b * h * nq // (2 * _gpu(q.device)[0])
-        if _AMD_DIM[d // 8] == HEAD_DIM:
-            return rows >= _AMD_WORTH
+        dim, group = _AMD_DIM[d // 8], _amd_group(d, nq)
+        if dim == HEAD_DIM:
+            return rows >= (_AMD_WORTH_GROUP if group else _AMD_WORTH)
+        if group and rows >= _AMD_WORTH_DIM and (dim != 96 or keys <= _AMD_KEYS_96):  # noqa: PLR2004
+            return True
         return rows >= _AMD_WORTH_WINDOWS and keys <= _AMD_WINDOW and d <= 2 * HEAD_DIM
     if not masked:
         sms, integrated = _gpu(q.device)

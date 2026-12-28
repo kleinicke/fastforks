@@ -656,6 +656,8 @@ class Kernels(_Base):
 
     def cost_volume(self, cur: torch.Tensor, src: torch.Tensor, g: Geometry, rng: torch.Tensor) -> torch.Tensor:
         """The fused kernel: per-pixel / per-view layer-1 terms precomputed, everything else per sample."""
+        from fastforks.kernels.mvsanywhere import cv_launch  # noqa: PLC0415 - kernel lib only in kernels
+
         k, c, h, w = src.shape
         hw = h * w
         curf = cur[0].float().reshape(c, hw).contiguous()
@@ -666,7 +668,7 @@ class Kernels(_Base):
         deps = planes(rng).contiguous()
         out = torch.empty((PLANES, hw), device=src.device, dtype=torch.float32)
         self.kern.launch(
-            "mvsa_cv_fused", ((hw + 127) // 128, PLANES, 1), (128, 1, 1),
+            *cv_launch(hw, PLANES),
             g.ray.contiguous(), a, curf, srcl, geo, bk, deps, rng.float().contiguous(), out, k, h, w, *self.mlp_args,
         )  # fmt: skip
         return out.view(1, PLANES, h, w)

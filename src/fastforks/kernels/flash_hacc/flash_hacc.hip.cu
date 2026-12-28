@@ -78,10 +78,11 @@ struct Strided {
     DEVICE Bias<RP> bias(int i) const { return Bias<RP>(rel, blockIdx.z, blockIdx.y, i, nk); }
 };
 
-template <int DH, int RP, int MM>
+template <int DH, int RP, int MM, int GROUP = 1>
 DEVICE void flash(const __half* q, const __half* k, const __half* v, __half* o, const int64_t* st, int nq, int nk, float scale_log2,
                   int cv, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
-    attention<DH, MM>(Strided<RP>(q, k, v, o, st, nk, rel), blockIdx.x * 16 * MM, nq, nk, scale_log2, cv);
+    attention<DH, MM, Strided<RP>, (MM * ((DH + 15) / 16) <= 8 ? 2 : 1), DH, GROUP>(
+        Strided<RP>(q, k, v, o, st, nk, rel), (blockIdx.x * GROUP + threadIdx.x / 32) * 16 * MM, nq, nk, scale_log2, cv);
 }
 
 }  // namespace
@@ -105,6 +106,15 @@ DEVICE void flash(const __half* q, const __half* k, const __half* v, __half* o, 
 #define UP_TO_4(DH) PLAIN(DH, 1) PLAIN(DH, 2) PLAIN(DH, 4)
 #define UP_TO_2(DH) PLAIN(DH, 1) PLAIN(DH, 2)
 UP_TO_4(16) UP_TO_4(32) UP_TO_2(48) UP_TO_2(64) UP_TO_2(80) UP_TO_2(96) UP_TO_2(128) PLAIN(192, 1) PLAIN(256, 1)
+
+// flash{d}s_{m}x{g}: blocks of g waves that share their keys and values
+#define GROUPED(DH, MM, GROUP)                                                                                                \
+    extern "C" __global__ __attribute__((amdgpu_flat_work_group_size(32 * GROUP, 32 * GROUP))) void                   \
+        flash##DH##s_##MM##x##GROUP(ARGS) {                                                                                    \
+        const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};                                      \
+        flash<DH, 0, MM, GROUP>(q, k, v, o, st, nq, nk, scale_log2, cv);                                               \
+    }
+GROUPED(32, 2, 4) GROUPED(48, 2, 4) GROUPED(64, 2, 4) GROUPED(64, 2, 8) GROUPED(80, 1, 4) GROUPED(96, 1, 4) GROUPED(128, 1, 4)
 
 KERNEL flash64s_rp(ARGS, const __half* relh, const __half* relw, int64_t hb, int64_t hh, int64_t hn, int64_t wb, int64_t wh,
                    int64_t wn, int kwid) {

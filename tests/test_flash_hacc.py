@@ -104,6 +104,25 @@ def test_a_models_attention(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.skipif(not torch.version.hip, reason="kernels of AMD GPUs")
+@pytest.mark.parametrize(("d", "tiles", "waves"), flash_hacc._AMD_GROUPS)
+@pytest.mark.parametrize("nk", [1, 16, 17, 65, 127, 128, 300])
+def test_waves_that_share_their_keys(d: int, tiles: int, waves: int, nk: int) -> None:
+    """Key counts that do not fill a block's share, heads interleaved with others, and nothing written beyond them."""
+    torch.manual_seed(nk)
+    for nq in (1, 129, 300):
+        q, k, v = (torch.randn(2, n, 3, 3, d, device="cuda").half()[:, :, 1].transpose(1, 2) for n in (nq, nk, nk))
+        out = torch.full((2, nq, 3, d + 8), 5.0, dtype=torch.float16, device="cuda")
+        view = out[..., :d].transpose(1, 2)
+        name, rows = f"{d}s_{tiles}x{waves}", 16 * tiles * waves
+        flash_hacc._launch(name, q, k, v, scale=0.2, rows=rows, threads=32 * waves, out=view)
+        with sdpa_kernel(SDPBackend.MATH):
+            want = F.scaled_dot_product_attention(q.float(), k.float(), v.float(), scale=0.2)
+        assert (view.float() - want).abs().max() < 2e-3 * v.abs().max(), nq
+        assert (out[..., d:] == 5).all()
+
+
+@pytest.mark.gpu
 def test_which_calls_the_kernels_take(monkeypatch: pytest.MonkeyPatch) -> None:
     """fp16 inference calls; PyTorch's function for all others, with its results."""
     q = torch.randn(2, 8, 2048, 64, device="cuda").half()

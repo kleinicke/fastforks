@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from fastforks._core.errors import InputError
+from fastforks.kernels import mvsanywhere as kernels
 from fastforks.multiview._api import _check_baselines
 from fastforks.multiview.models.mvsanywhere.model import geometry, planes
 
@@ -33,3 +34,34 @@ def test_cameras_in_one_place_are_refused() -> None:
     far = np.tile(np.eye(4), (2, 1, 1))
     far[:, 0, 3] = 5e6, 5e6 + 0.3
     _check_baselines(far)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.version.hip, reason="a kernel of AMD GPUs")
+@pytest.mark.parametrize(("h", "w", "views"), [(24, 32, 3), (25, 31, 1)])
+def test_the_cost_volume_of_amd_gpus_is_the_cuda_kernels(h: int, w: int, views: int) -> None:
+    """Points inside, outside and behind the source views, and a number of pixels that fills no block."""
+    g = torch.Generator("cuda").manual_seed(h)
+
+    def rand(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, device="cuda", generator=g)
+
+    hw = h * w
+    y, x = torch.meshgrid(torch.arange(h) + 0.5, torch.arange(w) + 0.5, indexing="ij")
+    ray = torch.stack([(x - w / 2) / w, (y - h / 2) / w, torch.ones(h, w)]).reshape(3, hw).cuda()
+    k = torch.tensor([[w, 0, w / 2, 0], [0, w, h / 2, 0], [0, 0, 1, 0]], device="cuda")
+    geo = torch.zeros(views, 16, device="cuda")
+    geo[:, :12] = (k + torch.tensor([3.0, 2.0, 0.1], device="cuda")[:, None] * rand(views, 3, 4)).reshape(views, 12)
+    geo[-1, 11] = -2.0  # the near planes lie behind this view
+    geo[:, 12:15] = 0.3 * rand(views, 3)
+    src = rand(views, h, w, 16).half()
+    planes_, depth_range = torch.linspace(0.5, 5, 64, device="cuda"), torch.tensor([0.5, 5.0], device="cuda")
+    args = ray, rand(32, hw), rand(16, hw), src, geo, rand(views, 32), planes_, depth_range
+    weights = (0.2 * rand(kernels.MLP_FLOATS)).tolist()
+    lib, outs = kernels.load(torch.device("cuda")), []
+    for name, grid, block in (kernels.cv_launch(hw, 64), ("mvsa_cv_fused", (-(-hw // 128), 64, 1), (128, 1, 1))):
+        outs.append(torch.full((64, hw), torch.nan, device="cuda"))
+        lib.launch(name, grid, block, *args, outs[-1], views, h, w, *weights)
+    assert outs[1].std() > 0.1
+    assert (outs[0] - outs[1]).abs().max() < 2e-2 * outs[1].abs().max()
+    assert (outs[0] - outs[1]).abs().mean() < 1e-3 * outs[1].abs().mean()

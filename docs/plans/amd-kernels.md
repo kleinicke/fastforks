@@ -81,8 +81,20 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
 | products with rows of at least 1024, or large ones (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
 | other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
-| attention below 64 rows per SIMD | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
+| attention below 40 rows per SIMD (head dim 64; 60 for others) | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
+| attention with at least 64 to 128 queries, no mask, head dims 32 to 128 | blocks of 4 waves that share their keys (below), 8 waves from 8192 queries on |
 | memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
+
+Attention, shared keys (`GROUP` in `hip/attention.h`): each wave of a block loads 16 of 64 keys and values (transposed) to shared
+memory, for all four. Waves that each read all keys from global memory wait for it, most of all when heads and q, k, v are
+interleaved in memory: 16 heads x 10280 tokens x 64 8.2 ms with packed heads and 37.9 interleaved, shared 6.5 and 6.6, PyTorch 13.6.
+Packing K and V first is slower than the shared form. Models (kernels before, now): Pi3 662 -> 470 ms, Pi3X 755 -> 543,
+prompt-depth-anything-s 13.4 -> 10.9, SigLIP so400m 14.4 -> 12.5 (the last two alternating on one GPU).
+
+MVSAnywhere's cost volume (`mvsa_cv_amd`): an MLP of 23-32-32-2 on 9.2 million samples, in fp32 one value at a time 24.7 ms. A wave
+now takes 16 pixels x 8 planes with the weights in registers and multiplies fp16 tiles: the model 63 -> 33.6 ms (RTX 5060 Ti 33.9).
+
+Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
 
 MIOpen has a Winograd conv with larger tiles, for NCHW only. PyTorch's layout conversions cost more than it saves (2 ms for 192
 channels at 512 x 512), so `fvm_to_planes` turns the map and the weight (7.8 MB in 16 us), and our epilogue reads the
