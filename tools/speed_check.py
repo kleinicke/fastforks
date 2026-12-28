@@ -61,6 +61,7 @@ import gc
 import hashlib
 import importlib
 import importlib.util
+import itertools
 import json
 import os
 import shlex
@@ -96,7 +97,9 @@ NEW_MODES = ("compile", "tensorrt")  # portable + `model.compile()`; the fp16 Te
 COMPILE_DATA = ROOT / "docs" / "data" / "speed_compile.jsonl"
 WARMUP, RUNS, ROUNDS = 15, 5, 3  # as fastforks._core.bench, which the python of a fork side may not have
 WARMUP_S = 5.0  # a model this slow is not launch-bound: 3 warm-up calls
+WARMUP_AMD_S = 3.0  # warm-up on AMD GPUs, at least: they take 1 s of calls to reach their speed (teed 4.5 -> 0.83 ms)
 PROTOCOL = f"first call, {WARMUP} warm-up, peak of all calls, median of {ROUNDS} rounds x median of {RUNS}"
+PROTOCOL_AMD = PROTOCOL.replace(" warm-up", f" warm-up and at least {WARMUP_AMD_S:g} s of them")
 TOL_MS, TOL_MB, TOL_MB_ABS, TOL_STATIC = 0.05, 0.05, 8, 0.03
 SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the next frame _11), under $FASTFORKS_DATA
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
@@ -347,8 +350,10 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
     first = time.perf_counter() - t0
     pf = torch.cuda.max_memory_allocated() / 2**20, torch.cuda.max_memory_reserved() / 2**20
     t0 = time.perf_counter()
-    for i in range(WARMUP):
-        if i >= 3 and time.perf_counter() - t0 > WARMUP_S:  # noqa: PLR2004 - see WARMUP_S
+    for i in itertools.count():
+        spent = time.perf_counter() - t0
+        enough = i >= WARMUP and spent >= (WARMUP_AMD_S if torch.version.hip else 0)
+        if enough or (i >= 3 and spent > WARMUP_S):  # noqa: PLR2004 - see WARMUP_S
             break
         call()
         _sync()
@@ -1037,7 +1042,7 @@ def worker(spec: dict[str, Any]) -> int:
         "gpu": torch.cuda.get_device_name(),
         "torch": torch.__version__,
         "date": time.strftime("%F"),
-        "protocol": PROTOCOL,
+        "protocol": PROTOCOL_AMD if torch.version.hip else PROTOCOL,
         "cold": not spec.get("warm_worker", False),  # grouped golden-only workers may reuse a process
         "torch_import_s": round(torch_import_s, 2),
         "cuda_init_s": round(cuda_init_s, 2),

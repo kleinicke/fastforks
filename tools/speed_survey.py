@@ -74,7 +74,19 @@ from typing import TYPE_CHECKING, Any
 
 import _devices
 import merge_rows
-from speed_check import PHOTOS, PROTOCOL, SCENES, STANDARD, SWAPPED, VIEWS, _commit, _photo, _px, floor_rows
+from speed_check import (
+    PHOTOS,
+    PROTOCOL,
+    PROTOCOL_AMD,
+    SCENES,
+    STANDARD,
+    SWAPPED,
+    VIEWS,
+    _commit,
+    _photo,
+    _px,
+    floor_rows,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -636,7 +648,8 @@ def run(a: argparse.Namespace) -> int:
     env, commit = _env(online=a.online), os.environ.get("FASTFORKS_COMMIT") or _commit()  # no .git: modal_survey
     common = {k: info[k] for k in _ENV_KEYS if k in info}
     common |= {"date": time.strftime("%F"), "commit": commit, "protocol_id": "warm-median"}
-    common["protocol"] = {"mps": MPS_PROTOCOL, "mlx": MPS_PROTOCOL, "cpu": CPU_PROTOCOL}.get(dev.backend) or PROTOCOL
+    common["protocol"] = {"mps": MPS_PROTOCOL, "mlx": MPS_PROTOCOL, "cpu": CPU_PROTOCOL}.get(dev.backend)
+    common["protocol"] = common["protocol"] or (PROTOCOL_AMD if "hip" in common else PROTOCOL)
     todo = plan(dev, a.only, a.modes, subset=a.subset)
     for n, job in enumerate(todo, 1):
         if not a.force and (job["ref"], job["mode"], job["dtype"], job["input"]) in done:
