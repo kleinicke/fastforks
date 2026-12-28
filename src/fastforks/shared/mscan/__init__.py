@@ -18,6 +18,7 @@ from fastforks.shared.bn_fold import bn_scale_shift
 
 NMF_STEPS = 7  # fixed: the configs' `eval_steps`
 NMF_EPS = 1e-6  # fixed: upstream constant
+_PARTS = 16  # of the long sums on AMD GPUs
 
 
 class Mlp(nn.Module):
@@ -165,6 +166,18 @@ class MSCAN(nn.Module):
         return outs
 
 
+def _tall(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """`a.mT @ b` of `[B, N, D]` and `[B, N, R]`, N much larger than D and R.
+
+    AMD's rocBLAS is slow on such a sum: D 256, N 8192, R 16 in fp32 226 us on an RX 7900 XTX, in 16 parts 37.
+    """
+    n = a.shape[1]
+    if not torch.version.hip or n % _PARTS or n < 64 * _PARTS:
+        return a.mT @ b
+    a, b = (t.reshape(t.shape[0], _PARTS, n // _PARTS, t.shape[2]) for t in (a, b))
+    return (a.mT @ b).sum(1)
+
+
 def nmf(x: torch.Tensor, bases: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Rank-`R` non-negative factors `[B, N, R]`, `[B, D, R]` of `x` `[B, N, D]` (>= 0) from start `bases` `[B, D, R]`.
 
@@ -173,11 +186,10 @@ def nmf(x: torch.Tensor, bases: torch.Tensor) -> tuple[torch.Tensor, torch.Tenso
     Upstream `NMF2D` (`inv_t = 1`): softmax start coefficients, `NMF_STEPS` multiplicative updates of coefficients and
     bases, one more of the coefficients.
     """
-    xt = x.transpose(1, 2)
     coef = torch.softmax(x @ bases, -1)
     for _ in range(NMF_STEPS):
         coef = coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
-        bases = bases * (xt @ coef) / (bases @ (coef.transpose(1, 2) @ coef) + NMF_EPS)
+        bases = bases * _tall(x, coef) / (bases @ _tall(coef, coef) + NMF_EPS)
     return coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS), bases
 
 
