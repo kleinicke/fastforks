@@ -185,7 +185,7 @@ used. Open: choose it per model.
 
 ## Misses against the reference outputs (2026-12-28)
 
-`rf-detr-seg-l/s-coco`, `moge-2-vits-normal`, `rtmpose-x-halpe26-384` and `mobile-sam` pass in portable and miss
+`rf-detr-seg-l/s-coco`, `moge-2-vits-normal`, `rtmpose-x-halpe26-384`, `nafnet-gopro` and `mobile-sam` pass in portable and miss
 narrowly with kernels on the RX 7900 XTX. Both modes against portable float32 on the same card, 8 inputs with noise of
 up to 2 grey levels, mean error of the output that misses (range over the inputs):
 
@@ -196,8 +196,9 @@ up to 2 grey levels, mean error of the output that misses (range over the inputs
 | moge-2-vits-normal | depth, relative | 0.010-0.012 | 0.0016-0.0032 |
 | rtmpose-x-halpe26-384 | keypoints, px | 0.06-0.10 | 0.04-0.14, one input 0.50 |
 | mobile-sam | IoU scores, relative | 0.0002-0.0021 | 0.0010-0.0036 |
+| nafnet-gopro | image, p99 | 0.20-0.79 | 0.20-0.92 |
 
-Float16 rounding, not a faulty AMD kernel. MobileSAM's kernels are about twice as far off as portable, and miss the same
+Float16 rounding, not a faulty AMD kernel. MobileSAM's kernels are two to three times as far off as portable, and miss the same
 limit on NVIDIA's L4, L40S and A10. RTMPose-x (L40S, Jetson), `nafnet-gopro` (A10, Jetson) and `marigold-v2-depth` (L4
 portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also miss there.
 
