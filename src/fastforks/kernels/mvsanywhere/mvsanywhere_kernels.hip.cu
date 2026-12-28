@@ -7,15 +7,6 @@
 
 constexpr int DEPTHS = 8;  // planes of a wave (`_AMD_PLANES` in __init__.py)
 
-// Both halves of a row of 16: the lower lanes have its values 0-7, the upper ones 8-15.
-DEVICE Half16 both(Half8 own) {
-    typedef unsigned Uint4 __attribute__((vector_size(16)));
-    Uint4 other = __builtin_bit_cast(Uint4, own);
-#pragma unroll
-    for (int i = 0; i < 4; ++i) other[i] = opposite(other[i]);
-    const Half8 got = __builtin_bit_cast(Half8, other), low = in_upper(got, own), high = in_upper(own, got);
-    return __builtin_shufflevector(low, high, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-}
 DEVICE Half16 leaky(Float8 v) {
     Half8 h;
 #pragma unroll
