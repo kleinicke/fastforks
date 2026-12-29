@@ -2,12 +2,11 @@
 
 from types import SimpleNamespace
 
-import pytest
 import torch
 
 from fastforks import detection
 from fastforks._core import registry
-from fastforks.detection.models.lwdetr.model import Network, Portable, class_map, square
+from fastforks.detection.models.lwdetr.model import Portable, class_map, square
 
 
 def _runner(max_detections: int = 100) -> Portable:
@@ -63,26 +62,3 @@ def test_square_resize_values() -> None:
     assert torch.equal(out, out.round())
     same = square(x[..., :30], 30)
     assert torch.equal(same, (x[..., :30] * 255).round())
-
-
-@pytest.mark.parametrize("scales", [[1.0], [2.0, 0.5]])
-@torch.inference_mode()
-def test_network_equals_transformers(scales: list[float]) -> None:
-    """Our forward (own decoder loop, tables made from the sizes) gives the outputs of `LwDetrForObjectDetection`."""
-    transformers = pytest.importorskip("transformers")
-    backbone = transformers.LwDetrViTConfig(
-        hidden_size=32, num_hidden_layers=2, num_attention_heads=2, image_size=64, num_windows=4, out_indices=[1, 2],
-        window_block_indices=[0],
-    )  # fmt: skip
-    config = transformers.LwDetrConfig(
-        backbone_config=backbone, projector_scale_factors=scales, d_model=32, num_queries=9, group_detr=1,
-        decoder_layers=2, decoder_ffn_dim=48, decoder_self_attention_heads=4, decoder_cross_attention_heads=4,
-        decoder_n_points=2, c2f_num_blocks=1, num_labels=5,
-    )  # fmt: skip
-    torch.manual_seed(2)
-    net = transformers.LwDetrForObjectDetection(config).eval()
-    x = torch.randn(2, 3, 64, 64)
-    want = net(pixel_values=x)
-    logits, boxes = Network(net)(x)
-    torch.testing.assert_close(logits, want.logits)
-    torch.testing.assert_close(boxes, want.pred_boxes)

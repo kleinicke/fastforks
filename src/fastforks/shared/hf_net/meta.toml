@@ -1,0 +1,4 @@
+summary = "Loader for Hugging Face checkpoints (config.json + weights) into our own network definitions, without the transformers library; the CLIP / SigLIP towers that several families share."
+licence = "Apache-2.0"
+files = ["LICENSE"]
+derived_from = "https://github.com/huggingface/transformers v5.19.0 (Apache-2.0): module and parameter names, and the forward passes of models/clip, models/siglip"

@@ -37,22 +37,22 @@ class MlxPortable(Runner):
         def real() -> object:
             import torch  # noqa: PLC0415 - a miss only
 
-            from fastforks.shared.seginfer import pretrained  # noqa: PLC0415
+            from fastforks.shared.hf_net import build  # noqa: PLC0415
 
             from .model import _Net  # noqa: PLC0415
+            from .net import Segformer  # noqa: PLC0415
 
-            return _Net(pretrained(ctx), torch.float32, kernels=False)
+            return _Net(build(ctx, Segformer), torch.float32, kernels=False)
 
         def skeleton() -> object:
             import torch  # noqa: PLC0415
 
-            from fastforks.shared.seginfer import transformers  # noqa: PLC0415 - imports torch: a miss only
+            from fastforks.shared import hf_net  # noqa: PLC0415 - imports torch: a miss only
 
             from .model import _Net  # noqa: PLC0415
+            from .net import Segformer  # noqa: PLC0415
 
-            cls = getattr(transformers(), ctx.params.arch)
-            cfg = cls.config_class.from_json_file(str(ctx.weights()[0]))
-            return _Net(cls(cfg).eval(), torch.float32, kernels=False)
+            return _Net(hf_net.skeleton(ctx, Segformer), torch.float32, kernels=False)
 
         dtype = run_dtype(ctx)
         self.net = mlx_port.recorded(

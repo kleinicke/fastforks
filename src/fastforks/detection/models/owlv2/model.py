@@ -31,9 +31,10 @@ from fastforks.detection._runner import Forward, Runner, rank_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.seginfer import pretrained
+from fastforks.shared.hf_net import build
 from fastforks.shared.text_cache import TextCache
 
+from .net import Owlv2
 from .params import CONTEXT, MEAN, QUICK_GELU, STD, TEXT_CACHE, Params
 
 if TYPE_CHECKING:
@@ -59,7 +60,7 @@ def gaussian_resize(x: torch.Tensor, size: int) -> torch.Tensor:
     return F.interpolate(x, size=(size, size), mode="bilinear", align_corners=False, antialias=False)
 
 
-def _place(net: Any, device: torch.device, dtype: torch.dtype, *, direct: bool) -> None:  # noqa: ANN401 - transformers network
+def _place(net: Any, device: torch.device, dtype: torch.dtype, *, direct: bool) -> None:  # noqa: ANN401 - `net.Owlv2`
     """Move the compute towers in their run dtype and keep final vision norms and heads in float32."""
     owl = net.owlv2
     vis = owl.vision_model
@@ -74,7 +75,7 @@ def _place(net: Any, device: torch.device, dtype: torch.dtype, *, direct: bool) 
 
 
 class Portable(Runner):
-    """transformers' network; image tower layers in the compute dtype (merged qkv + SDPA), norms and heads float32."""
+    """Image tower layers in the compute dtype (merged qkv + SDPA), norms and heads float32."""
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -85,7 +86,7 @@ class Portable(Runner):
         """Build the network from the variant's config and weights; the tokenizer; the default (label set) queries."""
         super().__init__(ctx)
         paths = ctx.weights()
-        net: Any = pretrained(ctx, config=0, weights=1)
+        net: Any = build(ctx, Owlv2)
         self.dt = ctx.torch_dtype
         vc = net.config.vision_config
         self.size, self.patch = vc.image_size, vc.patch_size
@@ -119,7 +120,7 @@ class Portable(Runner):
             ids[i, : len(t)] = torch.tensor(t)
         o = self.net.owlv2
         with torch.no_grad():
-            pooled = o.text_model(input_ids=ids.to(self.ctx.device)).pooler_output
+            pooled = o.text_model(ids.to(self.ctx.device))
             q = o.text_projection(pooled).float()
         return q / (torch.linalg.norm(q, dim=-1, keepdim=True) + 1e-6)
 
@@ -131,8 +132,8 @@ class Portable(Runner):
         x = F.pad(*pad) if s == self.size else gaussian_resize(F.pad(*pad), self.size)
         return (x - self.mean) / self.std
 
-    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - an Owlv2EncoderLayer
-        """`Owlv2EncoderLayer.forward` with one qkv GEMM and SDPA."""
+    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `clip.Layer`
+        """`clip.Layer.forward` with one qkv GEMM and SDPA."""
         a, m = lay.self_attn, lay.mlp
         b, n, c = x.shape
         h = a.num_heads
@@ -266,8 +267,8 @@ class Kernels(Portable):
             else None
         )
 
-    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - an Owlv2EncoderLayer
-        """`Owlv2EncoderLayer.forward` with fused GEMM epilogues."""
+    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `clip.Layer`
+        """`clip.Layer.forward` with fused GEMM epilogues."""
         from fastforks._optimize.conv_ops import SILU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
         a, m = lay.self_attn, lay.mlp

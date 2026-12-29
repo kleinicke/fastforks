@@ -1,4 +1,4 @@
-"""SegFormer runners: the transformers network with the authors' weights, and its portable / kernels forward passes.
+"""SegFormer runners: the authors' weights (`net.py`) and the portable / kernels forward passes.
 
 Test-time protocol of the ADE20K checkpoints (mmseg `test_pipeline`, the HF image processor's post-processing):
 resize keeping the aspect ratio to fit `2048 x short` (bilinear), ImageNet normalisation, one forward pass of the
@@ -7,7 +7,7 @@ The fine-tuned Hugging Face checkpoints (clothes, face parsing; `resize = ["fixe
 cards: `SegformerImageProcessor` (PIL bilinear resize to 512 x 512, ImageNet normalisation), logits resized bilinearly
 straight to the image size.
 
-Both passes run the transformers modules' weights with the same math, only precision, layout and association change:
+Both passes run transformers' math, only precision, layout and association change:
 fp16 weights and activations on CUDA, tokens kept as `[B, H, W, C]` (so token <-> conv-map switches are views), key
 and value projections merged into one GEMM, SDPA attention, and the all-MLP head re-associated: `linear_fuse(cat(up(
 proj_i(f_i))))` equals `sum_i up((W_i proj_i) f_i)` (bilinear upsampling commutes with per-pixel affine maps), so
@@ -26,8 +26,10 @@ from fastforks._optimize import ops as fvm
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.seginfer import pretrained, resize, target_size, upsample, upsample_argmax
+from fastforks.shared.hf_net import build
+from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
+from .net import Segformer
 from .params import Params
 
 if TYPE_CHECKING:
@@ -38,7 +40,7 @@ if TYPE_CHECKING:
 _GRAPH_PIXELS = 1 << 62  # fixed: every size
 _GRAPHS = 2  # fixed: graph cache policy
 _MIN_SIDE = 29  # fixed: smallest network input side (stage 1: 1/4 grid >= 8, the spatial-reduction kernel)
-_Hf = Any  # transformers modules: attribute access the type checker cannot follow
+_Hf = Any  # modules of `net.py`: attribute access the type checker cannot follow
 
 
 def _add_ln(x: torch.Tensor, r: torch.Tensor, norm: torch.nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
@@ -54,7 +56,7 @@ def _add_ln(x: torch.Tensor, r: torch.Tensor, norm: torch.nn.LayerNorm) -> tuple
 
 
 class _Net(torch.nn.Module):
-    """The transformers `SegformerForSemanticSegmentation` modules run as `[B, H, W, C]` tokens with a folded head."""
+    """SegFormer run as `[B, H, W, C]` tokens with a folded head."""
 
     head_b: torch.Tensor
     cls_w: torch.Tensor
@@ -212,7 +214,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        self.net = _Net(pretrained(ctx), ctx.torch_dtype, kernels=False).to(ctx.device)
+        self.net = _Net(build(ctx, Segformer), ctx.torch_dtype, kernels=False).to(ctx.device)
         self.fused = False  # kernels: logits resize and argmax by `seg_up`
 
     def _input(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...]]:
@@ -256,7 +258,7 @@ class Kernels(Portable):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107 - see Portable
         Runner.__init__(self, ctx)
-        self.net = _Net(pretrained(ctx), ctx.torch_dtype, kernels=True).to(ctx.device)
+        self.net = _Net(build(ctx, Segformer), ctx.torch_dtype, kernels=True).to(ctx.device)
         self.fused = True
         self._graphs = SmallShapeGraphs(super()._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS)
 

@@ -46,10 +46,9 @@ NVIDIA CUDA Toolkit EULA.
 
 Each model directory under `src/fastforks/<task>/models/` that vendors upstream code contains that upstream licence file
 verbatim (card field `files`); that licence covers the vendored code and our modifications of it. Families whose
-network is the installed library's own module (torchvision, timm or transformers; card `files = []`, e.g. the
-classification and several segmentation families) vendor no upstream code and so ship no licence file: the library is
-a dependency that users install themselves under its own licence (torchvision BSD-3-Clause, timm and transformers
-Apache-2.0), and the card's `[licence]` section records the code and weights licences.
+network is the installed library's own module (torchvision or timm; card `files = []`, e.g. the
+classification families) vendor no upstream code and so ship no licence file: the library is
+a dependency that users install themselves under its own licence (torchvision BSD-3-Clause, timm Apache-2.0), and the card's `[licence]` section records the code and weights licences.
 
 ## Kernel libraries derived from MIT / BSD code
 

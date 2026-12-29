@@ -42,7 +42,7 @@ class MlxPortable(Runner):
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
         from fastforks.shared import mlx_maskformer as mlx_net  # noqa: PLC0415 - imports mlx
 
-        self.mlx = mlx_net.load(ctx)
+        self.mlx = mlx_net.load(ctx, "Mask2Former")
         request_cache(self, mlx_net.cache_mb(ctx.dtype))
 
     def _scores(self, image: np.ndarray) -> mx.array:

@@ -17,6 +17,9 @@ from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import RELU, conv_fused, lin, linear
 from fastforks.kernels import frame_attn, gdino, msda, swin_attn, torch_ln
 from fastforks.shared import maskformer
+from fastforks.shared.hf_net.swin import SwinLayer
+
+from .net import Vision, text_positions
 
 _PAD = -65504.0  # logit of the padded text tokens
 _FFN_ROWS = 1 << 15  # image tokens per pass of the feed-forward layers, which are 8 times as wide as the tokens
@@ -33,24 +36,16 @@ class _Fusion(NamedTuple):
     text_bias: torch.Tensor
 
 
-class Vision(NamedTuple):
-    """The projected image pyramid."""
-
-    tokens: torch.Tensor  # [B, N, 256], the levels one after the other
-    positions: torch.Tensor  # [N, 256]
-    shapes: list[tuple[int, int]]
-
-
-def prepare(net: Any, device: torch.device) -> None:  # noqa: ANN401 - transformers' network
+def prepare(net: Any, device: torch.device) -> None:  # noqa: ANN401 - `net`'s network
     """Fit the weights of `net` (float16) to the functions below."""
     for library in (frame_attn, gdino, msda, torch_ln):
         library.load(device)
     maskformer.patch_swin(net, kernels=True)
     m = net.model
     for block in m.backbone.modules():
-        if type(block).__name__ == "SwinLayer":
-            a = block.attention
-            if (block.ff_window, a.head_dim, block.ff_gelu) == (swin_attn.WINDOW, swin_attn.HEAD_DIM, True):
+        if isinstance(block, SwinLayer):
+            a: Any = block.attention
+            if (block.window_size, a.head_dim, block.ff_gelu) == (swin_attn.WINDOW, swin_attn.HEAD_DIM, True):
                 swin_attn.load(device)
                 override(block, _swin_layer)
     for layer in m.encoder.layers:
@@ -63,7 +58,7 @@ def prepare(net: Any, device: torch.device) -> None:  # noqa: ANN401 - transform
     m.input_proj_vision.to(memory_format=torch.channels_last)
 
 
-def _text_side(layer: Any) -> _Fusion:  # noqa: ANN401 - transformers' fusion layer
+def _text_side(layer: Any) -> _Fusion:  # noqa: ANN401 - `net`'s fusion layer
     a = layer.attn
     h, d = a.num_heads, a.head_dim
     if (h * d, d) != (a.embed_dim, gdino.WIDTH) or a.vision_dim != d or a.text_dim != d:
@@ -101,38 +96,34 @@ def _linear(m: torch.nn.Linear, x: torch.Tensor, res: torch.Tensor | None = None
     return linear(x, m.weight, m.bias, res, act=act, every=True, exact=res is not None)
 
 
-def _mlp(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - transformers' prediction head
+def _mlp(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - `net`'s prediction head
     for layer in m.layers[:-1]:
         x = _linear(layer, x, act=RELU)
     return _linear(m.layers[-1], x)
 
 
-def _swin_layer(
-    self: Any,  # noqa: ANN401 - transformers' `SwinLayer`
-    x: torch.Tensor,
-    size: tuple[int, int],
-    *_: object,
-    **__: object,
-) -> tuple[torch.Tensor, None]:
+def _swin_layer(self: Any, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:  # noqa: ANN401 - a `SwinLayer`
     """`SwinLayer.forward` of 12 x 12 windows in image order: the attention finds the windows itself."""
     a, after = self.attention, self.layernorm_after
     b, c = x.shape[0], x.shape[2]
     y = linear(_norm(self.layernorm_before, x), a.ff_qkv_w, a.ff_qkv_b, every=True)
-    y = linear(swin_attn.attention_map(y, size, a.ff_rpb[0], a.ff_qkv_b, self.ff_shift), a.o_proj.weight, a.o_proj.bias)
+    y = linear(
+        swin_attn.attention_map(y, size, a.ff_rpb[0], a.ff_qkv_b, self.shift_size), a.o_proj.weight, a.o_proj.bias
+    )
     norm = after.weight, after.bias, after.eps
     x, y = torch_ln.add_layer_norm(x.view(b, *size, c), y.view(b, *size, c), norm)
     y = maskformer._swin_mlp(self, y.flatten(0, 2), x.flatten(0, 2), fused=True)  # noqa: SLF001
-    return y.view(b, -1, c), None
+    return y.view(b, -1, c)
 
 
-def visual_features(m: Any, x: torch.Tensor) -> Vision:  # noqa: ANN401 - transformers' model
+def visual_features(m: Any, x: torch.Tensor) -> Vision:  # noqa: ANN401 - `net`'s model
     """The image pyramid's tokens of the normalised input `[B, 3, H, W]`."""
-    maps = m.backbone.conv_encoder.model(x.half(), return_dict=True).feature_maps
+    maps = m.backbone.conv_encoder.model(x.half())
     rows = [_project(layers, s) for layers, s in zip(m.input_proj_vision, maps, strict=False)]
     for layers in m.input_proj_vision[len(maps) :]:
         rows.append(_project(layers, maps[-1] if len(rows) == len(maps) else rows[-1].permute(0, 3, 1, 2)))
     shapes = [(r.shape[1], r.shape[2]) for r in rows]
-    return Vision(torch.cat([r.flatten(1, 2) for r in rows], 1), positions(m, shapes, x), shapes)
+    return Vision(torch.cat([r.flatten(1, 2) for r in rows], 1), m.positions(shapes, x.half()), shapes)
 
 
 def _project(layers: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a conv and its GroupNorm
@@ -142,25 +133,13 @@ def _project(layers: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a 
     return frame_attn.group_norm(y, norm.num_groups, norm.weight, norm.bias, norm.eps)
 
 
-def positions(m: Any, shapes: list[tuple[int, int]], x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
-    """The sine encodings of the levels' tokens, from one column and one row of each: half the channels each."""
-    d = m.level_embed.shape[1] // 2
-    out = x.new_empty((sum(h * w for h, w in shapes), 2 * d), dtype=m.level_embed.dtype)
-    for part, (h, w), level in zip(out.split([h * w for h, w in shapes]), shapes, m.level_embed, strict=True):
-        valid = torch.ones((1, h, w), dtype=torch.bool, device=x.device)
-        column, row = (m.backbone.position_embedding(x, v)[0].to(out.dtype) for v in (valid[:, :, :1], valid[:, :1]))
-        part[:, :d].view(h, w, d).copy_(column[:d].permute(1, 2, 0) + level[:d])
-        part[:, d:].view(h, w, d).copy_(row[d:].permute(1, 2, 0) + level[d:])
-    return out
-
-
 def _fuse(
-    layer: Any,  # noqa: ANN401 - transformers' fusion layer
+    layer: Any,  # noqa: ANN401 - `net`'s fusion layer
     x: torch.Tensor,
     pos: torch.Tensor,
     text: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """`FusionLayer.forward` of the image tokens `x` and `text`; also the new image tokens + `pos`."""
+    """The layer's output for the image tokens `x` and `text`; also the new image tokens + `pos`."""
     x, text = _norm(layer.layer_norm_vision, x), _norm(layer.layer_norm_text, text)
     f, tokens, d = layer.ff_text, len(text), gdino.WIDTH
     heads = f.text.shape[1] // d
@@ -174,14 +153,14 @@ def _fuse(
 
 
 def _attend(  # noqa: PLR0913, PLR0917 - the attention's inputs
-    m: Any,  # noqa: ANN401 - transformers' attention
+    m: Any,  # noqa: ANN401 - `net`'s attention
     q: torch.Tensor,
     k: torch.Tensor,
     v: torch.Tensor,
     res: torch.Tensor,
     mask: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`res` + transformers' multi-head attention of `[N, 256]` tokens."""
+    """`res` + the multi-head attention of `[N, 256]` tokens."""
     q, k, v = (
         _linear(layer, x).unflatten(-1, (m.num_attention_heads, -1)).transpose(0, 1)[None]
         for layer, x in ((m.query, q), (m.key, k), (m.value, v))
@@ -189,7 +168,7 @@ def _attend(  # noqa: PLR0913, PLR0917 - the attention's inputs
     return _linear(m.out_proj, F.scaled_dot_product_attention(q, k, v, mask)[0].transpose(0, 1).flatten(1), res)
 
 
-def _feed_forward(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a transformers layer
+def _feed_forward(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a layer of `net`
     """`x` + its ReLU feed-forward layers."""
     if len(x) <= _FFN_ROWS:
         return _linear(m.fc2, _linear(m.fc1, x, act=RELU), x)
@@ -197,13 +176,13 @@ def _feed_forward(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a 
 
 
 def _deform(
-    layer: Any,  # noqa: ANN401 - transformers' `DeformableLayer`
+    layer: Any,  # noqa: ANN401 - `net`'s deformable layer
     x: torch.Tensor,
     moved: torch.Tensor,
     shapes: list[tuple[int, int]],
     sizes: torch.Tensor,
 ) -> torch.Tensor:
-    """`DeformableLayer.forward` of the image tokens `x`, and `moved` = `x` + their positions."""
+    """The layer's output for the image tokens `x`, and `moved` = `x` + their positions."""
     a = layer.self_attn
     where, points = linear(moved, *a.ff_where, every=True), a.n_heads * a.n_levels * a.n_points
     value = _linear(a.value_proj, x).view(len(x), a.n_heads, -1)
@@ -214,7 +193,7 @@ def _deform(
 
 
 def _encode(  # noqa: PLR0913, PLR0917 - the tokens and their layout
-    encoder: Any,  # noqa: ANN401 - transformers' encoder
+    encoder: Any,  # noqa: ANN401 - `net`'s encoder
     vision: Vision,
     x: torch.Tensor,
     text: torch.Tensor,
@@ -223,8 +202,7 @@ def _encode(  # noqa: PLR0913, PLR0917 - the tokens and their layout
     sizes: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """The encoder's image and text tokens."""
-    first = encoder.layers[0]
-    text_pos = first.get_text_position_embeddings(text[None], None, ids[None])[0].to(text.dtype)
+    text_pos = text_positions(ids, text)
     mask = torch.zeros_like(att, dtype=text.dtype).masked_fill_(~att, _PAD)[None, None]
     for layer in encoder.layers:
         x, moved, text = _fuse(layer.fusion_layer, x, vision.positions, text)
@@ -260,7 +238,7 @@ def _proposals(m: Any, x: torch.Tensor, text: torch.Tensor, vision: Vision) -> t
         start += h * w
     obj = _norm(m.enc_output_norm, obj)
     scores = lin(obj, F.pad(text, (0, 0, 0, -len(text) % 8)))[:, : len(text)]  # the learned bias changes no order
-    top = scores.amax(-1).topk(m.config.num_queries)[1]
+    top = scores.amax(-1).topk(m.num_queries)[1]
     levels = device_tensor(table, dtype=torch.float32, device=x.device)
     level = (top[:, None] >= levels[1:, 0].long()).sum(-1)
     first, w, h, side, edge_x, edge_y = levels[level].unbind(-1)
@@ -281,7 +259,7 @@ def _box_encoding(ref: torch.Tensor, channels: int) -> torch.Tensor:
 
 
 def _decode(  # noqa: PLR0913, PLR0917 - the tokens and their layout
-    decoder: Any,  # noqa: ANN401 - transformers' decoder
+    decoder: Any,  # noqa: ANN401 - `net`'s decoder
     x: torch.Tensor,
     text: torch.Tensor,
     y: torch.Tensor,
@@ -293,8 +271,8 @@ def _decode(  # noqa: PLR0913, PLR0917 - the tokens and their layout
     meta = sizes[:, :2].long(), shapes, sizes[:, 2].long()
     for i, layer in enumerate(decoder.layers):
         if i:
-            ref = (_mlp(decoder.bbox_embed[i - 1], y).float() + torch.logit(ref, eps=1e-5)).sigmoid()
-        pos = _mlp(decoder.reference_points_head, _box_encoding(ref, decoder.config.d_model // 2))
+            ref = (_mlp(decoder.box_head(i - 1), y).float() + torch.logit(ref, eps=1e-5)).sigmoid()
+        pos = _mlp(decoder.reference_points_head, _box_encoding(ref, y.shape[1] // 2))
         q = y + pos
         y = _norm(layer.self_attn_layer_norm, _attend(layer.self_attn, q, q, y, y))
         y = _norm(layer.encoder_attn_text_layer_norm, _attend(layer.encoder_attn_text, y + pos, text, text, y))
@@ -304,7 +282,7 @@ def _decode(  # noqa: PLR0913, PLR0917 - the tokens and their layout
 
 
 def _sample(  # noqa: PLR0913, PLR0917 - the queries, the image tokens and their layout
-    a: Any,  # noqa: ANN401 - transformers' deformable attention
+    a: Any,  # noqa: ANN401 - `net`'s deformable attention
     y: torch.Tensor,
     pos: torch.Tensor,
     x: torch.Tensor,
@@ -320,11 +298,11 @@ def _sample(  # noqa: PLR0913, PLR0917 - the queries, the image tokens and their
     box = ref[None, :, None, None, None]
     where = (box[..., :2] + offsets * (box[..., 2:] * (0.5 / a.n_points))).half()
     value = _linear(a.value_proj, x).view(1, len(x), a.n_heads, -1)
-    return _linear(a.output_proj, msda.sample(value, sizes, shapes, start, where, weights, a.im2col_step)[0], y)
+    return _linear(a.output_proj, msda.sample(value, sizes, shapes, start, where, weights, 0)[0], y)
 
 
 def condition(
-    m: Any,  # noqa: ANN401 - transformers' model
+    m: Any,  # noqa: ANN401 - `net`'s model
     vision: Vision,
     text: torch.Tensor,
     att: torch.Tensor,

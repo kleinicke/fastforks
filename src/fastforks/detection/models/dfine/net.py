@@ -17,7 +17,7 @@ from torch import nn
 
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
-from fastforks.detection._attention import Attention, sample_maps
+from fastforks.detection._attention import Attention
 from fastforks.detection._convs import buffer_cl, upsample2x, upsample2x_into
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
@@ -30,6 +30,7 @@ from fastforks.detection._rtdetr import (
     inverse_sigmoid,
 )
 from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
+from fastforks.shared.deformable import sample_maps
 
 if TYPE_CHECKING:
     from types import ModuleType

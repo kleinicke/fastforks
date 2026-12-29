@@ -124,7 +124,6 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Requires the optional transformers library (the networks are its `CLIPModel` / `SiglipModel`) and, for SigLIP 2, its `tokenizers` dependency.
 - The kernels backend (CUDA, fp16) speeds up the image tower only (fused GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device="mlx"` (fp32, fp16).
 - Text is truncated to the context (CLIP 77 tokens, SigLIP 2 64 tokens, the end token kept); SigLIP 2 lower-cases its text as the original tokenizer does. CLIP prompts are expected to be clean Unicode (the ftfy repair of the original tokenizer is left out).
 - The SigLIP 2 checkpoints are the fixed-resolution 256 px models (`model_type: siglip`); the NaFlex variants are not included. SigLIP 2 scores are independent per label (sigmoid with the checkpoint's scale and bias), CLIP scores are a softmax over the labels given.

@@ -23,12 +23,11 @@ from typing import Any
 import numpy as np
 import torch
 import transformers
-from _common import goldens, write
+from _common import check_loaded, goldens, write
 from PIL import Image
 from safetensors.torch import load_file
 
 from fastforks._core import registry
-from fastforks.shared.seginfer import untie_to_checkpoint
 
 UPSTREAM = "https://github.com/huggingface/transformers"
 REF_VERSION = transformers.__version__
@@ -53,7 +52,7 @@ def reference(ref: str) -> tuple[torch.nn.Module, int]:
     cfg = transformers.LwDetrConfig.from_json_file(str(cfg_path))
     sd = load_file(str(weights))
     net = transformers.LwDetrForObjectDetection.from_pretrained(None, config=cfg, state_dict=sd)
-    untie_to_checkpoint(net, sd)
+    check_loaded(net, sd)
     return net.float().eval(), int(variant.params["num_select"])
 
 

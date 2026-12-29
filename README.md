@@ -63,7 +63,7 @@ result.backend  # which backend ran, on which device
 cpu_model = stereo.load("las2-m", device="cpu")  # also with a CUDA build of PyTorch
 ```
 
-One line per task (families built on timm, torchvision or transformers need that extra; see the install table below):
+One line per task (families built on timm or torchvision need that extra; see the install table below):
 
 ```python
 # needs: pip install "fastforks-core[torchvision]"
@@ -96,7 +96,7 @@ newer and for Macs. On other machines install PyTorch first:
 `nvidia-smi` shows the driver version. Then:
 
 ```
-pip install fastforks                            # all models + timm, torchvision, transformers, ONNX, and MLX on Apple silicon
+pip install fastforks                            # all models + timm, torchvision, tokenizers, ONNX, and MLX on Apple silicon
 pip install "fastforks[tensorrt]"                # + TensorRT export (NVIDIA only)
 pip install "fastforks[sfm,nifti,dicom,codes]"   # + COLMAP mapper, NIfTI / DICOM volumes, barcode / QR scanning
 
@@ -104,7 +104,7 @@ pip install fastforks-core                       # lean: every model whose code 
 pip install "fastforks-core[nc]"                 # + models with non-commercial or GPL code (S2M2, FoundationStereo, MonSter, ...)
 pip install "fastforks-core[timm]"               # libraries some model families are built on
 pip install "fastforks-core[torchvision]"
-pip install "fastforks-core[transformers]"
+pip install "fastforks-core[tokenizers]"         # the text of SigLIP 2 and Florence-2
 pip install "fastforks-core[onnx]"               # ONNX export
 pip install "fastforks-core[tensorrt]"           # TensorRT export
 pip install "fastforks-core[sfm]"                # pycolmap: `fastforks sfm --reconstruct` (the COLMAP mapper)
@@ -112,7 +112,7 @@ pip install "fastforks-core[nifti]"              # nibabel: `fastforks.volume.re
 pip install "fastforks-core[dicom]"              # + pydicom: `fastforks.volume.read_dicom`
 pip install "fastforks-core[codes]"              # tapirscan: `fastforks.ocr.scan_codes` (barcodes, QR / Data Matrix codes)
 pip install "fastforks-core[mlx]"                # Apple MLX backend (device="mlx", Apple silicon)
-pip install "fastforks-core[libs]"               # timm, torchvision, transformers and ONNX at once
+pip install "fastforks-core[libs]"               # timm, torchvision, tokenizers and ONNX at once
 ```
 
 `MissingDependencyError` names the extra a model needs:
@@ -121,8 +121,8 @@ pip install "fastforks-core[libs]"               # timm, torchvision, transforme
 | Extra | Models that need it |
 | --- | --- |
 | `[timm]` | classification (90 of 105), promptable segmentation (1 of 21), features (42 of 62), flow (3 of 43) |
-| `[torchvision]` | classification (15 of 105), detection (16 of 70), vision language (all 4) |
-| `[transformers]` | segmentation (8 of 25), promptable segmentation (1 of 21), detection (15 of 70), vision language (all 4), retrieval (7 of 13) |
+| `[tokenizers]` | vision language (all 4), retrieval (7 of 13) |
+| `[torchvision]` | classification (15 of 105), detection (16 of 70) |
 <!-- extras:end -->
 
 `python -c "import torch; print(torch.cuda.is_available())"` prints `True` if PyTorch can use the GPU. Always install

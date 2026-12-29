@@ -1,11 +1,6 @@
-"""Segmentation networks built by Hugging Face transformers, and the upstream test-time protocols.
+"""The upstream test-time protocols of the segmentation networks.
 
-We extend transformers rather than re-implement it: a family's card names the model class (`[params] arch`, e.g.
-`"SegformerForSemanticSegmentation"`), the variant's files are the checkpoint's `config.json` and weights from the
-authors' Hugging Face repository (hash-checked by the core), and `pretrained` builds the class from them exactly as
-`from_pretrained` does (including transformers' checkpoint key conversions).
-
-The protocol helpers reproduce how each upstream evaluates on ADE20K, on `[B, 3, H, W]` float images:
+They reproduce how each upstream evaluates on ADE20K, on `[B, 3, H, W]` float images:
 
 - `target_size`: mmseg `Resize(scale=(long, short), keep_ratio=True)` or detectron2 `ResizeShortestEdge(short,
   max_size)`; `resize` is OpenCV's `INTER_LINEAR` (bilinear, half-pixel centres, no antialiasing) on the device.
@@ -18,9 +13,6 @@ The protocol helpers reproduce how each upstream evaluates on ADE20K, on `[B, 3,
 
 from __future__ import annotations
 
-import contextlib
-import copy
-import re
 import sys
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -28,23 +20,13 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import mismatch_details
-from fastforks._core.errors import (
-    BackendUnavailableError,
-    CheckpointMismatchError,
-    MissingDependencyError,
-    install_hint,
-)
 from fastforks._core.kernels import note_fallback
 from fastforks._core.model import eager_in_compile
 from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.seg_size import eomt_windows, target_size
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Sequence
-    from types import ModuleType
-
-    from fastforks._core.runner import Context
+    from collections.abc import Callable, Iterable, Sequence
 
 __all__ = [
     "class_probs",
@@ -53,171 +35,12 @@ __all__ = [
     "joined",
     "mask_semantic",
     "pad_bottom_right",
-    "pretrained",
     "resize",
     "slide",
     "target_size",
-    "transformers",
     "upsample",
     "upsample_argmax",
 ]
-
-
-def transformers() -> ModuleType:
-    """The installed `transformers`.
-
-    Raises:
-        BackendUnavailableError: transformers is not installed (MissingDependencyError) or is not 5.x.
-    """
-    try:
-        import transformers  # noqa: PLC0415 - optional dependency (extra `transformers`)
-    except ImportError as e:
-        msg = (
-            f"this model is built by transformers, which is not installed or cannot be imported ({e})"
-            f": {install_hint('transformers')}"
-        )
-        raise MissingDependencyError(msg) from e
-    if transformers.__version__.split(".", 1)[0] != "5":  # the patched Swin / Mask2Former call signatures are 5.x
-        msg = f"needs transformers 5.x, found {transformers.__version__}: {install_hint('transformers')}"
-        raise BackendUnavailableError(msg)
-    return transformers
-
-
-# The two tensor groups the Mask2Former / OneFormer Swin-L checkpoints legitimately differ in (matched in full):
-# the backbone's final norm (the pixel decoder reads the per-stage norms instead; missing) and the relative-position
-# index buffers (recomputed from the window size; unexpected). Any other key is a mismatch.
-_UNUSED_MISSING = re.compile(r"model\.pixel_level_module\.encoder\.swin\.layernorm\.(?:weight|bias)")
-_UNUSED_UNEXPECTED = re.compile(
-    r"model\.pixel_level_module\.encoder\.swin\.encoder\.layers\.\d+\.blocks\.\d+\.attention\.self\.relative_position_index"
-)
-
-
-@contextlib.contextmanager
-def _quiet(tf: ModuleType) -> Generator[None]:
-    """No weight-loading progress bar and no load report (both restored afterwards).
-
-    transformers logs a "LOAD REPORT" table of missing / unexpected keys as a warning; `pretrained` checks the same
-    keys itself (raises on any but the known unused ones), so the table only repeated those.
-    """
-    log = tf.utils.logging
-    was, level = log.is_progress_bar_enabled(), log.get_verbosity()
-    log.disable_progress_bar()
-    log.set_verbosity_error()
-    try:
-        yield
-    finally:
-        log.set_verbosity(level)
-        if was:
-            log.enable_progress_bar()
-
-
-def _slot(net: torch.nn.Module, path: str) -> tuple[torch.nn.Module, str]:
-    parent, _, name = path.rpartition(".")
-    return net.get_submodule(parent), name
-
-
-def _shared_slots(net: torch.nn.Module, sd: dict[str, torch.Tensor], bad: list[str]) -> list[str]:
-    """Per differing key, the outermost module or tensor on its path that another name with other values shares."""
-    names: dict[int, list[str]] = {}
-    for n, x in [
-        *net.named_modules(remove_duplicate=False),
-        *net.named_parameters(remove_duplicate=False),
-        *net.named_buffers(remove_duplicate=False),
-    ]:
-        names.setdefault(id(x), []).append(n)
-    paths: dict[str, None] = {}
-    for k in bad:
-        parts = k.split(".")
-        for i in range(1, len(parts) + 1):
-            p, rest = ".".join(parts[:i]), "".join(f".{r}" for r in parts[i:])
-            other = [sd.get(q + rest) for q in names[id(getattr(*_slot(net, p)))] if q != p]
-            if any(v is not None and not torch.equal(v, sd[k]) for v in other):
-                paths[p] = None
-                break
-    return list(paths)
-
-
-def untie_to_checkpoint(net: torch.nn.Module, sd: dict[str, torch.Tensor]) -> list[str]:
-    """Untie what transformers shares although the checkpoint holds different values for it; the untied paths.
-
-    transformers ties some weights by key patterns regardless of the config (5.19: MM-Grounding-DINO's per-layer
-    `bbox_embed.N` / `class_embed.N` parameters to layer 0, although `decoder_bbox_embed_share` is false), so
-    `from_pretrained` silently drops the checkpoint's other values. For each differing tensor the outermost module
-    or tensor whose aliases hold other checkpoint values gets its own copy, then the checkpoint is loaded again;
-    aliases whose values agree (a decoder list shared with the top-level heads) stay shared. A tensor that no alias
-    holds other checkpoint values for (grounding-dino-base: the checkpoint stores `model.decoder.bbox_embed`, the
-    tie target is the top-level `bbox_embed`, which stays at its initial values) gets the checkpoint values copied in.
-
-    Raises:
-        CheckpointMismatchError: a tensor still differs from the checkpoint afterwards.
-    """
-    untied: list[str] = []
-    copied: set[str] = set()
-    while True:
-        own = net.state_dict()
-        bad = [k for k in sd if k in own and not torch.equal(own[k], sd[k].to(own[k].device, own[k].dtype))]
-        if not bad:
-            return untied
-        paths = _shared_slots(net, sd, bad)
-        if not paths and not copied.issuperset(bad):  # a tie overwrote the loaded values with initial ones
-            copied.update(bad)
-            with torch.no_grad():
-                for k in bad:
-                    own[k].copy_(sd[k])
-            continue
-        if not paths:
-            what = "checkpoint"
-            raise CheckpointMismatchError(what, f"{len(bad)} tensors differ after loading ({', '.join(bad[:3])})")
-        done: set[tuple[int, str]] = set()  # one copy per slot, reached under several names when its holder is shared
-        for p in paths:
-            holder, name = _slot(net, p)
-            if (id(holder), name) in done:
-                continue
-            done.add((id(holder), name))
-            untied.append(p)
-            x = getattr(holder, name)
-            if isinstance(x, torch.nn.Parameter):
-                setattr(holder, name, torch.nn.Parameter(x.detach().clone(), requires_grad=x.requires_grad))
-            elif isinstance(x, torch.Tensor):
-                holder.register_buffer(name, x.clone())  # in the state dict: persistent
-            else:
-                setattr(holder, name, copy.deepcopy(x))  # ModuleList children are "0", "1", ...
-        net.load_state_dict({k: v for k, v in sd.items() if k in own}, strict=False)
-
-
-def pretrained(ctx: Context, config: int = 0, weights: int = 1) -> torch.nn.Module:
-    """`transformers.<ctx.params.arch>` with the variant's `config.json` (file `config`) and weights (file `weights`).
-
-    CPU, float32, eval mode. transformers converts old checkpoint layouts on load (e.g. SegFormer's
-    `encoder.block.*` keys), so this goes through `from_pretrained` with an in-memory state dict.
-
-    Raises:
-        BackendUnavailableError: transformers is not installed, has no such class, or misses a library to build it.
-    """
-    tf = transformers()
-    cls = getattr(tf, ctx.params.arch, None)
-    if cls is None:
-        msg = f"transformers {tf.__version__} has no {ctx.params.arch}"
-        raise BackendUnavailableError(msg)
-    paths = ctx.weights()
-    cfg = cls.config_class.from_json_file(str(paths[config]))
-    sd = ctx.state_dict(weights, strip="")
-    try:
-        with _quiet(tf):
-            net, info = cls.from_pretrained(
-                None, config=cfg, state_dict=sd, output_loading_info=True, ignore_mismatched_sizes=True
-            )
-    except ImportError as e:  # e.g. Mask2Former / OneFormer build their training loss with scipy
-        msg = f"transformers cannot build {ctx.params.arch}: {e} ({install_hint('transformers')})"
-        raise MissingDependencyError(msg) from e
-    missing = sorted(k for k in info.get("missing_keys", ()) if not _UNUSED_MISSING.fullmatch(k))
-    unexpected = sorted(k for k in info.get("unexpected_keys", ()) if not _UNUSED_UNEXPECTED.fullmatch(k))
-    shapes = [(k, str(list(a)), str(list(b))) for k, a, b in info.get("mismatched_keys", ())]
-    if missing or unexpected or shapes:  # transformers only warns about these (and re-initialises reshaped tensors)
-        what = f"{ctx.variant.ref} checkpoint"
-        raise CheckpointMismatchError(what, mismatch_details(missing, unexpected, shapes))
-    untie_to_checkpoint(net, sd)
-    return net.float().eval().requires_grad_(requires_grad=False)
 
 
 def resize(x: torch.Tensor, size: Sequence[int], *, pil: bool = False) -> torch.Tensor:

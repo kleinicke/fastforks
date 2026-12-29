@@ -260,8 +260,6 @@ _NOT_FLAGGED = {("vitpose", "add"), ("yolox", "add"), ("yolox", "shape"), ("vjep
 # (marigold-v2, seedvr2), from a Paddle program (ppocrv5/6, pplcnet: `paddle_params.read` checks every shape against
 # the program and rejects trailing bytes), or from tflite graphs (MediaPipe `.task` bundles, GNM)
 _UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe", "gnm")
-# families whose library reads the safetensors file itself (transformers' `from_pretrained`): a changed copy is passed
-_FILE_READ = ("florence-2",)
 
 
 def _change(sd: dict, change: str, used: str | tuple[str, ...] = "") -> None:
@@ -315,15 +313,7 @@ def test_every_family_loads_user_weights_strictly(ref, change, tmp_path, monkeyp
         path = tmp_path
         for spec, f in zip(variant.weights, files, strict=True):
             (tmp_path / spec.name).parent.mkdir(parents=True, exist_ok=True)
-            if name.startswith(_FILE_READ) and spec.name.endswith(".safetensors"):
-                from safetensors.torch import load_file, save_file  # noqa: PLC0415
-
-                sd = load_file(f)
-                _change(sd, change, _USED.get(name, ""))
-                save_file(sd, tmp_path / spec.name, metadata={"format": "pt"})
-                del sd
-            else:
-                _link(tmp_path / spec.name, f)
+            _link(tmp_path / spec.name, f)
     monkeypatch.setattr(checkpoint, "load_state_dict", _perturbed(change, _USED.get(name, "")))
     monkeypatch.setattr(registry, "weights", _no_download)  # e.g. gated SAM 3: a local copy only
     monkeypatch.setattr(files_mod, "download", _no_download)

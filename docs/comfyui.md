@@ -5,10 +5,10 @@ own: every dropdown lists fastforks ids of that task.
 
 - **fastforks** (`integrations/comfyui`, the default): every fastforks model, those not cleared for commercial use
   tagged `[non-commercial]`. Some models are for non-commercial use only; using each within its licence is your
-  responsibility (see [Licences](#licences)). It installs `fastforks-core[nc,timm,torchvision]`: every model family.
+  responsibility (see [Licences](#licences)). It installs `fastforks-core[nc,timm,tokenizers,torchvision]`: every model family.
 - **fastforks-commercial** (`integrations/comfyui-commercial`, not in the Comfy registry; from a clone): the same nodes with only the models cleared for
   commercial use (code and weights licence); it never downloads non-commercial weights. It installs
-  `fastforks-core[timm,torchvision]`.
+  `fastforks-core[timm,tokenizers,torchvision]`.
 
 Each pack's README (`integrations/comfyui/README.md`, `integrations/comfyui-commercial/README.md`) lists its nodes and
 models, generated from the registry (`tools/gen_comfyui_readme.py`).
@@ -36,19 +36,13 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\comfyui-fastfor
 ```
 
 `requirements.txt` installs `fastforks-core` from PyPI and keeps ComfyUI's torch (it needs torch >= 2.8); use
-`pip install -e "./fastforks[timm,torchvision,transformers]"` instead to run the cloned source (it has every model
+`pip install -e "./fastforks[timm,tokenizers,torchvision]"` instead to run the cloned source (it has every model
 family). For the commercial-only pack link `integrations/comfyui-commercial` instead (it finds the nodes in
 `integrations/comfyui` next to it). Installing the repository URL with ComfyUI-Manager's "Install via Git URL" clones
 the root, which is not a node pack.
 
-Some models need transformers >= 5.19: Grounding DINO, OWLv2, LW-DETR, CLIPSeg, EoMT, Mask2Former, OneFormer,
-SegFormer (also Parse clothes / face), Florence-2 and Text query. The packs do not install it, because it upgrades
-transformers for every node pack of that ComfyUI. A node whose model needs it says so before it runs. To install it, run
-this with ComfyUI's Python and restart ComfyUI (ComfyUI portable: `python_embeded\python.exe -m pip ...`):
-
-```bash
-python -m pip install -U "fastforks-core[transformers]"
-```
+The packs work with every version of transformers: no model uses it. (Up to 0.5.1 Grounding DINO, OWLv2, LW-DETR, CLIPSeg,
+EoMT, Mask2Former, OneFormer, SegFormer, Florence-2 and Text query needed transformers >= 5.19.)
 
 Versions up to 0.5.0 also installed the CPU `onnxruntime`, which replaces the `onnxruntime-gpu` other node packs use. If
 that happened to you, run this with ComfyUI's Python:

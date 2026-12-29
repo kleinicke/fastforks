@@ -1,4 +1,5 @@
-summary = "Inference fast paths for the transformers Mask2Former / OneFormer networks, patched into the modules in place: gather-based Swin windows, SDPA attention, fused multi-scale deformable attention, fp32 query transformer."
+summary = "The Mask2Former / OneFormer networks (Swin backbone, deformable pixel decoder, query decoder) and their fast paths: gather-based windows, SDPA attention, fused multi-scale deformable attention, float32 query transformer."
 licence = "Apache-2.0"
 files = ["LICENSE"]
-derived_from = "our fast-vision-models segmentation fast paths (segmentation/fast/maskformer.py, swin.py); OneFormerTransformerDecoderLayer.forward follows transformers (Apache-2.0)"
+derived_from = "https://github.com/huggingface/transformers v5.19.0 (Apache-2.0): models/mask2former and models/oneformer (net.py); our fast-vision-models segmentation fast paths (segmentation/fast/maskformer.py, swin.py)"
+uses = ["hf_net"]  # other shared modules it imports

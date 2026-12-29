@@ -22,7 +22,6 @@ class Params:
     """Card `[params]` + variant `params`.
 
     Attributes:
-        arch: transformers class.
         kind: `"clip"` or `"siglip"` (pre-processing and tokenizer).
         size: Network input side.
         context: Text context length.
@@ -30,7 +29,6 @@ class Params:
         open_clip: Use the OpenCLIP file layout, GELU and torchvision centre crop.
     """
 
-    arch: str
     kind: str
     size: int
     context: int

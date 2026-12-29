@@ -1,10 +1,10 @@
 """MVSAnywhere runners: weights -> network and the portable / kernels forward passes.
 
 Both follow upstream `MVSAnywhereInference.forward` in eval mode (one reference, the other views as sources): the
-images are resized to the network size (long side `long_side`, both sides multiples of 16, bilinear, antialiased) and
-normalised with the ImageNet mean / std; the intrinsics are shifted to MVSAnywhere's corner-origin pixel convention
-(`+0.5`, as its dataloaders) and scaled with the image. Without a depth range the upstream heuristic (from the camera
-baselines) sets the 64 log-spaced depth planes; `refinement_steps` further passes refine the range from the previous
+images are resized to the network size (`params.network_size`, bilinear, antialiased) and normalised with the ImageNet
+mean / std; the intrinsics are shifted to MVSAnywhere's corner-origin pixel convention (`+0.5`, as its dataloaders) and
+scaled with the image. Without a depth range the upstream heuristic (from the camera baselines) sets the 64 log-spaced
+depth planes; `refinement_steps` further passes refine the range from the previous
 depth's quantiles. Depth and sky probability are upsampled back to the input size (bilinear); the mask is "not sky"
 (probability < 0.5), as upstream's `depth_masked`.
 
@@ -39,7 +39,7 @@ from fastforks.shared.percentile import percentiles
 from fastforks.shared.quantile import quantile
 
 from .net.modules import MLP, BlurPool, CostVolumePatchEmbed, DPTHead, ResnetMatchingEncoder
-from .params import Params
+from .params import Params, network_size
 
 if TYPE_CHECKING:
     import contextlib
@@ -52,7 +52,7 @@ CV_LAYERS = (2, 5, 8, 11)  # fixed: upstream cost-volume ViT fuser / output laye
 PLANES = 64  # fixed: upstream matching_num_depth_bins
 SAME_PLACE = 0.01  # fixed: a source this close to the reference, of the largest distance, does not set the range
 MATCH = 4  # fixed: matching features at 1/4 of the network size
-MULTIPLE = 16  # fixed: the network size is a multiple of the ViT stride (16 after the 14/16 resize)
+MULTIPLE = 16  # fixed: network pixels per ViT patch (after the 14/16 resize)
 CHUNK = 4  # fixed: depth planes per cost-volume step (fastest at 448x672)
 _STEM_POOL_VIEWS = 4  # fixed: bound max-pool and reflection-pad buffers across independent views
 MAX_SOURCES = 16  # fixed: the cost-volume kernel keeps the per-view terms of at most 16 sources in registers
@@ -82,12 +82,6 @@ _DEPTH_COL = 34  # fixed: layer-1 input of the normalised plane depth
 _PIXEL_COLS, _RAY_COLS, _POSE_COLS = slice(16, 32), slice(37, 40), slice(43, 46)  # fixed: upstream input layout
 _REFINE = (0.05, 0.95, 0.75, 1.25)  # fixed: upstream refine_depth_range quantiles and margins
 _SKY = 0.5  # fixed: upstream sky threshold of depth_masked
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 16."""
-    s = long_side / max(h, w)
-    return (max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE))
 
 
 class Net(nn.Module):

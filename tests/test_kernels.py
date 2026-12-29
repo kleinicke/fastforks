@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import ctypes
 import dataclasses
 import hashlib
@@ -15,6 +16,7 @@ import time
 import tomllib
 import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 import torch
@@ -1060,7 +1062,7 @@ def test_multiscale_deformable_sampling(channels):
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     module = importlib.import_module("fastforks.kernels.msda")
-    portable = importlib.import_module("fastforks.detection._attention")
+    portable = importlib.import_module("fastforks.shared.deformable")
     levels = [(9, 12), (5, 6), (2, 3)]
     shapes = torch.tensor(levels, device="cuda")
     sizes = shapes.prod(1)
@@ -1083,49 +1085,29 @@ def test_multiscale_deformable_sampling(channels):
 
 
 @pytest.mark.gpu
-def test_grounding_dino_fusion(monkeypatch):
-    """The fusion attention in kernels mode against transformers' formula in float64, with text and image padding."""
+def test_grounding_dino_fusion():
+    """The fusion layer in kernels mode against the network's own in float64."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    model = importlib.import_module("fastforks.detection.models.grounding_dino.model")
-    monkeypatch.setattr(model, "_FUSION_MIN", 1)
+    from fastforks.detection.models.grounding_dino import kernels, net  # noqa: PLC0415
+    from fastforks.shared.hf_net import Config  # noqa: PLC0415
+
+    kernels.gdino.load(torch.device("cuda"))
     torch.manual_seed(3)
-    b, nv, nt, heads, d = 2, 700, 13, 4, 32
-
-    class Fusion(torch.nn.Module):
-        """`GroundingDinoBiMultiHeadAttention`'s members, the heads as wide as the model."""
-
-        num_heads, head_dim, embed_dim, scale = heads, d, heads * d, d**-0.5
-
-        def __init__(self) -> None:
-            super().__init__()
-            for name in ("vision", "text", "values_vision", "values_text"):
-                setattr(self, f"{name}_proj", torch.nn.Linear(d, heads * d))
-            self.out_vision_proj, self.out_text_proj = (torch.nn.Linear(heads * d, d) for _ in range(2))
-            for p in self.parameters():
-                p.data = torch.randn_like(p) * (p.shape[-1] ** -0.5 if p.ndim == 2 else 1)
-
-    net = Fusion().cuda().half().requires_grad_(requires_grad=False)
-    x, y = (torch.randn(b, n, d).cuda().half() for n in (nv, nt))
-    scale = torch.linspace(0.01, 1, d, device="cuda").half()
-    text_pad = torch.zeros(b, nt, dtype=torch.bool, device="cuda")
-    text_pad[0, 10:] = True
-    image_pad = torch.zeros(b, nv, dtype=torch.bool, device="cuda")
-    image_pad[1, 600:] = True
-    (image, _), (text, _) = model._bi_attention_kernels(net, x, y, image_pad, text_pad, vision_scale=scale)
-
-    def split(t):
-        return t.view(b, t.shape[1], heads, d).transpose(1, 2)
-
-    net.double()
-    x, y = x.double(), y.double()
-    s = split(net.vision_proj(x)) @ split(net.text_proj(y)).mT * net.scale
-    ov = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(net.values_text_proj(y))
-    ot = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).mT @ split(net.values_vision_proj(x))
-    want = x + net.out_vision_proj(ov.transpose(1, 2).flatten(2)) * scale.double()  # the image's sum included
-    torch.testing.assert_close(image.double(), want, atol=1e-2, rtol=1e-2)
-    want = net.out_text_proj(ot.transpose(1, 2).flatten(2))
-    torch.testing.assert_close(text.double(), want, atol=1e-2, rtol=1e-2)
+    d = kernels.gdino.WIDTH
+    layer: Any = net._Fusion(
+        Config(d_model=d, encoder_ffn_dim=8 * d, encoder_attention_heads=8, layer_norm_eps=1e-5)
+    ).eval()
+    for p in layer.parameters():
+        p.data = torch.randn_like(p) * (p.shape[-1] ** -0.5 if p.ndim == 2 else 0.5)
+    layer.cuda().requires_grad_(requires_grad=False)
+    x, pos, text = (torch.randn(n, d, device="cuda") for n in (700, 700, 13))
+    want = [t[0] for t in copy.deepcopy(layer).double()(x.double()[None], text.double()[None])]
+    layer.half()
+    layer.ff_text = kernels._text_side(layer)
+    got, moved, got_text = kernels._fuse(layer, x.half(), pos.half(), text.half())
+    for a, b in ((got, want[0]), (moved, want[0] + pos), (got_text, want[1])):
+        torch.testing.assert_close(a.double(), b, atol=1e-2, rtol=1e-2)
 
 
 def _cubin(sizes: dict[str, int]) -> bytes:

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- No model needs transformers anymore, so fastforks works next to any version of it (up to 0.5.1 it had to be 5.19 or newer). This
+  matters most in ComfyUI, where other node packs need older versions: Grounding DINO, MM-Grounding-DINO, LLMDet, OWLv2, LW-DETR,
+  CLIPSeg, EoMT, Mask2Former, OneFormer, SegFormer, Florence-2 and the text side of CLIP, BioCLIP and SigLIP 2 now run right after the
+  install. SigLIP 2 and Florence-2 need `tokenizers`, which the ComfyUI packs install and ComfyUI has already. The `[transformers]`
+  extra still exists and installs only that.
+- `multiview`: `mvsanywhere` gave much worse depth for some image shapes, because its network does not work well at sides that are odd
+  multiples of 16 (the authors' code has the same loss). Both sides are now rounded up to multiples of 32.
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain
   `..`. With such a model the dataset node read and wrote image files outside ComfyUI's folders (0.5.1 and before).
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel

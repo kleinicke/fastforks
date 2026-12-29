@@ -35,7 +35,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: `NOTICE`
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`, `NOTICE`
 - Weights licence: MIT
 - Licence evidence: <https://huggingface.co/florence-community/Florence-2-base/blob/00921df66db728a9ceb750f5eca43e5c203a2051/README.md>
 - Training data: Florence Large-scale Dataset (FLD-5B) (Florence-2 trained on FLD-5B.)

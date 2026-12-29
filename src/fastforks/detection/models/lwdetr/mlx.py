@@ -64,22 +64,23 @@ class MlxPortable(Runner):
 
     def real(self, ctx: Context) -> Any:  # noqa: ANN401 - a torch module
         """The PyTorch network with the checkpoint loaded, BatchNorms folded (float32, CPU)."""
-        from fastforks.shared.seginfer import pretrained  # noqa: PLC0415 - torch
+        from fastforks.shared.hf_net import build  # noqa: PLC0415 - torch
 
         from .model import fold_batch_norms  # noqa: PLC0415
+        from .net import LwDetr  # noqa: PLC0415
 
-        net: Any = pretrained(ctx, config=0, weights=1)
-        fold_batch_norms(net.eval())
+        net = build(ctx, LwDetr)
+        fold_batch_norms(net)
         return net
 
     def skeleton(self, ctx: Context) -> Any:  # noqa: ANN401 - a torch module
         """The same modules without weights."""
-        from fastforks.shared.seginfer import transformers  # noqa: PLC0415 - torch
+        from fastforks.shared.hf_net import skeleton  # noqa: PLC0415 - torch
 
         from .model import fold_batch_norms  # noqa: PLC0415
+        from .net import LwDetr  # noqa: PLC0415
 
-        cls = getattr(transformers(), ctx.params.arch)
-        net = cls(cls.config_class.from_json_file(str(ctx.weights()[0]))).eval()
+        net = skeleton(ctx, LwDetr)
         fold_batch_norms(net)
         return net
 

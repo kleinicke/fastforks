@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -23,9 +24,20 @@ sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import goldens  # noqa: E402
 from synth import image, pair, prompts, size  # noqa: E402
 
-__all__ = ["image", "pair", "prompts", "reference_tree", "size", "write"]
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+__all__ = ["check_loaded", "image", "pair", "prompts", "reference_tree", "size", "write"]
 
 PATCHES = Path(__file__).parent / "patches"
+
+
+def check_loaded(net: Any, state: Mapping[str, Any]) -> None:  # noqa: ANN401 - a transformers network
+    """Raise if `net` lacks the checkpoint's values (transformers may tie weights that differ in the checkpoint)."""
+    own = net.state_dict()
+    if bad := [k for k, v in state.items() if k in own and not (own[k].cpu() == v.to(own[k].dtype)).all()]:
+        msg = f"{len(bad)} tensors differ from the checkpoint: {bad[:3]}"
+        raise SystemExit(msg)
 
 
 def reference_tree(repo: Path, commit: str, patch: str | None = None) -> Path:

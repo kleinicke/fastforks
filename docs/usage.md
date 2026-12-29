@@ -13,13 +13,13 @@ Not sure which model to use? The [overview](overview.md) compares them per task:
 ## Install
 
 From a git checkout: `uv pip install -e '.[libs]'` (or `pip install -e '.[libs]'`; a plain `pip install .` works too)
-installs every model plus timm, torchvision, transformers and ONNX (`[libs]`).
+installs every model plus timm, torchvision, tokenizers and ONNX (`[libs]`).
 
-`pip install fastforks` installs everything: every model plus timm, torchvision, transformers and ONNX export.
+`pip install fastforks` installs everything: every model plus timm, torchvision, tokenizers and ONNX export.
 `pip install fastforks-core` is the lean install: the API and every model whose code licence is permissive, no optional
 libraries; its extras add the rest. `fastforks-core[nc]` adds the models with non-commercial or GPL code (S2M2,
 FoundationStereo, MonSter, ...; see [licences](#licences-and-commercial-use)), `fastforks-core[timm]` /
-`[torchvision]` / `[transformers]` the libraries some families are built on, `fastforks-core[onnx]` ONNX export and
+`[torchvision]` / `[tokenizers]` the libraries some families need, `fastforks-core[onnx]` ONNX export and
 `fastforks-core[libs]` all of those libraries; `fastforks` is `fastforks-core[nc,libs]`. TensorRT is a separate extra
 (`fastforks-core[tensorrt]`, or `fastforks[tensorrt]`), and so is Apple's MLX (`fastforks-core[mlx]`, Apple silicon
 only; see [MLX](apple.md#apple-silicon-mlx)). A model whose library is missing fails in
@@ -105,7 +105,7 @@ Video depth: `depth.load("video-depth-anything-s").video(frames)` takes the fram
 and returns `[T, H, W]` maps that are consistent over time. Calling the model itself with a list or batch treats every
 frame as an independent image (flicker; the call warns for a video model).
 
-Other tasks work the same way (families built on timm, torchvision or transformers need that extra):
+Other tasks work the same way (families built on timm or torchvision need that extra):
 
 ```python
 # needs: pip install "fastforks-core[torchvision]"
@@ -117,7 +117,7 @@ features.load("dinov2-vitb14")("cat.jpg").pooler_output  # image embedding; .las
 ```
 
 ```python
-# needs: pip install "fastforks-core[transformers]" "fastforks-core[nc]"
+# needs: pip install "fastforks-core[tokenizers]" "fastforks-core[nc]"
 # MVSAnywhere's code and weights are non-commercial: its weights download only with FASTFORKS_NONCOMMERCIAL=1
 import torch
 
@@ -381,11 +381,11 @@ The rest of this guide uses stereo in its examples; everything applies to every 
 
 ### Caption, read and ground with Florence-2
 
-Install `fastforks-core[transformers,torchvision]` and use the same encoder
+Install `fastforks-core[tokenizers]` and use the same encoder
 output for multiple prompts on one image.
 
 ```python
-# needs: pip install "fastforks-core[torchvision]" "fastforks-core[transformers]"
+# needs: pip install "fastforks-core[tokenizers]"
 import fastforks
 
 model = fastforks.vision_language.load("florence-2-base")
@@ -471,7 +471,7 @@ the network (restored afterwards, but visible to other threads running at that m
 ## Choosing a backend: `mode`
 
 Four things differ and are reported separately: a model is *installed* when its package and card are present (`fastforks list`); its
-dependencies are *available* when the optional libraries it needs (`timm`, `transformers`, `torchvision`, ... ; `runnable=True` in
+dependencies are *available* when the optional libraries it needs (`timm`, `torchvision`, `tokenizers`, ... ; `runnable=True` in
 `list_models`) are present, else `load` raises; a backend is *supported* when the card lists the mode and this device and
 architecture fit it (kernels: see [platforms](#supported-platforms)); and a model is *validated* when golden parity against the
 reference code is recorded (the "Parity" rows of the model pages).
@@ -1042,7 +1042,7 @@ emulated, so models that use it compute in float32 there.
   start.
 - Models run on the CPU although the machine has an NVIDIA GPU: PyTorch has no CUDA or needs a newer driver, see
   [Install](index.md#install).
-- A model fails in `load` naming a missing package: install the extra it names, for example `fastforks-core[transformers]`.
+- A model fails in `load` naming a missing package: install the extra it names, for example `fastforks-core[timm]`.
 
 ### SAM 3D Body and Objects
 

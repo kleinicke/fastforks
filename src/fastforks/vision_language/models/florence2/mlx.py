@@ -3,13 +3,12 @@
 The image tower, the BART encoder and the cached decoder run on the GPU; the beam search is transformers'
 `_beam_search` (v5, batch 1) on NumPy: the same candidate selection, finished-hypothesis bookkeeping, length penalty,
 early stopping and logits processors (no repeated trigram, forced first and last token), on float32 log-probabilities
-in every run dtype. Greedy decoding (`num_beams=1`) is transformers' `_sample` without sampling. The processor
-(tokenizer, image resizing, task parsing) is transformers' own, so the token ids follow the PyTorch runner's.
+in every run dtype. Greedy decoding (`num_beams=1`) is transformers' `_sample` without sampling. Prompts, answers and
+the image's resizing are the PyTorch runner's.
 """
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -19,9 +18,8 @@ from fastforks._core.mlx import DTYPES, mx
 from fastforks._core.runner import host
 from fastforks.vision_language._runner import Runner
 
-from .model import processor as load_processor
-from .model import prompt_ids
 from .params import Params
+from .text import MEAN, SIZE, STD, Prompts, read_json
 
 if TYPE_CHECKING:
     import torch
@@ -30,11 +28,6 @@ if TYPE_CHECKING:
 
 _NEG = np.float32(-1e9)  # transformers' stand-in for "no score" in the beam search
 _TRIGRAM = 3
-
-
-def _generation_config(ctx: Context) -> dict[str, Any]:
-    index = next(i for i, w in enumerate(ctx.variant.weights) if w.name.endswith(".generation_config.json"))
-    return json.loads(ctx.weights()[index].read_text())
 
 
 def _process(scores: np.ndarray, seqs: np.ndarray, cur: int, max_length: int, cfg: dict[str, Any]) -> np.ndarray:
@@ -158,7 +151,7 @@ class _Search:
 
 
 class MlxPortable(Runner):
-    """Florence-2 on MLX: `mlx_net` for the networks, transformers' search and processor on the host."""
+    """Florence-2 on MLX: `mlx_net` for the networks, transformers' search on the host."""
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -170,12 +163,12 @@ class MlxPortable(Runner):
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
         self.identity = object()
-        self.processor = load_processor(ctx)
+        self.prompts = Prompts(ctx)
         arrays, config = mlx_net.load(ctx)
         self.net = _Net(mlx_net, arrays, config)
         self.dtype = DTYPES[ctx.dtype]
         self.max_length = config["text"]["max_position_embeddings"]
-        self.generation = _generation_config(ctx)
+        self.generation = read_json(ctx, "generation_config.json")
 
     def vision(self, pixels: torch.Tensor) -> mx.array:
         """Normalised `[1, 3, 768, 768]` pixels -> the projected image tokens."""
@@ -184,12 +177,13 @@ class MlxPortable(Runner):
 
     @host
     def encode(self, image: torch.Tensor) -> mx.array:
-        """Preprocess one RGB image (transformers' image processor) and run the image tower."""
-        import torch  # noqa: PLC0415 - transformers' image processor takes tensors
+        """Resize and normalise one RGB image and run the image tower."""
+        import torch  # noqa: PLC0415 - the inputs are tensors
 
-        levels = image if image.dtype == torch.uint8 else image.mul(255).round_().to(torch.uint8)
-        pixels = self.processor.image_processor(images=levels[0], return_tensors="pt").pixel_values
-        features = self.vision(pixels)
+        from fastforks._core.preprocess import resize_levels  # noqa: PLC0415 - imports torch
+
+        mean, std = (torch.tensor(v).mul_(255).view(3, 1, 1) for v in (MEAN, STD))
+        features = self.vision((resize_levels(image, (SIZE, SIZE), cubic=True) - mean) / std)
         mx.eval(features)
         return features
 
@@ -203,20 +197,19 @@ class MlxPortable(Runner):
         limit: int,
     ) -> tuple[torch.Tensor, str, dict[str, object]]:
         """Generate and decode a single task response."""
-        import torch  # noqa: PLC0415 - the results are tensors; the processor needs torch anyway
+        import torch  # noqa: PLC0415 - the results are tensors
 
         if limit > self.max_length:
             msg = f"max_new_tokens must be at most {self.max_length}"
             raise InputError(msg)
-        task, x = prompt_ids(self.processor, prompt, self.max_length)
-        words = mx.array(x[:, self.processor.num_image_tokens :].numpy().astype(np.int32))
+        task, ids = self.prompts.encode(prompt, self.max_length)
+        words = mx.array(np.array([ids], np.int32))
         encoded = self.net.encoder(features, words)
         search = _Search(self, encoded, 1 + limit)
         seq = search.beams(beams) if beams > 1 else search.greedy()
         ids = torch.from_numpy(seq.astype(np.int64))
-        text = self.processor.tokenizer.decode(ids.tolist(), skip_special_tokens=False)
-        parsed = self.processor.post_process_generation(text, task=task, image_size=size)
-        return ids, text, parsed
+        text = self.prompts.decode(seq.tolist())
+        return ids, text, self.prompts.parse(text, task, size)
 
 
 class _Net:

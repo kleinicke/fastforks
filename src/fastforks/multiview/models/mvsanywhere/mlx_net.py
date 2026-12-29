@@ -51,12 +51,14 @@ from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
 from fastforks.shared.mlx_resize import antialias
 from fastforks.shared.mlx_vit import Stepped, dinov2_table, patches
 
+from .params import network_size
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
     from fastforks.shared.mlx_flow import Conv
 
-__all__ = ["LAYOUT", "SOURCES", "MlxMvsAnywhere", "network_size"]
+__all__ = ["LAYOUT", "SOURCES", "MlxMvsAnywhere"]
 
 LAYOUT = "mvsanywhere-mlx-1"
 SOURCES = (Path(__file__), Path(mf.__file__), Path(sdh.__file__))
@@ -66,7 +68,7 @@ CV_LAYERS = (2, 5, 8, 11)  # 0-based cost-volume ViT blocks whose input takes a 
 PLANES = 64  # upstream matching_num_depth_bins
 MATCH = 4  # matching features at 1/4 of the network size
 SAME_PLACE = 0.01  # a source this close to the reference, of the largest distance, does not set the depth range
-MULTIPLE = 16  # the network size is a multiple of the ViT stride (16 after the 14/16 resize)
+MULTIPLE = 16  # network pixels per ViT patch (after the 14/16 resize)
 PATCH = 14
 VIT_DEPTH, VIT_HEADS, VIT_EPS = 12, 12, 1e-6
 MAX_SOURCES = 128  # the cost-volume kernel keeps the per-view terms of all sources in threadgroup memory
@@ -198,12 +200,6 @@ _CV = metal_kernel(
 def _source_slots(k: int) -> int:
     """The kernel's threadgroup slots for `k` sources: 1, else the next power of two from `MIN_SOURCE_SLOTS`."""
     return 1 if k == 1 else max(MIN_SOURCE_SLOTS, 1 << (k - 1).bit_length())
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 16."""
-    s = long_side / max(h, w)
-    return (max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE))
 
 
 # host geometry (upstream's float32 / float64 maths in NumPy) ----------------------------------------------------

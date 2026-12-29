@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,6 +11,8 @@ import torch
 
 import fastforks
 from fastforks._core.errors import InputError
+from fastforks._core.preprocess import resize_levels
+from fastforks.vision_language.models.florence2.text import MEAN, SIZE, STD
 from synth import image
 
 
@@ -35,14 +38,17 @@ def _bart(seed: int, **options: Any) -> Any:
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 @pytest.mark.parametrize("beams", [1, 3])
-def test_beam_search_is_transformers(beams: int, device: str, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("kernels", [False, True])
+def test_beam_search_is_transformers(kernels, beams, device, monkeypatch):
     """The same texts as `generate`, whatever ends them, across the levels of the history; from graphs on CUDA."""
     pytest.importorskip("transformers")
     from transformers.modeling_outputs import BaseModelOutput  # noqa: PLC0415 - optional
 
     from fastforks.vision_language.models.florence2 import decoder  # noqa: PLC0415 - torch model
-    from fastforks.vision_language.models.florence2.fused import Encoder  # noqa: PLC0415 - torch model
+    from fastforks.vision_language.models.florence2.encoder import Encoder, plain  # noqa: PLC0415 - torch model
+    from fastforks.vision_language.models.florence2.fused import fused  # noqa: PLC0415 - torch model
 
+    linear = fused if kernels else plain
     monkeypatch.setattr(decoder, "_LEVELS", (8, 16))
     lengths = set()
     for seed in range(5):
@@ -50,16 +56,9 @@ def test_beam_search_is_transformers(beams: int, device: str, monkeypatch: pytes
         words = torch.randint(3, 24, (1, 7)).to(device)
         with torch.inference_mode():
             want = net.model.encoder(words).last_hidden_state
-            encoded = Encoder(net.model.encoder)(net.model.encoder.embed_tokens(words))
+            encoded = Encoder(net.model.encoder, linear)(net.model.encoder.embed_tokens(words))
             torch.testing.assert_close(encoded, want)
-            model = SimpleNamespace(language_model=net.model)
-            config = SimpleNamespace(text_config=net.config)
-            ours = decoder.Decoder(
-                SimpleNamespace(
-                    model=model, lm_head=net.lm_head, generation_config=net.generation_config, config=config
-                ),
-                graphs=device == "cuda",
-            )
+            ours = decoder.Decoder(net.model, net.generation_config, linear, graphs=device == "cuda")
             for limit in (39, 1, 2, 12, 39):  # the graphs are captured after a full history
                 options = {"num_beams": beams, "max_new_tokens": limit, "do_sample": False}
                 if beams == 1:
@@ -73,28 +72,76 @@ def test_beam_search_is_transformers(beams: int, device: str, monkeypatch: pytes
     assert max(lengths) > 17
 
 
-def test_beam_reorder_keeps_the_image():
-    """The beams permute their own tokens only: the image's keys and values are the same for all of them."""
-    pytest.importorskip("transformers")
-    from transformers import BartConfig  # noqa: PLC0415 - optional
+TASKS = {
+    "<OCR>": "", "<OCR_WITH_REGION>": "", "<CAPTION>": "", "<DETAILED_CAPTION>": "", "<MORE_DETAILED_CAPTION>": "",
+    "<OD>": "", "<DENSE_REGION_CAPTION>": "", "<REGION_PROPOSAL>": "",
+    "<CAPTION_TO_PHRASE_GROUNDING>": "a caf\u00e9, 2 dogs", "<REFERRING_EXPRESSION_SEGMENTATION>": "the <mask> dog",
+    "<OPEN_VOCABULARY_DETECTION>": "red car</s>", "<REGION_TO_SEGMENTATION>": "<loc_1><loc_2><loc_30><loc_999>",
+    "<REGION_TO_CATEGORY>": "<loc_1><loc_2><loc_3><loc_4>", "<REGION_TO_DESCRIPTION>": "<loc_0><loc_0><loc_9><loc_9>",
+    "<REGION_TO_OCR>": "<loc_1><loc_2><loc_3><loc_4>",
+}  # fmt: skip
 
-    from fastforks.vision_language.models.florence2.cache import BeamCache  # noqa: PLC0415 - torch model
 
-    cache = BeamCache(BartConfig(decoder_layers=1))
-    own, shared = torch.randn(3, 2, 5, 4), torch.randn(1, 2, 7, 4).expand(3, -1, -1, -1)
-    cache.self_attention_cache.update(own, own, 0)
-    cache.cross_attention_cache.update(shared, shared, 0)
-    before = cache.cross_attention_cache.layers[0].keys
-    order = torch.tensor([2, 0, 0])
-    cache.reorder_cache(order)
-    assert torch.equal(cache.self_attention_cache.layers[0].keys, own[order])
-    assert cache.cross_attention_cache.layers[0].keys is before
+def _answers(count: int) -> list[str]:
+    """Texts of words, locations and marks in any order, most of them as the network writes them."""
+    rng = random.Random(0)  # noqa: S311 - test inputs
+    words = (
+        "a dog",
+        " the",
+        "caf\u00e9 ",
+        "it",
+        "\n",
+        "image",
+        "2 cats",
+        "<pad>",
+        "</s>",
+        "<od>",
+        "<sep>",
+        "<poly>",
+        "</poly>",
+    )
+    out = []
+    for _ in range(count):
+        parts = []
+        for _ in range(rng.randrange(1, 9)):
+            parts.append(rng.choice(words))
+            parts += (f"<loc_{rng.randrange(1000)}>" for _ in range(rng.choice((0, 1, 4, 5, 8, 8, 9, 12))))
+        out.append("</s><s>" + "".join(parts) + "</s>")
+    return out
+
+
+@pytest.mark.slow
+@pytest.mark.model
+def test_prompts_and_answers_are_transformers(tmp_path):
+    transformers = pytest.importorskip("transformers")
+    from fastforks._core import registry  # noqa: PLC0415
+    from fastforks.vision_language.models.florence2.text import IMAGE_TOKENS, Prompts  # noqa: PLC0415
+
+    card, variant = registry.resolve_any("florence-2-base")
+    paths = registry.weights(card, variant)
+    for spec, path in zip(variant.weights, paths, strict=True):
+        (tmp_path / spec.name.removeprefix("florence-2-base.")).symlink_to(path.resolve())
+    theirs = transformers.AutoProcessor.from_pretrained(tmp_path, local_files_only=True)
+    ours = Prompts(SimpleNamespace(variant=variant, weights=lambda: paths))
+    levels = image()
+    pixels = theirs(images=levels, text="<OD>", return_tensors="pt").pixel_values
+    x = resize_levels(torch.as_tensor(levels).permute(2, 0, 1)[None], (SIZE, SIZE), cubic=True)
+    mean, std = (torch.tensor(v).view(3, 1, 1) * 255 for v in (MEAN, STD))
+    torch.testing.assert_close((x - mean) / std, pixels, rtol=0, atol=1e-5)
+    for task, argument in TASKS.items():
+        want = theirs(text=task + argument, images=levels).input_ids
+        got = ours.encode(task + argument, 1024)
+        assert (got[0], [51289] * IMAGE_TOKENS + got[1]) == (task, list(want[0] if isinstance(want[0], list) else want))
+        for text in _answers(300):
+            want = theirs.post_process_generation(text, task=task, image_size=(641, 487))
+            assert ours.parse(text, task, (641, 487)) == want, text
+    ids = torch.randint(0, 51290, (200,)).tolist()
+    assert ours.decode(ids) == theirs.tokenizer.decode(ids, skip_special_tokens=False)
 
 
 @pytest.mark.slow
 @pytest.mark.model
 def test_prompts_and_reuse():
-    pytest.importorskip("transformers")
     m = fastforks.load("florence-2-base", device="cpu", mode="portable")
     x = image()
     enc = m.encode_image(x)
@@ -134,7 +181,6 @@ def test_replay_preserves_beams_and_refreshes_the_image():
 
     from fastforks.shared.cuda_graphs import count_replays, graph_request  # noqa: PLC0415
 
-    pytest.importorskip("transformers")
     m = fastforks.load("florence-2-base", device="cuda", mode="kernels")
     inputs = [m.encode_image(image(seed=i)) for i in range(2)]
     stream = torch.cuda.Stream()

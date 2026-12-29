@@ -34,7 +34,7 @@ __all__ = ["RUNNERS", "MlxPortable"]
 class MlxPortable(Runner):
     """Apple MLX: the network written in MLX operations (`mlx_net`), pre / post-processing in MLX / NumPy.
 
-    The network is built from the checkpoint's tensors, not transformers' module (a dict of meta tensors of the
+    The network is built from the checkpoint's tensors (a dict of meta tensors of the
     safetensors header on a conversion-cache hit). The text features of the latest `TEXT_CACHE` query lists are kept.
     """
 

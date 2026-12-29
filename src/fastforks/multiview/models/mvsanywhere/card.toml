@@ -28,11 +28,11 @@ training_note = "Synthetic data per the paper (arXiv 2411.14390): Hypersim, Tart
 evidence = "https://github.com/nianticlabs/mvsanywhere/blob/5bd49bb/LICENSE and README.md (the checkpoint is published under the repository's licence)"
 
 [io]
-input = "imagenet"  # the runner resizes (long side long_side, multiples of 16, bilinear antialiased) and normalises itself
+input = "imagenet"  # the runner resizes (long side long_side, multiples of 32, bilinear antialiased) and normalises itself
 pad = "none"
 
 [options]
-long_side = { default = 640, min = 64 }  # network long side; the short side follows the aspect ratio (multiples of 16)
+long_side = { default = 640, min = 64 }  # network long side; the short side follows the aspect ratio (rounded up to a multiple of 32)
 refinement_steps = { default = 1, min = 0 }  # depth-range refinement passes (original num_refinement_steps)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay a CUDA graph of a repeated scene layout (false: eager, no graph pool)
 

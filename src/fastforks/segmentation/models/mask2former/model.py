@@ -1,4 +1,4 @@
-"""Mask2Former runners: the transformers network with the authors' weights, and its portable / kernels forward passes.
+"""Mask2Former runners: the network with the authors' weights, and its portable / kernels forward passes.
 
 Test-time protocol of the ADE20K checkpoints (detectron2, the authors' `semantic_inference`), per image: resize the
 shorter side to 640 (longer side at most 2560; bilinear), ImageNet normalisation, zero-pad bottom / right to a
@@ -20,13 +20,14 @@ import torch.nn.functional as F
 
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
+from fastforks.shared.hf_net import build
 from fastforks.shared.maskformer import MaskFormer
+from fastforks.shared.maskformer.net import Mask2Former
 from fastforks.shared.seginfer import (
     class_probs,
     fused_semantic,
     mask_semantic,
     pad_bottom_right,
-    pretrained,
     resize,
     target_size,
     upsample,
@@ -51,7 +52,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        self.net = MaskFormer(pretrained(ctx), ctx.torch_dtype, kernels=self.kernels).to_device(ctx.device)
+        self.net = MaskFormer(build(ctx, Mask2Former), ctx.torch_dtype, kernels=self.kernels).to_device(ctx.device)
 
     def _scores(self, image: torch.Tensor) -> torch.Tensor:
         """Semantic scores of one image `[1, 150, rh, rw]` at the resized image size, in the network dtype."""

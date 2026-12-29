@@ -98,7 +98,7 @@ a glibc newer than 2.34. Use an older sysroot via `--ccbin` for those builds.
 - ty runs on everything; a `ty: ignore[rule]` needs a reason after it.
 - Google-style docstrings on public code.
 - Runtime imports are limited to torch, numpy, pillow, platformdirs, safetensors, isal and the stdlib (`tests/test_policy.py`;
-  laspy only in the point-cloud writer). Model code that needs another package vendors or rewrites the needed part (einops, cv2, ...), except the optional libraries timm, torchvision and transformers (extras in `pyproject.toml`): a family that builds its network with one imports it lazily and `load` fails with the pip command when it is missing.
+  laspy only in the point-cloud writer). Model code that needs another package vendors or rewrites the needed part (einops, cv2, ...), except the optional libraries timm, torchvision and tokenizers (extras in `pyproject.toml`): a family that builds its network with one imports it lazily and `load` fails with the pip command when it is missing.
 - `mode="kernels"` never falls back: if a kernel cannot run, raise `KernelUnavailableError` with the reason (arch, driver,
   torch, missing binary). Every result carries the `Backend` that actually ran.
 

@@ -255,7 +255,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: 
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`
 - Weights licence: MIT
   - `eomt-l-dinov3-ade20k`: MIT AND LicenseRef-DINOv3-License
 - Licence evidence: <https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512/blob/aeb262f5a0bc609236d27f1277c3173ce57aeb27/README.md>
@@ -546,7 +546,7 @@ Commercial use: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clot
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: 
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`
 - Weights licence: LicenseRef-NVIDIA-Source-Code-License-NC
   - `segformer-b5-face-parsing`: LicenseRef-noncommercial
 - Licence evidence: <https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/blob/489d5cd81a0b59fab9b7ea758d3548ebe99677da/README.md>

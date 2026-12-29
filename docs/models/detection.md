@@ -528,7 +528,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: 
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`
 - Weights licence: Apache-2.0
 - Licence evidence: <https://huggingface.co/IDEA-Research/grounding-dino-tiny/blob/a2bb814dd30d776dcf7e30523b00659f4f141c71/README.md>
 - Training data: Objects365 (train, box annotations) (Grounding DINO-T: Objects365, GoldG (Flickr30k Entities + GQA / Visual Genome images) and Cap4M (web image-caption pairs with pseudo-boxes); GoldG and Cap4M have no dataset id here (paper arXiv:2303.05499 table 2; the authors' model table).)
@@ -612,19 +612,18 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `grounding-dino-tiny` | 0.07147 / 0.42969 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `grounding-dino-base` | 0.15933 / 0.56508 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `mm-grounding-dino-tiny` | 0.05445 / 0.14891 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `mm-grounding-dino-base` | 0.03919 / 0.09336 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `mm-grounding-dino-large` | 0.05035 / 0.26608 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `llmdet-tiny` | 0.03197 / 0.10471 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `llmdet-base` | 0.05199 / 0.1247 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `llmdet-large` | 0.03176 / 0.06888 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `frame_attn@095275e237d5:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_seg@b68b21963c05:sm_120`, `gdino@e91c461f83d6:sm_120`, `msda@2d49c6b07895:sm_120`, `swin_attn@acca3164a13c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `grounding-dino-tiny` | not measured | - | - |
+| `grounding-dino-base` | not measured | - | - |
+| `mm-grounding-dino-tiny` | not measured | - | - |
+| `mm-grounding-dino-base` | not measured | - | - |
+| `mm-grounding-dino-large` | not measured | - | - |
+| `llmdet-tiny` | not measured | - | - |
+| `llmdet-base` | not measured | - | - |
+| `llmdet-large` | not measured | - | - |
 
 ### Limitations
 
-- Requires the optional transformers library (the network is its `GroundingDinoForObjectDetection`).
-- The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (IDEA-Research/grounding-dino-*, openmmlab-community/mm_grounding_dino_*); the official GroundingDINO and mmdetection code (their CUDA deformable-attention ops) was not run.
+- The original in the benchmarks (5.19.0) and goldens (5.27.1) is the Hugging Face transformers port with the authors' weights (IDEA-Research/grounding-dino-*, openmmlab-community/mm_grounding_dino_*); the official GroundingDINO and mmdetection code (their CUDA deformable-attention ops) was not run.
 - Class names are joined into captions of at most 256 tokens (about 100 short names). Each further caption costs the part of the network after the image backbone (on Apple MLX all of it), and scores are ranked across captions although the model does not calibrate them for that.
 - No phrase output: `labels` index into the given names (the token-level text threshold of the Hugging Face post-processing is not used).
 - llmdet-* and mm-grounding-dino-large: the original in the goldens is transformers' MMGroundingDinoForObjectDetection with the converted weights (openmmlab-community, iSEE-Laboratory); the mmdetection and LLMDet code was not run.
@@ -651,7 +650,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: 
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`
 - Weights licence: Apache-2.0
 - Licence evidence: <https://huggingface.co/AnnaZhang/lwdetr_tiny_60e_coco/blob/4b636b514dcf623f6eafc9e1ab63b8ad5c513925/README.md>
 - Training data: COCO 2017 (train, instance annotations), Objects365 (train, box annotations) (COCO 2017 train after detection pretraining on Objects365; the ViT encoders start from CAEv2 self-supervised pretraining (paper arXiv:2406.03459 section 4).)
@@ -706,7 +705,6 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Requires the optional transformers library (the network is its `LwDetrForObjectDetection`).
 - The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port (AnnaZhang/lwdetr_*_60e_coco weights) of the official LW-DETR (Apache-2.0); the official repository code itself was not run.
 
 </details>
@@ -727,7 +725,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: 
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`
 - Weights licence: Apache-2.0
 - Licence evidence: <https://huggingface.co/google/owlv2-base-patch16-ensemble/blob/cfd3195ba4ea9592eec887ded089f4c08eff231d/README.md>
 - Training data: WebLI (Google web image-text data, not released), Objects365 (train, box annotations) (Self-training on WebLI image-text pairs with pseudo-boxes from an OWL-ViT annotator (itself trained on Objects365 and Visual Genome), then the weight ensemble of that model and its fine-tune on Objects365 + Visual Genome; Visual Genome has no dataset id here (OWLv2 paper, arXiv:2306.09683; the ensemble checkpoints).)
@@ -767,7 +765,6 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Requires the optional transformers library (the network is its `Owlv2ForObjectDetection`).
 - The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (google/owlv2-*-ensemble); the official scenic (JAX) code was not run.
 - Text queries are used as given (no prompt templates or prompt ensembling as in the paper's COCO / LVIS numbers); each is cut to 16 tokens as the transformers processor does.
 - No objectness scores and no image-guided (one-shot) detection.

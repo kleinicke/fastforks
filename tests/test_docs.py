@@ -259,7 +259,7 @@ def test_every_task_is_in_the_readme_table_and_the_install_extras_are_listed():
             "stereo",
             "depth",
         )
-    for extra in _core_extras() - {"kernels"}:
+    for extra in _core_extras() - {"kernels", "transformers"}:  # its old name of `tokenizers` stays usable
         assert f'fastforks-core[{extra}]"' in readme, f"fastforks-core[{extra}] missing in the README install list"
     assert "pip install fastforks " in readme, "the full install (the fastforks metapackage) missing in the README"
 

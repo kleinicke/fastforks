@@ -35,13 +35,8 @@ OPTIONAL = {
         "detection/_ops.py",
         "shared/libnet/_torch.py",
     },
-    "transformers": {  # optional libraries imported only when constructing their networks
-        "vision_language/models/florence2/model.py",
-        "vision_language/models/florence2/cache.py",
-        "shared/seginfer/__init__.py",
-    },
-    # a dependency of transformers: the SigLIP 2 tokenizer.json
-    "tokenizers": {"retrieval/models/image_text/common.py"},
+    # the tokenizer.json of SigLIP 2 and Florence-2
+    "tokenizers": {"retrieval/models/image_text/common.py", "vision_language/models/florence2/text.py"},
     # TOML before / after Python 3.11, and a type-only import (3.11's `Self`)
     "tomllib": {"_core/compat.py"},
     "tomli": {"_core/compat.py"},
@@ -307,7 +302,7 @@ def test_core_does_not_import_models(area):
 def test_shared_modules_are_permissive(module):
     d = SRC / "shared" / module
     meta = tomllib.loads((d / "meta.toml").read_text(encoding="utf-8"))
-    assert set(meta) <= {"summary", "licence", "files", "derived_from"}, f"{module}: unknown meta.toml keys"
+    assert set(meta) <= {"summary", "licence", "files", "derived_from", "uses"}, f"{module}: unknown meta.toml keys"
     assert licence_class(meta["licence"], f"shared/{module}") == "permissive", "shared code ships in the core wheel"
     for f in meta["files"]:
         assert (d / f).is_file(), f"shared/{module}: licence file {f} missing"
@@ -315,7 +310,10 @@ def test_shared_modules_are_permissive(module):
         m.split(".")[2] for p in d.rglob("*.py") for m in imported_modules(p) if m.startswith("fastforks.shared.")
     }
     shared &= set(SHARED)  # single-file helpers (`shared/cuda_graphs.py`: no meta, no third-party code) are core code
-    assert shared <= {module}, f"shared/{module} imports other shared modules {shared - {module}}: list them in meta"
+    others = shared - {module}
+    assert others == set(meta.get("uses", ())), (
+        f"shared/{module} imports the shared modules {others}, meta.toml's `uses`"
+    )
 
 
 def test_shared_directories_have_meta():

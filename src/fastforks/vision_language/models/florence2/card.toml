@@ -3,7 +3,7 @@ name = "Florence-2"
 summary = "Prompt-driven image understanding with a DaViT vision encoder and an encoder-decoder language model. Generate captions, read text, find objects, ground phrases, describe regions and predict polygons. Use encode_image once to ask several questions about the same image. The `-ft` models are fine-tuned on more tasks (e.g. better captions and grounding), the large ones are more accurate and slower."
 tier = "experimental"
 outputs = ["token_ids", "text", "parsed"]
-uses = ["cuda_graphs", "mlx_vit", "pil_resize"]
+uses = ["cuda_graphs", "hf_net", "mlx_vit", "pil_resize"]
 limitations = [
   "On a measured Linux CUDA setup, repeated greedy and three-beam calls with the default token limit can replay decoder steps. This retains extra GPU memory. Pass cuda_graphs=False when loading to disable capture, or call release_graphs() to free the buffers.",
   "Use one of the 15 Florence task prompts. The models do not support free-form chat. The default is <CAPTION> with three beams. Set num_beams=1 for greedy decoding.",
@@ -18,7 +18,7 @@ commit = "c4c4605f961877852b89b97478536bb3a26b6fd1"
 [licence]
 code = "Apache-2.0"
 weights = "MIT"
-files = ["NOTICE"]
+files = ["LICENSE", "NOTICE"]
 training_data = ["fld-5b"]
 training_note = "Florence-2 trained on FLD-5B."
 evidence = "https://huggingface.co/florence-community/Florence-2-base/blob/00921df66db728a9ceb750f5eca43e5c203a2051/README.md"

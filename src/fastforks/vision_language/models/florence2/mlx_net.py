@@ -26,6 +26,8 @@ import numpy as np
 from fastforks._core.mlx import attention, convert_cached, mx
 from fastforks.shared.mlx_vit import gelu
 
+from .text import file_index, read_json
+
 if TYPE_CHECKING:
     from fastforks._core.runner import Context
 
@@ -41,21 +43,10 @@ _PROJ = "model.multi_modal_projector."
 _NO_TRANSPOSE = ("embed_positions", "shared", "row_embeddings", "column_embeddings", "pos_idx_to_embed")
 
 
-def _weights_index(ctx: Context) -> int:
-    return next(i for i, w in enumerate(ctx.variant.weights) if w.name.endswith(".safetensors"))
-
-
-def _config(ctx: Context) -> dict[str, Any]:
-    import json  # noqa: PLC0415 - a cache miss only
-
-    index = next(i for i, w in enumerate(ctx.variant.weights) if w.name.endswith(".config.json"))
-    return json.loads(ctx.weights()[index].read_text())
-
-
 def convert(ctx: Context) -> tuple[dict[str, mx.array], dict[str, Any]]:
     """The checkpoint's tensors in this module's layout (float32 here; `convert_cached` casts), and the config."""
-    cfg = _config(ctx)
-    state = ctx.state_arrays(_weights_index(ctx), key=None, strip="")
+    cfg = read_json(ctx, "config.json")
+    state = ctx.state_arrays(file_index(ctx, "model.safetensors"), key=None, strip="")
     out: dict[str, np.ndarray] = {}
     for key, tensor in state.items():
         a = np.asarray(tensor, np.float32)
@@ -86,7 +77,12 @@ def convert(ctx: Context) -> tuple[dict[str, mx.array], dict[str, Any]]:
 def load(ctx: Context) -> tuple[dict[str, mx.array], dict[str, Any]]:
     """The converted arrays from the conversion cache (converted on a miss) and the checkpoint's configuration."""
     found = convert_cached(
-        ctx, LAYOUT, lambda: convert(ctx), dtype=ctx.dtype, weights=_weights_index(ctx), sources=SOURCES
+        ctx,
+        LAYOUT,
+        lambda: convert(ctx),
+        dtype=ctx.dtype,
+        weights=file_index(ctx, "model.safetensors"),
+        sources=SOURCES,
     )
     mx.eval(list(found.arrays.values()))
     return found.arrays, found.config

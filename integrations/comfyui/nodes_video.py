@@ -67,7 +67,7 @@ class TrackDetector(_Node):
     """The `detector` dropdown of the tracking nodes: every detection model (open vocabulary or COCO classes)."""
 
     TASK = "detection"
-    DEFAULT = "dfine-l-coco"  # Apache-2.0; needs no transformers, unlike the open-vocabulary models
+    DEFAULT = "dfine-l-coco"  # Apache-2.0
 
 
 class TrackSegmenter(_Node):

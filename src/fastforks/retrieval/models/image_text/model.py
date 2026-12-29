@@ -1,4 +1,4 @@
-"""CLIP and SigLIP 2 runners: the transformers `CLIPModel` / `SiglipModel` towers, image and text in one space.
+"""CLIP and SigLIP 2 runners (the towers of `fastforks.shared.hf_net.clip`): image and text in one space.
 
 As the Hugging Face processors + models (transformers 5.19), on `[B, 3, H, W]` float images:
 
@@ -31,7 +31,8 @@ from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
-from fastforks.shared.seginfer import pretrained
+from fastforks.shared.hf_net import build
+from fastforks.shared.hf_net.clip import Clip, Siglip
 from fastforks.shared.text_cache import TextCache
 
 from .common import TEXT_BATCH, Params, Texts, crop_start
@@ -43,12 +44,8 @@ _TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for gr
 _MAX_CACHED_VALUES = 1 << 25  # fixed: largest text matrix kept for the next call (128 MB: 65 536 labels x 512)
 
 
-def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformers output holding the pooled features
-    return x if isinstance(x, torch.Tensor) else x.pooler_output
-
-
 class Portable(Texts, Runner):
-    """transformers' network in the compute dtype (SDPA attention)."""
+    """The network in the compute dtype (SDPA attention)."""
 
     uint8_input = True
     Params = Params
@@ -60,13 +57,13 @@ class Portable(Texts, Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network from the pinned config and weights, and the tokenizer from the vocabulary files."""
         super().__init__(ctx)
-        if ctx.params.open_clip:
-            from .openclip import build  # noqa: PLC0415
-
-            net = build(ctx)
-        else:
-            net = pretrained(ctx, config=0, weights=1)
         self._tokenizer()
+        if ctx.params.open_clip:
+            from .openclip import network  # noqa: PLC0415
+
+            net = network(ctx)
+        else:
+            net = build(ctx, Siglip if self.sigmoid else Clip)
         self.net: Any = net
         if self.sigmoid:  # half of the weights: 256 000 words, of which a batch of texts reads a few hundred
             words = self.net.text_model.embeddings.token_embedding
@@ -95,7 +92,7 @@ class Portable(Texts, Runner):
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         x = self.pixels(image).to(self.ctx.torch_dtype)
-        return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
+        return F.normalize(self.net.image_features(x).float(), dim=-1)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Descriptors `[B, dim]` float32 of `[B, 3, H, W]` RGB in `[0, 1]`."""
@@ -119,12 +116,7 @@ class Portable(Texts, Runner):
 
     def _text_features(self, x: torch.Tensor) -> torch.Tensor:
         """Unit embeddings of a batch of `_text_inputs`."""
-        if self.sigmoid:  # transformers' `SiglipTextModel.forward` after the token table
-            net = self.net.text_model
-            h = net.encoder(inputs_embeds=net.embeddings(inputs_embeds=x)).last_hidden_state
-            out = net.head(net.final_layer_norm(h)[:, -1])
-        else:
-            out = _tensor(self.net.get_text_features(input_ids=x))
+        out = self.net.text_model(x) if self.sigmoid else self.net.text_features(x)
         return F.normalize(out.float(), dim=-1)
 
     @host  # tokenizer and a loop over text batches; the network call `_text_features` is compiled
@@ -153,12 +145,11 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
 
 
-def _layer(lay: Any, hidden_states: torch.Tensor, *_: Any, **__: Any) -> torch.Tensor:  # noqa: ANN401 - a transformers encoder layer; its mask (None) and kwargs
-    """The encoder layer's forward with fused GEMMs (the vision tower has no attention mask)."""
+def _layer(lay: Any, x: torch.Tensor, *, causal: bool = False) -> torch.Tensor:  # noqa: ANN401, ARG001 - a `clip.Layer`; the vision tower is not causal
+    """The encoder layer's forward with fused GEMMs."""
     from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     a, m = lay.self_attn, lay.mlp
-    x = hidden_states
     b, n, c = x.shape
     h = a.num_heads
     q, k, v = lin(lay.layer_norm1(x), lay.ff_qkv, lay.ff_bqkv).view(b, n, 3, h, c // h).permute(2, 0, 3, 1, 4)
@@ -173,7 +164,7 @@ class Kernels(Portable):
 
     Each vision encoder layer runs one qkv GEMM, SDPA, and `_optimize.conv_ops.lin` GEMMs with bias / activation
     (CLIP's QuickGELU via rescaled SiLU, BioCLIP's GELU, SigLIP's tanh GELU) / residual epilogues;
-    the embeddings, the pooling and the projection are transformers' modules. The image tower
+    the embeddings, the pooling and the projection are the portable modules. The image tower
     after the resize runs from one CUDA graph per batch size (captured on its second call). The text tower is the
     portable one.
     """
@@ -206,7 +197,7 @@ class Kernels(Portable):
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised fp16 network input -> unit descriptors `[B, dim]` float32."""
-        return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
+        return F.normalize(self.net.image_features(x).float(), dim=-1)
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         x = self.pixels(image).to(self.ctx.torch_dtype)
@@ -245,7 +236,7 @@ class _Graph(Portable):
     """The image tower behind one tensor method (the exported-graph port runs it on MLX; the text tower stays torch)."""
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
-        return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
+        return F.normalize(self.net.image_features(x).float(), dim=-1)
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         return self._descriptor(self.pixels(image).to(self.ctx.torch_dtype))

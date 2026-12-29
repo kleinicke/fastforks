@@ -153,7 +153,8 @@ def _upstream(ref: str) -> Any:  # noqa: ANN401 - a callable on [1, 3, H, W] flo
     params = {**card.params, **variant.params}
     m = re.match(r"https://huggingface.co/(.+?)/resolve/([0-9a-f]{40})/", variant.weights[-1].url or "")
     assert m, ref  # noqa: S101
-    net = getattr(transformers, params["arch"]).from_pretrained(m[1], revision=m[2]).float().eval()
+    arch = transformers.AutoConfig.from_pretrained(m[1], revision=m[2]).architectures[0]
+    net = getattr(transformers, arch).from_pretrained(m[1], revision=m[2]).float().eval()
     task = gold._task(m[1], m[2], net, params) if "task_tokens" in params else None  # noqa: SLF001
     net = net.cuda()
     task = None if task is None else task.cuda()

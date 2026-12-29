@@ -11,59 +11,66 @@ gpu_p99 = 0.8
 gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.09, 0.098]]
 
 [refs."grounding-dino-base@1"]
-file = "grounding-dino-base@1-6054688b.npz"
-sha256 = "6054688ba372845f2b6970fb3415f9ea70f130f81b411f9073cee453ebc3056c"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + GroundingDinoForObjectDetection, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.37, torch 2.14.1+cu130"
+file = "grounding-dino-base@1-521b920d.npz"
+sha256 = "521b920dae009bdda7834314b942db72a0f4232152efae93bd88101aab1dede5"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + GroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.37, torch 2.14.1+cu130"
 options = [["score_threshold", 0.37]]
 
 [refs."grounding-dino-tiny@1"]
-sha256 = "56c20fde37f67b6c9478a9149d75cbf5619b37d167785d9419e38b2fb08caebf"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + GroundingDinoForObjectDetection, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.4, torch 2.14.1+cu130"
+file = "grounding-dino-tiny@1-28ead43d.npz"
+sha256 = "28ead43da661d39e9fa35a1521221646aed01b8a14dc43f23976ce2999d6b976"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + GroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.4, torch 2.14.1+cu130"
 options = [["score_threshold", 0.4]]
 
 [refs."llmdet-base@1"]
-sha256 = "bd47b405addbba268f37282942655a55bc9e3e98358c9d1ad5f231b163e1d2c1"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.43, torch 2.14.1+cu130"
+file = "llmdet-base@1-24564790.npz"
+sha256 = "24564790bf47c03ea0dc2e210265c8e85593d177341758dda9bec3dd822c38ce"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.43, torch 2.14.1+cu130"
 options = [["score_threshold", 0.43]]
 
 [refs."llmdet-large@1"]
-sha256 = "10bd2697c88e1c0491500fe3414bc2595b486307556b9922064db627eb922a47"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.36, torch 2.14.1+cu130"
+file = "llmdet-large@1-bb7891e5.npz"
+sha256 = "bb7891e51a6926bff89dc8a6bde40b2cb0dbb4551b627fb14813daf02899157d"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.36, torch 2.14.1+cu130"
 options = [["score_threshold", 0.36]]
 
 [refs."llmdet-tiny@1"]
-sha256 = "aeb03e6008046ff9df23260a81f3c8740d18d29c500fbb84bc4f9326ac48754d"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.27, torch 2.14.1+cu130"
+file = "llmdet-tiny@1-6267bdec.npz"
+sha256 = "6267bdec426bc136155682568b996356b16788d4b43bff4cd0b211ab5288fdcb"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.27, torch 2.14.1+cu130"
 options = [["score_threshold", 0.27]]
 
 [refs."mm-grounding-dino-base@1"]
+file = "mm-grounding-dino-base@1-4a729991.npz"
+sha256 = "4a7299918d1c8458eb3b946d6e08cc5551c41820d213e4645f8ee5fba0b6cab8"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.363, torch 2.14.1+cu130"
 gpu_mean = 0.14
 gpu_p99 = 0.36
 gpu_extra = [["labels", 0.001, 0.001], ["scores", 0.021, 0.046]]
-sha256 = "ebe4baf3c2fba7d385e9e95793ee0f584b96de49b7fd2e97c42bb77bcc41c2ec"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.363, torch 2.14.1+cu130"
 options = [["score_threshold", 0.363]]
 
 [refs."mm-grounding-dino-large@1"]
-sha256 = "f85273a23d945769a523926766334e038b21b2be0890dfaeb6251530334f279d"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.35, torch 2.14.1+cu130"
+file = "mm-grounding-dino-large@1-f376cb65.npz"
+sha256 = "f376cb65fbbb583e8dd20499f93d73f95ff77f194f7558408724f81600636a03"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.35, torch 2.14.1+cu130"
 options = [["score_threshold", 0.35]]
 
 [refs."mm-grounding-dino-tiny@1"]
+file = "mm-grounding-dino-tiny@1-185c965e.npz"
+sha256 = "185c965e2ab63226178920cc6fa76a65f8e40e18637e32500d5ce0528dde9d41"
+upstream = "https://github.com/huggingface/transformers@7c10499824af65dad91c0f7e0122ab6282d5994c"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection 5.27.1, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.403, torch 2.14.1+cu130"
 gpu_mean = 0.15
 gpu_p99 = 0.29
 gpu_extra = [["labels", 0.001, 0.001], ["scores", 0.017, 0.025]]
 # fused fp16 SDPA bi-attention (2026-12-09): score p99 is fp16 rounding noise, 0.013-0.041 across equivalent fp16
 # orderings (kernels 0.0287, portable 0.0153; HEAD bmm 0.0161 / 0.0182); fp32 SDPA gives 0.0135 but is 30-45 % slower
 gpu_extra_kernels = [["labels", 0.001, 0.001], ["scores", 0.017, 0.032]]
-sha256 = "6a443e3a5d66427d6a178dbf4f2349b196e0b889fbe00f9c344504d5fd81e0a0"
-upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
-settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.392, torch 2.14.1+cu130"
-options = [["score_threshold", 0.392]]
+options = [["score_threshold", 0.403]]

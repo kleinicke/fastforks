@@ -145,7 +145,7 @@ def _whole(net: torch.nn.Module, x: torch.Tensor, params: dict, task: torch.Tens
     out = net(pixel_values=y) if task is None else net(pixel_values=y, task_inputs=task)
     m = F.interpolate(out.masks_queries_logits, y.shape[-2:], mode="bilinear", align_corners=False)
     probs = out.class_queries_logits.softmax(-1)[..., :-1]
-    if params["arch"].startswith("Mask2Former"):
+    if task is None:
         s = torch.einsum("bqc,bqhw->bchw", probs, m.sigmoid())[..., :rh, :rw]
         return F.interpolate(s, (h, w), mode="bilinear", align_corners=False)
     m = F.interpolate(m[..., :rh, :rw], (h, w), mode="bilinear", align_corners=False)
@@ -181,7 +181,8 @@ def main() -> None:
         url = variant.weights[-1].url or ""
         m = re.match(r"https://huggingface.co/(.+?)/resolve/([0-9a-f]{40})/", url)
         assert m, url  # noqa: S101
-        net = getattr(transformers, params["arch"]).from_pretrained(m[1], revision=m[2]).float().eval()
+        arch = transformers.AutoConfig.from_pretrained(m[1], revision=m[2]).architectures[0]
+        net = getattr(transformers, arch).from_pretrained(m[1], revision=m[2]).float().eval()
         names = [net.config.id2label[i].strip() for i in range(net.config.num_labels)]  # b0 has "bed "
         _check_labels(variant.ref, names, variant.output_info["label_set"])
         task = _task(m[1], m[2], net, params) if "task_tokens" in params else None

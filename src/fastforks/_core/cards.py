@@ -51,31 +51,23 @@ SCHEMA = 2
 _T = TypeVar("_T")
 
 LIBRARY_EXTRA: Mapping[str, str] = MappingProxyType(
-    {"timm": "timm", "torchvision": "torchvision", "transformers": "transformers", "scipy": "transformers"}
+    {"timm": "timm", "torchvision": "torchvision", "tokenizers": "tokenizers"}
 )
 """Optional library (import name) -> the `fastforks-core[...]` extra that installs it; the single source for the model
 distributions' dependencies (`tools/build_dists.py`), the load-time check and `ModelCard.requires`."""
 
 LIBRARY_SPEC: Mapping[str, str] = MappingProxyType(
-    {"timm": ">=1.0.30", "torchvision": ">=0.23", "transformers": ">=5.19,<6", "scipy": ">=1.10"}
+    {"timm": ">=1.0.30", "torchvision": ">=0.23", "tokenizers": ">=0.21"}
 )
 """Supported versions of the optional libs (`>=a.b` and `<c`); `tests/test_optional_deps.py` keeps them equal to the
 core pyproject extras, `registry.require` checks them against the installed metadata."""
 
 _CODE_REQUIRES: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType(
     {
-        # families whose library is only visible in code: `shared.seginfer.pretrained` (transformers builds the network;
-        # Mask2Former / OneFormer need scipy for it), `detection._ops` (torchvision NMS / ROIAlign).
-        ("segmentation", "segformer"): ("transformers",),
-        ("segmentation", "eomt"): ("transformers",),
-        ("segmentation", "mask2former"): ("transformers", "scipy"),
-        ("segmentation", "oneformer"): ("transformers", "scipy"),
-        ("vision_language", "florence2"): ("transformers", "torchvision"),
-        ("detection", "grounding_dino"): ("transformers",),
-        ("promptable_segmentation", "clipseg"): ("transformers",),
-        ("detection", "lwdetr"): ("transformers",),
-        ("detection", "owlv2"): ("transformers",),
-        ("retrieval", "image_text"): ("transformers",),  # the CLIP / SigLIP 2 towers
+        # families whose library is only visible in code: the tokenizers of SigLIP 2 and Florence-2, `detection._ops`
+        # (torchvision NMS / ROIAlign).
+        ("retrieval", "image_text"): ("tokenizers",),
+        ("vision_language", "florence2"): ("tokenizers",),
         ("detection", "deepforest"): ("torchvision",),
         ("detection", "rcnn"): ("torchvision",),
         ("detection", "rtmdet"): ("torchvision",),

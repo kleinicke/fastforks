@@ -6,6 +6,7 @@ optional dependencies, their cases skip when missing.
 
 from __future__ import annotations
 
+import functools
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -14,8 +15,10 @@ import pytest
 import torch
 
 from fastforks._core.errors import CheckpointMismatchError
+from fastforks._core.runner import Context
 from fastforks.segmentation.models.dinov2_linear.model import _check_head
-from fastforks.shared import libnet, seginfer
+from fastforks.segmentation.models.segformer.net import Segformer
+from fastforks.shared import hf_net, libnet
 
 CHANGES = ["add", "drop", "shape"]
 
@@ -71,121 +74,24 @@ def test_timm_loads_strictly(change):
         libnet.build(ctx)
 
 
-def _segformer(tmp_path):
-    tf = pytest.importorskip("transformers")
-    cfg = tf.SegformerConfig(
-        depths=[1, 1, 1, 1], hidden_sizes=[8, 16, 24, 32], num_attention_heads=[1, 1, 1, 1], decoder_hidden_size=16,
-        num_labels=5,
-    )  # fmt: skip
-    path = tmp_path / "config.json"
-    path.write_text(json.dumps(cfg.to_dict()), encoding="utf-8")
-    return tf.SegformerForSemanticSegmentation(cfg).state_dict(), path
-
-
 @pytest.mark.parametrize("change", [None, *CHANGES])
-def test_transformers_loads_strictly(change, tmp_path):
-    sd, cfg = _segformer(tmp_path)
-    ctx = _ctx(sd if change is None else _perturb(sd, change), arch="SegformerForSemanticSegmentation")
-    ctx.weights = lambda: [cfg]
+def test_checkpoint_networks_load_strictly(change, tmp_path):
+    config = {
+        "depths": [1] * 4, "hidden_sizes": [8, 16, 24, 32], "num_attention_heads": [1] * 4, "num_labels": 5,
+        "decoder_hidden_size": 16, "sr_ratios": [8, 4, 2, 1], "patch_sizes": [7, 3, 3, 3], "strides": [4, 2, 2, 2],
+        "mlp_ratios": [4] * 4, "layer_norm_eps": 1e-6, "hidden_act": "gelu",
+    }  # fmt: skip
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    sd = Segformer(hf_net.read_config(config, Segformer.DEFAULTS)).state_dict()
+    ctx = _ctx(sd if change is None else _perturb(sd, change))
+    ctx.weights = lambda: [path]
+    ctx.checkpoint_build = functools.partial(Context.checkpoint_build, ctx)
     if change is None:
-        assert seginfer.pretrained(ctx, config=0, weights=0).training is False
+        assert hf_net.build(ctx, Segformer).training is False
         return
     with pytest.raises(CheckpointMismatchError, match=_match(change)):
-        seginfer.pretrained(ctx, config=0, weights=0)
-
-
-def _tied_heads(*, by_parameter: bool = False) -> torch.nn.Module:
-    """Per-layer heads tied to head 0, their list shared with the decoder on purpose.
-
-    `by_parameter`: MM-Grounding-DINO's layout in transformers 5.19, own modules sharing head 0's parameters.
-    """
-    net, net.dec = torch.nn.Module(), torch.nn.Module()
-    heads = [torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)) for _ in range(3)]
-    for h in heads[1:]:
-        for j in range(2):
-            if by_parameter:
-                h[j].weight, h[j].bias = heads[0][j].weight, heads[0][j].bias
-    net.heads = net.dec.heads = torch.nn.ModuleList(heads if by_parameter else [heads[0]] * 3)
-    return net
-
-
-def _checkpoint() -> dict[str, torch.Tensor]:
-    """Different values per layer; layer 0 stored under the top-level name, the others under the decoder's."""
-    keys = [f"{i}.{j}.{p}" for i in range(3) for j in range(2) for p in ("weight", "bias")]
-    return {
-        f"{'heads' if k[0] == '0' else 'dec.heads'}.{k}": torch.full((2, 2) if k.endswith("weight") else (2,), float(n))
-        for n, k in enumerate(keys)
-    }
-
-
-@pytest.mark.parametrize("by_parameter", [False, True])
-def test_untie_restores_every_checkpoint_head(by_parameter):
-    """A transformers tie the config does not ask for (5.19, MM-Grounding-DINO) must not drop checkpoint values."""
-    net, sd = _tied_heads(by_parameter=by_parameter), _checkpoint()
-    net.load_state_dict(sd, strict=False)  # the shared head keeps the last layer's values
-    seginfer.untie_to_checkpoint(net, sd)
-    own = net.state_dict()
-    assert all(torch.equal(own[k], v) for k, v in sd.items())
-    assert all(torch.equal(own[k], own[f"dec.{k}"]) for k in own if k.startswith("heads."))
-    assert net.dec.heads is net.heads
-    assert seginfer.untie_to_checkpoint(net, sd) == []
-
-
-@pytest.mark.parametrize("by_parameter", [False, True])
-def test_untie_copies_values_a_tie_overwrote_with_initial_ones(by_parameter):
-    """grounding-dino-base: the checkpoint stores the decoder's head, the tie target (top-level) kept its init."""
-    net, sd = (
-        _tied_heads(by_parameter=by_parameter),
-        {k: v for k, v in _checkpoint().items() if k.startswith("heads.0")},
-    )
-    with torch.no_grad():
-        for p in net.parameters():
-            p.zero_()
-    assert seginfer.untie_to_checkpoint(net, sd) == []
-    own = net.state_dict()
-    assert all(torch.equal(own[k], v) for k, v in sd.items())
-    assert all(torch.equal(own[k], own[f"dec.{k}"]) for k in own if k.startswith("heads."))
-
-
-def test_untie_raises_when_a_value_cannot_be_restored():
-    net, sd = _tied_heads(), _checkpoint()
-    sd = {k: v for k, v in sd.items() if k.startswith("heads.0")} | {"heads.0.0.weight": torch.full((2, 2), torch.nan)}
-    with pytest.raises(CheckpointMismatchError, match="tensors differ after loading"):
-        seginfer.untie_to_checkpoint(net, sd)
-
-
-SWIN = "model.pixel_level_module.encoder.swin"
-
-
-@pytest.mark.parametrize(
-    "key",
-    [f"{SWIN}.layernorm.weight", f"{SWIN}.layernorm.bias"],
-)
-def test_swin_final_norm_is_the_only_exempt_missing_key(key):
-    assert seginfer._UNUSED_MISSING.fullmatch(key)
-    for other in (
-        "x" + key,
-        key + "x",
-        key.replace("swin.", ""),
-        key.replace("layernorm", "layernorm2"),
-        "model.pixel_level_module.decoder.layernorm.weight",
-        f"{SWIN}.encoder.layers.0.blocks.0.layernorm_before.weight",
-    ):
-        assert not seginfer._UNUSED_MISSING.fullmatch(other), other
-
-
-def test_relative_position_index_is_the_only_exempt_unexpected_key():
-    ok = f"{SWIN}.encoder.layers.3.blocks.17.attention.self.relative_position_index"
-    assert seginfer._UNUSED_UNEXPECTED.fullmatch(ok)
-    for other in (
-        "x" + ok,
-        ok + "x",
-        ok.replace("relative_position_index", "xrelative_position_index"),
-        ok.replace("swin.encoder", "encoder"),
-        "model.transformer_module.layers.0.relative_position_index",
-        ok.replace("blocks.17", "blocks"),
-    ):
-        assert not seginfer._UNUSED_UNEXPECTED.fullmatch(other), other
+        hf_net.build(ctx, Segformer)
 
 
 def _head(dim: int = 4, classes: int = 3) -> dict[str, torch.Tensor]:

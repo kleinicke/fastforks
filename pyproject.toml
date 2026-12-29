@@ -55,12 +55,13 @@ onnx = ["onnx>=1.18", "onnxscript>=0.3", "onnxruntime>=1.23"]  # onnxruntime: th
 # TensorRT engines of the portable backend (`fastforks export --format trt`); pick tensorrt-cu12 for CUDA 12 torch.
 tensorrt = ["tensorrt>=10.13"]
 # fastforks.patch() on models built with these libraries, and the classification / segmentation families that
-# build their network with them (we extend timm / torchvision / transformers, we do not re-implement them).
+# build their network with them.
 timm = ["timm>=1.0.30"]  # 1.0.30: the tested version
 torchvision = ["torchvision>=0.23"]
 dicom = ["nibabel>=5", "pydicom>=2.4"]  # fastforks.volume.read_dicom
 nifti = ["nibabel>=5"]  # fastforks.volume.read_nifti / write_nifti
-transformers = ["transformers>=5.19,<6", "scipy>=1.10"]  # scipy: transformers builds Mask2Former / OneFormer with it
+tokenizers = ["tokenizers>=0.21"]  # the text of SigLIP 2 and Florence-2
+transformers = ["fastforks-core[tokenizers]"]  # up to 0.5.1 these networks came from transformers
 # `matching.sfm.reconstruct` / `fastforks sfm --reconstruct`: COLMAP's mapper (3.12: also GLOMAP's global mapper).
 sfm = ["pycolmap>=3.11"]
 # `ocr.scan_codes` / `ocr.scan(codes=True)`: barcodes and 2D codes (tapirscan: Rust, MIT OR Apache-2.0).
@@ -69,7 +70,7 @@ codes = ["tapirscan>=2.0.1"]
 mlx = ["mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # Every optional library at once (not TensorRT: CUDA-version specific); MLX comes with it on Apple silicon only (the
 # marker of the `mlx` extra skips it elsewhere); the `fastforks` metapackage is this plus `nc`.
-libs = ["fastforks-core[timm,torchvision,transformers,onnx,mlx]"]
+libs = ["fastforks-core[timm,tokenizers,torchvision,onnx,mlx]"]
 
 [project.scripts]
 fastforks = "fastforks._core.cli:main"
@@ -99,7 +100,8 @@ docs = [
 # Exactly one torch flavour: CPU wheels (CI) or CUDA 13.0 wheels (GPU development).
 cpu = ["torch>=2.8", "torchvision>=0.23"]
 cu130 = ["torch>=2.10", "torchvision>=0.25"]
-# Vision model libraries for the classification / segmentation families and fastforks.patch() tests.
+# Vision model libraries for the classification families and fastforks.patch() tests; transformers: the reference of
+# our definitions of its networks (`shared/hf_net`; scipy: it builds Mask2Former / OneFormer with it).
 vision = ["tapirscan>=2.0.1", "timm==1.0.30", "transformers==5.19.0",
   "scipy==1.17.1; python_version >= '3.11'", "scipy==1.15.3; python_version < '3.11'"]
 # Export checks: ONNX export + onnxruntime parity (CPU suite), TensorRT engines (GPU checks, CUDA 13 torch).
@@ -362,7 +364,7 @@ allowed-unresolved-imports = [
   "pycolmap", "pycolmap.**",  # optional: matching/sfm.py
   "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
-  "tokenizers",  # SigLIP 2 text (retrieval image_text): the optional transformers install's tokenizer library
+  "tokenizers",  # the text of SigLIP 2 and Florence-2 (optional)
   "playwright", "playwright.**",  # tools/comfyui_ui_check.py, in the ComfyUI venv
 ]
 

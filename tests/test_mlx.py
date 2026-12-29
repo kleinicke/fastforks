@@ -35,6 +35,7 @@ from fastforks._core import registry
 from fastforks._core.cards import parse_card
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.outputs import NumpyOutputs
+from fastforks.shared.hf_net import read_config
 
 MODELS = Path(registry.__file__).parents[1] / "stereo" / "models"
 
@@ -1775,20 +1776,20 @@ def test_mlx_lwdetr_matches_torch(scales, hidden):
     """
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
-    transformers = pytest.importorskip("transformers")
     from fastforks.detection.models.lwdetr import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.detection.models.lwdetr import model as lw  # noqa: PLC0415
+    from fastforks.detection.models.lwdetr.net import LwDetr  # noqa: PLC0415
 
     size = 256
     bb = {"hidden_size": hidden, "num_hidden_layers": 4, "num_attention_heads": 4, "image_size": size,
-          "window_block_indices": [0, 2], "out_indices": [2, 4], "model_type": "lw_detr_vit"}  # fmt: skip
-    config = transformers.LwDetrConfig(
-        backbone_config=bb, projector_scale_factors=list(scales), d_model=64, decoder_ffn_dim=128,
-        decoder_cross_attention_heads=4, decoder_self_attention_heads=2, decoder_n_points=2, num_queries=30,
-        num_labels=91,
-    )  # fmt: skip
+          "window_block_indices": [0, 2], "out_indices": [2, 4], "num_windows": 16, "pretrain_image_size": 224,
+          "patch_size": 16, "num_channels": 3, "qkv_bias": True, "mlp_ratio": 4, "hidden_act": "gelu",
+          "layer_norm_eps": 1e-6}  # fmt: skip
+    config = {"backbone_config": bb, "projector_scale_factors": list(scales), "d_model": 64, "decoder_ffn_dim": 128,
+              "decoder_cross_attention_heads": 4, "decoder_self_attention_heads": 2, "decoder_n_points": 2,
+              "decoder_layers": 3, "num_queries": 30, "num_labels": 91}  # fmt: skip
     torch.manual_seed(0)
-    net = transformers.LwDetrForObjectDetection(config).eval()
+    net = LwDetr(read_config(config, LwDetr.DEFAULTS)).eval()
     with torch.no_grad():
         for m in net.modules():
             if isinstance(m, torch.nn.BatchNorm2d | torch.nn.BatchNorm1d):
@@ -2270,20 +2271,19 @@ def test_mlx_nafnet_matches_torch(width, tlc):
 
 @pytest.mark.mlx
 def test_mlx_segformer_matches_torch():
-    """The hand-written SegFormer (`segformer/mlx_net.py`) against `_Net` (the folded transformers network), float32."""
+    """The hand-written SegFormer (`segformer/mlx_net.py`) against `_Net` (the folded network), float32."""
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
-    transformers = pytest.importorskip("transformers")
     from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.segmentation.models.segformer import mlx_net  # noqa: PLC0415
     from fastforks.segmentation.models.segformer.model import _Net  # noqa: PLC0415
+    from fastforks.segmentation.models.segformer.net import Segformer  # noqa: PLC0415
 
     torch.manual_seed(0)
-    config = transformers.SegformerConfig(
-        hidden_sizes=[16, 32, 48, 64], depths=[1, 2, 1, 1], num_attention_heads=[1, 2, 2, 4],
-        decoder_hidden_size=32, num_labels=5,
-    )  # fmt: skip
-    model = transformers.SegformerForSemanticSegmentation(config).eval()
+    config = {"hidden_sizes": [16, 32, 48, 64], "depths": [1, 2, 1, 1], "num_attention_heads": [1, 2, 2, 4],
+              "sr_ratios": [8, 4, 2, 1], "patch_sizes": [7, 3, 3, 3], "strides": [4, 2, 2, 2], "mlp_ratios": [4] * 4,
+              "layer_norm_eps": 1e-6, "hidden_act": "gelu", "decoder_hidden_size": 32, "num_labels": 5}  # fmt: skip
+    model = Segformer(read_config(config, Segformer.DEFAULTS)).eval()
     for name, p in model.named_parameters():  # unit norms would hide layout errors
         if "norm" in name:
             p.data.add_(torch.randn_like(p) * 0.3)
@@ -3386,15 +3386,33 @@ def test_mlx_owlv2_blur(shape, taps):
 
 
 @pytest.mark.mlx
+def test_mlx_position_tables_match_torch():
+    """Mask2Former's and OneFormer's sine positions, and Grounding DINO's of the text tokens."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection.models.grounding_dino.mlx_net import text_sine_table  # noqa: PLC0415
+    from fastforks.detection.models.grounding_dino.net import text_positions  # noqa: PLC0415
+    from fastforks.shared.mlx_maskformer import MlxMaskFormer  # noqa: PLC0415
+    from fastforks.shared.sine_position import detr_position  # noqa: PLC0415
+
+    net = types.SimpleNamespace(sine=(64, 10000.0, True, 2 * np.pi))
+    got = to_torch(MlxMaskFormer._sine(net, 7, 11))  # ty: ignore[invalid-argument-type]
+    torch.testing.assert_close(got, detr_position(7, 11, 128, torch.device("cpu"), 10000.0)[0], atol=1e-5, rtol=1e-5)
+    want = text_positions(torch.arange(20), torch.empty(0, 256))
+    torch.testing.assert_close(torch.from_numpy(text_sine_table(20)), want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.mlx
 def test_mlx_owlv2_matches_torch():
-    """The hand-written OWLv2 (`owlv2/mlx_net.py`) against transformers' network as the portable runner calls it,
+    """The hand-written OWLv2 (`owlv2/mlx_net.py`) against the network as the portable runner calls it,
     float32: the processor's blur and resize, the image tower and heads, the causal text tower and its pooling."""
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
-    transformers = pytest.importorskip("transformers")
     from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.detection.models.owlv2 import mlx_net  # noqa: PLC0415
     from fastforks.detection.models.owlv2 import model as owl  # noqa: PLC0415
+    from fastforks.detection.models.owlv2.net import Owlv2  # noqa: PLC0415
 
     layers = {"intermediate_size": 64, "num_hidden_layers": 2, "num_attention_heads": 4, "hidden_size": 32}
     config = {
@@ -3402,7 +3420,7 @@ def test_mlx_owlv2_matches_torch():
         "vision_config": {**layers, "image_size": 64, "patch_size": 16},
         "projection_dim": 32,
     }
-    net = _randomise(transformers.Owlv2ForObjectDetection(transformers.Owlv2Config(**config))).eval()
+    net = _randomise(Owlv2(read_config(config, Owlv2.DEFAULTS))).eval()
     image = torch.rand(1, 3, 50, 70)
     mean, std = torch.tensor(owl.MEAN).view(1, 3, 1, 1), torch.tensor(owl.STD).view(1, 3, 1, 1)
     ids = torch.zeros(3, owl.CONTEXT, dtype=torch.int64)
@@ -3411,7 +3429,8 @@ def test_mlx_owlv2_matches_torch():
         ids[i, n - 1] = 99  # the end-of-text token: the highest id
     with torch.no_grad():
         x = (owl.gaussian_resize(torch.nn.functional.pad(image, (0, 0, 0, 20)), 64) - mean) / std
-        t = net.owlv2.vision_model.post_layernorm(net.owlv2.vision_model(pixel_values=x).last_hidden_state)
+        tower = net.owlv2.vision_model
+        t = tower.post_layernorm(tower.encoder(tower.pre_layernorm(tower.embeddings(x))))
         f = net.layer_norm(t[:, 1:] * t[:, :1])
         emb = net.class_head.dense0(f)
         want = (
@@ -3420,7 +3439,7 @@ def test_mlx_owlv2_matches_torch():
             torch.nn.functional.elu(net.class_head.logit_scale(f)) + 1,
             torch.sigmoid(net.box_head(f) + net.box_bias),
         )
-        q = net.owlv2.text_projection(net.owlv2.text_model(input_ids=ids).pooler_output)
+        q = net.owlv2.text_features(ids)
         q = q / (torch.linalg.norm(q, dim=-1, keepdim=True) + 1e-6)
     m = mlx_net.network(net.state_dict(), config, "float32")
     pix = m.pixels(to_mx(image))
@@ -3437,10 +3456,10 @@ def test_mlx_eomt_matches_torch(arch, res_scale):
     (the queries joining for the last ones, DINOv3's RoPE), the upscale blocks and heads, and the semantic scores."""
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
-    transformers = pytest.importorskip("transformers")
     from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.segmentation.models.eomt import mlx_net  # noqa: PLC0415
     from fastforks.segmentation.models.eomt import model as eomt  # noqa: PLC0415
+    from fastforks.segmentation.models.eomt.net import Eomt  # noqa: PLC0415
     from fastforks.shared.seginfer import mask_semantic  # noqa: PLC0415
 
     config = {
@@ -3456,23 +3475,20 @@ def test_mlx_eomt_matches_torch(arch, res_scale):
         "num_labels": 5,
     }
     if arch == "dinov2":
-        hf = transformers.EomtForUniversalSegmentation(
-            transformers.EomtConfig(**config, mlp_ratio=2, layer_norm_eps=1e-6)
-        )
+        config |= {"model_type": "eomt", "mlp_ratio": 2, "layer_norm_eps": 1e-6}
     else:
-        hf = transformers.EomtDinov3ForUniversalSegmentation(
-            transformers.EomtDinov3Config(**config, intermediate_size=128, layer_norm_eps=1e-5, rope_theta=100.0)
-        )
-    hf = _randomise(hf)
-    hf.attn_mask_probs.zero_()
-    full = {**hf.config.to_dict(), **config}
-    sd = {k: v.clone() for k, v in hf.state_dict().items()}
-    net = eomt._Net(hf, torch.float32, res_scale=res_scale, kernels=False).eval()  # folds `hf`
+        config |= {"model_type": "eomt_dinov3", "intermediate_size": 128, "layer_norm_eps": 1e-5, "rope_theta": 100.0,
+                   "query_bias": True, "key_bias": False, "value_bias": True, "proj_bias": True, "mlp_bias": True,
+                   "use_gated_mlp": False, "layerscale_value": 1.0}  # fmt: skip
+    whole = _randomise(Eomt(read_config(config, Eomt.DEFAULTS)))
+    whole.attn_mask_probs.zero_()
+    sd = {k: v.clone() for k, v in whole.state_dict().items()}
+    net = eomt._Net(whole, torch.float32, res_scale=res_scale, kernels=False).eval()  # folds `whole`
     x = torch.randn(2, 3, 64, 64)
     with torch.no_grad():
         masks, classes = net(x)
         want = mask_semantic(eomt.resize(masks, (64, 64)), classes)
-    m = mlx_net.network(sd, full, res_scale, "float32")
+    m = mlx_net.network(sd, config, res_scale, "float32")
     got_masks, got_classes = m.forward(to_mx(x).transpose(0, 2, 3, 1))
     torch.testing.assert_close(to_torch(got_masks).permute(0, 3, 1, 2), masks, atol=2e-3, rtol=2e-3)
     torch.testing.assert_close(to_torch(got_classes), classes, atol=2e-3, rtol=2e-3)

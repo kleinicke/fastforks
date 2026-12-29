@@ -3,15 +3,14 @@ name = "LW-DETR (ViT, tiny / small / medium / large / xlarge)"
 summary = "LW-DETR (Chen et al. 2024, Baidu): real-time end-to-end detection with a plain ViT encoder (interleaved window and global attention), a C2f projector and a 3-layer deformable DETR decoder over the encoder's best proposals (no NMS); boxes, scores and COCO classes at the input size. Images are resized to 640x640 (aspect ratio ignored). The portable `module()` is the whole network at its input size (class logits and normalised boxes)."
 tier = "experimental"
 outputs = ["boxes", "scores", "labels"]
-uses = ["bn_fold", "cuda_graphs", "deform_attn", "mlx_dtype", "mlx_pil", "mlx_port", "mlx_vit", "mlx_wrap", "rfdetr", "seginfer"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cuda_graphs", "deform_attn", "deformable", "hf_net", "mlx_dtype", "mlx_pil", "mlx_port", "mlx_vit", "mlx_wrap", "rfdetr"]  # fastforks.shared modules this family imports
 limitations = [
-  "Requires the optional transformers library (the network is its `LwDetrForObjectDetection`).",
   "The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port (AnnaZhang/lwdetr_*_60e_coco weights) of the official LW-DETR (Apache-2.0); the official repository code itself was not run.",
 ]
 
 [upstream]
 repo = "https://github.com/huggingface/transformers"
-commit = "c4c4605f961877852b89b97478536bb3a26b6fd1"  # transformers v5.19.0: the network is built by the installed library
+commit = "c4c4605f961877852b89b97478536bb3a26b6fd1"  # transformers v5.19.0: module and parameter names, forward pass
 
 [[upstream.official]]
 repo = "https://github.com/Atten4Vis/LW-DETR"
@@ -21,7 +20,7 @@ reason = "fastforks follows the Hugging Face transformers port, which loads the 
 [licence]
 code = "Apache-2.0"  # transformers; the original Atten4Vis/LW-DETR is Apache-2.0 too
 weights = "Apache-2.0"  # the AnnaZhang/lwdetr_*_60e_coco model cards: license apache-2.0
-files = []  # no vendored code: the architecture is transformers' own module
+files = ["LICENSE"]  # net.py and the names of the layers follow transformers
 training_data = ["coco", "objects365"]
 training_note = "COCO 2017 train after detection pretraining on Objects365; the ViT encoders start from CAEv2 self-supervised pretraining (paper arXiv:2406.03459 section 4)."
 evidence = "https://huggingface.co/AnnaZhang/lwdetr_tiny_60e_coco/blob/4b636b514dcf623f6eafc9e1ab63b8ad5c513925/README.md"
@@ -35,7 +34,6 @@ max_detections = { default = 100, min = 1 }  # COCO evaluation keeps the best 10
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network and the top-k selection from a CUDA graph (false: eager, no graph pool)
 
 [params]
-arch = "LwDetrForObjectDetection"
 size = 640
 num_select = 300  # the authors' PostProcess: the best (query, class) pairs before the threshold
 

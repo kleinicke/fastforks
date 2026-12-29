@@ -217,19 +217,18 @@ def test_repeated_texts_are_encoded_once(count, length, monkeypatch: pytest.Monk
 
 
 def test_siglip_words_stay_in_host_memory(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The text tower gets the embeddings of transformers' token table, and its output is transformers'."""
-    transformers = pytest.importorskip("transformers")
+    """The text tower gets the embeddings of the token table, and its output is the whole network's."""
     from fastforks.retrieval.models.image_text import model as image_text  # noqa: PLC0415
+    from fastforks.shared.hf_net import read_config  # noqa: PLC0415
+    from fastforks.shared.hf_net.clip import Siglip  # noqa: PLC0415
 
     size = {"hidden_size": 8, "intermediate_size": 16, "num_hidden_layers": 1, "num_attention_heads": 2}
     text = {**size, "vocab_size": 50, "max_position_embeddings": 4, "projection_size": 8}
-    net = transformers.SiglipModel(
-        transformers.SiglipConfig(text_config=text, vision_config={**size, "image_size": 16, "patch_size": 8})
-    ).eval()
-    net.requires_grad_(requires_grad=False)
+    config = {"text_config": text, "vision_config": {**size, "image_size": 16, "patch_size": 8}}
+    net = Siglip(read_config(config, Siglip.DEFAULTS)).eval().requires_grad_(requires_grad=False)
     ids = torch.tensor([[7, 9, 1, 0], [9, 30, 7, 1]])
-    want = torch.nn.functional.normalize(net.get_text_features(input_ids=ids).pooler_output, dim=-1)
-    monkeypatch.setattr(image_text, "pretrained", lambda *_a, **_k: net)
+    want = torch.nn.functional.normalize(net.text_model(net.text_model.embeddings.token_embedding(ids)), dim=-1)
+    monkeypatch.setattr(image_text, "build", lambda *_a, **_k: net)
     monkeypatch.setattr(Portable, "_tokenizer", lambda self: setattr(self, "sigmoid", True))
     monkeypatch.setattr(Portable, "rows", lambda _self, _texts: ids.tolist())
     params = SimpleNamespace(open_clip=False, dim=8, context=4)

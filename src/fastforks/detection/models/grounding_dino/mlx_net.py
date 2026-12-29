@@ -12,8 +12,8 @@ and token valid), channels last, the run dtype unless noted:
 - Input projections: 1 x 1 convolutions as GEMMs, the last level a 3 x 3 stride-2 convolution of the stage-4 map,
   GroupNorm (32) with float32 statistics.
 - Text tower (`text`, once per query list): BERT with the phrase mask and phrase position ids, weights stored in the
-  run dtype and computed in float32 (upcast layer by layer), the projection; the text position table (transformers
-  casts the sine of the integer ids back to int64: only the exact +-1 survive) gathered by the position ids.
+  run dtype and computed in float32 (upcast layer by layer), the projection; the sine table of the
+  text positions gathered by the position ids.
 - Encoder layers: the bi-directional fusion (softmax over text for the vision side and over pixels for the text side,
   float32; `FUSION_ROWS` vision rows at a time, two in flight, the text side's softmax online), the text enhancer
   (phrase mask), the deformable layer (offsets and weights one GEMM in float32, the shared `msda` kernel).
@@ -180,14 +180,11 @@ def image_sine(h: int, w: int, add: np.ndarray, out: np.ndarray) -> None:
 
 
 def text_sine_table(n: int) -> np.ndarray:
-    """`get_sine_pos_embed` of the integer position ids `0..n-1` (256 features), float32 `[n, 256]`.
-
-    transformers casts the result back to int64 (`.to(pos_tensor.dtype)`): the sines truncated.
-    """
+    """The sine encoding of the position ids `0..n-1` (256 features), float32 `[n, 256]`."""
     k = np.arange(256, dtype=np.float32)
     dim_t = np.float32(10000) ** (2 * np.floor(k / 2) / np.float32(256))
     p = (np.arange(n, dtype=np.float32) * np.float32(2 * math.pi))[:, None] / dim_t
-    return np.trunc(np.where(np.arange(256) % 2 == 0, np.sin(p), np.cos(p))).astype(np.float32)
+    return np.where(np.arange(256) % 2 == 0, np.sin(p), np.cos(p)).astype(np.float32)
 
 
 def _ref_sine(ref: mx.array) -> mx.array:

@@ -35,16 +35,17 @@ from fastforks._core.errors import BackendUnavailableError
 from fastforks._optimize.conv_ops import GELU
 from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc, vit_gemm
 from fastforks.segmentation._runner import Forward, Runner, scale
+from fastforks.segmentation.models.eomt.net import Eomt
 from fastforks.segmentation.models.eomt.params import Params
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.hf_net import build
 from fastforks.shared.seginfer import (
     class_probs,
     eomt_windows,
     fused_semantic,
     joined,
     mask_semantic,
-    pretrained,
     resize,
     target_size,
     upsample,
@@ -54,7 +55,7 @@ from fastforks.shared.seginfer import (
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
-_Hf = Any  # transformers modules: attribute access the type checker cannot follow
+_Hf = Any  # modules of `net.py`: attribute access the type checker cannot follow
 _ROPE_SIZES = 8  # fixed: cache policy, RoPE tables kept (one per patch grid; video at one size always hits)
 _HEAD_DIM = 64  # fixed: the flash kernel's head size (EoMT ViT-L: 1024 / 16 heads)
 
@@ -62,9 +63,6 @@ _HEAD_DIM = 64  # fixed: the flash kernel's head size (EoMT ViT-L: 1024 / 16 hea
 def _fold_layer(layer: _Hf, s: float) -> None:
     """Packed q / k / v and LayerScale / `s` folded into the output projections, as float32 buffers on `layer`."""
     a, mlp = layer.attention, layer.mlp
-    if hasattr(mlp, "gate_proj"):
-        msg = "EoMT with a gated MLP is not supported"
-        raise ValueError(msg)
     out = a.out_proj if hasattr(a, "out_proj") else a.o_proj
     fc1, fc2 = (mlp.fc1, mlp.fc2) if hasattr(mlp, "fc1") else (mlp.up_proj, mlp.down_proj)
     projs = (a.q_proj, a.k_proj, a.v_proj)
@@ -79,12 +77,12 @@ def _fold_layer(layer: _Hf, s: float) -> None:
     for k, v in bufs.items():
         layer.register_buffer(k, v.detach().clone(), persistent=False)
     layer.ff_fc1 = fc1
-    layer.ff_act = mlp.activation_fn if hasattr(mlp, "activation_fn") else mlp.act_fn
-    layer.ff_heads, layer.ff_scale = a.num_heads, a.scaling if hasattr(a, "scaling") else a.scale
+    layer.ff_act = mlp.activation_fn
+    layer.ff_heads, layer.ff_scale = a.num_heads, a.scale
 
 
 class _Net(torch.nn.Module):
-    """A transformers EoMT network as a window batch `[B, 3, S, S]` -> mask logits, class logits."""
+    """An EoMT network as a window batch `[B, 3, S, S]` -> mask logits, class logits."""
 
     def __init__(self, model: _Hf, dtype: torch.dtype, *, res_scale: float, kernels: bool) -> None:
         super().__init__()
@@ -227,7 +225,8 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         p = ctx.params
-        self.net = _Net(pretrained(ctx), ctx.torch_dtype, res_scale=p.res_scale, kernels=self.kernels).to(ctx.device)
+        net = build(ctx, Eomt)
+        self.net = _Net(net, ctx.torch_dtype, res_scale=p.res_scale, kernels=self.kernels).to(ctx.device)
 
     def _windows(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self.net(crops)

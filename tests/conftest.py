@@ -140,7 +140,7 @@ def pytest_addoption(parser):
     )
 
 
-_OPTIONAL = ("timm", "torchvision", "transformers", "scipy")  # the opt-in `vision` group / extras
+_OPTIONAL = ("timm", "torchvision", "tokenizers", "scipy")  # the opt-in `vision` group / extras
 
 
 def _skip_missing_optional():

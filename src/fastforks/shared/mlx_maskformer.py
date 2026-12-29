@@ -1,6 +1,6 @@
 """Mask2Former / OneFormer (Swin-L) on Apple MLX, written in `mlx.core` operations (`MlxMaskFormer(model, dtype)`).
 
-The maths of the transformers networks as `fastforks.shared.maskformer` runs them, channels last, one image:
+The maths of `fastforks.shared.maskformer`'s networks, channels last, one image:
 
 - Swin: `shared.mlx_swin` (LayerNorm + pad + cyclic shift + window partition as one gather kernel, the inverse gather
   with the residual and the second LayerNorm another; float16 window attention the shared `window_attention` kernel,
@@ -11,13 +11,13 @@ The maths of the transformers networks as `fastforks.shared.maskformer` runs the
   bilinear resizing is linear, so they are the query embeddings times the mask features resized once per level
   (`[Q, HW_l]` instead of the `[Q, H/4, W/4]` logits and their resize per layer). Only the last layer's mask logits
   are made at 1/4 resolution, and only its class logits.
-- OneFormer: the task token of the fixed task is computed once in float32 (transformers casts the token ids to the
-  model dtype first); the query transformer (over the 1/4-resolution features) runs in float32, as the PyTorch path
-  (its values over the sine table of the map are cached per size).
+- OneFormer: the task token of the fixed task is computed once in float32; the query transformer (over the
+  1/4-resolution features) runs in float32, as the PyTorch path (its values over the sine table of the map are
+  cached per size).
 
 Weights are converted once, layer by layer (no second float32 copy of the model is kept), through
 `mlx_port.tensor`: `MlxMaskFormer(model, ...)` is built by `mlx_port.recorded` from the conversion cache, so a warm
-load needs neither the checkpoint nor PyTorch (the transformers model is a frozen structure, `mlx_skeleton`).
+load needs neither the checkpoint nor PyTorch (the network is a frozen structure, `mlx_skeleton`).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 __all__ = ["LAYOUT", "SOURCES", "MlxMaskFormer", "cache_mb"]
 
-LAYOUT = "maskformer-v1"  # the conversion cache key of this builder (bump it with any change to its arrays)
+LAYOUT = "maskformer-v2"  # the conversion cache key of this builder (bump it with any change to its arrays)
 SOURCES = (Path(__file__),)
 
 
@@ -50,7 +50,7 @@ def cache_mb(dtype: str) -> int:
     return 256 if dtype == "float16" else 512
 
 
-_Hf = Any  # transformers modules
+_Net = Any  # torch modules
 _EPS = 1e-5  # every LayerNorm / GroupNorm of both networks (the configs' layer_norm_eps and torch's default)
 _GROUPS = 32  # the pixel decoder's GroupNorms
 _HEADS = 8  # pixel decoder and transformer decoder attention heads (the configs' num_attention_heads)
@@ -143,7 +143,7 @@ def _attend(q: mx.array, k: mx.array, v: mx.array, mask: mx.array | None = None)
 class _Swin(mlx_swin.Block):
     """One Swin layer's weights in the run dtype."""
 
-    def __init__(self, m: _Hf, dtype: mx.Dtype) -> None:
+    def __init__(self, m: _Net, dtype: mx.Dtype) -> None:
         a = m.attention
         self.window, self.shift = int(m.window_size), int(m.shift_size)
         self.heads, self.head_dim = int(a.num_attention_heads), int(a.head_dim)
@@ -170,7 +170,7 @@ class _Swin(mlx_swin.Block):
 class _MultiheadAttention:
     """An `nn.MultiheadAttention` (packed in-projection) or a DETR-style attention (q / k / v / out projections)."""
 
-    def __init__(self, m: _Hf, dtype: mx.Dtype) -> None:
+    def __init__(self, m: _Net, dtype: mx.Dtype) -> None:
         if hasattr(m, "in_proj_weight"):
             w, b = m.in_proj_weight, m.in_proj_bias
             e = w.shape[1]
@@ -191,14 +191,14 @@ class _MultiheadAttention:
         return _linear(_attend(_linear(x + pos, self.q), k, v, mask), self.out)
 
 
-def _norm(m: _Hf, dtype: mx.Dtype) -> tuple[mx.array, mx.array]:
+def _norm(m: _Net, dtype: mx.Dtype) -> tuple[mx.array, mx.array]:
     return _arr(m.weight, dtype), _arr(m.bias, dtype)
 
 
 class _DecoderLayer:
     """A masked-attention decoder layer (post-norm): cross-attention, self-attention, FFN."""
 
-    def __init__(self, layer: _Hf, dtype: mx.Dtype) -> None:
+    def __init__(self, layer: _Net, dtype: mx.Dtype) -> None:
         if hasattr(layer, "ffn"):  # OneFormer
             self.cross = _MultiheadAttention(layer.cross_attn.multihead_attn, dtype)
             self.self = _MultiheadAttention(layer.self_attn.self_attn, dtype)
@@ -224,7 +224,7 @@ class _DecoderLayer:
 class _QueryTransformer:
     """OneFormer's query transformer (float32): DETR decoder layers over the 1/4-resolution map, then its norm."""
 
-    def __init__(self, qt: _Hf) -> None:
+    def __init__(self, qt: _Net) -> None:
         f32 = mx.float32
         dec = qt.decoder
         self.layers = []
@@ -253,12 +253,12 @@ class MlxMaskFormer:
     """The network of one loaded model: weights in the run dtype, `raw(x)` -> mask logits and class logits on MLX.
 
     Args:
-        model: `Mask2FormerForUniversalSegmentation` or `OneFormerForUniversalSegmentation` (float32, eval; not kept).
+        model: `Mask2Former` or `OneFormer` (float32, eval; not kept).
         dtype: `"float16"` or `"float32"`.
         task_inputs: OneFormer: the task's token ids (CLIP tokenizer, zero-padded to the config's `task_seq_len`).
     """
 
-    def __init__(self, model: _Hf, dtype: str, task_inputs: Sequence[int] | None = None) -> None:
+    def __init__(self, model: _Net, dtype: str, task_inputs: Sequence[int] = ()) -> None:
         """Convert the weights (layer by layer)."""
         self.dtype = getattr(mx, dtype)
         self._load_backbone(model.model.pixel_level_module.encoder)
@@ -268,7 +268,7 @@ class MlxMaskFormer:
         self._tables: dict[tuple[tuple[int, int], ...], dict[str, Any]] = {}
         self._memory: dict[tuple[int, int], mx.array] = {}
 
-    def _load_backbone(self, bb: _Hf) -> None:
+    def _load_backbone(self, bb: _Net) -> None:
         dt = self.dtype
 
         sw = bb.swin
@@ -293,7 +293,7 @@ class MlxMaskFormer:
             _norm(getattr(bb.hidden_states_norms, f"stage{i + 1}"), dt) for i in range(len(self.stages))
         ]
 
-    def _load_pixel_decoder(self, pd: _Hf) -> None:
+    def _load_pixel_decoder(self, pd: _Net) -> None:
         dt = self.dtype
         pe = pd.position_embedding  # a parameter-free module: its settings are the sine tables'
         self.sine = (int(pe.num_position_features), float(pe.temperature), bool(pe.normalize), float(pe.scale))
@@ -326,7 +326,7 @@ class MlxMaskFormer:
         self.fpn_norm = _norm(out[1], mx.float32)
         self.mask_proj = _lin(pd.mask_projection.weight[:, :, 0, 0], pd.mask_projection.bias, dt)
 
-    def _load_decoder(self, model: _Hf, task_inputs: Sequence[int] | None) -> None:
+    def _load_decoder(self, model: _Net, task_inputs: Sequence[int]) -> None:
         dt = self.dtype
         m = model.model
         tm = m.transformer_module
@@ -341,15 +341,12 @@ class MlxMaskFormer:
                 raise ValueError(msg)
             e = int(dec.decoder_norm.weight.shape[0])
 
-            def task_token() -> np.ndarray:  # the model's own task encoder, on a first conversion
-                import torch  # noqa: PLC0415 - a first conversion only
+            def token() -> np.ndarray:  # the model's own task encoder, on a first conversion
+                from fastforks.shared.maskformer import task_token  # noqa: PLC0415 - imports torch
 
-                task = torch.zeros((1, model.config.task_seq_len), dtype=torch.long)
-                task[0, : len(task_inputs)] = torch.tensor(list(task_inputs))
-                with torch.no_grad():
-                    return _np(dec.decoder_norm(m.task_encoder(task.float())))  # [1, E], float32
+                return _np(dec.decoder_norm(task_token(model, task_inputs)))  # [1, E], float32
 
-            self.task = _made((1, e), task_token, mx.float32)
+            self.task = _made((1, e), token, mx.float32)
             self.query_transformer = _QueryTransformer(dec.query_transformer)
             self.qt_pos = _arr(tm.queries_embedder.weight[:-1], mx.float32)
             qp = dec.query_input_projection
@@ -379,7 +376,7 @@ class MlxMaskFormer:
         def axis(size: int) -> mx.array:  # sin on the even channels, cos on the odd ones, interleaved
             p = np.arange(1, size + 1, dtype=np.float32)
             if normalize:
-                p = (p - np.float32(0.5)) / (p[-1:] + eps) * np.float32(scale)
+                p = p / (p[-1:] + eps) * np.float32(scale)
             v = p[:, None] / dim
             return mx.array(np.stack([np.sin(v[:, 0::2]), np.cos(v[:, 1::2])], axis=2).reshape(size, n))
 
@@ -518,25 +515,20 @@ class MlxMaskFormer:
         return self._memory[(h, w)]
 
 
-def load(ctx: Any, task_inputs: Sequence[int] | None = None) -> MlxMaskFormer:  # noqa: ANN401 - a segmentation `Context`
-    """The network of `ctx`'s variant from the conversion cache (a first load converts the checkpoint's weights)."""
+def load(ctx: Any, name: str, task_inputs: Sequence[int] = ()) -> MlxMaskFormer:  # noqa: ANN401 - a segmentation `Context`
+    """The network `name` (`Mask2Former`, `OneFormer`) from the conversion cache (a first load converts the weights)."""
 
-    def real() -> Any:  # noqa: ANN401 - a transformers model
-        from fastforks.shared.seginfer import pretrained  # noqa: PLC0415 - imports torch: a first conversion only
+    def build(how: str) -> Any:  # noqa: ANN401 - the network
+        from fastforks.shared import hf_net  # noqa: PLC0415 - imports torch: a first conversion only
+        from fastforks.shared.maskformer import net  # noqa: PLC0415
 
-        return pretrained(ctx)
-
-    def skeleton() -> Any:  # noqa: ANN401 - a transformers model
-        from fastforks.shared.seginfer import transformers  # noqa: PLC0415 - imports torch: no stored structure only
-
-        cls = getattr(transformers(), ctx.params.arch)
-        return cls(cls.config_class.from_json_file(str(ctx.weights()[0])))
+        return getattr(hf_net, how)(ctx, getattr(net, name))
 
     return mlx_port.recorded(
         ctx,
         LAYOUT,
         lambda net: MlxMaskFormer(net, ctx.dtype, task_inputs),
-        real=real,
-        skeleton=skeleton,
+        real=lambda: build("load"),
+        skeleton=lambda: build("skeleton"),
         sources=SOURCES,
     )

@@ -45,6 +45,7 @@ Tiers as `tools/_original.py`: `upstream` fp32, `upstream16` = the authors' opti
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from dataclasses import dataclass
@@ -357,7 +358,7 @@ def _deim(ref: str, tier: str) -> _Detector:
 
 
 def _grounding_dino(ref: str, tier: str) -> _Detector:
-    """The golden's transformers `GroundingDinoForObjectDetection` (MM: the variant's `arch`), card weights, coco-80.
+    """The golden's transformers `GroundingDinoForObjectDetection` (MM: its own class), card weights, coco-80.
 
     `GroundingDinoImageProcessor` on the CPU, `BertTokenizer` on `" . ".join(names) + " ."` and the text tower on every
     call; the authors' `PostProcessCocoGrounding`: mean sigmoid token score per class name, the 300 best (query, class)
@@ -369,15 +370,19 @@ def _grounding_dino(ref: str, tier: str) -> _Detector:
     from transformers import BertTokenizer, GroundingDinoImageProcessor  # noqa: PLC0415
 
     from fastforks._core import registry  # noqa: PLC0415
-    from fastforks.shared.seginfer import untie_to_checkpoint  # noqa: PLC0415
 
     card, variant = registry.resolve("detection", ref)
     config_json, weights, vocab = registry.weights(card, variant, allow_download=False)
-    arch = variant.params.get("arch", "GroundingDinoForObjectDetection")  # MM-Grounding-DINO: its own class
+    arch = json.loads(config_json.read_text(encoding="utf-8"))["architectures"][0]
     config = getattr(transformers, arch.replace("ForObjectDetection", "Config")).from_json_file(str(config_json))
     sd = load_file(str(weights))
     net = getattr(transformers, arch).from_pretrained(None, config=config, state_dict=sd).eval()
-    untie_to_checkpoint(net, sd)  # the checkpoint's per-layer heads, which transformers 5.19 ties for MM
+    if arch.startswith("MM"):  # transformers 5.19 ties the heads of the layers, which differ in the checkpoint
+        for name in ("bbox_embed", "class_embed"):
+            heads = torch.nn.ModuleList(copy.deepcopy(head) for head in getattr(net, name))
+            setattr(net, name, heads)
+            setattr(net.model.decoder, name, heads)
+        net.load_state_dict(sd, strict=False)
     net = net.to("cuda")
     proc = GroundingDinoImageProcessor()
     tok = BertTokenizer(str(vocab))

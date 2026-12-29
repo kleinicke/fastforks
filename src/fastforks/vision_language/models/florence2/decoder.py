@@ -15,13 +15,14 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import torch
 import torch.nn.functional as F
 
-from fastforks._optimize.conv_ops import linear
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .fused import dense, feed_forward, packed
+from .encoder import feed_forward, packed
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from .encoder import Linear
 
 _PROMPT_STEP = 32  # fixed: the encoder's length is padded to a multiple of it; 577 are the image, few tasks take > 30
 _LEVELS = 128, 512  # tokens of a history; the next is all that the model allows
@@ -65,11 +66,11 @@ def _reader(flag: torch.Tensor) -> Callable[[], bool]:
 class Decoder:
     """Generates the text of one encoded prompt; a repeated number of beams and prompt length replays graphs."""
 
-    def __init__(self, net: Any, *, graphs: bool) -> None:  # noqa: ANN401 - Transformers' Florence-2
-        """Pack the layers that read the same input."""
-        self.net, self.head = net.model.language_model.decoder, net.lm_head
-        self.config = net.generation_config
-        self.most = net.config.text_config.max_position_embeddings
+    def __init__(self, net: Any, config: Any, linear: Linear, *, graphs: bool) -> None:  # noqa: ANN401 - `net`'s BART
+        """Pack the layers that read the same input; `config`: the checkpoint's `generation_config.json`."""
+        self.net, self.words = net.decoder, net.shared.weight
+        self.config, self.linear = config, linear
+        self.most = self.net.embed_positions.weight.shape[0] - self.net.embed_positions.offset
         layers = self.net.layers
         self.own = [packed(m.q_proj, m.k_proj, m.v_proj) for m in (layer.self_attn for layer in layers)]
         self.cross = [packed(m.k_proj, m.v_proj) for m in (layer.encoder_attn for layer in layers)]
@@ -111,7 +112,7 @@ class Decoder:
     def _start(self, s: _State, encoded: torch.Tensor, limit: int) -> None:
         n, beams = encoded.shape[1], len(s.parents)
         for layer, out in zip(self.cross, s.prompt, strict=True):
-            out[:n].copy_(linear(encoded, *layer, every=True, exact=True).view(n, *out.shape[1:]))
+            out[:n].copy_(self.linear(encoded, *layer).view(n, *out.shape[1:]))
         s.prompt_mask.fill_(-torch.inf)[..., :n] = 0.0
         s.seen.fill_(-torch.inf)
         s.step.zero_()
@@ -140,29 +141,30 @@ class Decoder:
         if beams > 1:
             s.seen.copy_(s.seen.index_select(2, s.parents))
         s.seen[0, 0].scatter_(1, own[:, None], 0.0)
-        x = self.net.layernorm_embedding(self.net.embed_tokens(ids) + at.weight.index_select(0, s.step + at.offset))
+        x = self.net.layernorm_embedding(F.embedding(ids, self.words) + at.weight.index_select(0, s.step + at.offset))
         for layer, qkv, past, prompt in zip(self.net.layers, self.own, s.history, s.prompt, strict=True):
             m = layer.self_attn
-            q, new = linear(x, *qkv, every=True, exact=True).view(beams, 3, *past.shape[2:]).split((1, 2), 1)
+            q, new = self.linear(x, *qkv).view(beams, 3, *past.shape[2:]).split((1, 2), 1)
             past.index_copy_(0, own, new)
             x = layer.self_attn_layer_norm(self._attend(m, q, past, s.seen, x))
             m = layer.encoder_attn
-            x = layer.encoder_attn_layer_norm(self._attend(m, dense(m.q_proj, x), prompt, s.prompt_mask, x))
-            x = layer.final_layer_norm(feed_forward(layer, x, x))
+            x = layer.encoder_attn_layer_norm(
+                self._attend(m, self.linear(x, m.q_proj.weight, m.q_proj.bias), prompt, s.prompt_mask, x)
+            )
+            x = layer.final_layer_norm(feed_forward(self.linear, layer, x))
         return x
 
-    @staticmethod
-    def _attend(m: Any, q: torch.Tensor, kv: torch.Tensor, mask: torch.Tensor, res: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
+    def _attend(self, m: Any, q: torch.Tensor, kv: torch.Tensor, mask: torch.Tensor, res: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
         k, v = (kv[:, i].transpose(0, 1)[None] for i in (0, 1))
         q = q.view(1, -1, m.num_heads, m.head_dim).transpose(1, 2)
         y = F.scaled_dot_product_attention(q, k, v, mask, scale=m.scaling)
-        return dense(m.out_proj, y.transpose(1, 2).reshape(res.shape), res=res)
+        return self.linear(y.transpose(1, 2).reshape(res.shape), m.out_proj.weight, m.out_proj.bias, res)
 
     def _log_probs(self, s: _State, ids: torch.Tensor) -> torch.Tensor:
         """The scores `[beam, vocabulary]` of the next token after the running texts `ids`."""
         step, positions = s.step, torch.arange(ids.shape[1], device=ids.device)
         last = ids.index_select(1, step)
-        p = F.log_softmax(dense(self.head, self._hidden(s, last[:, 0])).float(), -1)
+        p = F.log_softmax(self.linear(self._hidden(s, last[:, 0]), self.words).float(), -1)
         words = torch.arange(p.shape[1], device=p.device)
         cfg = self.config
         first, end = ((words == t).float().log_() for t in (cfg.forced_bos_token_id, cfg.forced_eos_token_id))

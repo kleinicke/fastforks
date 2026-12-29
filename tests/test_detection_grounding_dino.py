@@ -1,6 +1,5 @@
 """Grounding DINO: caption building, phrase masks, the processor's input path and the BERT tokenizer vs transformers."""
 
-import importlib
 from types import SimpleNamespace
 
 import numpy as np
@@ -9,16 +8,12 @@ import torch
 
 from fastforks._core import registry
 from fastforks._core.errors import InputError
-from fastforks._core.patch import override
-from fastforks.detection.models.grounding_dino.kernels import positions
 from fastforks.detection.models.grounding_dino.model import (
     MEAN,
     SEPARATORS,
     STD,
     Portable,
     Text,
-    _attention_forward,
-    _msda,
     phrase_masks,
     split_names,
     target_size,
@@ -27,42 +22,6 @@ from fastforks.shared.bert_tokenizer import BertTokenizer, basic
 from fastforks.shared.text_cache import TextCache
 
 VOCAB = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", ".", "?", "cat", "dog", "hot", "##dog", "remote", "control"]
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("coordinates", [2, 4])
-@pytest.mark.parametrize("family", ["GroundingDino", "MMGroundingDino"])
-def test_export_attention_matches_upstream(coordinates: int, family: str) -> None:
-    """The ONNX tracing path preserves attention for point and box reference coordinates."""
-    tf = pytest.importorskip("transformers")
-    torch.manual_seed(11)
-    module_name = "grounding_dino" if family == "GroundingDino" else "mm_grounding_dino"
-    module = importlib.import_module(f"transformers.models.{module_name}.modeling_{module_name}")
-    config = getattr(tf, f"{family}Config")(d_model=32, num_feature_levels=2)
-    att = getattr(module, f"{family}MultiscaleDeformableAttention")(config, num_heads=4, n_points=2).eval()
-    att.attn.forward = _msda
-    shapes = torch.tensor([[2, 2], [1, 1]])
-    inputs = (
-        torch.randn(1, 3, 32),
-        torch.ones(1, 5, dtype=torch.bool),
-        torch.randn(1, 5, 32),
-        None,
-        None,
-        torch.rand(1, 3, 2, coordinates),
-        shapes,
-        [(2, 2), (1, 1)],
-        torch.tensor([0, 4]),
-        False,
-    )
-    with torch.inference_mode():
-        expected = att(*inputs)
-        override(att, _attention_forward)
-        eager = att(*inputs)
-        compiled = torch.compile(att, backend="eager")(*inputs)
-        exported = torch.export.export(att, inputs, strict=False).module()(*inputs)
-    for got in (eager, compiled, exported):
-        for a, b in zip(got, expected, strict=True):
-            torch.testing.assert_close(a, b, rtol=0, atol=0)
 
 
 def _runner(tmp_path, max_len: int = 256) -> Portable:
@@ -176,21 +135,3 @@ def test_bert_tokenizer_matches_transformers() -> None:
     texts = ["dining table . teddy bear .", "a photo of a  Hot-Dog!", "ein Ölgemälde 猫", "x" * 120, "naïve café's"]
     for text in texts:
         assert ours(text) == theirs(text)["input_ids"], text
-
-
-def test_kernels_positions_are_upstreams() -> None:
-    """The encodings from one row and one column equal those of the whole maps, bit for bit."""
-    pytest.importorskip("transformers")
-    from transformers import GroundingDinoConfig  # noqa: PLC0415 - optional
-    from transformers.models.grounding_dino.modeling_grounding_dino import (  # noqa: PLC0415 - optional
-        GroundingDinoSinePositionEmbedding,
-    )
-
-    config = GroundingDinoConfig(d_model=32)
-    encode, levels, shapes = GroundingDinoSinePositionEmbedding(config), torch.randn(2, 32), [(5, 7), (2, 3)]
-    model = SimpleNamespace(backbone=SimpleNamespace(position_embedding=encode), level_embed=levels)
-    want = [
-        encode(torch.zeros(1), torch.ones((1, *shape), dtype=torch.bool))[0].flatten(1).T + level
-        for shape, level in zip(shapes, levels, strict=True)
-    ]
-    assert torch.equal(positions(model, shapes, torch.zeros(1)), torch.cat(want))

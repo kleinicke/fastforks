@@ -21,10 +21,8 @@ structure from motion (COLMAP) and medical volume segmentation.
 
 Install with ComfyUI-Manager or `comfy node install fastforks`; from a fastforks clone see
 [docs/comfyui.md](../../docs/comfyui.md#install). On Apple silicon the requirements include Apple's `mlx`, which
-the `auto` and `mlx` backends use. A few models (Grounding DINO, LW-DETR, CLIPSeg, SegFormer, ...) need transformers >=
-5.19, which the pack does not install: the node then shows the command, see
-[docs/comfyui.md](../../docs/comfyui.md#install). The node reference (inputs, outputs, backends) is
-[docs/comfyui.md](../../docs/comfyui.md).
+the `auto` and `mlx` backends use. The pack works with every version of transformers (no model uses it). The node reference
+(inputs, outputs, backends) is [docs/comfyui.md](../../docs/comfyui.md).
 
 ## Nodes and models
 

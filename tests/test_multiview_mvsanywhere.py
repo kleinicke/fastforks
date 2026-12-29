@@ -10,6 +10,7 @@ from fastforks._core.errors import InputError
 from fastforks.kernels import mvsanywhere as kernels
 from fastforks.multiview._api import _check_baselines
 from fastforks.multiview.models.mvsanywhere.model import geometry, planes
+from fastforks.multiview.models.mvsanywhere.params import network_size
 
 
 def _cameras(*x: float) -> torch.Tensor:
@@ -65,3 +66,12 @@ def test_the_cost_volume_of_amd_gpus_is_the_cuda_kernels(h: int, w: int, views: 
     assert outs[1].std() > 0.1
     assert (outs[0] - outs[1]).abs().max() < 2e-2 * outs[1].abs().max()
     assert (outs[0] - outs[1]).abs().mean() < 1e-3 * outs[1].abs().mean()
+
+
+@pytest.mark.parametrize(
+    ("image", "network"),
+    [((816, 1225), (448, 640)), ((746, 1340), (384, 640)), ((480, 640), (480, 640)), ((1920, 1080), (640, 384))],
+)
+def test_no_side_is_an_odd_multiple_of_16(image: tuple[int, int], network: tuple[int, int]) -> None:
+    """The network's depth is much worse there."""
+    assert network_size(*image, 640) == network

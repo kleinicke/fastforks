@@ -1,4 +1,4 @@
-"""CLIPSeg runners: the transformers `CLIPSegForImageSegmentation` network, our forwards, cached text prompts.
+"""CLIPSeg runners: the network of transformers' `CLIPSegForImageSegmentation` (`net.py`), cached text prompts.
 
 As the Hugging Face `CLIPSegProcessor` + `CLIPSegForImageSegmentation` (transformers 5.19):
 
@@ -38,9 +38,10 @@ from fastforks.promptable_segmentation._runner import Context, Forward, Runner, 
 from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.seginfer import pretrained
+from fastforks.shared.hf_net import build
 from fastforks.shared.text_cache import TextCache
 
+from .net import ClipSeg
 from .params import CONTEXT, SIZE, TEXT_CACHE, Params
 
 QUICK_GELU = 1.702  # fixed: QuickGELU(x) = x * sigmoid(1.702 x) = SiLU(1.702 x) / 1.702
@@ -59,7 +60,7 @@ def box(mask: torch.Tensor) -> torch.Tensor:
 
 
 class Portable(Runner):
-    """transformers' network; vision tower (merged qkv + SDPA), text tower and decoder in the compute dtype."""
+    """Vision tower (merged qkv + SDPA), text tower and decoder in the compute dtype."""
 
     dtypes = ("float32", "float16")
     uint8_input = True
@@ -72,7 +73,7 @@ class Portable(Runner):
         """Build the network, keep the vision layers in use, merge q / k / v, resize the position table, tokenizer."""
         super().__init__(ctx)
         paths = ctx.weights()
-        net: Any = pretrained(ctx, config=0, weights=1)
+        net: Any = build(ctx, ClipSeg)
         cfg = net.config
         self.dt = dt = ctx.torch_dtype
         self.extract = tuple(cfg.extract_layers)
@@ -82,9 +83,11 @@ class Portable(Runner):
         e = vis.embeddings
         grid = SIZE // e.patch_size
         with torch.no_grad():  # the processor's size is fixed: the bicubic position table once, not per call
-            pos = e.interpolate_pos_encoding(
-                torch.zeros(1, grid * grid + 1, e.position_embedding.weight.shape[1]), SIZE, SIZE
-            )
+            table = e.position_embedding.weight[None]
+            side = round((table.shape[1] - 1) ** 0.5)
+            pos = table[:, 1:].reshape(1, side, side, -1).permute(0, 3, 1, 2)
+            pos = F.interpolate(pos, (grid, grid), mode="bicubic", align_corners=False).flatten(2).transpose(1, 2)
+            pos = torch.cat((table[:, :1], pos), 1)
         net.to(ctx.device, dt)
         net.register_buffer("ff_pos", pos.to(ctx.device, dt), persistent=False)
         self.net = net
@@ -108,14 +111,14 @@ class Portable(Runner):
         ids = device_tensor([self.tokenizer(text)], device=self.ctx.device)
         clip = self.net.clip
         with torch.no_grad():
-            return clip.text_projection(clip.text_model(input_ids=ids).pooler_output)
+            return clip.text_features(ids)
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input `[1, 3, 352, 352]` float32 (module docstring)."""
         return scale(resize_levels(image, (SIZE, SIZE)) / 255, self.ctx.io)
 
-    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a CLIPSegEncoderLayer
-        """`CLIPSegEncoderLayer.forward` (pre-norm) with one qkv GEMM and SDPA."""
+    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `clip.Layer`
+        """`clip.Layer.forward` (pre-norm) with one qkv GEMM and SDPA."""
         a, m = lay.self_attn, lay.mlp
         b, n, c = x.shape
         h = a.num_heads
@@ -251,8 +254,8 @@ class Kernels(Portable):
         # one cache for both graphs: they share one memory pool (replayed in turn on the caller's stream)
         self.graphs = GraphCache(self._graphed, graphs=2) if ctx.params.cuda_graphs else None
 
-    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a CLIPSegEncoderLayer
-        """`CLIPSegEncoderLayer.forward` with fused GEMM epilogues."""
+    def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `clip.Layer`
+        """`clip.Layer.forward` with fused GEMM epilogues."""
         from fastforks._optimize.conv_ops import SILU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
         a, m = lay.self_attn, lay.mlp

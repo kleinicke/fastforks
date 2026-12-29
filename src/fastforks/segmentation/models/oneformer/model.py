@@ -1,4 +1,4 @@
-"""OneFormer runners (semantic task): the transformers network with the authors' weights, portable and kernels passes.
+"""OneFormer runners (semantic task): the network with the authors' weights, portable and kernels passes.
 
 Test-time protocol of the ADE20K checkpoints (detectron2, the authors' `semantic_inference`), per image: resize the
 shorter side to 640 (longer side at most 2560; bilinear), ImageNet normalisation, zero-pad bottom / right to a
@@ -25,8 +25,10 @@ import torch.nn.functional as F
 from fastforks._core.tracing import in_onnx_export
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
+from fastforks.shared.hf_net import build
 from fastforks.shared.maskformer import MaskFormer
-from fastforks.shared.seginfer import class_probs, fused_semantic, pad_bottom_right, pretrained, resize, target_size
+from fastforks.shared.maskformer.net import OneFormer
+from fastforks.shared.seginfer import class_probs, fused_semantic, pad_bottom_right, resize, target_size
 
 from .params import Params
 
@@ -58,7 +60,7 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = MaskFormer(
-            pretrained(ctx), ctx.torch_dtype, kernels=self.kernels, task_inputs=ctx.params.task_tokens
+            build(ctx, OneFormer), ctx.torch_dtype, kernels=self.kernels, task_inputs=ctx.params.task_tokens
         ).to_device(ctx.device)
 
     def _head(self, image: torch.Tensor) -> _Head:

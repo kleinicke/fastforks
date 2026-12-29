@@ -917,19 +917,19 @@ def test_pack_metadata() -> None:
     # the packs call API of this version (`registry.allow_noncommercial`, `device="mlx"`): no older core satisfies;
     # MLX (the `mlx` backends, and what `auto` picks on a Mac) as fastforks-core's `mlx` extra asks for it
     deps = meta["comfyui"]["project"]["dependencies"]
-    assert [deps[0], deps[-1]] == [f"fastforks-core[nc,timm,torchvision]>={core}", mlx]
+    assert [deps[0], deps[-1]] == [f"fastforks-core[nc,timm,tokenizers,torchvision]>={core}", mlx]
     # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only), the Volume node (nibabel) and
     # Scan codes (tapirscan)
     extra = deps[1:-1]
     assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel", "tapirscan"]
     assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]
     assert meta["comfyui-commercial"]["project"]["dependencies"] == [
-        f"fastforks-core[timm,torchvision]>={core}",
+        f"fastforks-core[timm,tokenizers,torchvision]>={core}",
         *extra,
         mlx,
     ]
     # also not through fastforks-nc: no onnxruntime (the CPU package overwrites the onnxruntime-gpu of other packs) and
-    # no transformers (>= 5.19 upgrades it under the packs that run with an older one)
+    # no transformers (an upgrade breaks the packs that run with an older one)
     extras = dict(project["optional-dependencies"])
     dists = tomllib.loads((PACK.parents[1] / "dists.toml").read_text(encoding="utf-8"))
     extras["nc"] = build_dists.library_requirements(dists["fastforks-nc"], extras)
@@ -1004,40 +1004,39 @@ def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytes
                 assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
 
 
-def test_default_models_need_only_what_the_packs_install(pack: Any) -> None:
-    """A node works right after the install; the exceptions have no model of their kind without transformers."""
-    only = {("Parse", "model"), ("TextQuery", "model"), ("VisionLanguage", "model"), ("RemoveObjects", "detector")}
-    needy = set()
-    for key, node, _ in pack.nodes._NODES:
-        for name, dropdown in node.dropdowns().items():
-            for mid in filter(None, (dropdown.DEFAULT, dropdown.COMMERCIAL_DEFAULT)):
-                if not set(pack.nodes.fastforks.model_card(mid).extras) <= {"timm", "torchvision"}:
-                    needy.add((key, name))
-    assert needy == only
+def test_every_model_needs_only_what_the_packs_install(pack: Any) -> None:
+    """Every entry of every dropdown runs right after the install."""
+    names = {n for _, node, _ in pack.nodes._NODES for d in node.dropdowns().values() for n in d.ids()}
+    known = pack.nodes.fastforks.list_models()
+    needs = {name: set(pack.nodes.fastforks.model_card(name).extras) for name in names.intersection(known)}
+    assert len(needs) > 100
+    assert set().union(*needs.values()) <= {"nc", "timm", "tokenizers", "torchvision"}
 
 
 def test_a_model_without_its_library_says_how_to_install_it(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An older transformers (ComfyUI installs its own): the check before the run and the tooltip name the command."""
+    """A library that is missing or too old: the check before the run and the tooltip name the command."""
     from fastforks._core import registry  # noqa: PLC0415
 
     nodes = pack.nodes
-    old = "transformers>=5.19,<6, found 4.57.1"
-    monkeypatch.setattr(registry, "_problem", lambda lib: old if lib == "transformers" else None)
-    command = '`python_embeded\\python.exe -m pip install -U "fastforks-core[transformers]"`'
-    why = str(nodes.Detect.VALIDATE_INPUTS("lw-detr-small-coco"))
-    assert why.startswith(f"lw-detr-small-coco needs {old}: ")
+    vision = sys.modules[pack.nodes.__package__ + ".nodes_vision"].VisionLanguage
+    old = "tokenizers>=0.21, found 0.19.1"
+    monkeypatch.setattr(registry, "_problem", lambda lib: old if lib == "tokenizers" else None)
+    command = '`python_embeded\\python.exe -m pip install -U "fastforks-core[tokenizers]"`'
+    why = str(vision.VALIDATE_INPUTS("florence-2-base"))
+    assert why.startswith(f"florence-2-base needs {old}: ")
     assert command in why
     assert nodes.Detect.VALIDATE_INPUTS(nodes.Detect.DEFAULT) is True
-    tip = nodes._model_input.__wrapped__(nodes.Detect)[1]["tooltip"]
-    assert "lw-detr-small-coco" in tip.split("Not runnable yet: ")[1]
+    tip = nodes._model_input.__wrapped__(vision)[1]["tooltip"]
+    assert "florence-2-base" in tip.split("Not runnable yet: ")[1]
     assert command in tip
     assert "Not runnable yet" not in nodes._model_input.__wrapped__(nodes.Depth)[1]["tooltip"]
 
-    full = pack.NODE_CLASS_MAPPINGS
-    assert command in str(full["FastforksTrackObjects"].VALIDATE_INPUTS(detector="grounding-dino-tiny"))
-    assert full["FastforksTrackObjects"].VALIDATE_INPUTS(detector="dfine-l-coco") is True
-    remove = full["FastforksRemoveObjects"]  # its detector runs only for a text prompt
-    assert command in str(remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text="person"))
+
+def test_an_unused_detector_needs_no_library(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The detector of "Remove objects" runs only for a text prompt."""
+    remove = pack.NODE_CLASS_MAPPINGS["FastforksRemoveObjects"]
+    monkeypatch.setattr(pack.nodes, "library_error", lambda _: "why")
+    assert remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text="person") == "why"
     assert remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text=" ") is True
 
 

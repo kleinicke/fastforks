@@ -12,9 +12,7 @@ class Params:
     """Variant `params`.
 
     Attributes:
-        arch: transformers class, `"SegformerForSemanticSegmentation"`.
         resize: Test-time resize rule (`fastforks.shared.seg_size.target_size`), e.g. `["mmseg", 2048, 512]`.
     """
 
-    arch: str
     resize: tuple[str, int, int]

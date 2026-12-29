@@ -5,7 +5,7 @@
 Kinds: golden parity per backend (`cpu-portable`, `gpu-portable`, `gpu-kernels`, `mps`, `gpu-module`),
 `kernels-validated`, `onnx`, `compile`. A cell is `<passed>p <skipped>s <failed>f`; `-` means no such test was
 collected or it was deselected (e.g. `-m "not gpu"` drops every GPU kind).
-Families that need timm or transformers are marked `vision`.
+Families that need timm are marked `vision`.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 
 KINDS = ("cpu-portable", "gpu-portable", "gpu-kernels", "mps", "gpu-module", "kernels-validated", "onnx", "compile")
 MAX_LISTED = 12
-VISION_LIBS = frozenset({"timm", "transformers"})
+VISION_LIBS = frozenset({"timm"})
 
 
 def kind_of(test: str, param: str) -> str | None:

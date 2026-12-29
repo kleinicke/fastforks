@@ -41,7 +41,7 @@ class MlxPortable(Runner):
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
         from fastforks.shared import mlx_maskformer as mlx_net  # noqa: PLC0415 - imports mlx
 
-        self.mlx = mlx_net.load(ctx, ctx.params.task_tokens)
+        self.mlx = mlx_net.load(ctx, "OneFormer", ctx.params.task_tokens)
         request_cache(self, mlx_net.cache_mb(ctx.dtype))
 
     def _rows(self, image: np.ndarray) -> Iterator[tuple[int, mx.array]]:

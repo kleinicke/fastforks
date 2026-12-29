@@ -1359,7 +1359,7 @@ class Detect(_Node):
     RETURN_TYPES = ("MASK", "STRING")
     RETURN_NAMES = ("mask", "detections")
     TASK = "detection"
-    DEFAULT = "dfine-l-coco"  # Apache-2.0; needs no transformers, unlike LW-DETR
+    DEFAULT = "dfine-l-coco"  # Apache-2.0
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name

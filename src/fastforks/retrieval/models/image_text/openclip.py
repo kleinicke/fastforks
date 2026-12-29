@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from fastforks.shared.seginfer import transformers
+from fastforks.shared.hf_net import read_config
+from fastforks.shared.hf_net.clip import Clip
 
 if TYPE_CHECKING:
     import torch
@@ -25,7 +26,7 @@ _NAMES = {
 
 
 def convert(state: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Rename to CLIPModel, split packed QKV and transpose both projections. Keep unknown keys for strict loading."""
+    """Rename to `clip.Clip`, split packed QKV and transpose both projections. Keep unknown keys for strict loading."""
     out = {}
     for key, tensor in state.items():
         if key in _NAMES:
@@ -55,9 +56,8 @@ def _projection_layout(layer: torch.nn.Linear) -> None:
         layer.weight = torch.nn.Parameter(weight.detach().T.contiguous().T, requires_grad=False)
 
 
-def build(ctx: Context) -> torch.nn.Module:
+def network(ctx: Context) -> torch.nn.Module:
     """Build the two GELU transformers from the pinned OpenCLIP config, without a runtime OpenCLIP dependency."""
-    tf = transformers()
     cfg = json.loads(ctx.weights()[0].read_text(encoding="utf-8"))["model_cfg"]
     vision, text = cfg["vision_cfg"], cfg["text_cfg"]
     towers = {}
@@ -68,13 +68,12 @@ def build(ctx: Context) -> torch.nn.Module:
             "num_hidden_layers": spec["layers"],
             "num_attention_heads": spec.get("heads", spec["width"] // 64),
             "hidden_act": "gelu",
-            "projection_dim": cfg["embed_dim"],
         }
     towers["vision_config"].update(image_size=vision["image_size"], patch_size=vision["patch_size"])
     towers["text_config"].update(vocab_size=text["vocab_size"], max_position_embeddings=text["context_length"])
-    config = tf.CLIPConfig(projection_dim=cfg["embed_dim"], **towers)
+    config = read_config({"projection_dim": cfg["embed_dim"], **towers}, Clip.DEFAULTS)
     with ctx.checkpoint_build(checked=True) as load:
-        net = tf.CLIPModel(config)
+        net = Clip(config)
         load(net, convert(ctx.state_dict(1, strip="")))
     if ctx.device.type == "cuda":
         _projection_layout(net.visual_projection)

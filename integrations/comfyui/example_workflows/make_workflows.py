@@ -575,8 +575,8 @@ def w05_detection() -> WF:
         "Object detection: DETR-family, YOLOX and RTMDet. Output is a mask of the boxes and a "
         "text list. Load a photo with people and objects to see more than example.png's one figure. "
         "Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. "
-        "For open-vocabulary detection swap in grounding-dino-tiny (it needs transformers >= 5.19) and type what to "
-        "find in `classes`.",
+        "For open-vocabulary detection swap in grounding-dino-tiny and type what to find in "
+        " `classes`.",
     )
     img = load(g, "example.png", 0, 0)
     for k, m in enumerate(["dfine-l-coco", "yolox-s", "rtdetrv2-s-coco", "rtmdet-m-coco"]):

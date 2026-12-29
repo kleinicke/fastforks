@@ -17,7 +17,6 @@ UNUSED_IDS = (12, 26, 29, 30, 45, 66, 68, 69, 71, 83)  # fixed: COCO category id
 class Params:
     """Card `[params]` + variant `params` + `[options]`."""
 
-    arch: str  # transformers class
     size: int  # square network input
     num_select: int  # PostProcess: the best (query, class) pairs kept before the threshold
     score_threshold: float

@@ -16,9 +16,7 @@ class Params:
     """Per-variant parameters (card `[params]` / `[variants.params]`).
 
     Attributes:
-        arch: transformers class (`CLIPSegForImageSegmentation`).
         cuda_graphs: Pad the text tokens and mask to CLIP's context and replay graphs where useful.
     """
 
-    arch: str
     cuda_graphs: bool

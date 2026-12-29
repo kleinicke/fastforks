@@ -1,6 +1,6 @@
 """Grounding DINO goldens from the transformers implementation.
 
-Reference: transformers `COMMIT` (v5.19.0) `GroundingDinoImageProcessor` (short side 800, long side at most 1333,
+Reference: transformers `COMMIT` (v5.27.1) `GroundingDinoImageProcessor` (short side 800, long side at most 1333,
 ImageNet mean / std), `BertTokenizer` (the card's vocabulary) on the caption `" . ".join(names) + " ."` and
 `GroundingDinoForObjectDetection` (MM-Grounding-DINO: `MMGroundingDinoForObjectDetection`) with the card's weights,
 CPU float32, on scikit-image's `coffee.png` (`IMAGE_SHA256`) with the 80 `coco-80` class names. Post-processing as
@@ -21,18 +21,17 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from _common import goldens, write
+from _common import check_loaded, goldens, write
 from PIL import Image
 
-from fastforks.shared.seginfer import untie_to_checkpoint
-
 UPSTREAM = "https://github.com/huggingface/transformers"
-COMMIT = "c4c4605f961877852b89b97478536bb3a26b6fd1"
+COMMIT = "7c10499824af65dad91c0f7e0122ab6282d5994c"
+VERSION = "5.27.1"  # 5.19 cuts the sines of the text positions to integers and ties MM's per-layer heads
 IMAGE_SHA256 = "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7"  # skimage 0.26 data/coffee.png
 THRESHOLDS = {
     "tiny": 0.4,
     "base": 0.37,
-    "mm-tiny": 0.392,
+    "mm-tiny": 0.403,
     "mm-base": 0.363,
     "mm-large": 0.35,
     "llmdet-tiny": 0.27,
@@ -47,6 +46,9 @@ def main() -> None:
     from safetensors.torch import load_file  # noqa: PLC0415
     from transformers import BertTokenizer, GroundingDinoImageProcessor  # noqa: PLC0415
 
+    if transformers.__version__ != VERSION:
+        msg = f"transformers {transformers.__version__}, not {VERSION}"
+        raise SystemExit(msg)
     weights, png, labels_txt = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     if hashlib.sha256(png.read_bytes()).hexdigest() != IMAGE_SHA256:
         msg = f"{png} is not scikit-image's coffee.png"
@@ -79,8 +81,8 @@ def main() -> None:
         config = getattr(transformers, f"{arch}Config").from_json_file(str(weights / f"{stem}.config.json"))
         sd = load_file(str(weights / f"{stem}.model.safetensors"))
         cls = getattr(transformers, f"{arch}ForObjectDetection")
-        model = cls.from_pretrained(None, config=config, state_dict=sd).eval()
-        untie_to_checkpoint(model, sd)  # transformers 5.19 ties MM's per-layer heads to layer 0
+        model = cls.from_pretrained(None, config=config, state_dict=sd, use_kernels=False).eval()
+        check_loaded(model, sd)
         with torch.inference_mode():
             out = model(**text, pixel_values=pv["pixel_values"], pixel_mask=pv["pixel_mask"])
         prob = out.logits[0, :, : len(ids)].sigmoid() @ classes.T  # [Q, C]
@@ -104,7 +106,7 @@ def main() -> None:
             upstream=f"{UPSTREAM}@{COMMIT}",
             patch=None,
             settings=f"CPU float32, transformers GroundingDinoImageProcessor + {arch}ForObjectDetection"
-            f"{' with its per-layer heads untied (transformers ties them to layer 0)' if mm else ''}, "
+            f" {VERSION}, "
             f"skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold {threshold}, "
             f"torch {torch.__version__}",
             task="detection",

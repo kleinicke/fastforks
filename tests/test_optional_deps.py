@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import fastforks
-from fastforks import classification, segmentation, stereo
+from fastforks import classification, retrieval, segmentation, stereo
 from fastforks._core import registry
 from fastforks._core.cards import LIBRARY_EXTRA
 from fastforks._core.errors import BackendUnavailableError
@@ -27,6 +27,7 @@ SRC = ROOT / "src" / "fastforks"
 OPTIONAL = {
     "timm",
     "torchvision",
+    "tokenizers",
     "transformers",
     "scipy",
     "onnx",
@@ -39,23 +40,15 @@ OPTIONAL = {
 }
 GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that may import an optional library
     ("shared/libnet/_torch.py", "timm"),
-    ("shared/seginfer/__init__.py", "transformers"),
     ("_core/export.py", "_tensorrt"),
     ("_core/export.py", "_fix_folded_weight_casts"),
     ("_core/export.py", "_bf16_deconvolutions_as_convs"),
     ("_core/export.py", "_probe_dynamic_onnx"),  # after an export, which needs onnx
     ("stereo/geometry/ply.py", "write_las"),
     ("matching/sfm.py", "reconstruct"),
-    ("vision_language/models/florence2/model.py", "processor"),
-    ("vision_language/models/florence2/model.py", "_load"),
+    ("vision_language/models/florence2/text.py", "__init__"),
+    ("retrieval/models/image_text/common.py", "_tokenizer"),
 }
-
-
-# Modules with top-level optional imports that are imported only from a function, after `load` checked `requires`.
-LAZY = ("vision_language/models/florence2/cache.py",)
-# Libraries a family needs that its code never imports: transformers picks Florence-2's torchvision CLIP image
-# processor (the measured one) when torchvision is installed, else a PIL one.
-INDIRECT = {("vision_language", "florence2"): {"torchvision"}}
 
 
 def _imported(node: ast.AST) -> list[str]:
@@ -95,7 +88,7 @@ def _scan(tree: ast.AST, path: str, found: list[str], func: str = "", *, typing_
                 _scan(ast.Module([child], []), path, found, func, typing_only=typing_only)
             continue
         names = [*_imported(node), *_string_import(node)]
-        guarded = (path, func) in GUARDED or path in LAZY
+        guarded = (path, func) in GUARDED
         if not typing_only and (bad := OPTIONAL.intersection(names)) and not guarded:
             found.append(f"{path}:{node.lineno} imports {', '.join(sorted(bad))} outside a guarded helper")
         _scan(node, path, found, func, typing_only=typing_only)
@@ -164,7 +157,8 @@ def test_requires_known_and_documented():
         )
     assert stereo.model_card("s2m2-s").requires == ()
     assert classification.model_card("deit_base_patch16_224.fb_in1k").requires == ("timm",)
-    assert segmentation.model_card("mask2former-swinl-ade20k").extras == ("transformers",)
+    assert segmentation.model_card("mask2former-swinl-ade20k").extras == ()
+    assert retrieval.model_card("siglip2-b16-256-text").extras == ("tokenizers",)
 
 
 @pytest.mark.parametrize(("task", "family"), sorted(NEEDY), ids=str)
@@ -228,7 +222,7 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
     needs: set[str] = set()
     libnet = False
 
-    def seen(mod: str, names: set[str], *, module_form: bool) -> None:
+    def seen(mod: str, names: set[str]) -> None:
         nonlocal libnet
         top = mod.split(".", maxsplit=1)[0]
         if top in OPTIONAL:
@@ -237,10 +231,6 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
             mod == "fastforks.shared" and "libnet" in names
         ):
             libnet = True  # a bare `libnet` or its torch side; the `mlx_*` ports import no timm / torchvision
-        if mod == "fastforks.shared.seginfer" and (module_form or names & {"pretrained", "transformers"}):
-            needs.add("transformers")
-        if mod == "fastforks.shared" and "seginfer" in names:
-            needs.add("transformers")
         if (mod == "fastforks.detection._ops" and names & {"ops", "cuda_nms", "classwise_nms", "batched_nms"}) or (
             mod == "fastforks.detection" and "_ops" in names
         ):
@@ -249,15 +239,15 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
     for n in ast.walk(ast.parse(source)):
         if isinstance(n, ast.Import):
             for a in n.names:
-                seen(a.name, set(), module_form=True)
+                seen(a.name, set())
         elif isinstance(n, ast.ImportFrom):
             mod = n.module or ""
             if n.level:
                 base = package[: len(package) - (n.level - 1)]
                 mod = ".".join([*base, *([n.module] if n.module else [])])
-            seen(mod, {a.name for a in n.names}, module_form=False)
+            seen(mod, {a.name for a in n.names})
         elif isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant) and _string_import(n):
-            seen(str(n.args[0].value), set(), module_form=True)
+            seen(str(n.args[0].value), set())
     return needs, libnet
 
 
@@ -282,9 +272,7 @@ def test_requires_matches_family_code(task, family):
         libs = {(v.params.get("library") or card.params.get("library")) for v in card.variants}
         assert None not in libs, f"{task}/{family}: uses libnet but a variant has no params.library"
         code |= libs
-    code |= INDIRECT.get((task, family), set())
-    assert set(card.requires) - {"scipy"} == code, f"{task}/{family}: card requires {card.requires}, code calls {code}"
-    assert ("scipy" in card.requires) <= ("transformers" in card.requires)
+    assert set(card.requires) == code, f"{task}/{family}: card requires {card.requires}, code calls {code}"
 
 
 @pytest.mark.parametrize(
@@ -295,11 +283,7 @@ def test_requires_matches_family_code(task, family):
         ("from ....shared import libnet", set(), True),
         ("from fastforks.shared.libnet import mlx_cnn", set(), False),
         ("from fastforks.shared.libnet import mlx_cnn, Params", set(), True),
-        ("from fastforks.shared.seginfer import pretrained", {"transformers"}, False),
-        ("from ....shared import seginfer", {"transformers"}, False),
-        ("import importlib\nimportlib.import_module('fastforks.shared.seginfer')", {"transformers"}, False),
         ("from fastforks.detection._ops import ops", {"torchvision"}, False),
-        ("from fastforks.shared.seginfer import resize", set(), False),
         ("import numpy", set(), False),
     ],
 )
@@ -353,16 +337,16 @@ def test_unsupported_library_version_fails_before_weights(monkeypatch):
         raise SentinelError
 
     monkeypatch.setattr(registry, "locate", no_weights)
-    _fake_versions(monkeypatch, transformers="4.57.1")
+    _fake_versions(monkeypatch, tokenizers="0.19.1")
     with pytest.raises(
         BackendUnavailableError,
-        match=r"needs transformers>=5.19,<6, found 4\.57\.1.*pip install -U 'fastforks-core\[transformers\]'",
+        match=r"needs tokenizers>=0.21, found 0\.19\.1.*pip install -U 'fastforks-core\[tokenizers\]'",
     ) as e:
-        segmentation.load("segformer-b0-ade20k", mode="portable", device="cpu")
+        retrieval.load("siglip2-b16-256-text", mode="portable", device="cpu")
     assert e.value.__cause__ is None  # a wrong version is a real failure, not a skip
-    assert "segformer-b0-ade20k" not in segmentation.list_models(runnable=True)
-    _fake_versions(monkeypatch, transformers="5.19.0+cu1", timm="1.0.30")
-    assert "segformer-b0-ade20k" in segmentation.list_models(runnable=True)
+    assert "siglip2-b16-256-text" not in retrieval.list_models(runnable=True)
+    _fake_versions(monkeypatch, tokenizers="0.22.2+cu1", timm="1.0.30")
+    assert "siglip2-b16-256-text" in retrieval.list_models(runnable=True)
     _fake_versions(monkeypatch, timm="1.0.29")
     assert classification.list_models(runnable=True) != classification.list_models()
 
@@ -407,7 +391,7 @@ def test_model_dists_declare_their_libraries(build_dists, tmp_path):
         return set(build_dists.library_requirements({"code_classes": ["permissive"], "tasks": [task]}, extras))
 
     assert set(extras["timm"]) | set(extras["torchvision"]) <= needs("classification")
-    assert set(extras["transformers"]) <= needs("segmentation")  # includes scipy
+    assert set(extras["tokenizers"]) <= needs("retrieval")
     assert set(extras["torchvision"]) <= needs("detection")
     assert needs("stereo") == needs("depth") == set()
 

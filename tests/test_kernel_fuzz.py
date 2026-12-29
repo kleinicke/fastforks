@@ -912,21 +912,19 @@ def test_swin_attn(dev, seed, record_property):
         torch.testing.assert_close(got, ref.reshape(b, nw * n, h * d)[:, order.to_image], atol=0, rtol=0)
 
 
-@pytest.mark.slow  # transformers import: ~3 s on the first seed
 @pytest.mark.parametrize("seed", SEEDS)
 def test_maskformer_swin_layer(dev, seed, record_property):
     """maskformer's kernels Swin layer (fvm_seg gathers, MLP epilogues, swin_attn on 12 x 12 windows) against
-    transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
-    from transformers import SwinConfig  # noqa: PLC0415
-    from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
-
+    the network's own float32 forward: windows 12 / 7, shift 0 / half, maps off the window grid."""
     from fastforks.shared import maskformer  # noqa: PLC0415
+    from fastforks.shared.hf_net import read_config  # noqa: PLC0415
+    from fastforks.shared.hf_net.swin import DEFAULTS, SwinLayer  # noqa: PLC0415
 
     rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
     for ws in (12, 7):
         heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
         h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
-        layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+        layer = SwinLayer(read_config({"window_size": ws}, DEFAULTS), heads * 32, heads, shift).eval()
         with torch.no_grad():
             for prm in layer.parameters():
                 prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
@@ -935,12 +933,12 @@ def test_maskformer_swin_layer(dev, seed, record_property):
             layer.attention.relative_position_bias.relative_position_bias_table.mul_(10.0)
         x = _randn(g, 1, h * w, heads * 32).to(dev)
         with torch.inference_mode():
-            ref = layer.to(dev)(x, (h, w))[0]
+            ref = layer.to(dev)(x, (h, w))
         wrap = torch.nn.Sequential(layer)
-        maskformer._patch_backbone_and_decoder(wrap, kernels=True)
+        maskformer._patch_layers(wrap, kernels=True)
         wrap.half()
         with torch.inference_mode():
-            got = layer(x.half(), (h, w))[0]
+            got = layer(x.half(), (h, w))
         info = {"window": ws, "shift": shift, "shape": [h, w, heads]}
         _cmp(record_property, "maskformer_swin_kernels", got, ref, 1e-2, **info)
 

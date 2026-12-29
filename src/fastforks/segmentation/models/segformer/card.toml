@@ -3,11 +3,11 @@ name = "SegFormer"
 summary = "SegFormer (Xie et al. 2021): hierarchical Mix Transformer encoder (overlapping patch embeddings, reduced-key attention, Mix-FFN) and an all-MLP decoder."
 tier = "stable"
 outputs = ["logits"]
-uses = ["cuda_graphs", "mlx_dtype", "mlx_matting", "mlx_port", "mlx_seg", "mlx_wrap", "seg_size", "seginfer"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "hf_net", "mlx_dtype", "mlx_matting", "mlx_port", "mlx_seg", "mlx_wrap", "seg_size", "seginfer"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/huggingface/transformers"
-commit = "c4c4605f961877852b89b97478536bb3a26b6fd1"  # transformers v5.19.0: the network is built by the installed library
+commit = "c4c4605f961877852b89b97478536bb3a26b6fd1"  # transformers v5.19.0: module and parameter names, forward pass
 
 [[upstream.official]]
 repo = "https://github.com/NVlabs/SegFormer"
@@ -17,7 +17,7 @@ reason = "The authors' code needs mmsegmentation; the transformers port is self-
 [licence]
 code = "Apache-2.0"  # transformers
 weights = "LicenseRef-NVIDIA-Source-Code-License-NC"  # the model cards link NVlabs/SegFormer's LICENSE (non-commercial)
-files = []  # no vendored code: the architecture is transformers' own module
+files = ["LICENSE"]  # net.py and the names of the layers follow transformers
 training_data = ["imagenet-1k", "ade20k"]
 evidence = "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/blob/489d5cd81a0b59fab9b7ea758d3548ebe99677da/README.md"
 
@@ -25,9 +25,6 @@ evidence = "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/blo
 # Size: any H x W >= 1 (default min_size = 1; 1x1 and 7x9 inputs run on CPU). The image is first resized to the family's test-time scale (`resize`), then padded or window-split by the network, so tiny inputs are upscaled and the result is resampled back.
 input = "imagenet"
 pad = "none"
-
-[params]
-arch = "SegformerForSemanticSegmentation"
 
 [modes.portable]
 cuda_dtype = "float16"

@@ -23,7 +23,6 @@ TEXT_CACHE = 8  # fixed: cache policy, query lists whose text features are kept
 class Params:
     """Card `[params]` + variant `params` + `[options]`."""
 
-    arch: str  # transformers class
     score_threshold: float
     max_detections: int
 

@@ -51,13 +51,12 @@ def test_deformable_attention_matches_pytorch(points: list[int]) -> None:
 def test_rfdetr_sampling_matches_pytorch(sizes: list[tuple[int, int]]) -> None:
     """RF-DETR's and (two levels) LW-DETR's attention with one launch: closer to float32 than PyTorch's float16."""
     from fastforks.shared.deform_attn import sampled, use_fast_sampling  # noqa: PLC0415
+    from fastforks.shared.deformable import DeformableAttention as Levels  # noqa: PLC0415
     from fastforks.shared.rfdetr.net import DeformableAttention as OneLevel  # noqa: PLC0415
 
     attn: Any = OneLevel()
     if len(sizes) > 1:
-        lw = pytest.importorskip("transformers.models.lw_detr.modeling_lw_detr")
-        config = lw.LwDetrConfig(d_model=256, num_feature_levels=len(sizes))
-        attn = lw.LwDetrMultiscaleDeformableAttention(config, 16, 2)
+        attn = Levels(256, 16, len(sizes), 2)
     attn = attn.cuda().half()
     gen = torch.Generator("cuda").manual_seed(3)
     for p in attn.parameters():
@@ -67,10 +66,7 @@ def test_rfdetr_sampling_matches_pytorch(sizes: list[tuple[int, int]]) -> None:
     ref = torch.rand(2, 37, 1, 4, device="cuda", generator=gen).half()
 
     def run(m: Any, q: torch.Tensor, r: torch.Tensor, mem: torch.Tensor) -> torch.Tensor:
-        if len(sizes) == 1:
-            return m(q, r, mem, sizes)
-        shapes = torch.tensor(sizes, device="cuda")
-        return m(q, encoder_hidden_states=mem, reference_points=r, spatial_shapes=shapes, spatial_shapes_list=sizes)[0]
+        return m(q, r, mem, sizes)
 
     exact = run(copy.deepcopy(attn).float(), query.float(), ref.float(), memory.float())
     half = run(attn, query, ref, memory)

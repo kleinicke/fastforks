@@ -57,7 +57,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/huggingface/transformers> at `c4c4605f9618`
-- Code licence: Apache-2.0 (permissive); files: 
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`
 - Weights licence: Apache-2.0
 - Licence evidence: <https://huggingface.co/CIDAS/clipseg-rd64-refined/blob/999e0328d9e10b484360c477313983f9afdd7050/README.md>
 - Training data: PhraseCut (referring-phrase masks on Visual Genome images) (The decoder is trained on PhraseCut (extended with visual prompts in the paper; the refined rd64 checkpoint, reduce_dim 64); the CLIP towers are OpenAI's frozen ViT-B/16, trained on web image-text pairs that were not released (CLIPSeg paper, arXiv:2112.10003).)
@@ -92,7 +92,6 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 ### Limitations
 
 - Accuracy uses 500 COCO validation images. Each annotated class supplies a text prompt and its target combines that class's instance masks.
-- Requires the optional transformers library (the network is its `CLIPSegForImageSegmentation`).
 - The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (CIDAS/clipseg-rd64-refined); the authors' timojl/clipseg code was not run.
 - Text prompts only (no box exemplars or visual prompts); one instance per prompt: its mask is every pixel above probability 0.5, its score the highest pixel probability, its box the mask's bounding box.
 - The image is resized to 352 x 352 without keeping the aspect ratio, as the original processor; masks are coarse (22 x 22 patch tokens).

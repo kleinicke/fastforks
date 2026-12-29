@@ -1,1 +1,1 @@
-"""OneFormer: the transformers network with the authors' ADE20K weights, semantic task (`model.py`)."""
+"""OneFormer: the network with the authors' ADE20K weights, semantic task (`model.py`)."""
