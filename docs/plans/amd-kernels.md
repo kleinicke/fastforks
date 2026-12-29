@@ -300,3 +300,28 @@ Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the thre
   % the cache dropped it. On AMD GPUs a shape bound by its launches now keeps every graph that is not slower.
 - Differences below about 10 % between two such rows say nothing. For a decision on a kernel, alternate both versions in
   one session.
+
+## The authors' code on AMD (test of 12, 2026-12-29)
+
+RX 7900 XTX, WSL2, torch 2.14.0+rocm10.2.0, Python 3.12, the pinned commits of `tools/golden/*.py`, random weights. 11 of
+12 run. The times (ms, fp32 / fp16) are rough, downloads ran beside them: they are no rows for the website.
+
+| Original | Input | fp32 | fp16 |
+|---|---|---|---|
+| ConvNeXt-L (timm) | 224x224 | 16.5 | 9.8 |
+| Depth Anything V2 S | 518x770 | 38.8 | 11.5 |
+| RAFT-Stereo, 32 iterations | 480x640 | 220 | 219 |
+| SAM 2.1 tiny | 1024x1024 | crash | 28.4 |
+| VGGT | 4 x 392x518 | 1882 | 369 |
+| ALIKED + LightGlue | 768x1024 | 40.9 | 39.1 |
+| RT-DETRv2 R50 | 640x640 | 18.4 | 13.9 |
+| Restormer | 512x512 | 390 | 289 |
+| MVSplat (encoder) | 2 x 256x256 | 81 | - |
+| NMRF | 480x640 | 83 | - |
+| RTMPose-l (network) | 256x192 | 7.2 | 10.8 |
+| GIMM-VFI-R | 480x640 | needs CuPy | needs CuPy |
+
+- SAM 2 in fp32 ended the queue in 3 of 3 runs: the scratch memory of PyTorch's attention, see above. Our models wait.
+- `mmcv` 2.1.0 (54 models need it) compiles for AMD once `setup.py` asks for C++20 instead of 14 / 17: 161 s. NMS, RoIAlign,
+  both deformable convs and the deformable attention agree with the CPU to 5e-5.
+- GIMM-VFI: a dataclass that Python 3.11 refuses, then CuPy for its splatting. Whether a CuPy for ROCm 10 exists is open.
