@@ -5,7 +5,8 @@
 // One instruction multiplies 16 filters by 16 pixels over 16 channels, a wave (32 lanes) at a time. Each lane brings one
 // filter's and one pixel's 16 channels, lanes 16-31 the same as 0-15: as our tensors are channels-last, that is a plain load of
 // 32 bytes. A wave computes its tile of the output on its own, straight from global memory through the caches (`Alone`). Large
-// convs are limited by the traffic from the L2 cache; there the waves of a group share what they load (`Shared`, `Staged`). Sums
+// convs are limited by the traffic from the L2 cache; there the waves of a group share what they load (`Shared`). Few or narrow
+// outputs do not fill the GPU, and a wave waits for its loads; there several waves split the channels of a sum (`Split`). Sums
 // are fp32, as fast as fp16 here.
 #pragma once
 #include <cuda_fp16.h>
@@ -220,6 +221,68 @@ struct Alone {
     }
 };
 
+// `Alone` with G waves that each sum up a part of the channels: a wave waits some 160 ns for the loads of each step, and in the
+// meantime others can multiply.
+template <int MM, int NN, int G, bool Volume>
+struct Split {
+    static constexpr int TM = 16 * MM, TN = 16 * NN, Threads = 32 * G, Pieces = MM * NN, Bytes = Threads * Pieces * 32;
+    DEVICE static void run(Params const& P, int m, int n, int rows) {
+        Conv const& p = P.p;
+        extern __shared__ __align__(128) char smem[];
+        const int t = threadIdx.x, lane = t & 15, own = t / 32, high = t & 16 ? 8 : 0;
+        const int steps = (p.C + 15) / 16, part = (steps + G - 1) / G, from = min(own * part, steps), count = min(part, steps - from);
+        const bool half = p.C % 16 && from + count == steps;  // the last step
+        Wave<MM, NN> wave;
+        Pixel<Volume> pixel[MM];
+        Global w[NN];
+#pragma unroll
+        for (int i = 0; i < MM; ++i) pixel[i] = Pixel<Volume>(P, m + i * 16 + lane, rows);
+#pragma unroll
+        for (int j = 0; j < NN; ++j) w[j] = filter(p, n + j * 16 + lane) + from * 16;
+        if (count)
+            for (int l = 0; l < (Volume ? p.T : 1); ++l)
+                for (int r = 0; r < p.R; ++r)
+                    for (int s = 0; s < p.S; ++s) {
+                        Global x[MM];
+                        int step[MM];
+#pragma unroll
+                        for (int i = 0; i < MM; ++i) {
+                            const bool in = pixel[i].in(p, l, r, s);
+                            x[i] = in ? pixel[i].at(p, l, r, s) + from * 16 : (Global)(const Hf*)zeros;
+                            step[i] = in ? 16 : 0;
+                        }
+#pragma clang loop unroll(disable)
+                        for (int left = count; left; --left) {
+                            Half16 a[NN], b[MM];
+#pragma unroll
+                            for (int j = 0; j < NN; ++j) a[j] = load(w[j], half && left == 1), w[j] += 16;
+#pragma unroll
+                            for (int i = 0; i < MM; ++i) b[i] = load(x[i], half && left == 1), x[i] += step[i];
+                            wave.accumulate(a, b);
+                        }
+#pragma unroll
+                        for (int j = 0; j < NN; ++j) w[j] += p.C - count * 16;
+                    }
+        SHARED Float8* sums = (SHARED Float8*)smem;  // [piece][thread]
+#pragma unroll
+        for (int k = 0; k < Pieces; ++k) sums[k * Threads + t] = wave.acc[k];
+        sync_shared();
+#pragma clang loop unroll(disable)
+        for (int k = own; k < Pieces; k += G) {
+            Float8 sum = sums[k * Threads + t % 32];
+#pragma unroll
+            for (int g = 1; g < G; ++g) sum += sums[k * Threads + g * 32 + t % 32];
+            const int c = n + k % NN * 16 + high, o = m + k / NN * 16 + lane;
+            float v[8];
+            eight(sum, v);
+            if (c < p.K && o < rows) {
+                Columns(p, c)(p, v);
+                store(P.e, o, c, p.K, v);
+            }
+        }
+    }
+};
+
 // GM x GN waves in a group: each thread brings one row of 16 channels a stage, a pixel's or a filter's, to shared memory.
 // The loads of four stages run during the products of the four before (577 x 768 -> 3072: 99 -> 73 us). `Alone` gains nothing from it.
 template <int MM, int NN, int GM, int GN, bool Volume>
@@ -277,75 +340,6 @@ struct Shared {
                 for (int j = 0; j < NN; ++j) a[j] = *(const SHARED Half16*)(from_w + q * Stage + j * 512);
 #pragma unroll
                 for (int i = 0; i < MM; ++i) b[i] = *(const SHARED Half16*)(from_x + q * Stage + i * 512);
-                wave.accumulate(a, b);
-            }
-            sync_shared();
-        }
-        wave.finish(P, m + mx, n + nx, rows);
-    }
-};
-
-// GM x GN waves in a group that share what they load. A load is as fast as it has few cache lines: eight threads bring the 64
-// channels of a row, 16 bytes each, to shared memory, where each wave finds its rows.
-template <int MM, int NN, int GM, int GN, bool Volume>
-struct Staged {
-    static constexpr int TM = 16 * MM * GM, TN = 16 * NN * GN, Threads = 32 * GM * GN, Stages = 4, Pieces = 2 * Stages;
-    static constexpr int Rows = TM + TN, Part = Rows * 16 + (Rows % 256 ? 16 : 0), Bytes = Pieces * Part, Mine = Rows * Pieces / Threads, Step = Threads / Pieces;
-    static_assert(Rows * Pieces % Threads == 0 && TM % Step == 0, "a thread brings pixels in its first turns, then filters");
-    static constexpr int Pixels = TM / Step;
-    DEVICE static void run(Params const& P, int m, int n, int rows) {
-        Conv const& p = P.p;
-        extern __shared__ __align__(128) char smem[];
-        const int t = threadIdx.x, lane = t & 15, own = t / 32, stage = t % Pieces / 2, piece = t % 2, row = t / Pieces;
-        Wave<MM, NN> wave;
-        Pixel<Volume> pixel[Pixels];
-        Global w[Mine - Pixels];
-#pragma unroll
-        for (int i = 0; i < Pixels; ++i) pixel[i] = Pixel<Volume>(P, m + row + i * Step, rows);
-#pragma unroll
-        for (int i = 0; i < Mine - Pixels; ++i) w[i] = filter(p, n + row + i * Step) + piece * 8;
-        int l = 0, r = 0, s = 0, c = 0, tap = 0;
-        auto advance = [&](int by) {
-            for (; by > 0; --by) {
-                c += 16;
-                if (c >= p.C) {
-                    c = 0, ++tap;
-                    if (++s == p.S) s = 0, ++r;
-                    if (r == p.R) r = 0, ++l;
-                }
-            }
-        };
-        advance(stage);
-        SHARED Aligned8* to = (SHARED Aligned8*)(smem + (stage * 2 + piece) * Part + row * 16);
-        const int mx = own % GM * 16 * MM, nx = own / GM * 16 * NN, total = p.T * p.R * p.S * ((p.C + 15) / 16);
-        auto read = [&](int stage, int row) {
-            const SHARED Aligned8* at = (const SHARED Aligned8*)(smem + stage * 2 * Part + row * 16);
-            return Half16(__builtin_shufflevector(at[0], at[Part / 16], 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
-        };
-        for (int first = 0; first < total; first += Stages) {
-            const int now = min(total - first, Stages);
-            if (stage < now) {  // the registers hold one turn's: these loads do not run ahead
-                Aligned8 v[Mine];
-                const bool some = c + piece * 8 < p.C;
-#pragma unroll
-                for (int i = 0; i < Pixels; ++i) {
-                    const bool in = some && pixel[i].in(p, l, r, s);
-                    v[i] = *(GLOBAL const Aligned8*)(in ? pixel[i].at(p, l, r, s) + c + piece * 8 : (Global)(const Hf*)zeros);
-                }
-                const long long at = (long long)tap * p.C + c;
-#pragma unroll
-                for (int i = Pixels; i < Mine; ++i) v[i] = *(GLOBAL const Aligned8*)(some ? w[i - Pixels] + at : (Global)(const Hf*)zeros);
-#pragma unroll
-                for (int i = 0; i < Mine; ++i) to[i * Step] = v[i];
-            }
-            advance(Stages);
-            sync_shared();
-            for (int q = 0; q < now; ++q) {
-                Half16 a[NN], b[MM];
-#pragma unroll
-                for (int j = 0; j < NN; ++j) a[j] = read(q, TM + nx + lane + j * 16);
-#pragma unroll
-                for (int i = 0; i < MM; ++i) b[i] = read(q, mx + lane + i * 16);
                 wave.accumulate(a, b);
             }
             sync_shared();
@@ -653,14 +647,18 @@ static int simds() {  // of the current GPU. HIP counts pairs of compute units, 
     return known[d];
 }
 
-// The larger the tile, the fewer bytes per product; but it takes enough waves to fill the GPU. On an RX 7900 XTX
-// the 64 products and 21 convs the limits were fitted to take 2.5 and 0.8 % more time than with the best of 8 layouts. `Staged` is
-// for the narrow outputs of dense blocks: 3 x 3, 128 -> 32 channels at 512 x 512 0.43 ms, `Alone` 0.60.
+// The larger the tile, the fewer bytes per product; but it takes enough waves to fill the GPU, and the more channels a wave sums up,
+// the longer it waits for them. On an RX 7900 XTX the 157 shapes the limits were fitted to take 4 % more time than with the best of
+// 19 layouts (15 to 57 % before `Split`), 53 others 7 %. 15 x 1024 -> 32 channels at 8 x 6, 7 x 7: 314 -> 105 us.
 template <bool Volume>
 static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / simds();  // tiles of 16 x 16 per SIMD
-    if (p.K <= 16) return run<Alone<4, 1, Volume>>(p, e, s);
+    if (p.K <= 16) {
+        if (each < 2 || p.C >= 256) return run<Split<1, 1, 8, Volume>>(p, e, s);
+        if (p.C <= 32) return run<Alone<4, 1, Volume>>(p, e, s);
+        return p.C <= 64 ? run<Split<4, 1, 4, Volume>>(p, e, s) : run<Split<4, 1, 8, Volume>>(p, e, s);
+    }
     if (!Volume && p.R == 3 && p.S == 3 && p.sh == 1 && p.sw == 1 && p.dh == 1 && p.dw == 1 && !p.exact && p.K > 32 &&
         p.K <= 96 && p.C > 128 && each >= 32) {  // elsewhere the direct tiles are as fast or faster
         const int blocks = p.N * ((p.P + 7) / 8) * ((p.Q + 15) / 16) * ((p.K + 63) / 64);
@@ -672,9 +670,11 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     // A row of the filter reads consecutive values: one tap. Not where the last one reaches beyond the map's right edge (`fvm_deconv`)
     if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C && (p.Q - 1) * p.sw + p.S <= p.W) p.C *= p.S, p.S = 1;
     if (p.K <= 32) {
-        if (each >= 20 && p.C >= 96) return run<Staged<4, 2, 2, 1, Volume>>(p, e, s);
-        return each > 4 ? run<Alone<4, 2, Volume>>(p, e, s) : run<Alone<1, 2, Volume>>(p, e, s);
+        if (each < 3) return run<Split<1, 2, 8, Volume>>(p, e, s);
+        if (p.C <= 32 || (p.C > 96 && each < 20)) return run<Alone<1, 2, Volume>>(p, e, s);
+        return p.C <= 96 ? run<Split<2, 2, 2, Volume>>(p, e, s) : run<Split<2, 2, 4, Volume>>(p, e, s);
     }
+    if (each < 3) return each < 2 ? run<Split<1, 2, 8, Volume>>(p, e, s) : run<Split<2, 2, 4, Volume>>(p, e, s);
     const long long weights = (long long)p.K * p.T * p.R * p.S * p.C;
     const bool product = p.T * p.R * p.S == 1;
     if (each < 14) return each >= 6 && weights >= (product ? 800000 : 500000) ? run<Alone<2, 2, Volume>>(p, e, s) : run<Alone<1, 2, Volume>>(p, e, s);

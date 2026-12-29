@@ -22,9 +22,10 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   `l` gives row `l & 15` of A and column `l & 15` of B; the result has column `l & 15` and rows `2e + (l >> 4)`.
 - **A lane owns a row or a query** and reads its operands from global memory; one wave per block is mostly best. Attention
   is `S^T = K Q^T`, then `O^T = V^T P^T`. Write data in the order in which the next product reads it.
-- **Loads are limited by cache lines per instruction, not bytes.** Eight neighbouring lanes that read 16-byte pieces of one
-  128-byte line and swap them through shared memory (`Staged`) beat 32 lanes with a line each: 128 -> 32 channels at
-  512 x 512 0.60 -> 0.42 ms. The products alone reach 75 to 96 % of the peak.
+- **A wave waits about 160 ns for the loads of each step.** A GPU that is not full, or full of waves with few products
+  each, gains from more waves: 8 that each sum up an eighth of the channels (`Split`) take 105 us for 15 x 1024 -> 32
+  channels at 8 x 6, 7 x 7, one takes 314. This also beat sharing cache lines through shared memory (the former
+  `Staged`) for narrow outputs. The products alone reach 75 to 96 % of the peak.
 - **Registers:** a kernel without `__launch_bounds__` gets 96 vector registers and spills. The build passes
   `--gpu-max-threads-per-block=256`; a kernel launched with more threads then fails with error 719 and needs its real
   limit declared in a `.hip.cu` before the `#include`.
