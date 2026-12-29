@@ -164,14 +164,14 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     On a Jetson Orin it is faster for the input projection of the attention, which needs no epilogue: 7 to 25 % on an
     Orin Nano for widths up to 1024 and 300 to 2000 tokens, with width 384 also for more; beyond, ours is.
     An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
-    On AMD GPUs cuBLAS is hipBLASLt, faster for large products and long rows. RX 7900 XTX in a graph, epilogue included,
-    weights not in the caches: 197 x 3072 -> 768 33 us, ours 46; 1370 x 1024 -> 4096 170 and 289; 577 x 768 -> 3072 58
-    and 52; 1370 x 1536 -> 384 42 and 36.
+    On AMD GPUs cuBLAS is hipBLASLt, faster for large products and long rows, most of all with exactly 1024 channels,
+    where our reads compete for the same cache lines (196 x 1016 -> 3072 67 us, 1024 98, 1032 70). RX 7900 XTX in a
+    graph, epilogue included, weights not in the caches: 196 x 1024 -> 4096 45 us, ours 113; 197 x 3072 -> 768 37 and
+    74; 577 x 384 -> 1536 55 and 41. Of 110 products of ViTs (64 to 1370 tokens, widths 384 to 1536) the choice takes
+    2 % more time than the better one.
     """
     if torch.version.hip:
-        if k >= 3072 or (k >= 1024 and not 6e8 < macs < 1e9):  # noqa: PLR2004
-            return True
-        return macs > 7e8 and k >= 256 if plain else macs > 2e9 and k >= 768  # noqa: PLR2004
+        return k >= 1024 or (k >= 768 and macs > 4e8)  # noqa: PLR2004
     if _a100(device):
         return k >= 4096  # noqa: PLR2004
     if _orin(device):

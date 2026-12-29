@@ -63,6 +63,7 @@ _AMD_WAVES = 4  # per SIMD, or a wave gets fewer rows
 # one wave from 64 on), 32 to 128 in blocks of 4 waves (1.0-2.6x, but 96 with 4096 keys 0.9x), 16 in many windows
 _AMD_WORTH, _AMD_WORTH_GROUP, _AMD_WORTH_WINDOWS, _AMD_WINDOW = 64, 40, 400, 256
 _AMD_WORTH_DIM, _AMD_KEYS_96 = 60, 2048
+_AMD_WORTH_80 = 16  # head dims 72 to 96, 16 heads: 257 tokens x 72 29 us, PyTorch's 40; 197 x 88 30 and 36
 _LOG2E = math.log2(math.e)  # the kernels' exp2 score scale
 _MAX_GRID = 65535  # CUDA's limit of batch and heads
 
@@ -310,7 +311,8 @@ def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
         dim, group = _AMD_DIM[d // 8], _amd_group(d, nq)
         if dim == HEAD_DIM:
             return rows >= (_AMD_WORTH_GROUP if group else _AMD_WORTH)
-        if group and rows >= _AMD_WORTH_DIM and (dim != 96 or keys <= _AMD_KEYS_96):  # noqa: PLR2004
+        least = _AMD_WORTH_80 if dim in {80, 96} else _AMD_WORTH_DIM
+        if group and rows >= least and (dim != 96 or keys <= _AMD_KEYS_96):  # noqa: PLR2004
             return True
         return rows >= _AMD_WORTH_WINDOWS and keys <= _AMD_WINDOW and d <= 2 * HEAD_DIM
     if not masked:
