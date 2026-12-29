@@ -129,6 +129,15 @@ struct Pixel {
 };
 DEVICE Global filter(Conv const& p, int k) { return (Global)p.w + (long long)(k < p.K ? k : 0) * p.T * p.R * p.S * p.C; }
 
+// The channel where the sums of a product's `block` of filters start; after the last channel they go on at 0. Rows that are 2^n
+// bytes apart lie in the same part of the memory, and blocks that all start at 0 wait for it together (1024 x 512 -> 2048: 61 us,
+// 44 so; 1024 x 1024 -> 1024 1.7 times as fast). The rows of an output channel all sum in one order. AMD's libraries do the same,
+// also 256 bytes a step (`StaggerU` in Tensile). Convs of more taps do not gain: their filters are further apart.
+DEVICE int start(Conv const& p, int block) {
+    const int parts = p.C / 128;
+    return p.T * p.R * p.S > 1 || p.C % 16 || parts < 2 ? 0 : block % parts * 128;
+}
+
 template <int MM, int NN>
 struct Wave {
     Float8 acc[MM * NN];
@@ -177,6 +186,7 @@ struct Alone {
         for (int i = 0; i < MM; ++i) pixel[i] = Pixel<Volume>(P, m + i * 16 + lane, rows);
 #pragma unroll
         for (int j = 0; j < NN; ++j) w[j] = filter(p, n + j * 16 + lane);
+        const int first = start(p, n / TN);
         for (int l = 0; l < (Volume ? p.T : 1); ++l)
             for (int r = 0; r < p.R; ++r)
                 for (int s = 0; s < p.S; ++s) {
@@ -196,8 +206,17 @@ struct Alone {
                         for (int i = 0; i < MM; ++i) b[i] = load(x[i], half), x[i] += step[i];
                         wave.accumulate(a, b);
                     };
-                    for (int c = p.C / 16; c; --c) stage(false);
+                    auto skip = [&](int channels) {
+#pragma unroll
+                        for (int j = 0; j < NN; ++j) w[j] += channels;
+#pragma unroll
+                        for (int i = 0; i < MM; ++i) x[i] += step[i] ? channels : 0;
+                    };
+                    skip(first);
+                    for (int c = (p.C - first) / 16; c; --c) stage(false);
                     if (p.C % 16) stage(true);
+                    if (first) skip(-p.C);
+                    for (int c = first / 16; c; --c) stage(false);
                 }
         wave.finish(P, m, n, rows);
     }
@@ -220,17 +239,20 @@ struct Shared {
         Global w;
         if (pixels) pixel = Pixel<Volume>(P, m + t, rows);
         else w = filter(p, n + t - TM);
-        int l = 0, r = 0, s = 0, c = 0;
+        const int first = start(p, n / TN);
+        int l = 0, r = 0, s = 0, c = first;
         Half16 next[Stages];
         auto fetch = [&](int stage) {
             const bool half = c + 8 == p.C;
             Global at;
             if (pixels) at = pixel.in(p, l, r, s) ? pixel.at(p, l, r, s) + c : (Global)(const Hf*)zeros;
-            else at = w, w += half ? 8 : 16;
+            else at = w + c;
             next[stage] = load(at, half);
             c += 16;
             if (c >= p.C) {
                 c = 0;
+                if (first) return;  // a single tap
+                if (!pixels) w += p.C;
                 if (++s == p.S) s = 0, ++r;
                 if (r == p.R) r = 0, ++l;
             }
@@ -561,24 +583,27 @@ __global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kern
     }
 }
 
-static int compute_units() {  // of the current GPU
+static int simds() {  // of the current GPU. HIP counts pairs of compute units, of two SIMDs each: 48 on an RX 7900 XTX
     static int known[64] = {};
     int d = 0;
-    if (cudaGetDevice(&d) != cudaSuccess || d >= 64) return 96;
-    if (!known[d] && (hipDeviceGetAttribute(&known[d], hipDeviceAttributeMultiprocessorCount, d) != hipSuccess || !known[d])) known[d] = 96;
+    if (cudaGetDevice(&d) != cudaSuccess || d >= 64) return 192;
+    if (!known[d]) {
+        int pairs = 0;
+        known[d] = hipDeviceGetAttribute(&pairs, hipDeviceAttributeMultiprocessorCount, d) == hipSuccess && pairs ? 4 * pairs : 192;
+    }
     return known[d];
 }
 
-// The larger the tile, the fewer bytes per product; but it takes enough waves to fill the GPU. Within 12 % of the best of 13
-// layouts on 26 of 29 measured convs (RX 7900 XTX). `Staged` is for the narrow outputs of dense blocks: 3 x 3, 128 -> 32 channels
-// at 512 x 512 0.43 ms, `Alone` 0.60.
+// The larger the tile, the fewer bytes per product; but it takes enough waves to fill the GPU. On an RX 7900 XTX
+// the 64 products and 21 convs the limits were fitted to take 2.5 and 0.8 % more time than with the best of 8 layouts. `Staged` is
+// for the narrow outputs of dense blocks: 3 x 3, 128 -> 32 channels at 512 x 512 0.43 ms, `Alone` 0.60.
 template <bool Volume>
 static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
-    const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / (2 * compute_units());  // tiles of 16 x 16 per SIMD
+    const long long each = (rows + 15) / 16 * ((p.K + 15) / 16) / simds();  // tiles of 16 x 16 per SIMD
     if (p.K <= 16) return run<Alone<4, 1, Volume>>(p, e, s);
     if (!Volume && p.R == 3 && p.S == 3 && p.sh == 1 && p.sw == 1 && p.dh == 1 && p.dw == 1 && !p.exact && p.K > 32 &&
-        p.K <= 96 && p.C > 128 && each >= 64) {  // elsewhere the direct tiles are as fast or faster
+        p.K <= 96 && p.C > 128 && each >= 32) {  // elsewhere the direct tiles are as fast or faster
         const int blocks = p.N * ((p.P + 7) / 8) * ((p.Q + 15) / 16) * ((p.K + 63) / 64);
         const Params P{p, e, p.O * p.P * p.Q, p.P * p.Q, p.Q};
         winograd_kernel<<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
@@ -586,19 +611,15 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     }
     // A row of the filter reads consecutive values: one tap. Not where the last one reaches beyond the map's right edge (`fvm_deconv`)
     if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C && (p.Q - 1) * p.sw + p.S <= p.W) p.C *= p.S, p.S = 1;
-    if (p.T * p.R * p.S == 1 && p.K > 32) {  // the weights are most of what a wave reads: more rows for them
-        if (each > 2 && each <= 16) return run<Alone<2, 2, Volume>>(p, e, s);
-        const bool large = each >= 36 && rows * p.K * p.C >= 900000000;
-        if (each > 16 && each <= 80 && !large && (long long)p.K * p.C <= 2500000) return run<Alone<2, 4, Volume>>(p, e, s);
-    } else if (p.K >= 256 && each >= 24 && each < 60) {
-        return run<Shared<2, 2, 2, 2, Volume>>(p, e, s);
+    if (p.K <= 32) {
+        if (each >= 20 && p.C >= 96) return run<Staged<4, 2, 2, 1, Volume>>(p, e, s);
+        return each > 4 ? run<Alone<4, 2, Volume>>(p, e, s) : run<Alone<1, 2, Volume>>(p, e, s);
     }
-    if (p.K <= 32 && each >= 40 && p.C >= 96) return run<Staged<4, 2, 2, 1, Volume>>(p, e, s);
-    if (p.K <= 32 && each > 8) return run<Alone<4, 2, Volume>>(p, e, s);
-    if (each <= 8) return run<Alone<1, 2, Volume>>(p, e, s);
-    if (p.K >= 256 ? each >= 24 : p.K >= 128 && each >= 100) return run<Shared<4, 2, 2, 4, Volume>>(p, e, s);
-    if (each < 24) return run<Alone<1, 4, Volume>>(p, e, s);
-    return p.K < 128 ? run<Alone<2, 4, Volume>>(p, e, s) : run<Alone<3, 4, Volume>>(p, e, s);
+    const long long weights = (long long)p.K * p.T * p.R * p.S * p.C;
+    const bool product = p.T * p.R * p.S == 1;
+    if (each < 14) return each >= 6 && weights >= (product ? 800000 : 500000) ? run<Alone<2, 2, Volume>>(p, e, s) : run<Alone<1, 2, Volume>>(p, e, s);
+    if (product ? each >= 28 || weights >= 800000 : each >= 40) return run<Shared<2, 2, 2, 2, Volume>>(p, e, s);
+    return run<Alone<2, 4, Volume>>(p, e, s);
 }
 
 template <bool Dense = true>

@@ -72,6 +72,11 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   channels at 512 x 512 770 us, at 511 or 513 x 512 300. Of 14 consecutive heights only 512 is slow, the same at 64 x 64 (256
   channels), 128 x 128 and 256 x 256. Its own padding does not help, so `fvm_to_planes` adds the zero rows there and MIOpen gets none
   (2026-12-29: seven such convs 25 to 54 % faster with both layout changes, ISNet 9.5 -> 7.7 ms).
+- **Rows that are 2^n bytes apart** lie in the same part of the memory, and blocks that all start their sums at channel 0 wait for it
+  together: 1024 tokens x 512 -> 2048 took 61 us, x 504 44. Each block of filters of a product now starts 256 bytes further along
+  the row and goes on at 0 after the end (`start` in `hip/fused_conv.h`, 2026-12-29), as AMD's libraries do (`StaggerU` in Tensile):
+  44 us; 1024 x 1024 -> 1024 1.3 to 1.7 times as fast, by layout. By filter, not by row: all rows of an output channel round alike.
+  Convs of more taps do not gain.
 - A small launch costs 2.8 us in a replayed graph and 4.7 from PyTorch. Of 14 settings of the runtime (`HIP_FORCE_DEV_KERNARG`,
   `DEBUG_HIP_GRAPH_*`, `DEBUG_CLR_*`, `ROC_AQL_QUEUE_SIZE`, ...) none saves more than 0.3 us. Florence-2 makes 2600 small steps a call:
   it needs fewer launches.
@@ -89,9 +94,9 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
 | grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
-| products with rows of at least 1024, or of at least 768 above 4e8 MACs (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
-| other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
-| attention below 40 rows per SIMD (head dim 64; 60 for others) | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
+| products with rows of at least 3072, and without an epilogue of at least 512 above 7e8 MACs (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 257 x 5120 -> 1280 75 us, ours 92 |
+| other products | ours: 577 x 768 -> 3072 with GELU 47 us, hipBLASLt 62 |
+| attention below 40 rows per SIMD (head dim 64; 4 for 72 to 80, 24 for 128, 45 for 32 and 48: `_AMD_WORTH_GROUP`) | PyTorch, 197 tokens x 12 heads: 18 us, ours 25 |
 | attention with at least 64 to 128 queries, no mask, head dims 32 to 128 | blocks of 4 waves that share their keys (below), 8 waves from 8192 queries on |
 | memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
 
@@ -145,7 +150,13 @@ of few channels (16 -> 16 at 12 x 288 x 768 17.5 ms the first time, ours 0.6), h
 107). They are ours now. With all of this: CFNet 278 -> 86 ms, IGEV-Stereo 266 -> 226, IGEV++ 368 -> 300, GREAT-IGEV 349 -> 288,
 CREStereo 218 -> 185, PSMNet 86 -> 76.
 
-HIP reports 48 compute units for the RX 7900 XTX, its pairs of units: `each` in `run_tile` counts tiles per pair and SIMD.
+HIP reports 48 compute units for the RX 7900 XTX: pairs of units, of two SIMDs each. Until 2026-12-29 `run_tile` and `flash_hacc`
+took them for 96 and saw twice the work per SIMD, so small products got tiles for large ones. With 192 SIMDs, the staggered start and
+limits fitted to 64 products and 21 convs, the layout is 2.5 and 0.8 % slower than the best of eight (before 17 and 7 % slower than
+now), and the choice between ours and hipBLASLt 1 % slower than the better one (before 10 % slower than now). How to measure a step:
+a graph of 60 of them with weights of their own, the variants in random order; a graph's start and end cost 70 to 190 us under WSL2.
+24 models with both builds in turn on one card: 1.03 times as fast in the geometric mean, from 0.986 (SegFormer-B5 7.87 -> 7.97 ms) to
+1.10 (RTMDet-m person 5.31 -> 4.81 ms); CLIP B/16 2.00 -> 1.84, Restormer 56.1 -> 52.8, DRCT 343 -> 334.
 
 Our Winograd kernel has about half the rounding error of PyTorch's fp16 convolution. Larger Winograd tiles are not accurate
 enough in fp16.
@@ -182,10 +193,12 @@ used. Open: choose it per model.
   `flash64` guard, `test_shared_library_loads_on_an_older_minor_driver`. Tests that miss their bound by rounding:
   `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`, `ema_vfi` (7e-5
   instead of 1e-5) and one label resize (2 of 410700 labels, exact ties). `conv_brick` does not exist, `fits_brick` never asks for it.
-- A 1 x 1 conv of 1024 or more channels goes to hipBLASLt, which stores its sums in fp16 before our epilogue scales them: sums beyond
+- A 1 x 1 conv of 3072 or more channels goes to hipBLASLt, which stores its sums in fp16 before our epilogue scales them: sums beyond
   65504 become inf, as in `portable` (PyTorch's conv, then the norm). Our own tiles sum and scale in fp32
-  (`test_sums_beyond_fp16[1024-1-...]` fails for that reason).
+  (`test_sums_beyond_fp16[1024-1-...]` failed for that reason until 2026-12-29).
   Not looked into: `test_grounding_dino_fusion`.
+- No rows for SeedVR2-7B: with 16 GB of main memory in the container `portable` aborts and `kernels` does not end within 300 s. Its
+  transformer is a file of 16.5 GB, read through the main memory; probably that limit, not the GPU's.
 
 ## Order of work
 
@@ -236,5 +249,7 @@ Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the thre
   permitted in the container.
 - `speed_check.py` therefore times 25 instead of 5 calls a round below 100 ms on AMD GPUs. The medians came out about 7 %
   lower than those of 5 calls taken during downloads; the spread between the rounds stayed at 5 %.
+- Another RX 7900 XTX of the same provider is up to 15 % faster or slower in both modes (Real-ESRGAN x4plus portable 287 and 329 ms):
+  a model's two modes are timed on one card, one after the other.
 - Differences below about 10 % between two such rows say nothing. For a decision on a kernel, alternate both versions in
   one session.
