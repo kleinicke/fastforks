@@ -46,7 +46,7 @@ SIGNATURES = {
     "fvm_input_nhwc8": "ppiiilp",
 }
 
-AMD = {"fvm_to_planes": "ppiiiiiiiiip"}
+AMD = {"fvm_to_planes": "ppiiiiiiiiiip"}
 """Only in the build for AMD GPUs (`fvm_conv.hip.cu`)."""
 _STACKED = 128 << 20
 """Bytes of the stacked planes of a volume that `miopen_conv3d` computes at once."""
@@ -119,19 +119,25 @@ def load(device: torch.device) -> FvmLibrary:
 
 
 def _to_planes(  # noqa: PLR0913, PLR0917 - the depth's geometry
-    x: torch.Tensor, taps: int = 1, stride: int = 1, pad: int = 0, first: int = 0, count: int | None = None
+    x: torch.Tensor,
+    taps: int = 1,
+    stride: int = 1,
+    pad: int = 0,
+    first: int = 0,
+    count: int | None = None,
+    rows: int = 0,
 ) -> torch.Tensor:
     """A packed channels-last fp16 map `[N, C, H, W]` as a channels-first one.
 
     A volume `[N, C, D, H, W]`: of each output plane the `taps` input planes, stacked: `[count, taps * C, H, W]`, the
-    output planes of all N in a row from `first` on (all by default).
+    output planes of all N in a row from `first` on (all by default). `rows`: zero rows above and below each plane.
     """
     n, c, *_, h, w = x.shape
     d = x.shape[2] if x.dim() == 5 else 1  # noqa: PLR2004 - NCDHW
     o = (d + 2 * pad - taps) // stride + 1
     count = n * o if count is None else count
-    y = torch.empty((count, taps * c, h, w), dtype=x.dtype, device=x.device)
-    geometry = d, c, h * w, taps, o, stride, pad, first, count
+    y = torch.empty((count, taps * c, h + 2 * rows, w), dtype=x.dtype, device=x.device)
+    geometry = d, c, h * w, taps, o, stride, pad, first, count, rows * w
     if rc := load(x.device).to_planes(x.data_ptr(), y.data_ptr(), *geometry, current_stream()):
         msg = f"fvm_to_planes failed with code {rc}: {(*x.shape,)}"
         raise RuntimeError(msg)
@@ -142,10 +148,10 @@ def fits_miopen(x: Sequence[int], w: Sequence[int]) -> bool:
     """Whether MIOpen's conv of a map `[N, C, H, W]` with a weight `[K, C, 3, 3]` is faster, layout changes included.
 
     RX 7900 XTX, conv + bias + ReLU, us: 256 -> 256 channels at 100 x 152 180, ours 299; 384 -> 256 at 248 x 368 1333
-    and 1953; 128 -> 64 at 256 x 256 127 and 154; 512 -> 512 at 25 x 38 94 and 76; 64 -> 64 at 400 x 608 277 and 253.
-    Its mean error is 1.2e-3 of the mean output, ours 1.8e-4.
+    and 1953; 512 -> 128 at 128 x 128 197 and 425; 64 -> 96 at 248 x 368 135 and 187; 512 -> 512 at 25 x 38 94 and 76.
+    Its mean error is 1.2e-3 of the mean output, ours 1.8e-4: not for 64 -> 64, where it saves only 15 %.
     """
-    return math.prod(x) * w[0] * 9 >= 3e9 and x[1] + w[0] >= 192  # noqa: PLR2004
+    return math.prod(x) * w[0] * 9 >= 3e9 and x[1] + w[0] >= 160  # noqa: PLR2004
 
 
 def fits_miopen3d(x: Sequence[int], w: Sequence[int]) -> bool:
@@ -155,6 +161,17 @@ def fits_miopen3d(x: Sequence[int], w: Sequence[int]) -> bool:
     at 24 x 128 x 188 1769 and 1948; 48 -> 48 at 24 x 124 x 184 1032 and 971; 32 -> 32 there 543 and 406.
     """
     return math.prod(x) * w[0] * 9 >= 3e9 and w[1] >= 64  # noqa: PLR2004
+
+
+def _edge(size: Sequence[int], padding: Sequence[int]) -> int:
+    """Zero rows that the planes `[H, W]` get above and below instead of MIOpen's padding, 0: none.
+
+    Its Winograd kernels are slow on planes of 2^n pixels, whose channels compete for the same cache lines. RX 7900 XTX,
+    128 -> 64 channels, us: 512 x 512 770, 511 x 512 310, 512 x 512 with rows of our own 300; 256 -> 256 at 64 x 64 146
+    and 55 with one row more. Of all sizes from 508 to 517 rows only 512 is slow.
+    """
+    h, w = size
+    return padding[0] if (h * w).bit_count() == 1 and w % 8 == 0 else 0
 
 
 def miopen_conv(
@@ -173,7 +190,8 @@ def miopen_conv(
         or not fits_miopen(x.shape, w.shape)
     ):
         return None
-    return torch.conv2d(_to_planes(x), _to_planes(w), None, 1, padding)
+    rows = _edge(x.shape[2:], padding)
+    return torch.conv2d(_to_planes(x, rows=rows), _to_planes(w), None, 1, (padding[0] - rows, padding[1]))
 
 
 def miopen_conv3d(
@@ -193,12 +211,12 @@ def miopen_conv3d(
     ):
         return None
     planes = max(1, _STACKED // (2 * taps * c * math.prod(x.shape[3:])))
-    weight = _to_planes(w, taps).view(k, taps * c, 3, 3)
+    weight, rows = _to_planes(w, taps).view(k, taps * c, 3, 3), _edge(x.shape[3:], padding[1:])
 
     def parts() -> Iterator[tuple[int, torch.Tensor]]:
         for first in range(0, outputs, planes):
-            stacked = _to_planes(x, taps, stride[0], padding[0], first, min(planes, outputs - first))
-            yield first, torch.conv2d(stacked, weight, None, 1, padding[1:])
+            stacked = _to_planes(x, taps, stride[0], padding[0], first, min(planes, outputs - first), rows)
+            yield first, torch.conv2d(stacked, weight, None, 1, (padding[1] - rows, padding[2]))
 
     return parts()
 

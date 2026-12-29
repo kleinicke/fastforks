@@ -65,6 +65,13 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 - 76 of 1110 kernels have scratch memory (2026-12-28, `llvm-readelf --notes`; without `reserve_kernel` and the `nvidia_*` ones that
   AMD GPUs never launch 60 or so). The largest that run: ransac 64 KB a thread, halo_conv 13 (off on AMD), aliked_stem 2, dw_conv
   7 x 7 1.2, ocr_levels 1, s2m2 1, gdino 0.8, torch_ln 0.7. Candidates for a faster `.hip.cu` or smaller tile.
+- MIOpen's Winograd convolutions are slow on planes of exactly 2^n pixels, whose channels compete for the same cache lines: 128 -> 64
+  channels at 512 x 512 770 us, at 511 or 513 x 512 300. Of 14 consecutive heights only 512 is slow, the same at 64 x 64 (256
+  channels), 128 x 128 and 256 x 256. Its own padding does not help, so `fvm_to_planes` adds the zero rows there and MIOpen gets none
+  (2026-12-29: seven such convs 25 to 54 % faster with both layout changes, ISNet 9.5 -> 7.7 ms).
+- A small launch costs 2.8 us in a replayed graph and 4.7 from PyTorch. Of 14 settings of the runtime (`HIP_FORCE_DEV_KERNARG`,
+  `DEBUG_HIP_GRAPH_*`, `DEBUG_CLR_*`, `ROC_AQL_QUEUE_SIZE`, ...) none saves more than 0.3 us. Florence-2 makes 2600 small steps a call:
+  it needs fewer launches.
 - rocBLAS is slow on products that sum over thousands of rows (256 x 8192 times 8192 x 16 in fp32 226 us, in 16 parts 37).
 - Under WSL2 the first launch after an idle GPU costs 75 to 100 us, and so does waiting for its end; no setting of the runtime
   changed that. A MobileNet of 0.6 ms spends a third of its call there, in both modes.
