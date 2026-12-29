@@ -103,6 +103,7 @@ struct Params_ {
     Conv p;
     EpiArgs_ e;
     Divide image, plane, row;  // output row -> image, plane of the image, row of the plane
+    Divide parts = 1;          // see `start`
 };
 using Params = Params_<EpiArgs>;
 
@@ -114,13 +115,15 @@ struct Pixel {
     DEVICE Pixel() {}
     DEVICE Pixel(Params const& P, int o, int rows) {
         Conv const& p = P.p;
+        if (o >= rows) o = 0;  // `finish` drops the sums
         const int image = P.image(o), q = o - image * P.image.by, t = Volume ? P.plane(q) : 0, pq = q - t * P.plane.by, r = P.row(pq);
-        h = o < rows ? r * p.sh - p.ph : -(1 << 24);
+        h = r * p.sh - p.ph;
         v = (pq - r * p.Q) * p.sw - p.pw;
         d = t * p.st - p.pt;
         x = (Global)p.x + ((((long long)image * p.D + d) * p.H + h) * p.W + v) * p.ldx;
     }
     DEVICE bool in(Conv const& p, int l, int r, int s) const {
+        if (__builtin_constant_p(p.W) && p.W < 0) return true;  // PRODUCT
         return (unsigned)(h + r * p.dh) < (unsigned)p.H & (unsigned)(v + s * p.dw) < (unsigned)p.W & (!Volume || (unsigned)(d + l) < (unsigned)p.D);
     }
     DEVICE Global at(Conv const& p, int l, int r, int s) const {
@@ -133,10 +136,8 @@ DEVICE Global filter(Conv const& p, int k) { return (Global)p.w + (long long)(k 
 // bytes apart lie in the same part of the memory, and blocks that all start at 0 wait for it together (1024 x 512 -> 2048: 61 us,
 // 44 so; 1024 x 1024 -> 1024 1.7 times as fast). The rows of an output channel all sum in one order. AMD's libraries do the same,
 // also 256 bytes a step (`StaggerU` in Tensile). Convs of more taps do not gain: their filters are further apart.
-DEVICE int start(Conv const& p, int block) {
-    const int parts = p.C / 128;
-    return p.T * p.R * p.S > 1 || p.C % 16 || parts < 2 ? 0 : block % parts * 128;
-}
+static int parts(Conv const& p) { return p.T * p.R * p.S > 1 || p.C % 16 || p.C < 256 ? 1 : p.C / 128; }
+DEVICE int start(Params const& P, int block) { return (block - P.parts(block) * P.parts.by) * 128; }
 
 template <int MM, int NN>
 struct Wave {
@@ -152,23 +153,23 @@ struct Wave {
             for (int j = 0; j < NN; ++j)
                 acc[i * NN + j] = multiply(w[j], x[i], acc[i * NN + j]);
     }
-    DEVICE void finish(Params const& P, int m, int n, int rows) const {
-        const bool high = threadIdx.x & 16;
-#pragma unroll
-        for (int j = 0; j < NN; ++j) {
-            const int c = n + j * 16 + (high ? 8 : 0);
-            float v[MM][8];
-#pragma unroll
-            for (int i = 0; i < MM; ++i) eight(acc[i * NN + j], v[i]);
-            if (c >= P.p.K) continue;
-            const Columns columns(P.p, c);
-#pragma unroll
-            for (int i = 0; i < MM; ++i) {
-                const int o = m + i * 16 + (threadIdx.x & 15);
-                if (o >= rows) continue;
-                columns(P.p, v[i]);
-                store(P.e, o, c, P.p.K, v[i]);
+    // One piece of 8 channels at a time, as a loop that shifts the sums down: after every launch the code comes from memory
+    // again, at 1 KB/us, and a copy of `store` for every piece took 1 us each.
+    DEVICE void finish(Params const& P, int m, int n, int rows) {
+        const int lane = threadIdx.x & 15, high = threadIdx.x & 16 ? 8 : 0;
+        int i = 0, j = 0;
+#pragma clang loop unroll(disable)
+        for (int piece = 0; piece < MM * NN; ++piece) {
+            const int c = n + j * 16 + high, o = m + i * 16 + lane;
+            float v[8];
+            eight(acc[0], v);  // by all lanes: they take values from each other
+            if (c < P.p.K && o < rows) {
+                Columns(P.p, c)(P.p, v);
+                store(P.e, o, c, P.p.K, v);
             }
+#pragma unroll
+            for (int k = 1; k < MM * NN; ++k) acc[k - 1] = acc[k];
+            if (++j == NN) j = 0, ++i;
         }
     }
 };
@@ -186,7 +187,7 @@ struct Alone {
         for (int i = 0; i < MM; ++i) pixel[i] = Pixel<Volume>(P, m + i * 16 + lane, rows);
 #pragma unroll
         for (int j = 0; j < NN; ++j) w[j] = filter(p, n + j * 16 + lane);
-        const int first = start(p, n / TN);
+        const int first = start(P, n / TN);
         for (int l = 0; l < (Volume ? p.T : 1); ++l)
             for (int r = 0; r < p.R; ++r)
                 for (int s = 0; s < p.S; ++s) {
@@ -196,27 +197,24 @@ struct Alone {
                     for (int i = 0; i < MM; ++i) {
                         const bool in = pixel[i].in(p, l, r, s);
                         x[i] = in ? pixel[i].at(p, l, r, s) : (Global)(const Hf*)zeros;
-                        step[i] = in ? 16 : 0;
+                        step[i] = in ? -1 : 0;
                     }
+                    int left = p.C / 16, turn = first ? left - first / 16 : 0;  // the steps left, and those before channel 0
                     auto stage = [&](bool half) {
                         Half16 a[NN], b[MM];
+                        const int next = --turn ? 16 : 16 - p.C;
 #pragma unroll
-                        for (int j = 0; j < NN; ++j) a[j] = load(w[j], half), w[j] += half ? 8 : 16;
+                        for (int j = 0; j < NN; ++j) a[j] = load(w[j], half), w[j] += half ? 8 : next;
 #pragma unroll
-                        for (int i = 0; i < MM; ++i) b[i] = load(x[i], half), x[i] += step[i];
+                        for (int i = 0; i < MM; ++i) b[i] = load(x[i], half), x[i] += next & step[i];
                         wave.accumulate(a, b);
                     };
-                    auto skip = [&](int channels) {
 #pragma unroll
-                        for (int j = 0; j < NN; ++j) w[j] += channels;
+                    for (int j = 0; j < NN; ++j) w[j] += first;
 #pragma unroll
-                        for (int i = 0; i < MM; ++i) x[i] += step[i] ? channels : 0;
-                    };
-                    skip(first);
-                    for (int c = (p.C - first) / 16; c; --c) stage(false);
+                    for (int i = 0; i < MM; ++i) x[i] += first & step[i];
+                    for (; left; --left) stage(false);
                     if (p.C % 16) stage(true);
-                    if (first) skip(-p.C);
-                    for (int c = first / 16; c; --c) stage(false);
                 }
         wave.finish(P, m, n, rows);
     }
@@ -239,7 +237,7 @@ struct Shared {
         Global w;
         if (pixels) pixel = Pixel<Volume>(P, m + t, rows);
         else w = filter(p, n + t - TM);
-        const int first = start(p, n / TN);
+        const int first = start(P, n / TN);
         int l = 0, r = 0, s = 0, c = first;
         Half16 next[Stages];
         auto fetch = [&](int stage) {
@@ -251,7 +249,7 @@ struct Shared {
             c += 16;
             if (c >= p.C) {
                 c = 0;
-                if (first) return;  // a single tap
+                if (p.T * p.R * p.S == 1) return;
                 if (!pixels) w += p.C;
                 if (++s == p.S) s = 0, ++r;
                 if (r == p.R) r = 0, ++l;
@@ -356,10 +354,47 @@ struct Staged {
     }
 };
 
-template <class F>
-__global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) void fused_kernel(Params const P) {
-    const int across = (P.p.K + F::TN - 1) / F::TN, i = blockIdx.x / across;
-    F::run(P, i * F::TM, (blockIdx.x - i * across) * F::TN, P.p.N * P.image.by);
+// What a launch does not need is not in its code. After every launch the code comes from memory again: 1.15 us per KB that runs and 0.2 per
+// jump over 200 bytes or more, on top of 5.2 us for an empty kernel (RX 7900 XTX, WSL2). PLAIN: no scale, shift or rare step of the
+// epilogue. PRODUCT: that, and each row of the output is of one row of x. LINEAR: that, without an activation.
+enum Case { ANY, PLAIN, PRODUCT, LINEAR };
+#define FIELD(name)  /* of an EpiArgs that may have it */                                                   \
+    template <class E>                                                                                      \
+    __host__ __device__ auto name##_of(E const& e, int) -> decltype(int(e.name)) { return e.name; }         \
+    template <class E>                                                                                      \
+    __host__ __device__ int name##_of(E const&, long) { return 0; }                                         \
+    template <class E>                                                                                      \
+    DEVICE auto no_##name(E& e, int) -> decltype(void(e.name = 0)) { e.name = 0; }                          \
+    template <class E>                                                                                      \
+    DEVICE void no_##name(E&, long) {}
+FIELD(rare)
+FIELD(after)
+FIELD(act)
+FIELD(mode)
+#undef FIELD
+static Case case_of(Conv const& p, EpiArgs const& e) {
+    if (p.scale || p.shift || rare_of(e, 0) || after_of(e, 0)) return ANY;
+    const bool one = p.T * p.R * p.S == 1 && p.N * p.D * p.O * p.H * p.P == 1 && p.W == p.Q && !(p.ph | p.pw | p.pt) && p.sw == 1;
+    return !one ? PLAIN : act_of(e, 0) || mode_of(e, 0) ? PRODUCT : LINEAR;
+}
+
+template <Case C, class E>
+DEVICE void known(Conv& p, E& e) {
+    if (C != ANY) p.scale = p.shift = nullptr, no_rare(e, 0), no_after(e, 0);
+    if (C == LINEAR) no_act(e, 0), no_mode(e, 0);
+}
+
+template <class F, Case C>
+__global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) void fused_kernel(Params const given) {
+    Params P = given;
+    const int rows = P.p.N * P.image.by;
+    known<C>(P.p, P.e);
+    if (C >= PRODUCT) {
+        P.p.N = P.p.D = P.p.O = P.p.H = P.p.P = P.p.T = P.p.R = P.p.S = P.p.sh = P.p.sw = P.p.st = P.p.dh = P.p.dw = 1;
+        P.p.ph = P.p.pw = P.p.pt = 0, P.p.W = -1;
+        P.image.mul = P.plane.mul = P.row.mul = 0;
+    }
+    F::run(P, blockIdx.y * F::TM, blockIdx.x * F::TN, rows);
 }
 
 // 3 x 3 filters by Winograd's F(2 x 2, 3 x 3): 16 products of transformed tiles and filters for four pixels instead of 36. A group
@@ -451,15 +486,15 @@ struct Winograd {
         }
         const int pixel = t / 2, mine = pixel / 4, u = pixel / 2 % 2, v = pixel % 2;
         const int r = r0 + mine / ACROSS * 2 + u, q = q0 + mine % ACROSS * 2 + v;
-#pragma unroll
-        for (int j = 0; j < NN; ++j) {
+#pragma clang loop unroll(disable)
+        for (int j = 0; j < NN; ++j) {  // the next 16 filters move to the front
             SHARED Float8* sums = (SHARED Float8*)smem;  // [point][tile][8 filters of 16]
 #pragma unroll
             for (int k = 0; k < 2; ++k)
 #pragma unroll
                 for (int i = 0; i < MM; ++i) {
                     float x[8];
-                    eight(acc[k][i][j], x);
+                    eight(acc[k][i][0], x);
                     Float8 y;
 #pragma unroll
                     for (int e = 0; e < 8; ++e) y[e] = x[e];
@@ -483,10 +518,18 @@ struct Winograd {
                 store(P.e, ((long long)image * p.P + r) * p.Q + q, c, p.K, z);
             }
             __syncthreads();
+#pragma unroll
+            for (int i = 0; i < 2 * MM * (NN - 1); ++i) {
+                const int k = i / (MM * (NN - 1)), m = i / (NN - 1) % MM, l = i % (NN - 1);
+                acc[k][m][l] = acc[k][m][l + 1];
+            }
         }
     }
 };
-__global__ __attribute__((amdgpu_flat_work_group_size(Winograd::Threads, Winograd::Threads))) void winograd_kernel(Params const P) {
+template <Case C>
+__global__ __attribute__((amdgpu_flat_work_group_size(Winograd::Threads, Winograd::Threads))) void winograd_kernel(Params const given) {
+    Params P = given;
+    known<C>(P.p, P.e);
     Winograd::run(P);
 }
 
@@ -511,14 +554,23 @@ struct Fused {
 template <class F>
 static int run(Conv const& p, EpiArgs const& e, cudaStream_t st) {
     const int rows = p.N * p.O * p.P * p.Q;
-    const Params P{p, e, p.O * p.P * p.Q, p.P * p.Q, p.Q};
-    fused_kernel<F><<<(rows + F::TM - 1) / F::TM * ((p.K + F::TN - 1) / F::TN), F::Threads, F::Bytes, st>>>(P);
+    const Params P{p, e, p.O * p.P * p.Q, p.P * p.Q, p.Q, parts(p)};
+    const dim3 blocks((p.K + F::TN - 1) / F::TN, (rows + F::TM - 1) / F::TM);
+    switch (case_of(p, e)) {
+        case ANY: fused_kernel<F, ANY><<<blocks, F::Threads, F::Bytes, st>>>(P); break;
+        case PLAIN: fused_kernel<F, PLAIN><<<blocks, F::Threads, F::Bytes, st>>>(P); break;
+        case PRODUCT: fused_kernel<F, PRODUCT><<<blocks, F::Threads, F::Bytes, st>>>(P); break;
+        case LINEAR: fused_kernel<F, LINEAR><<<blocks, F::Threads, F::Bytes, st>>>(P);
+    }
     return cudaGetLastError() == cudaSuccess ? 0 : 3;
 }
 
 // The epilogue alone, 8 channels of a row per thread: x holds the packed sums [rows, K].
-template <class E>
-__global__ void products_kernel(Conv const p, E const e, long long total) {
+template <Case C, class E>
+__global__ void products_kernel(Conv const given, E const steps, long long total) {
+    Conv p = given;
+    E e = steps;
+    known<C>(p, e);
     const long long i = blockIdx.x * 256ll + threadIdx.x, row = i / (p.K / 8);
     const int n = int(i % (p.K / 8)) * 8;
     if (i >= total) return;
@@ -551,13 +603,20 @@ struct Square {
 #pragma unroll
             for (int k = 0; k < 4; ++k) v[j][k] = t[j][k];
     }
+    DEVICE void next() {  // line 1 becomes line 0
+#pragma unroll
+        for (int i = 0; i < 28; ++i) v[i / 4][i % 4] = v[i / 4 + 1][i % 4];
+    }
     DEVICE uint4 line(int j) const { return make_uint4(v[j][0], v[j][1], v[j][2], v[j][3]); }
     DEVICE void store(int j, Hf* p) const { *reinterpret_cast<__attribute__((address_space(1))) Any4*>((uintptr_t)p) = Any4{v[j][0], v[j][1], v[j][2], v[j][3]}; }
 };
 
 // `products_kernel` of sums [N * O, K, P * Q]: 8 rows of 8 channels per thread, 64 x 64 per block.
-template <class E>
-__global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kernel(Conv const p, E const e) {
+template <Case C, class E>
+__global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kernel(Conv const given, E const steps) {
+    Conv p = given;
+    E e = steps;
+    known<C>(p, e);
     const int size = p.P * p.Q, high = (size + 63) / 64, wide = (p.K + 63) / 64, b = blockIdx.x, image = b / (high * wide);
     const int q = b % (high * wide) / wide * 64 + threadIdx.x / 8 * 8, n = b % wide * 64 + threadIdx.x % 8 * 8, count = min(8, size - q);
     if (n >= p.K || count <= 0) return;
@@ -569,13 +628,13 @@ __global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kern
         for (int k = 0; k < 8; ++k) s.load(k, from + (long long)k * size);
         s.turn();
     }
-#pragma unroll
-    for (int i = 0; i < 8; ++i) {
-        if (i >= count) return;
+#pragma clang loop unroll(disable)
+    for (int i = 0; i < count; ++i) {
         float v[8] = {};
-        if (count == 8)
-            add(v, s.line(i));
-        else
+        if (count == 8) {
+            add(v, s.line(0));
+            s.next();
+        } else
 #pragma unroll
             for (int k = 0; k < 8; ++k) v[k] = __half2float(from[(long long)k * size + i]);
         columns(p, v);
@@ -606,7 +665,8 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
         p.K <= 96 && p.C > 128 && each >= 32) {  // elsewhere the direct tiles are as fast or faster
         const int blocks = p.N * ((p.P + 7) / 8) * ((p.Q + 15) / 16) * ((p.K + 63) / 64);
         const Params P{p, e, p.O * p.P * p.Q, p.P * p.Q, p.Q};
-        winograd_kernel<<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
+        if (case_of(p, e) == ANY) winograd_kernel<ANY><<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
+        else winograd_kernel<PLAIN><<<blocks, Winograd::Threads, Winograd::Bytes, s>>>(P);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }
     // A row of the filter reads consecutive values: one tap. Not where the last one reaches beyond the map's right edge (`fvm_deconv`)
@@ -623,22 +683,26 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
 }
 
 template <bool Dense = true>
-static int run_conv(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
+static int run_conv(int cfg, Conv p, EpiArgs const& e, cudaStream_t s) {
     const uintptr_t at = uintptr_t(p.x) | uintptr_t(p.bias) | uintptr_t(p.scale) | uintptr_t(p.shift) | uintptr_t(p.w);
     if (p.K % 8 || at % 16) return 1;
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     if (rows < 1) return 0;  // an empty batch: nothing to compute
     if (!p.w && cfg & PLANES) {
         const int blocks = p.N * p.O * ((p.P * p.Q + 63) / 64) * ((p.K + 63) / 64);
-        planes_kernel<EpiArgs><<<blocks, 64, 0, s>>>(p, e);
+        if (case_of(p, e) == ANY) planes_kernel<ANY><<<blocks, 64, 0, s>>>(p, e);
+        else planes_kernel<PLAIN><<<blocks, 64, 0, s>>>(p, e);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }
     if (!p.w) {
         const long long total = rows * (p.K / 8);
-        products_kernel<EpiArgs><<<(total + 255) / 256, 256, 0, s>>>(p, e, total);
+        if (case_of(p, e) == ANY) products_kernel<ANY><<<(total + 255) / 256, 256, 0, s>>>(p, e, total);
+        else products_kernel<PLAIN><<<(total + 255) / 256, 256, 0, s>>>(p, e, total);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }
     if (p.C % 8 || p.ldx % 8) return 1;
+    if (p.T * p.R * p.S == 1 && p.D == p.O && p.H == p.P && p.W == p.Q && !(p.ph | p.pw | p.pt))  // 1 x 1: the pixels as one row
+        p.N = p.D = p.O = p.H = p.P = p.sh = p.sw = p.st = 1, p.W = p.Q = int(rows);
 #if defined(VOLUME)
     if (p.D * p.O * p.T > 1 || p.pt) return run_tile<true>(p, e, s);
 #endif

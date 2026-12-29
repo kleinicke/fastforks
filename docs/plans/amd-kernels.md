@@ -42,6 +42,8 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   an `add_` takes 29 us in a graph of 6, 5 in one of 120) and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
   26 us cold, 7 warm) and with other weights in every copy (a ViT-B block takes 107 us on weights still in the caches and
   126 in the network). Back-to-back calls from Python time the host.
+- **Two clock states** (2026-12-29): the card also switches by itself, in the middle of a process, between two speeds a third apart.
+  Two versions of a kernel compare only within one process, on the same data and in random turns, by the ratios within a turn.
 - **Two speeds:** a model that writes little gets slower 1 to 3 s after loading, in steps: efficientnet_v2_s 2.95 -> 3.42 ->
   3.67 ms (`portable` 4.55 -> 5.12), vit_base 1.77 -> 2.04 (`portable` stays at 1.91). Probably the memory clock, which WSL2
   does not show. Every model call on AMD therefore sends 640 MB of writes, 1.4 ms, each 0.5 s (`_keep_amd_speed` in
@@ -77,6 +79,28 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   the row and goes on at 0 after the end (`start` in `hip/fused_conv.h`, 2026-12-29), as AMD's libraries do (`StaggerU` in Tensile):
   44 us; 1024 x 1024 -> 1024 1.3 to 1.7 times as fast, by layout. By filter, not by row: all rows of an output channel round alike.
   Convs of more taps do not gain.
+- **Every launch loads its code again** (2026-12-29): the instruction cache is cold after a launch, also for the same kernel and in
+  a replayed graph. On top of an empty kernel (5.2 us on a PC with a Ryzen 5 3600, 2.8 with a faster processor) a launch costs
+  1.15 us per KB of code that runs, and 0.2 us per jump over 200 bytes or more. Steps repeated in a loop cost a fifth of that.
+  The hardware's prefetch is already at its maximum (`INST_PREF_SIZE`, 8 KB), and no setting of the runtime helps (16 tried). So
+  kernels for small steps should be short: loops that shift registers down instead of an unrolled copy per piece, and separate
+  versions without what a launch does not need (`Case` in `hip/fused_conv.h`: no scale, shift or rare step; a plain product; no activation).
+  In one process, old and new in turns, in graphs of 60:
+
+  | Kernel | Times as fast |
+  |---|---|
+  | Products of 197 to 1370 rows, 256 to 3072 channels | 1.08 to 1.46 |
+  | 1 x 1 convs, 20 x 20 to 80 x 80 | 1.09 to 1.39 |
+  | 3 x 3 convs | 0.98 to 1.07 |
+  | Bias and activation after a conv of MIOpen (`planes_kernel`) | 1.28 to 2.33 |
+  | Depthwise 3 x 3 (`dw_conv.hip.cu`) | 1.04 to 1.26 |
+  | Depthwise 5 x 5 and 7 x 7, against the tiles used before | 1.02 to 1.40 |
+  | Residual and LayerNorm in one (`torch_ln.hip.cu`) | 1.07 to 1.25 |
+  | LayerNorm alone | 0.99 to 1.10 (unrolled: a loop was slower for most sizes) |
+
+  No gain: loading four steps of a product ahead, touching all inputs at the start.
+- **Values from another lane** (`eight`, `opposite`, shuffles) have to be read outside of every branch that a lane of the pair may
+  skip: inside, the other lane gets what was left in the register. The outputs of 8, 24 or 40 channels showed it, multiples of 16 do not.
 - A small launch costs 2.8 us in a replayed graph and 4.7 from PyTorch. Of 14 settings of the runtime (`HIP_FORCE_DEV_KERNARG`,
   `DEBUG_HIP_GRAPH_*`, `DEBUG_CLR_*`, `ROC_AQL_QUEUE_SIZE`, ...) none saves more than 0.3 us. Florence-2 makes 2600 small steps a call:
   it needs fewer launches.
