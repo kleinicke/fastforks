@@ -161,6 +161,26 @@ def test_a_batch_too_large_for_the_gpu_runs_in_smaller_steps(fake_runner, caplog
         assert "smaller input" in e.value.__notes__[0]
 
 
+def test_a_jetson_out_of_memory_error_is_recognised(fake_runner, caplog):
+    class SmallJetson(SmallGpu):
+        def __call__(self, left, right):
+            try:
+                return super().__call__(left, right)
+            except torch.OutOfMemoryError:
+                msg = 'NVML_SUCCESS == r INTERNAL ASSERT FAILED at "CUDACachingAllocator.cpp":1165, please report a bug'
+                raise RuntimeError(msg) from None
+
+    fake_runner["portable"] = SmallJetson
+    SmallGpu.steps = []
+    m = stereo.load("s2m2-s", device="cpu")
+    left = np.zeros((7, 4, 5, 3), np.uint8)
+    assert len(m(left, left).disparity) == 7
+    assert SmallGpu.steps == [7, 3, 1] + [1] * 6
+    assert len(caplog.records) == 2
+    with pytest.raises(torch.OutOfMemoryError, match="smaller input"):
+        m(np.zeros((40, 40, 3), np.uint8), np.zeros((40, 40, 3), np.uint8))
+
+
 class PixelBudget(Dummy):
     batch = None
     batch_pixels = 45  # two 4 x 5 inputs per call

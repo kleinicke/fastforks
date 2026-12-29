@@ -269,7 +269,8 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
-_GPU_FULL = re.compile(r"metal::malloc|insufficient memory|out ?of ?memory", re.IGNORECASE)
+_NVML_ASSERT = "NVML_SUCCESS == r INTERNAL ASSERT"  # out of memory on a Jetson, see `_jetson_full`
+_GPU_FULL = re.compile(rf"metal::malloc|insufficient memory|out ?of ?memory|{_NVML_ASSERT}", re.IGNORECASE)
 
 
 _GPU_FULL_ADVICE = (
@@ -282,8 +283,22 @@ _WINDOWS_KEEPS = 1 << 30  # bytes of a GPU that Windows, the desktop and the dri
 
 
 def _gpu_full(e: Exception) -> bool:
-    """Whether `e` is an out-of-memory error of CUDA, MPS or Metal."""
+    """Whether `e` is an out-of-memory error of CUDA (a Jetson's too), MPS or Metal."""
     return isinstance(e, RuntimeError) and _GPU_FULL.search(f"{type(e).__name__}: {e}") is not None
+
+
+def _jetson_full(e: Exception) -> torch.OutOfMemoryError | None:
+    """The out-of-memory error that `e` stands for on a Jetson, else `None`.
+
+    Its driver has no NVML: PyTorch, about to report an allocation that does not fit, trips over its own NVML query and
+    raises a plain `RuntimeError` that asks for a bug report.
+    """
+    if not isinstance(e, RuntimeError) or _NVML_ASSERT not in str(e):
+        return None
+    return torch.OutOfMemoryError(
+        "CUDA out of memory: not enough free memory for this input (a Jetson's GPU shares it with the system). Pass a "
+        "smaller input or fewer images per call, or call model.release_graphs()"
+    )
 
 
 def _mlx_call_failed(error: BaseException) -> bool:
@@ -924,6 +939,8 @@ class Model:
             try:
                 yield
             except Exception as e:
+                if (full := _jetson_full(e)) is not None:
+                    raise full from e
                 if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
                     e.add_note(_GPU_FULL_ADVICE)
                 raise
@@ -2051,6 +2068,8 @@ def _construct(rcls: type[Runner], ctx: Context) -> Runner:
         with deferred_init(), torch_defaults():
             return rcls(ctx)
     except (RuntimeError, KeyError) as e:  # CheckpointMismatchError is a WeightsError, a RuntimeError
+        if (full := _jetson_full(e)) is not None:
+            raise full from e
         error = None if ctx.user_weights is None else _mismatch(e, ctx.user_weights, ctx.variant.ref)
         if error is None:
             raise
