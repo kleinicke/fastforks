@@ -209,8 +209,10 @@ def test_grounding_dino(tf, mm, monkeypatch):
     # transformers 5.19 truncates the sines of integer position ids to integers; 4.57 and 5.27 do not, nor the authors
     monkeypatch.setattr(module, "encode_sinusoidal_position_embedding", lambda x, *a, **kw: sines(x.float(), *a, **kw))
     x, ids = torch.randn(1, 3, 128, 160), [101, 7, 8, 1012, 9, 1012, 102]
-    want = theirs(pixel_values=x, input_ids=torch.tensor([ids]), attention_mask=torch.ones(1, len(ids)).long())
     mask, pos = (torch.from_numpy(v)[None] for v in phrase_masks(ids, {101, 102, 1012, 1029}))
+    # and its position ids are 0 at the separators, again unlike the others
+    monkeypatch.setattr(module, "generate_masks_with_special_tokens_and_transfer_map", lambda *_: (mask, pos))
+    want = theirs(pixel_values=x, input_ids=torch.tensor([ids]), attention_mask=torch.ones(1, len(ids)).long())
     m = ours.model
     words = m.text_projection(m.text_backbone(torch.tensor([ids]), mask, pos))
     y, ref, words = m.condition(m.visual(x), words, mask, pos)

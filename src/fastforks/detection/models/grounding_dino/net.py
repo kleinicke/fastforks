@@ -326,7 +326,8 @@ class _Decoder(nn.Module):
         for i, layer in enumerate(self.layers):
             if i:
                 ref = (self.box_head(i - 1)(y) + torch.special.logit(ref, eps=1e-5)).sigmoid()
-            places = _sines(ref[..., [1, 0, 2, 3]], y.shape[-1] // 2).flatten(-2)
+            cx, cy, sides = ref.split((1, 1, 2), -1)  # an index list would be a CPU tensor, which a CUDA graph refuses
+            places = _sines(torch.cat((cy, cx, sides), -1), y.shape[-1] // 2).flatten(-2)
             pos = self.reference_points_head(to_run_dtype(places, y.dtype))
             y = layer(y, pos, ref, x, shapes, text)
         return self.layer_norm(y), ref

@@ -86,11 +86,11 @@ def main() -> None:
         a.required.write_text("".join(f"{ref}\n" for ref in selected), encoding="utf-8")
     missing = []
     for ref in selected:
-        file, published, sha256 = store.platform_golden(ref, goldens[ref])  # this OS's (a per-OS golden, if any)
+        file, sha256 = store.platform_golden(ref, goldens[ref])  # this OS's (a per-OS golden, if any)
         dest = a.dir / file
         if dest.is_file() and sha256_of(dest) == sha256:
             continue
-        remote = quote(published, safe="")
+        remote = quote(file, safe="")
         try:
             download(GOLDEN_URL.format(file=remote), dest, FileSpec(file, sha256))
         except WeightsError as e:  # the tests can still use the others

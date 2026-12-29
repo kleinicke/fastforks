@@ -66,6 +66,8 @@ def write(  # noqa: PLR0913 - one record, keyword-only fields
 ) -> None:
     """Save `maps` as `$FASTFORKS_GOLDEN_PATH/<ref>.npz`; record its SHA-256 and provenance in the family golden.toml.
 
+    New numerics of a recorded ref go to `<ref>-<sha>.npz` (`file`): released versions still use the old file.
+
     A per-OS golden (`goldens.golden_files`): with `FASTFORKS_GOLDEN_OS=windows` on Windows, or on Windows for a ref
     that already has one, the output goes to `<ref>.windows.npz` and `[refs."<ref>".windows]` (only that OS's
     validation record is dropped); the ref's own golden, its tolerances and the other OS's records stay. A new own
@@ -88,8 +90,15 @@ def write(  # noqa: PLR0913 - one record, keyword-only fields
     buf = io.BytesIO()
     np.savez(buf, allow_pickle=False, **{k: v.astype(np.float32) for k, v in maps.items()})
     data = buf.getvalue()
-    (out / (f"{ref}.{slot}.npz" if slot else f"{ref}.npz")).write_bytes(data)
-    entry = {"sha256": hashlib.sha256(data).hexdigest(), "upstream": upstream}
+    sha = hashlib.sha256(data).hexdigest()
+    entry = {"sha256": sha, "upstream": upstream}
+    name = f"{ref}.{slot}" if slot else ref
+    before = old.get(slot, {}) if slot else old
+    if before.get("sha256", sha) != sha:
+        entry["file"] = f"{name}-{sha[:8]}.npz"
+    elif "file" in before:
+        entry["file"] = before["file"]
+    (out / entry.get("file", f"{name}.npz")).write_bytes(data)
     if patch is not None:
         entry |= {"patch": patch, "patch_sha256": hashlib.sha256((PATCHES / patch).read_bytes()).hexdigest()}
     if slot:

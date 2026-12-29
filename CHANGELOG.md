@@ -7,6 +7,11 @@
   CLIPSeg, EoMT, Mask2Former, OneFormer, SegFormer, Florence-2 and the text side of CLIP, BioCLIP and SigLIP 2 now run right after the
   install. SigLIP 2 and Florence-2 need `tokenizers`, which the ComfyUI packs install and ComfyUI has already. The `[transformers]`
   extra still exists and installs only that.
+- Portable mode: Florence-2 takes 166 -> 51 ms (`florence-2-base`), Mask2Former 70 -> 56 ms, OneFormer 85 -> 67 ms and
+  `grounding-dino-tiny` 76 -> 63 ms on a 640 x 480 photo.
+- `detection`: Grounding DINO, MM-Grounding-DINO and LLMDet place the words of the text as the authors' code does. Transformers
+  5.19 rounds their positions and gives the separators a wrong one, and 0.5.1 did the same. Boxes and scores change slightly (COCO box mAP -0.3 to +0.4).
+- MLX: Mask2Former and OneFormer had their image positions shifted by half a cell.
 - `multiview`: `mvsanywhere` gave much worse depth for some image shapes, because its network does not work well at sides that are odd
   multiples of 16 (the authors' code has the same loss). Both sides are now rounded up to multiples of 32.
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain

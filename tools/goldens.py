@@ -1,8 +1,8 @@
 """Read and write the per-family `golden.toml` files (`src/fastforks/<task>/models/<family>/golden.toml`).
 
 Each holds `[tolerance]` (parity bounds) and `[refs."<id>@<rev>"]` (SHA-256 + provenance of each golden output). A
-reference's optional `file` names its published file when multiple versions of a fixture are available. The files stay
-out of the wheels.
+reference recorded again gets a new file, named by its optional `file` (default `<id>@<rev>.npz`): released versions
+keep theirs. The files stay out of the wheels.
 
 `tools/golden/validated.json` (`RECORDS`) says which kernel builds a GPU run checked each ref with; `load` / `dump` read
 and write it as the section `"validated"`. It is generated (`pytest -m gpu --record`): one line per kernel build with
@@ -63,22 +63,17 @@ def os_slot() -> str | None:
     return "windows" if sys.platform == "win32" else None
 
 
-def golden_files(ref: str, entry: dict) -> list[tuple[str | None, str, str, str]]:
-    """`(slot, local file, published file, sha256)` of every golden file of a `[refs]` entry: its own, then per OS."""
-    own = f"{ref}.npz"
-    out: list[tuple[str | None, str, str, str]] = [(None, own, entry.get("file", own), entry["sha256"])]
-    for slot in OS_SLOTS:
-        if slot in entry:
-            name = f"{ref}.{slot}.npz"
-            out.append((slot, name, entry[slot].get("file", name), entry[slot]["sha256"]))
-    return out
+def golden_files(ref: str, entry: dict) -> list[tuple[str | None, str, str]]:
+    """`(slot, file, sha256)` of every golden file of a `[refs]` entry: its own, then per OS."""
+    own: list[tuple[str | None, str, str]] = [(None, entry.get("file", f"{ref}.npz"), entry["sha256"])]
+    return own + [(s, entry[s].get("file", f"{ref}.{s}.npz"), entry[s]["sha256"]) for s in OS_SLOTS if s in entry]
 
 
-def platform_golden(ref: str, entry: dict) -> tuple[str, str, str]:
-    """`(local file, published file, sha256)` of the golden the tests on this OS compare with."""
+def platform_golden(ref: str, entry: dict) -> tuple[str, str]:
+    """`(file, sha256)` of the golden the tests on this OS compare with."""
     files = {slot: rest for slot, *rest in golden_files(ref, entry)}
-    local, published, sha = files.get(os_slot(), files[None])
-    return local, published, sha
+    file, sha = files.get(os_slot(), files[None])
+    return file, sha
 
 
 def text_codes(texts: list[str]) -> np.ndarray:

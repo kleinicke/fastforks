@@ -139,7 +139,7 @@ def test_every_golden_file_matches_its_sha(monkeypatch):
 
     bad, absent = [], 0
     for ref, entry in sorted(test_golden.GOLDEN.items()):
-        name, _, sha = test_golden.goldens.platform_golden(ref, entry)
+        name, sha = test_golden.goldens.platform_golden(ref, entry)
         path = Path(root) / name
         if not path.is_file():
             absent += 1

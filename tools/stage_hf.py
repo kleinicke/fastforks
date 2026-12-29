@@ -152,16 +152,16 @@ def stage_goldens(srcs: list[Path], out: Path, *, skip_missing: bool = False) ->
             if ref not in cards:
                 sys.exit(f"{ref}: no card variant (a stale golden ref?)")
             # its own file, then any per-OS golden (`<ref>.windows.npz`)
-            files = [(local, published, sha) for _, local, published, sha in store.golden_files(ref, entry)]
-            found = [(src, published) for local, published, sha in files if (src := _find_pinned(srcs, local, sha))]
+            files = [(name, sha) for _, name, sha in store.golden_files(ref, entry)]
+            found = [(src, name) for name, sha in files if (src := _find_pinned(srcs, name, sha))]
             if len(found) < len(files):
-                missing = ", ".join(local for local, _, sha in files if _find_pinned(srcs, local, sha) is None)
+                missing = ", ".join(name for name, sha in files if _find_pinned(srcs, name, sha) is None)
                 if skip_missing:
                     print(f"skipped (no local file with the recorded SHA-256): {missing}", file=sys.stderr)
                     continue
                 sys.exit(f"{missing}: no file with the recorded SHA-256 in {', '.join(map(str, srcs))}")
-            for src, published in found:
-                shutil.copyfile(src, out / published)
+            for src, name in found:
+                shutil.copyfile(src, out / name)
             card, v = cards[ref]
             st = card.status(v)
             rows.append(f"| `{ref}` | {card.family} | {card.licence.code} | {st.weights} | {entry['upstream']} |")

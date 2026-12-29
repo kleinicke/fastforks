@@ -43,7 +43,7 @@ def test_caption_tokens_and_class_maps(tmp_path) -> None:
     want[0, 1], want[1, 3:5], want[2, 6:8] = 1, 0.5, 0.5
     torch.testing.assert_close(classes, want)
     att, pos = phrase_masks(ids, r.separators)
-    assert pos.tolist() == [0, 0, 0, 0, 1, 0, 0, 1, 0, 0]
+    assert pos.tolist() == [0, 0, 1, 0, 1, 2, 0, 1, 2, 0]
     assert att[3].tolist() == [i in (3, 4, 5) for i in range(10)]  # "hot" sees its phrase and the closing "."
     assert att[0].tolist() == [i == 0 for i in range(10)]  # [CLS] only itself
     with pytest.raises(InputError, match="tokens"):
@@ -119,9 +119,9 @@ def test_phrase_masks_match_transformers() -> None:
 
     ids = [101, 2711, 1012, 3902, 2482, 1012, 2482, 1029, 102]
     att, pos = phrase_masks(ids, {101, 102, 1012, 1029})
-    want_att, want_pos = m.generate_masks_with_special_tokens_and_transfer_map(torch.tensor([ids]))
+    want_att, _ = m.generate_masks_with_special_tokens_and_transfer_map(torch.tensor([ids]))
     assert np.array_equal(att, want_att[0].numpy())
-    assert np.array_equal(pos, want_pos[0].numpy())
+    assert pos.tolist() == [0, 0, 1, 0, 1, 2, 0, 1, 0]  # transformers 5.19 has 0 at the separators, 4.57 and 5.27 this
 
 
 @pytest.mark.slow

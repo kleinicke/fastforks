@@ -42,11 +42,14 @@ def target_size(h: int, w: int) -> tuple[int, int]:
 
 
 def phrase_masks(ids: list[int], separators: set[int]) -> tuple[np.ndarray, np.ndarray]:
-    """`generate_masks_with_special_tokens_and_transfer_map` for one caption: attention `[T, T]`, position ids `[T]`."""
+    """`generate_masks_with_special_tokens_and_transfer_map` for one caption: attention `[T, T]`, position ids `[T]`.
+
+    A separator is the last token of its phrase, as in the authors' code (transformers 5.0 to 5.19 put it at 0).
+    """
     t = len(ids)
     idx = np.arange(t)
     special = np.array([i in separators for i in ids], dtype=bool)
-    prev = np.maximum.accumulate(np.where(special, idx, -1))
+    prev = np.maximum.accumulate(np.r_[-1, np.where(special, idx, -1)[:-1]])  # before the token
     nxt = np.minimum.accumulate(np.where(special, idx, t)[::-1])[::-1]
     valid = (nxt != 0) & (nxt != t - 1) & (nxt != t)
     att = ((nxt[:, None] == nxt[None, :]) & valid[None, :]) | np.eye(t, dtype=bool)

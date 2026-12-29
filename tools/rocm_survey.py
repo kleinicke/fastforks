@@ -164,9 +164,9 @@ def _fetch_golden(ref: str, folder: Path) -> None:
     entries = {r: e for family in goldens.load_all(registry.TASKS).values() for r, e in family["refs"].items()}
     if ref not in entries:
         return  # the survey row says `golden: skip`
-    name, published, sha256 = goldens.platform_golden(ref, entries[ref])
+    name, sha256 = goldens.platform_golden(ref, entries[ref])
     if not (folder / name).is_file() or sha256_of(folder / name) != sha256:
-        url = fetch_goldens.GOLDEN_URL.format(file=quote(published, safe=""))
+        url = fetch_goldens.GOLDEN_URL.format(file=quote(name, safe=""))
         download(url, folder / name, FileSpec(name, sha256))
 
 

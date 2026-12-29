@@ -500,7 +500,7 @@ _VERIFIED: set[tuple[str, int, int, str]] = set()  # (path, mtime, size, sha) ve
 def golden(ref: str) -> dict[str, np.ndarray]:
     """The golden of `ref` this OS compares with: its per-OS file if it has one (`goldens.platform_golden`)."""
     root = os.environ.get("FASTFORKS_GOLDEN_PATH")
-    name, _, sha256 = goldens.platform_golden(ref, GOLDEN[ref])
+    name, sha256 = goldens.platform_golden(ref, GOLDEN[ref])
     path = Path(root or ".") / name
     if not root or not path.is_file():
         why = f"golden {name} not available (set FASTFORKS_GOLDEN_PATH)"
@@ -791,7 +791,7 @@ def gpu_parity(
 @pytest.mark.gpu
 @pytest.mark.parametrize("mode", ["portable", "kernels"])
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
-def test_gpu(ref, mode, request, monkeypatch):
+def test_gpu(ref, mode, request, monkeypatch, caplog):
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     want = golden(ref)
@@ -841,6 +841,8 @@ def test_gpu(ref, mode, request, monkeypatch):
         called=called,
     )
     problems.extend(loaded_checks.leaked(weights))
+    logged = (r.getMessage() for r in caplog.get_records("call"))
+    problems.extend(m for m in logged if "graph capture failed" in m and "OutOfMemoryError" not in m)
     err = gpu_parity(ref, mode, want, calls, backend)
     assert not problems, "; ".join(problems)
     card = API[TASK[ref]].model_card(ref)
@@ -1348,13 +1350,18 @@ def test_per_os_golden(tmp_path, monkeypatch):
     assert entry["windows"]["sha256"] == hashlib.sha256(data).hexdigest()
     assert goldens.platform_golden("fam-a@1", entry) == (
         "fam-a@1.windows.npz",
-        "fam-a@1.windows.npz",
         hashlib.sha256(data).hexdigest(),
     )
     monkeypatch.setattr(goldens.sys, "platform", "linux")
-    assert goldens.platform_golden("fam-a@1", entry) == ("fam-a@1.npz", "fam-a@1.npz", "aa")
+    assert goldens.platform_golden("fam-a@1", entry) == ("fam-a@1.npz", "aa")
     with pytest.raises(SystemExit, match="per-OS golden"):  # a Windows golden comes from a Windows run
         common.write("fam-a@1", {"x": np.ones(2)}, family="fam", upstream="u", patch=None, settings="x")
+    monkeypatch.delenv("FASTFORKS_GOLDEN_OS")  # new numerics: a new file, the tests read that one
+    for _ in range(2):
+        common.write("fam-a@1", {"x": np.zeros(2)}, family="fam", upstream="u", patch=None, settings="x")
+        name, sha = goldens.platform_golden("fam-a@1", goldens.load("fam")["refs"]["fam-a@1"])
+        assert name == f"fam-a@1-{sha[:8]}.npz"
+        assert hashlib.sha256((tmp_path / "g" / name).read_bytes()).hexdigest() == sha
 
 
 def test_a_record_validates_its_build_or_unchanged_functions():

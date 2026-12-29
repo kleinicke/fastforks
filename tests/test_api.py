@@ -244,6 +244,7 @@ def test_a_jetson_gets_a_second_attempt_once_the_file_cache_is_free(fake_runner,
     assert SmallGpu.steps == [1, 1]
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux memory statistics")
 def test_make_room_frees_the_file_cache(monkeypatch):
     if not torch.cuda.is_available():
