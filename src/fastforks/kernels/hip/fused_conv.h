@@ -204,6 +204,7 @@ struct Alone {
 };
 
 // GM x GN waves in a group: each thread brings one row of 16 channels a stage, a pixel's or a filter's, to shared memory.
+// The loads of four stages run during the products of the four before (577 x 768 -> 3072: 99 -> 73 us). `Alone` gains nothing from it.
 template <int MM, int NN, int GM, int GN, bool Volume>
 struct Shared {
     static constexpr int TM = 16 * MM * GM, TN = 16 * NN * GN, Threads = 32 * GM * GN, Stages = 4;
@@ -220,12 +221,13 @@ struct Shared {
         if (pixels) pixel = Pixel<Volume>(P, m + t, rows);
         else w = filter(p, n + t - TM);
         int l = 0, r = 0, s = 0, c = 0;
+        Half16 next[Stages];
         auto fetch = [&](int stage) {
             const bool half = c + 8 == p.C;
             Global at;
             if (pixels) at = pixel.in(p, l, r, s) ? pixel.at(p, l, r, s) + c : (Global)(const Hf*)zeros;
             else at = w, w += half ? 8 : 16;
-            *(SHARED Half16*)(smem + stage * Stage + t * 32) = load(at, half);
+            next[stage] = load(at, half);
             c += 16;
             if (c >= p.C) {
                 c = 0;
@@ -235,10 +237,20 @@ struct Shared {
         };
         const int mx = own % GM * 16 * MM, nx = own / GM * 16 * NN;
         const char *from_x = smem + (mx + lane) * 32, *from_w = smem + (TM + nx + lane) * 32;
-        for (int left = p.T * p.R * p.S * ((p.C + 15) / 16); left > 0; left -= Stages) {
+        auto fetch_all = [&](int left) {
+#pragma unroll
+            for (int q = 0; q < Stages; ++q)
+                if (q < left) fetch(q);
+        };
+        int left = p.T * p.R * p.S * ((p.C + 15) / 16);
+        fetch_all(left);
+        for (; left > 0; left -= Stages) {
             const int now = left < Stages ? left : Stages;
-            for (int q = 0; q < now; ++q) fetch(q);
-            __syncthreads();
+#pragma unroll
+            for (int q = 0; q < Stages; ++q)
+                if (q < now) *(SHARED Half16*)(smem + q * Stage + t * 32) = next[q];
+            fetch_all(left - Stages);  // they run during the products
+            sync_shared();
             for (int q = 0; q < now; ++q) {
                 Half16 a[NN], b[MM];
 #pragma unroll
@@ -247,7 +259,7 @@ struct Shared {
                 for (int i = 0; i < MM; ++i) b[i] = *(const SHARED Half16*)(from_x + q * Stage + i * 512);
                 wave.accumulate(a, b);
             }
-            __syncthreads();
+            sync_shared();
         }
         wave.finish(P, m + mx, n + nx, rows);
     }
@@ -292,7 +304,7 @@ struct Staged {
         };
         for (int first = 0; first < total; first += Stages) {
             const int now = min(total - first, Stages);
-            if (stage < now) {
+            if (stage < now) {  // the registers hold one turn's: these loads do not run ahead
                 Aligned8 v[Mine];
                 const bool some = c + piece * 8 < p.C;
 #pragma unroll
@@ -307,7 +319,7 @@ struct Staged {
                 for (int i = 0; i < Mine; ++i) to[i * Step] = v[i];
             }
             advance(Stages);
-            __syncthreads();
+            sync_shared();
             for (int q = 0; q < now; ++q) {
                 Half16 a[NN], b[MM];
 #pragma unroll
@@ -316,7 +328,7 @@ struct Staged {
                 for (int i = 0; i < MM; ++i) b[i] = read(q, mx + lane + i * 16);
                 wave.accumulate(a, b);
             }
-            __syncthreads();
+            sync_shared();
         }
         wave.finish(P, m + mx, n + nx, rows);
     }

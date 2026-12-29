@@ -33,10 +33,13 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   `asm volatile` pins each sum (`igevpp_kernels.hip.cu`). Kernels with 1.6 KB or more per thread hung great-igev at
   994 x 1482; without scratch it takes 337 ms, `portable` 2125.
 - **Parameters:** HIP drops a struct at the end of the parameter buffer if its trailing padding is missing.
-- `__syncthreads()` inside a loop step keeps loads from moving across steps.
+- **`__syncthreads()` costs more than a barrier:** HIP adds fences for global memory, so every wave waits for its outstanding
+  loads and empties its L0 cache. Where a block shares data through shared memory only, `sync_shared()` (`hip/wmma.h`) orders
+  that memory alone. The loads of the next stages then run during the products (`Shared` in `hip/fused_conv.h`).
 - **Host time:** the launch itself takes 2 to 4 us, a whole step from Python about 15. Models that replay a CUDA graph (it works
-  on ROCm) do not pay it; there every launch costs about 7 us of GPU time, so fusing still helps.
-- **How to time a step:** capture a graph of some 50 copies and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
+  on ROCm) do not pay it; there a launch costs about 3 us, so fusing still helps.
+- **How to time a step:** capture a graph of at least 60 copies (submitting and waiting adds 70 to 190 us per graph under WSL2:
+  an `add_` takes 29 us in a graph of 6, 5 in one of 120) and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
   26 us cold, 7 warm) and with other weights in every copy (a ViT-B block takes 107 us on weights still in the caches and
   126 in the network). Back-to-back calls from Python time the host.
 - **Two speeds:** a model that writes little gets slower 1 to 3 s after loading, in steps: efficientnet_v2_s 2.95 -> 3.42 ->
@@ -86,7 +89,7 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
 | grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
-| products with rows of at least 1024, or large ones (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
+| products with rows of at least 1024, or of at least 768 above 4e8 MACs (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
 | other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
 | attention below 40 rows per SIMD (head dim 64; 60 for others) | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
 | attention with at least 64 to 128 queries, no mask, head dims 32 to 128 | blocks of 4 waves that share their keys (below), 8 waves from 8192 queries on |
@@ -177,7 +180,11 @@ used. Open: choose it per model.
   1.75 times.
 - Tests that fail on AMD because they assume NVIDIA: the routing assertions of `flash_hacc`, kernel names in the
   `flash64` guard, `test_shared_library_loads_on_an_older_minor_driver`. Tests that miss their bound by rounding:
-  `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`.
+  `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`, `ema_vfi` (7e-5
+  instead of 1e-5) and one label resize (2 of 410700 labels, exact ties). `conv_brick` does not exist, `fits_brick` never asks for it.
+- A 1 x 1 conv of 1024 or more channels goes to hipBLASLt, which stores its sums in fp16 before our epilogue scales them: sums beyond
+  65504 become inf, as in `portable` (PyTorch's conv, then the norm). Our own tiles sum and scale in fp32
+  (`test_sums_beyond_fp16[1024-1-...]` fails for that reason).
   Not looked into: `test_grounding_dino_fusion`.
 
 ## Order of work

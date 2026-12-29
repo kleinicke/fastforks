@@ -17,6 +17,13 @@ typedef _Float16 Aligned16 __attribute__((vector_size(32), aligned(16)));
 #define GLOBAL const __attribute__((address_space(1)))  // known to the compiler: a pointer that may be to shared memory loads slower
 #define SHARED __attribute__((address_space(3)))
 typedef GLOBAL _Float16* Global;
+// `__syncthreads` for what goes through shared memory only. That one also waits for all loads of global memory and empties the
+// wave's cache; with this one the next loads run on during a product.
+DEVICE void sync_shared() {
+    __builtin_amdgcn_fence(__ATOMIC_RELEASE, "workgroup", "local");
+    __builtin_amdgcn_s_barrier();
+    __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "workgroup", "local");
+}
 DEVICE uint32_t __cvta_generic_to_shared(const void* p) { return (uint32_t)(uintptr_t)(SHARED const char*)p; }
 
 DEVICE Half16 load(Global p, bool half) {  // half: 8 values and 8 zeros

@@ -64,14 +64,14 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
             for (int c = 0; c < DT; ++c) kt[c] = columns(rows.key(row), c, cv);
 #pragma unroll
             for (int c = 0; c < VT; ++c) vt[c] = transpose(columns(rows.value(row), c, vv));
-            __syncthreads();
+            sync_shared();
             if (!upper()) {
 #pragma unroll
                 for (int c = 0; c < DT; ++c) stage[(wave * DT + c) * 16 + lane] = kt[c];
 #pragma unroll
                 for (int c = 0; c < VT; ++c) stage_v[(wave * VT + c) * 16 + lane] = vt[c];
             }
-            __syncthreads();
+            sync_shared();
         }
         Float8 score[MM][KT];
 #pragma unroll
