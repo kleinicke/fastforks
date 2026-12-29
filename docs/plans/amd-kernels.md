@@ -96,9 +96,15 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   | Depthwise 3 x 3 (`dw_conv.hip.cu`) | 1.04 to 1.26 |
   | Depthwise 5 x 5 and 7 x 7, against the tiles used before | 1.02 to 1.40 |
   | Residual and LayerNorm in one (`torch_ln.hip.cu`) | 1.07 to 1.25 |
+  | Attention (`flash_hacc.hip.cu`: full-width rows have code of their own) | 1.04 to 1.20, 48 channels 1.61 |
+  | Stem conv (`fvm_mb.hip.cu`: one activation in the code instead of one per channel) | 1.58 to 3.22 |
+  | Stem conv with its pool (`fvm_r3.hip.cu`) | 1.09 to 1.44 |
   | LayerNorm alone | 0.99 to 1.10 (unrolled: a loop was slower for most sizes) |
 
   No gain: loading four steps of a product ahead, touching all inputs at the start.
+  Of 36 small models (0.6 to 1.7 ms) the kernels take 50 to 90 % of a call; the rest is the submission and the wait for the
+  end. What is left there: CoAtNet, EfficientFormerV2 and SHViT make 20 to 27 layout copies with PyTorch's kernels, a fifth of their kernel
+  time; a 7 x 7 stem with its pool takes 56 us at 224 x 224.
 - **Values from another lane** (`eight`, `opposite`, shuffles) have to be read outside of every branch that a lane of the pair may
   skip: inside, the other lane gets what was left in the register. The outputs of 8, 24 or 40 channels showed it, multiples of 16 do not.
 - A small launch costs 2.8 us in a replayed graph and 4.7 from PyTorch. Of 14 settings of the runtime (`HIP_FORCE_DEV_KERNARG`,
