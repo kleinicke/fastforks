@@ -132,7 +132,7 @@ NO_FLOOR = {
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (
-    "gpu", "gpu_cores", "arch", "os", "torch", "mlx", "cuda", "hip", "driver", "power_limit", "clocks",
+    "gpu", "cpu", "gpu_cores", "arch", "os", "torch", "mlx", "cuda", "hip", "driver", "power_limit", "clocks",
     "throttle_reasons",
 )  # fmt: skip
 
@@ -446,7 +446,11 @@ def _probe(backend: str) -> dict[str, Any]:
     )
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     info = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {"gpu": ""}
-    if not info.get("hip"):
+    if info.get("hip"):  # rented cards sit in different PCs, whose processor bounds the small models
+        cpuinfo = Path("/proc/cpuinfo")
+        names = re.findall(r"^model name\s*:\s*(.+)$", cpuinfo.read_text(), re.MULTILINE) if cpuinfo.is_file() else []
+        info["cpu"] = names[0].strip() if names else None
+    else:
         info |= _nvidia_smi()
     return {k: v for k, v in info.items() if v not in (None, "")}
 

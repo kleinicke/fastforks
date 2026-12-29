@@ -39,6 +39,7 @@ def _busy(x: torch.Tensor) -> torch.Tensor:
 
 def _call(cache: GraphCache | SmallShapeGraphs, x: torch.Tensor, key: object = "k") -> torch.Tensor | None:
     """One request whose GPU work is done before the next, as when the caller reads each result."""
+    torch.cuda.synchronize()  # `x`: on an AMD GPU even one small kernel is still queued when the request begins
     with graph_request():
         out = cache.run(key, x) if isinstance(cache, GraphCache) else cache(x)
     torch.cuda.synchronize()
@@ -78,6 +79,7 @@ def test_graph_that_is_not_worth_it_is_dropped(monkeypatch: pytest.MonkeyPatch, 
         monkeypatch.setattr(cuda_graphs, "_fits", lambda pool, _device: pool == 0)
     else:
         monkeypatch.setattr(cuda_graphs, "_WORTH", 0.0)
+        monkeypatch.setattr(cuda_graphs, "_HOST_BOUND_AMD", math.inf)
     cache = GraphCache(_launches)
     x = torch.zeros(8, device="cuda")
     with count_replays() as replays:
@@ -86,6 +88,13 @@ def test_graph_that_is_not_worth_it_is_dropped(monkeypatch: pytest.MonkeyPatch, 
             assert out is None or torch.equal(out, x + i + 300)
         assert replays[0] == (0 if reason == "memory" else 8)  # five to settle, three timed
     assert not cache.graphs
+
+
+@pytest.mark.parametrize(("host", "replay", "stays"), [(11.0, 11.5, "amd"), (5.0, 11.5, "none"), (5.0, 10.0, "all")])
+def test_host_bound_calls_keep_a_graph_that_is_not_slower_on_amd(host: float, replay: float, stays: str) -> None:
+    trial = cuda_graphs._Trial()
+    trial.eager, trial.host = 12.0, host
+    assert (replay <= trial.worth() * trial.eager) is (stays == "all" or (stays == "amd" and bool(torch.version.hip)))
 
 
 def test_full_device_gets_its_graph_once_there_is_room(monkeypatch: pytest.MonkeyPatch) -> None:

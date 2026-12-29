@@ -90,6 +90,10 @@ _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is
 _LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
 _CHECK_AGAIN = 64  # fixed: eager calls after "the GPU was busy" until it is measured again (2 timed calls)
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
+# fixed: on an AMD GPU, launching took more than this share of an eager call. Its time then follows the host, which
+# needs twice as long in some processes and on older CPUs (HRNet 12 to 58 ms, its graph always 12): a graph that is not
+# slower than the eager calls stays.
+_HOST_BOUND_AMD = 0.8
 _MORE_GRAPHS = 8  # fixed: a cache whose pool stays small keeps up to this many graphs (a server's batch sizes)
 _MORE_BYTES = 256 << 20  # fixed: such a small pool; graphs share it, so a smaller batch hardly adds to a larger one's
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
@@ -409,7 +413,7 @@ class _Trial:
         if replay:
             self.replay_runs += 1
             self.replay = min(self.replay, gpu)
-            if self.replay <= _WORTH * self.eager:
+            if self.replay <= self.worth() * self.eager:
                 self.graph = True
             elif self.replay_runs >= _REPLAY_RUNS:
                 self.graph = False
@@ -420,6 +424,10 @@ class _Trial:
         if self.eager_runs >= _EAGER_RUNS and self.eager > _LAUNCH_BOUND * self.host:
             self.graph = False  # the GPU was busy all along: a graph would only cost memory
             self.waits = _CHECK_AGAIN  # unless it was another process that kept it busy
+
+    def worth(self) -> float:
+        """The share of the eager call's time below which a replay is worth its graph's memory."""
+        return 1.0 if torch.version.hip and self.host > _HOST_BOUND_AMD * self.eager else _WORTH
 
     def settled(self, *, idle: bool) -> bool:
         """Whether the verdict is "no graph" and holds for this call; asked once per call."""

@@ -251,5 +251,14 @@ Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the thre
   lower than those of 5 calls taken during downloads; the spread between the rounds stayed at 5 %.
 - Another RX 7900 XTX of the same provider is up to 15 % faster or slower in both modes (Real-ESRGAN x4plus portable 287 and 329 ms):
   a model's two modes are timed on one card, one after the other.
+- The PC around the card matters as much for some models (2026-12-29, Ryzen 5 3600 against the Ryzen 9 9950X above). Plain
+  PyTorch needs about 60 us of processor time per matrix product there: MegaLoc portable 4.6 -> 9.1 ms (5.9 of them on the GPU),
+  ClipSeg 3.8 -> 9.1, SegFormer-B5 face parsing 18 -> 44; with kernels MegaLoc stays at 3.8. `torch_import_s` of a row tells
+  the machines apart (0.74 to 0.92 s, there 1.34); rows from 2026-12-29 on have `cpu`. Marigold V2 uploads its blocks from
+  main memory for every call, 59 x 149 MB: 3473, 5709 and 2408 ms with the same kernels on three PCs (portable 4012 on
+  the third).
+- HRNet launches 387 kernels in 11 of its 12 ms, so the processor and the GPU finish together, and its eager calls took 12 to
+  58 ms depending on the process. Its graph always takes 12, but saved between 4 and 9 % of the timed eager call, and below 5
+  % the cache dropped it. On AMD GPUs a shape bound by its launches now keeps every graph that is not slower.
 - Differences below about 10 % between two such rows say nothing. For a decision on a kernel, alternate both versions in
   one session.
