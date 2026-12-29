@@ -17,9 +17,11 @@ first plan of the process is needed: many models never need one.
 
 cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin) runs every conv but the transposed ones, and its first plan is
 poor: all precompiled plans and torch's conv are timed on a geometry's first call and the fastest stays (`_fastest`;
-under a CUDA graph capture, which cannot time: the first plan). Deep 3-D convs are timed on `TUNE_DEPTH` slices. Where
-our fused conv fits it is timed too, against the fastest of those with its epilogue (`_fused_wins`): on an Orin Nano it
-takes 0.6-1.05x the time for 1x1 and 5x5 convs, 0.7-1.4x for 3x3 ones.
+under a CUDA graph capture, which cannot time: the first plan). Deep 3-D convs are timed on `TUNE_DEPTH` slices, and of
+a large 2-D conv's ~36 plans only those that are fast on a part of an image run in full (`_likely`; FILM at 1080p on an
+Orin Nano: 24 s for 77 convs instead of 127, with plans as fast). Where our fused conv fits it is timed too, against the
+fastest of those with its epilogue (`_fused_wins`): on an Orin Nano it takes 0.6-1.05x the time for 1x1 and 5x5 convs,
+0.7-1.4x for 3x3 ones.
 
 AMD GPUs have no cuDNN: there PyTorch's conv (MIOpen) runs what our kernels do not take.
 
@@ -67,6 +69,8 @@ TUNE_SLACK = 1.05  # a tuned geometry keeps the first plan in heuristic order at
 _FP32: dict[int, bool] = {}
 _TUNE_ALL_BELOW = 91000  # cuDNN older than this (JetPack 6's 9.3): every conv is tuned, see the module docstring
 TUNE_DEPTH = 16  # a deeper tuned 3D conv is timed on its first this many slices
+TUNE_MACS = 1e10  # a tuned 2D conv this large (2 ms on an Orin Nano) runs only its likely plans in full (`_likely`)
+TUNE_PART, TUNE_ROWS, TUNE_TOP = 8, 32, 4  # ... picked on 1/8 of an image's rows, at least 32: the 4 fastest there
 
 
 def _fp32(device: torch.device) -> bool:
@@ -233,14 +237,7 @@ class CudnnHalfConv:
         # to time plans in it, else for its strides
         out = torch.empty(_out_shape(x, w, g), device=x.device if tune else "meta", dtype=x.dtype, memory_format=mf)
         try:
-            graph = _backend.op_graph(
-                self.handle,
-                *((list(t.shape), list(t.stride())) for t in (x, w, out)),
-                padding=g.padding,
-                stride=g.stride,
-                dilation=g.dilation,
-                fp32=_fp32(x.device),
-            )
+            graph = self._graph(x, w, out, g)
         except _backend.CudnnError as e:  # no half-compute graph for this geometry
             log.debug("cudnn_hacc: no half-compute graph for %s * %s: %s", tuple(x.shape), tuple(w.shape), e)
             return None
@@ -260,7 +257,41 @@ class CudnnHalfConv:
                 return None
             if named := [e for e in plans if e.name == best.name]:
                 return named[0]
+        if x.dim() == 4 and math.prod(w.shape[1:]) * out.numel() >= TUNE_MACS:  # noqa: PLR2004 - NCHW
+            plans = self._likely(plans, x, w, g)
         return self._fastest(plans, x, w, out, g)
+
+    def _graph(self, x: torch.Tensor, w: torch.Tensor, y: torch.Tensor, g: _Geometry) -> _backend.Desc:
+        """The conv as a cuDNN graph (`y`: for its shape and strides)."""
+        return _backend.op_graph(
+            self.handle,
+            *((list(t.shape), list(t.stride())) for t in (x, w, y)),
+            padding=g.padding,
+            stride=g.stride,
+            dilation=g.dilation,
+            fp32=_fp32(x.device),
+        )
+
+    def _likely(self, plans: list[_Plan], x: torch.Tensor, w: torch.Tensor, g: _Geometry) -> list[_Plan]:
+        """The `plans` worth a run in full, in their order: the `TUNE_TOP` fastest on the first rows of the first image.
+
+        Each runs there once. A plan that cuDNN does not list for so few rows stays.
+        """
+        rows = max(x.shape[2] // TUNE_PART, TUNE_ROWS, 2 * g.dilation[0] * w.shape[2])
+        part = _dense(x[:1, :, : rows + -rows % 8], torch.channels_last)
+        y = torch.empty(_out_shape(part, w, g), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+        wanted, runs = {e.name for e in plans}, []  # `runs` keeps the plans until the GPU is done
+        for e in self._usable(self._graph(part, w, y, g), list(y.shape), _backend.HEUR_A, None):
+            if e.name in wanted:
+                start, end = _events()
+                start.record()
+                self._execute(e, part, w, y)
+                end.record()
+                runs.append((e, start, end))
+        torch.cuda.current_stream().synchronize()
+        ms = {e.name: start.elapsed_time(end) for e, start, end in runs}
+        slow = set(sorted(ms, key=ms.__getitem__)[TUNE_TOP:])
+        return [e for e in plans if e.name not in slow]
 
     def _usable(self, graph: _backend.Desc, y_shape: list[int], mode: int, limit: int | None) -> Iterator[_Plan]:
         """The precompiled plans of the first `limit` (None: all) configs of cuDNN's heuristic `mode`, in its order."""
@@ -286,7 +317,7 @@ class CudnnHalfConv:
         times = []
         torch_conv = functools.partial(_torch_conv, x, w, None, g)
         for run in (*(functools.partial(self._execute, e, x, w, y) for e in plans), torch_conv):
-            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            start, end = _events()
             run()  # warm-up
             start.record()
             for _ in range(TUNE_REPS):
@@ -368,7 +399,7 @@ class CudnnHalfConv:
             for rep in range(1 + TUNE_REPS):  # one warm-up (it builds cuDNN's plan), then in turns: the clock may move
                 for fused in (True, False):
                     self._wins[key] = fused  # what `conv` reads
-                    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+                    start, end = _events()
                     start.record()
                     self.conv(*args, **kwargs)
                     end.record()
@@ -494,6 +525,10 @@ def _check_geometry(x: torch.Tensor, w: torch.Tensor, g: _Geometry) -> None:
 
 def _memory_format(dim: int) -> torch.memory_format:
     return torch.channels_last if dim == 4 else torch.channels_last_3d  # noqa: PLR2004 - NCHW
+
+
+def _events() -> tuple[torch.cuda.Event, torch.cuda.Event]:
+    return torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
 
 
 def _dense(x: torch.Tensor, mf: torch.memory_format) -> torch.Tensor:

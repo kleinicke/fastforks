@@ -276,6 +276,39 @@ def test_old_cudnn_keeps_the_fastest(
     assert not buf[..., 24:].any()
 
 
+def test_old_cudnn_times_the_likely_plans_of_a_large_conv(
+    conv: cudnn_hacc.CudnnHalfConv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All plans run once on the first rows of one image, the fastest and those not listed for so few rows in full."""
+    conv._tune_all = True
+    execute, runs = conv._execute, []
+
+    def run(e: Any, x: torch.Tensor, w: torch.Tensor, y: torch.Tensor) -> None:
+        runs.append((x.shape[0], x.shape[2], e.name))
+        execute(e, x, w, y)
+
+    monkeypatch.setattr(conv, "_execute", run)
+    x = torch.randn(2, 16, 400, 48, device="cuda").half().contiguous(memory_format=CL)
+    w = (0.1 * torch.randn(16, 16, 3, 3, device="cuda")).half().contiguous(memory_format=CL)
+    want = F.conv2d(x.float(), w.float(), padding=1)
+    names = {}
+    for macs in (cudnn_hacc.TUNE_MACS, 1.0):
+        monkeypatch.setattr(cudnn_hacc, "TUNE_MACS", macs)
+        runs.clear()
+        conv._plans.clear()
+        y = conv._run(x, w, cudnn_hacc._Geometry((1, 1), (1, 1), (1, 1)))
+        if y is not None:  # else torch's conv is the fastest
+            torch.testing.assert_close(y.float(), want, rtol=0, atol=0.02 * float(want.abs().max()))
+        names[macs] = {name for *shape, name in runs if shape == [2, 400]}
+    part = [name for *shape, name in runs if shape == [1, 56]]
+    every, likely = names.values()
+    assert len(part) == len(set(part))
+    assert set(part) <= every
+    assert likely <= every
+    assert every - set(part) <= likely
+    assert len(likely & set(part)) == min(cudnn_hacc.TUNE_TOP, len(part))
+
+
 @pytest.mark.parametrize(
     ("x", "w", "pad", "stride", "dil"),
     [
