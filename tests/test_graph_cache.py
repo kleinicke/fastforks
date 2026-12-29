@@ -340,11 +340,17 @@ def test_an_operation_refused_in_a_capture_leaves_no_error():
 
     cache = GraphCache(forward)
     x = torch.ones(4, 3, 8, 8, device="cuda")
+    torch.cuda.empty_cache()
+    reserved = torch.cuda.memory_reserved()
     for _ in range(3):
         assert cache.run("k", x) is None
         torch.testing.assert_close(x.to(torch.float16, memory_format=torch.channels_last).float(), x)
         torch.testing.assert_close(forward(x), x * 3)
+        torch.rand(1, device="cuda")  # PyTorch's generator took the capture for still running
     assert not cache.graphs
+    gc.collect()
+    torch.cuda.empty_cache()
+    assert torch.cuda.memory_reserved() <= reserved + 2 * 2**20  # the capture stream's small segment
 
 
 _PAGE = 20 * 2**20  # the native allocator's large-pool page (expandable segments) / small-buffer segment size

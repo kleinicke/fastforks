@@ -13,6 +13,8 @@
   on the CPU.
 - `c-foundationstereo-s` and `mvsanywhere` run without a CUDA graph on a Jetson: the driver there crashes the process while it
   records a kernel launch with more than about 4 KB of arguments.
+- After a CUDA graph capture that the driver refused, `torch.rand` and everything else random on the GPU works; it raised `Offset
+  increment outside graph capture encountered unexpectedly` until the end of the process. `torch.cuda.empty_cache` frees all again, too.
 - Out of memory on a Jetson, which PyTorch reports there as `NVML_SUCCESS == r INTERNAL ASSERT FAILED ... please report a bug`,
   is a `torch.OutOfMemoryError` with advice, and a batch that does not fit runs in smaller steps, as on other GPUs.
 - `restoration`: `video()` works with every model except the inpainting ones, and restoration and interpolation results have
