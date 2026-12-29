@@ -12,7 +12,6 @@ import torch
 import torch.nn.functional as tf
 from PIL import Image
 
-from fastforks.matching.colmap import read_colmap_model
 from fastforks.matching.sfm import IMAGE_SUFFIXES
 from fastforks.multiview._scene import _OPENGL, _num, _quaternion, _write
 from fastforks.stereo.geometry.cameras import Pinhole
@@ -246,11 +245,10 @@ class GaussianSplatDataset(_Node):
             raise ValueError(msg)
         src = convert.resolve_path(images_folder, "images_folder", kind="folder")
         prefix = convert.output_prefix(filename_prefix, "fastforks/splat_data")
-        out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name)
         with node_errors():
-            stats = build_dataset(
-                read_colmap_model(convert.resolve_path(model_path, "model_path", kind="folder")), src, out, factors
-            )
+            model = convert.colmap_model(model_path)
+            out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name)
+            stats = build_dataset(model, src, out, factors)
         return str(out), convert.to_json({**stats, "output": str(out)})
 
 

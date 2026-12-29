@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import torch
 
+from fastforks.matching.colmap import ColmapModel, read_colmap_model
 from fastforks.matting.foreground import estimate
 from fastforks.pose import _openpose
 
@@ -702,6 +703,21 @@ def resolve_path(text: str, name: str, *, kind: str = "file", folders: Sequence[
     where = raw if absolute else f"{raw!r} in {' or '.join(roots)}"
     msg = f"{name}: no {kind} {where}"
     raise FileNotFoundError(msg)
+
+
+def colmap_model(text: str) -> ColmapModel:
+    """The COLMAP model in the folder `text` (`resolve_path`). Its image names are paths that the nodes read and write.
+
+    Raises:
+        ValueError: As `resolve_path`, or an image name that is absolute or has a `..`: outside the photo folder.
+    """
+    model = read_colmap_model(resolve_path(text, "model_path", kind="folder"))
+    for image in model.images.values():
+        name = PureWindowsPath(image.name)  # splits at `/` and `\\`, on every platform
+        if name.anchor or ".." in name.parts:
+            msg = f"model_path: the model's image name {image.name!r} leaves the photo folder (absolute, or with '..')"
+            raise ValueError(msg)
+    return model
 
 
 def output_prefix(text: str, default: str = "fastforks/out") -> PurePath:

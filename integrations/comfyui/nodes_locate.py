@@ -151,7 +151,8 @@ class Localize(_Node):
         """Localise every photo of the batch."""
         if msg := _backend_error(backend, self.NAME):
             raise ValueError(msg)
-        model = convert.resolve_path(model_path, "model_path", kind="folder")
+        with node_errors():
+            model = convert.colmap_model(model_path)
         photos = convert.resolve_path(images_folder, "images_folder", kind="folder") if images_folder.strip() else None
         match = load(matcher, backend, dtype)
         vpr = None if retrieval == NO_RETRIEVAL else load(retrieval, backend, dtype)

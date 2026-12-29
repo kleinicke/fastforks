@@ -1263,12 +1263,16 @@ def test_locate_nodes_inputs(pack: Any) -> None:  # noqa: F811
 def test_localize_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
     """Localize: paths in ComfyUI's folders, one Localizer for the batch, focal length -> K, a JSON entry per photo."""
     mod = _locate(pack, monkeypatch, tmp_path)
-    (tmp_path / "output" / "sfm" / "sparse" / "0").mkdir(parents=True)
+    sparse = tmp_path / "output" / "sfm" / "sparse" / "0"
+    sparse.mkdir(parents=True)
+    (sparse / "cameras.txt").write_text("1 PINHOLE 8 6 10 10 4 3\n")
+    (sparse / "images.txt").write_text("1 1 0 0 0 0 0 0 1 sub/a.png\n\n")
+    (sparse / "points3D.txt").write_text("")
     (tmp_path / "input" / "photos").mkdir()
     seen: dict[str, Any] = {"calls": []}
 
     class Loc:
-        def __init__(self, model: Path, images: Path | None, **kw: Any) -> None:
+        def __init__(self, model: Any, images: Path | None, **kw: Any) -> None:
             seen.update(kw, model=model, images=images)
 
         def __call__(self, query: torch.Tensor, **kw: Any) -> Any:
@@ -1288,7 +1292,7 @@ def test_localize_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
         **kw,
     )
     assert json.loads(out[0]) == [{"ok": True, "num_inliers": 7}] * 2
-    assert (seen["model"], seen["images"]) == (tmp_path / "output/sfm/sparse/0", tmp_path / "input/photos")
+    assert (seen["model"].path, seen["images"]) == (tmp_path / "output/sfm/sparse/0", tmp_path / "input/photos")
     assert (seen["matcher"].label, seen["retrieval"], seen["mode"]) == (kw["matcher"], None, "auto")
     shape, call = seen["calls"][0]
     assert shape == (3, 6, 8)
@@ -1310,6 +1314,10 @@ def test_localize_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     with pytest.raises(ValueError, match="no MLX path"):
         mod.Localize().run(**{**kw, "backend": "mlx"}, images=torch.rand(1, 6, 8, 3), model_path="sfm/sparse/0",
                            images_folder="", retrieval="none", ransac_px=8.0, focal_px=0.0)  # fmt: skip
+    (sparse / "images.txt").write_text("1 1 0 0 0 0 0 0 1 ../a.png\n\n")
+    with pytest.raises(ValueError, match="leaves the photo folder"):
+        mod.Localize().run(**kw, images=torch.rand(1, 6, 8, 3), model_path="sfm/sparse/0", images_folder="photos",
+                           retrieval="none", ransac_px=8.0, focal_px=0.0)  # fmt: skip
 
 
 def test_change_detection_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811

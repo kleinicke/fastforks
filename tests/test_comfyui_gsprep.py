@@ -95,7 +95,7 @@ def test_gaussian_splat_dataset_roundtrip(pack: Any, monkeypatch: pytest.MonkeyP
         np.array([[1, 2, 3], [4, 5, 6]], np.uint8),
         np.array([0.5, 0.25]),
     )
-    monkeypatch.setattr(mod, "read_colmap_model", lambda _p: model)
+    monkeypatch.setattr(mod.convert, "read_colmap_model", lambda _p: model)
     out, stats = mod.GaussianSplatDataset().run(
         model_path="m", images_folder="p", downscale="2, 4", filename_prefix="x/d"
     )
@@ -118,3 +118,28 @@ def test_gaussian_splat_dataset_roundtrip(pack: Any, monkeypatch: pytest.MonkeyP
         mod.GaussianSplatDataset().run(model_path="m", images_folder="p", downscale="a", filename_prefix="x/d")
     with pytest.raises(ValueError, match="at least 2"):
         mod.GaussianSplatDataset().run(model_path="m", images_folder="p", downscale="1", filename_prefix="x/d")
+
+
+@pytest.mark.parametrize(
+    "name", ["../../secret/a.png", "{root}/secret/a.png", "x/../../../secret/a.png", "..\\a.png", "C:a.png"]
+)
+def test_a_model_cannot_name_images_outside_the_photo_folder(
+    pack: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    name: str,
+) -> None:
+    """The names in a COLMAP model are paths the node reads and writes: none may leave its folders."""
+    mod = _mod(pack)
+    _folders(monkeypatch, tmp_path)
+    for d in ("in/p", "in/m", "secret"):
+        (tmp_path / d).mkdir(parents=True)
+    _photo(0).save(tmp_path / "secret" / "a.png")
+    before = (tmp_path / "secret" / "a.png").read_bytes()
+    (tmp_path / "in/m/cameras.txt").write_text("1 SIMPLE_RADIAL 48 32 40 24 16 0.1\n")
+    (tmp_path / "in/m/images.txt").write_text(f"1 1 0 0 0 0 0 0 1 {name.format(root=tmp_path.as_posix())}\n\n")
+    (tmp_path / "in/m/points3D.txt").write_text("")
+    with pytest.raises(ValueError, match="leaves the photo folder"):
+        mod.GaussianSplatDataset().run(model_path="m", images_folder="p", downscale="", filename_prefix="x/d")
+    assert (tmp_path / "secret" / "a.png").read_bytes() == before
+    assert list(tmp_path.rglob("*.png")) == [tmp_path / "secret" / "a.png"]
