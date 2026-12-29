@@ -151,7 +151,7 @@ def _test_golden() -> ModuleType:
     return importlib.import_module("test_golden")
 
 
-def golden_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401, ARG001
+def golden_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401
     """speed_check MODEL_STEPS entry: the golden check of tests/test_golden.py::test_gpu on the loaded model."""
     import gc  # noqa: PLC0415
 
@@ -172,7 +172,11 @@ def golden_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls:
         want = tg.golden(ref)
         opts = tg.options(ref, want)
         if opts:
-            m = model = None  # free the timed model before the reload (no two copies of the weights at once)
+            # free the timed model before the reload (no two copies of the weights at once): the worker still holds the
+            # object and its calls, so empty them; this is the last step
+            calls.clear()
+            vars(model).clear()
+            m = model = None
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
