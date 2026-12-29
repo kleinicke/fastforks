@@ -863,6 +863,35 @@ def test_relpos_mlp_bias_is_cached_and_equal():
         assert torch.equal(net(x), ref)
 
 
+@pytest.mark.parametrize("head_first", [True, False])
+@pytest.mark.parametrize("biased", [True, False])
+def test_map_attention_reads_the_map_in_place(head_first, biased):
+    """timm `Attention2d` (CoAtNet): equal to upstream, traced between its two convs, without a copy of q, k and v."""
+    timm = pytest.importorskip("timm")
+    from functools import partial  # noqa: PLC0415
+
+    from fastforks._optimize import blocks  # noqa: PLC0415
+
+    maxxvit = timm.models.maxxvit
+    rel_pos = partial(maxxvit.RelPosBias, window_size=(6, 5)) if biased else None
+    # expand_first with a wider output: q, k and v of another width than the input
+    attn = maxxvit.Attention2d(48, 64, dim_head=16, expand_first=True, head_first=head_first, rel_pos_cls=rel_pos)
+    net = nn.Sequential(attn).eval().to(memory_format=torch.channels_last)
+    if biased:
+        nn.init.normal_(attn.rel_pos.relative_position_bias_table)
+    x = torch.randn(2, 48, 6, 5).contiguous(memory_format=torch.channels_last)
+    with torch.inference_mode():
+        ref = net(x)
+        assert blocks.patch_map_attention(net) == 1
+        gm = fx.symbolic_trace(net)
+        calls = [n.target for n in gm.graph.nodes if n.op == "call_function"]
+        assert blocks.map_attention in calls
+        for f in (net, gm):
+            y = f(x)
+            torch.testing.assert_close(y, ref, rtol=1e-5, atol=1e-5)
+            assert y.is_contiguous(memory_format=torch.channels_last)
+
+
 def test_pad_split_convs_keeps_the_output():
     class M(nn.Module):
         def __init__(self):

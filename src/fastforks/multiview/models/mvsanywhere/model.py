@@ -611,7 +611,7 @@ class Kernels(_Base):
                 capture_after=cudnn_hacc.capture_after(),
                 capture_warmup=False,
             )
-            if ctx.params.cuda_graphs
+            if ctx.params.cuda_graphs and self.kern.records("mvsa_cv_fused")
             else None
         )
 

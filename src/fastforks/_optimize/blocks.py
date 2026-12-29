@@ -10,6 +10,7 @@ import operator
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
+import torch.nn.functional as F
 from torch import fx, nn
 
 from fastforks._core.layout import sdpa_mask
@@ -340,6 +341,43 @@ def uncache_relpos_bias(model: nn.Module) -> None:
         if "rel_bias_cached" in dict(m.named_buffers(recurse=False)):
             delattr(m, "rel_bias_cached")
             m.__class__ = m.__class__.__mro__[1]
+
+
+@fx.wrap
+def map_attention(
+    qkv: torch.Tensor, heads: int, *, head_first: bool, attn_mask: torch.Tensor | None = None
+) -> torch.Tensor:
+    """Attention `[B, heads * d, H, W]` of a channels-last map `[B, 3 * heads * d, H, W]`, which is read in place.
+
+    `head_first`: its channels are `[heads, 3, d]`, else `[3, heads, d]`.
+    """
+    b, _, h, w = qkv.shape
+    t = qkv.permute(0, 2, 3, 1)
+    t = t.reshape(b, h * w, heads, 3, -1) if head_first else t.reshape(b, h * w, 3, heads, -1).transpose(2, 3)
+    q, k, v = t.transpose(1, 2).unbind(3)
+    y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
+    return y.transpose(1, 2).reshape(b, h, w, -1).permute(0, 3, 1, 2)
+
+
+def _map_attention_forward(self: _Blk, x: torch.Tensor, shared_rel_pos: torch.Tensor | None = None) -> torch.Tensor:
+    bias = shared_rel_pos if self.rel_pos is None else self.rel_pos.get_bias()
+    return self.proj(map_attention(self.qkv(x), self.num_heads, head_first=self.head_first, attn_mask=bias))
+
+
+_MAP_ATTENTION: dict[type, type] = {}
+
+
+def patch_map_attention(net: nn.Module) -> int:
+    """Timm's `Attention2d` (CoAtNet) on channels-last maps: upstream copies q, k and v out of a channels-first one."""
+    n = 0
+    for m in _modules(net):
+        cls = type(m)
+        if cls.__name__ == "Attention2d" and hasattr(m, "head_first") and m.fused_attn:
+            m.__class__ = _MAP_ATTENTION.setdefault(
+                cls, type(cls.__name__, (cls,), {"forward": _map_attention_forward})
+            )
+            n += 1
+    return n
 
 
 def constant_masks(net: nn.Module) -> None:

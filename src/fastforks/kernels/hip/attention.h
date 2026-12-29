@@ -64,14 +64,14 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
             for (int c = 0; c < DT; ++c) kt[c] = columns(rows.key(row), c, cv);
 #pragma unroll
             for (int c = 0; c < VT; ++c) vt[c] = transpose(columns(rows.value(row), c, vv));
-            __syncthreads();
+            sync_shared();
             if (!upper()) {
 #pragma unroll
                 for (int c = 0; c < DT; ++c) stage[(wave * DT + c) * 16 + lane] = kt[c];
 #pragma unroll
                 for (int c = 0; c < VT; ++c) stage_v[(wave * VT + c) * 16 + lane] = vt[c];
             }
-            __syncthreads();
+            sync_shared();
         }
         Float8 score[MM][KT];
 #pragma unroll
@@ -137,20 +137,27 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
                 for (int m = 0; m < MM; ++m) out[m][c] = multiply(vt, p[m][j], out[m][c]);
             }
     }
+    // One tile of 8 columns at a time, as a loop that shifts the sums down: every launch loads its code again (`fused_conv.h`)
+    float inv = 0.f;
+#pragma clang loop unroll(disable)
+    for (int m = 0, c = 0, piece = 0; piece < MM * VT; ++piece) {
+        if (c == 0) {
+            const float sum = total[0] + opposite(total[0]);
+            inv = sum == 0.f ? 0.f : 1.f / sum;  // no keys: zeros, as PyTorch
 #pragma unroll
-    for (int m = 0; m < MM; ++m) {
-        const int row = q0 + m * 16 + lane;
-        __half* to = row < nq ? rows.out(row) : nullptr;
-        const float sum = total[m] + opposite(total[m]), inv = sum == 0.f ? 0.f : 1.f / sum;  // no keys: zeros, as PyTorch
-#pragma unroll
-        for (int c = 0; c < VT; ++c) {
-            float x[8];
-            eight(out[m][c], x);
-            const int chunk = 2 * c + (upper() ? 1 : 0);
+            for (int i = 1; i < MM; ++i) total[i - 1] = total[i];
+        }
+        float x[8];
+        eight(out[0][0], x);
+        const int row = q0 + m * 16 + lane, chunk = 2 * c + (upper() ? 1 : 0);
+        if (row < nq && chunk < vv) {
             Half8 h;
 #pragma unroll
             for (int e = 0; e < 8; ++e) h[e] = (_Float16)(x[e] * inv);
-            if (to && chunk < vv) *(Aligned8*)(to + chunk * 8) = h;
+            if (__half* to = rows.out(row)) *(Aligned8*)(to + chunk * 8) = h;
         }
+#pragma unroll
+        for (int i = 1; i < MM * VT; ++i) out[(i - 1) / VT][(i - 1) % VT] = out[i / VT][i % VT];
+        if (++c == VT) c = 0, ++m;
     }
 }

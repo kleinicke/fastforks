@@ -90,6 +90,10 @@ _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is
 _LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
 _CHECK_AGAIN = 64  # fixed: eager calls after "the GPU was busy" until it is measured again (2 timed calls)
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
+# fixed: on an AMD GPU, launching took more than this share of an eager call. Its time then follows the host, which
+# needs twice as long in some processes and on older CPUs (HRNet 12 to 58 ms, its graph always 12): a graph that is not
+# slower than the eager calls stays.
+_HOST_BOUND_AMD = 0.8
 _MORE_GRAPHS = 8  # fixed: a cache whose pool stays small keeps up to this many graphs (a server's batch sizes)
 _MORE_BYTES = 256 << 20  # fixed: such a small pool; graphs share it, so a smaller batch hardly adds to a larger one's
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
@@ -323,20 +327,32 @@ def free_captured(e: BaseException, *, collect: bool = True) -> None:
 _CAPTURE_ERROR = "operation failed due to a previous error during capture"
 
 
-def _clear_capture_error(device: torch.device) -> None:
-    """Take the error that a capture the driver refused leaves behind on Windows.
+def _clear_capture_error(device: torch.device, pool: Any) -> None:  # noqa: ANN401 - PyTorch's pool handle
+    """Take the errors that a capture into `pool` which the driver refused leaves behind (on the capture's stream).
 
-    There the next kernel launch, whoever makes it, raises `_CAPTURE_ERROR` once and does not run; synchronizing or
-    emptying the cache does not clear it. Any other error is not ours and raises.
+    On Windows the next kernel launch, whoever makes it, raises `_CAPTURE_ERROR` once and does not run; synchronizing
+    or emptying the cache does not clear it. Any other error is not ours and raises.
+    Everywhere PyTorch still believes in the capture: its allocator keeps the pool, and `empty_cache` leaves memory of
+    others reserved too. And each `torch.rand` of the process would raise "Offset increment outside graph capture",
+    until the end of a capture that works.
     """
-    if sys.platform != "win32":
-        return
+    with contextlib.suppress(RuntimeError):  # raises if the capture did end, so that the allocator knows
+        torch._C._cuda_endAllocateToPool(_index(device), pool)  # noqa: SLF001 - no public API
+        torch._C._cuda_releasePool(_index(device), pool)  # noqa: SLF001 - else done by the graph's destructor
+    if sys.platform == "win32":
+        try:
+            torch.zeros(1, device=device)
+        except RuntimeError as e:
+            if _CAPTURE_ERROR not in str(e):
+                raise
+            log.debug("Cleared the error of the failed CUDA graph capture")
+    x = torch.zeros(1, device=device)
+    graph = torch.cuda.CUDAGraph()
+    graph.capture_begin(capture_error_mode="thread_local")
     try:
-        torch.zeros(1, device=device)
-    except RuntimeError as e:
-        if _CAPTURE_ERROR not in str(e):
-            raise
-        log.debug("Cleared the error of the failed CUDA graph capture")
+        x.zero_()  # PyTorch warns of an empty graph
+    finally:
+        graph.capture_end()
 
 
 def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict of them
@@ -397,7 +413,7 @@ class _Trial:
         if replay:
             self.replay_runs += 1
             self.replay = min(self.replay, gpu)
-            if self.replay <= _WORTH * self.eager:
+            if self.replay <= self.worth() * self.eager:
                 self.graph = True
             elif self.replay_runs >= _REPLAY_RUNS:
                 self.graph = False
@@ -408,6 +424,10 @@ class _Trial:
         if self.eager_runs >= _EAGER_RUNS and self.eager > _LAUNCH_BOUND * self.host:
             self.graph = False  # the GPU was busy all along: a graph would only cost memory
             self.waits = _CHECK_AGAIN  # unless it was another process that kept it busy
+
+    def worth(self) -> float:
+        """The share of the eager call's time below which a replay is worth its graph's memory."""
+        return 1.0 if torch.version.hip and self.host > _HOST_BOUND_AMD * self.eager else _WORTH
 
     def settled(self, *, idle: bool) -> bool:
         """Whether the verdict is "no graph" and holds for this call; asked once per call."""
@@ -726,7 +746,8 @@ class GraphCache:
             collect_in_capture = torch.cuda.get_allocator_backend() != "native"
             collect_after_capture = False
             failed = True
-            graph.capture_begin(self._pool, capture_error_mode="thread_local")
+            pool = self._pool or torch.cuda.graph_pool_handle()
+            graph.capture_begin(pool, capture_error_mode="thread_local")
             try:
                 with capture_uploads() as graph.uploads:  # replays read these externally owned tensors again
                     out = self._forward(*static)
@@ -747,7 +768,7 @@ class GraphCache:
                         # can destroy a different graph, whose driver reset is prohibited while capturing.
                         gc.collect()
                     if failed:
-                        _clear_capture_error(device)
+                        _clear_capture_error(device, pool)
         cur.wait_stream(side)
         self._pool = graph.pool()
         self._pool_device = device

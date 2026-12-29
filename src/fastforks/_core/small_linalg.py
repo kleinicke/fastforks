@@ -10,12 +10,15 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, Any
 
-import torch
-
+from fastforks._core.lazy import lazy
 from fastforks._core.model import constant_in_compile
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
+else:
+    torch = lazy("torch")
 
 _TINY = 1e-30  # floor under a non-positive pivot: the system is reported as failed (`info`), its step is not used
 

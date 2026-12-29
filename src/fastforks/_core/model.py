@@ -53,11 +53,19 @@ from fastforks._core.errors import (
 )
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
-from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu, torch_remedy
+from fastforks._core.kernels import (
+    begin_call,
+    checked,
+    cuda_device,
+    driver_with_gpu,
+    idle_for_scratch,
+    torch_remedy,
+)
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.nan_check import NanCheck
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
+from fastforks._core.shared_memory import hidden_room, make_room
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks._core.torch_ops import Ops, ops_of, swapped
@@ -236,6 +244,17 @@ def _call_error(
     return bind_error(fn, f"{type(model).__name__}(...)", (model, *args), kwargs, skip=1)
 
 
+def _note_shapes(model: Model, args: tuple[object, ...], kwargs: Mapping[str, object]) -> None:
+    """AMD GPUs: whether the inputs have new shapes, whose first call may run PyTorch kernels for the first time."""
+    if "torch" not in sys.modules or not torch.version.hip or model._device.type != "cuda":  # noqa: SLF001
+        return
+    inputs = (*args, *kwargs.values())
+    shapes = tuple(tuple(s) if (s := getattr(x, "shape", None)) is not None else type(x) for x in inputs)
+    if shapes not in model._shapes:  # noqa: SLF001
+        model._shapes.add(shapes)  # noqa: SLF001
+        model._new_shapes = 2  # noqa: SLF001 - some calls have two sessions: the encoder and the head
+
+
 def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
     """`fn` (a model's `__call__`) with a keyword typo reported as `ArgumentError`; nothing runs on the success path.
 
@@ -249,6 +268,8 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
         if forked.mlx_lost and self.backend.device == MLX:  # before anything can touch Metal (a segfault there)
             forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
+        _note_shapes(self, args, kwargs)
+        out, again = None, False
         try:
             with late_ranges(), contextlib.nullcontext() if self.__dict__.get("_arrays") else torch_defaults():
                 out = fn(self, *args, **kwargs)
@@ -260,16 +281,24 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
                 raise
             raise err from e
         except Exception as e:
-            if getattr(self, "_mps_fallback", None) is None or not _mlx_call_failed(e):
-                raise
-            _fall_back_to_mps(self, e)
-            out = fn(self, *args, **kwargs)
+            again = _gpu_full(e) and hidden_room(self._device) > 0
+            if not again:
+                if getattr(self, "_mps_fallback", None) is None or not _mlx_call_failed(e):
+                    raise
+                _fall_back_to_mps(self, e)
+                out = fn(self, *args, **kwargs)
+        if again:  # after the `except` block: its traceback holds the tensors of the failed call
+            self._release()
+            make_room(self._device)
+            with late_ranges(), torch_defaults():
+                out = fn(self, *args, **kwargs)
         return self._finish(out, kind)
 
     return call
 
 
-_GPU_FULL = re.compile(r"metal::malloc|insufficient memory|out ?of ?memory", re.IGNORECASE)
+_NVML_ASSERT = "NVML_SUCCESS == r INTERNAL ASSERT"  # out of memory on a Jetson, see `_jetson_full`
+_GPU_FULL = re.compile(rf"metal::malloc|insufficient memory|out ?of ?memory|{_NVML_ASSERT}", re.IGNORECASE)
 
 
 _GPU_FULL_ADVICE = (
@@ -282,8 +311,24 @@ _WINDOWS_KEEPS = 1 << 30  # bytes of a GPU that Windows, the desktop and the dri
 
 
 def _gpu_full(e: Exception) -> bool:
-    """Whether `e` is an out-of-memory error of CUDA, MPS or Metal."""
+    """Whether `e` is an out-of-memory error of CUDA (a Jetson's too), MPS or Metal."""
     return isinstance(e, RuntimeError) and _GPU_FULL.search(f"{type(e).__name__}: {e}") is not None
+
+
+def _raise_jetson_full(e: Exception) -> None:
+    """Raise the out-of-memory error that `e` stands for on a Jetson, if it does.
+
+    Its driver has no NVML: PyTorch, about to report an allocation that does not fit, trips over its own NVML query and
+    raises a plain `RuntimeError` that asks for a bug report.
+    """
+    if not isinstance(e, RuntimeError) or _NVML_ASSERT not in str(e):
+        return
+    msg = (
+        "CUDA out of memory: not enough free memory for this input (a Jetson's GPU shares it with the system). Pass a "
+        "smaller input or fewer images per call, or call model.release_graphs()"
+    )
+    # not kept in a variable: a frame that holds its own error is a cycle, which keeps the failed call's tensors
+    raise torch.OutOfMemoryError(msg) from e
 
 
 def _mlx_call_failed(error: BaseException) -> bool:
@@ -512,6 +557,8 @@ class Model:
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
         self._calls, self._spill_warned = 0, False  # see `_warn_if_spilled`
+        self._shapes: set[tuple[object, ...]] = set()  # AMD GPUs: of the inputs so far, see `_note_shapes`
+        self._new_shapes = 2  # sessions that run with `idle_for_scratch`
         self._graph_settings: tuple[bool | str, ...] = ()
         self._nan_check = NanCheck(self.variant.ref, self.card.task)
         self._fits: int | None = None  # pixels of one step after an out-of-memory error; see `_steps`
@@ -922,8 +969,10 @@ class Model:
         ):
             begin_call()
             try:
-                yield
+                with self._scratch() if cuda and torch.version.hip else contextlib.nullcontext():
+                    yield
             except Exception as e:
+                _raise_jetson_full(e)
                 if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
                     e.add_note(_GPU_FULL_ADVICE)
                 raise
@@ -931,6 +980,13 @@ class Model:
                 self._warn_if_spilled()
             if cuda and torch.version.hip:
                 _keep_amd_speed(self._device)
+
+    def _scratch(self) -> contextlib.AbstractContextManager[object]:
+        """AMD GPUs: `idle_for_scratch` for the first sessions with new shapes, not under `torch.compile`."""
+        if not self._new_shapes or hasattr(self._runner, "_ff_eager"):
+            return contextlib.nullcontext()
+        self._new_shapes -= 1
+        return idle_for_scratch()
 
     def _warn_if_spilled(self) -> None:
         """Once per model on Windows, where the driver moves GPU memory to the RAM instead of failing: the card is full.
@@ -1032,6 +1088,7 @@ class Model:
             step = min(step, max(1, self._fits // area))
         outs: list[_Result] = []
         start = 0
+        roomy = False
         while start < n:
             part = slice(start, min(n, start + step))
             try:
@@ -1044,9 +1101,12 @@ class Model:
                 start = part.stop
                 continue
             # after the `except` block: its traceback holds the tensors of the failed call
+            self._release()
+            if not roomy and make_room(self._device):  # once per batch: the same step again
+                roomy = True
+                continue
             step //= 2
             self._fits = step * area
-            self._release()
             if self._device.type == "cuda":
                 torch.cuda.empty_cache()
             logging.getLogger(f"fastforks.{self.card.task}").warning(
@@ -2008,10 +2068,7 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     if device.type == "cuda":
         with contextlib.suppress(WeightsError):  # not on this machine yet: the build downloads them
             read_cold(ctx.weights(allow_download=False))
-        from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
-
-        with collect_blocks() as groups:
-            runner = _construct(rcls, ctx)
+        runner, groups = _construct_cuda(rcls, ctx)
     else:
         runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
@@ -2051,12 +2108,30 @@ def _construct(rcls: type[Runner], ctx: Context) -> Runner:
         with deferred_init(), torch_defaults():
             return rcls(ctx)
     except (RuntimeError, KeyError) as e:  # CheckpointMismatchError is a WeightsError, a RuntimeError
+        _raise_jetson_full(e)
         error = None if ctx.user_weights is None else _mismatch(e, ctx.user_weights, ctx.variant.ref)
         if error is None:
             raise
         raise error from e
     finally:
         ctx.drop_state()
+
+
+def _construct_cuda(rcls: type[Runner], ctx: Context) -> tuple[Runner, list[HostBlocks]]:
+    """`_construct` and the blocks it streams from the host; once more if the system's file cache was in the way."""
+    from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
+
+    state = ctx.user_state  # `_construct` drops it
+    try:
+        with collect_blocks() as groups:
+            return _construct(rcls, ctx), groups
+    except RuntimeError as e:
+        if not (_gpu_full(e) and hidden_room(ctx.device)):
+            raise
+    # after the `except` block: its traceback holds the tensors of the failed build
+    make_room(ctx.device)
+    with collect_blocks() as groups:
+        return _construct(rcls, dataclasses.replace(ctx, user_state=state)), groups
 
 
 def _library_version() -> str:

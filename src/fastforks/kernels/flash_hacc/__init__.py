@@ -58,12 +58,14 @@ _AMD_SIGNATURES = {
 load = cubin_library(Path(__file__).with_name("manifest.toml"), _AMD_SIGNATURES if torch.version.hip else SIGNATURES)
 _ROWS, _WIDE = 64, 128  # query rows per block
 _AMD_ROWS = 32  # of the kernels with one form
-_AMD_WAVES = 4  # per SIMD, or a wave gets fewer rows
-# Where they beat PyTorch's on an RX 7900 XTX (192 SIMDs), in queries per SIMD: head dim 64 (up to 2.1x; blocks of
-# one wave from 64 on), 32 to 128 in blocks of 4 waves (1.0-2.6x, but 96 with 4096 keys 0.9x), 16 in many windows
-_AMD_WORTH, _AMD_WORTH_GROUP, _AMD_WORTH_WINDOWS, _AMD_WINDOW = 64, 40, 400, 256
-_AMD_WORTH_DIM, _AMD_KEYS_96 = 60, 2048
-_AMD_WORTH_80 = 16  # head dims 72 to 96, 16 heads: 257 tokens x 72 29 us, PyTorch's 40; 197 x 88 30 and 36
+_AMD_WAVES = 2  # per SIMD, or a wave gets fewer rows
+# Where they beat PyTorch's, in queries per SIMD: first blocks that share their keys, by compiled head dim, from 120
+# self-attentions (3 to 24 heads, 64 to 1025 tokens) on an RX 7900 XTX with its 192 SIMDs. Head dim 64: 16 heads of
+# 257 tokens take 1.18 times PyTorch's time, of 577 0.70 times; the choice takes 0.1 % more than the better one. 72 to
+# 88: 0.46 to 0.98 times at every length. 32 and 48: 0.9 to 1.2 times, either is fine. Then waves that read by
+# themselves: head dim 64, and up to 128 in many windows.
+_AMD_WORTH_GROUP = {32: 45, 48: 45, 64: 40, 80: 4, 96: 10, 128: 24}
+_AMD_WORTH, _AMD_WORTH_WINDOWS, _AMD_WINDOW, _AMD_KEYS_96 = 32, 200, 256, 2048
 _LOG2E = math.log2(math.e)  # the kernels' exp2 score scale
 _MAX_GRID = 65535  # CUDA's limit of batch and heads
 
@@ -115,6 +117,11 @@ def _gpu(device: torch.device) -> tuple[int, bool]:
     return p.multi_processor_count, bool(p.is_integrated)
 
 
+def _simds(device: torch.device) -> int:
+    """The SIMDs of an AMD GPU: HIP counts pairs of compute units, of two SIMDs each (RX 7900 XTX: 48)."""
+    return 4 * _gpu(device)[0]
+
+
 def _is_wide(device: torch.device, heads: int, nq: int, *, fp16_scores: bool) -> bool:
     """Whether `nq` queries of `heads` heads of 64 (of all images) run faster in blocks of `_WIDE` rows than of `_ROWS`.
 
@@ -145,7 +152,7 @@ def _amd(q: torch.Tensor, kind: str) -> tuple[str, int, int]:
     transposed values.
     """
     b, h, nq, d = q.shape
-    dim, simds = _AMD_DIM[d // 8], 2 * _gpu(q.device)[0]
+    dim, simds = _AMD_DIM[d // 8], _simds(q.device)
     if kind == "s" and (group := _amd_group(d, nq)):
         m, waves = group
         return f"{dim}s_{m}x{waves}", 16 * m * waves, 32 * waves
@@ -307,13 +314,12 @@ def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
     if d % 8 or d > DIMS[-1] or blocks * keys == 0:
         return False
     if torch.version.hip and not masked:
-        rows = b * h * nq // (2 * _gpu(q.device)[0])
-        dim, group = _AMD_DIM[d // 8], _amd_group(d, nq)
-        if dim == HEAD_DIM:
-            return rows >= (_AMD_WORTH_GROUP if group else _AMD_WORTH)
-        least = _AMD_WORTH_80 if dim in {80, 96} else _AMD_WORTH_DIM
-        if group and rows >= least and (dim != 96 or keys <= _AMD_KEYS_96):  # noqa: PLR2004
-            return True
+        rows, dim = b * h * nq // _simds(q.device), _AMD_DIM[d // 8]
+        if _amd_group(d, nq):
+            if rows >= _AMD_WORTH_GROUP[dim] and (dim != 96 or keys <= _AMD_KEYS_96):  # noqa: PLR2004
+                return True
+        elif dim == HEAD_DIM:
+            return rows >= _AMD_WORTH
         return rows >= _AMD_WORTH_WINDOWS and keys <= _AMD_WINDOW and d <= 2 * HEAD_DIM
     if not masked:
         sms, integrated = _gpu(q.device)

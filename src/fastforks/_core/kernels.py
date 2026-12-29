@@ -37,7 +37,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError, KernelUnavailableError, WeightsDownloadError, WeightsError
@@ -46,6 +46,7 @@ from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
+    from contextlib import AbstractContextManager
 
     import torch
 else:
@@ -679,6 +680,11 @@ class CubinModule:
         """The kernels this build has (`signatures` minus those its manifest does not list)."""
         return frozenset(self._funcs)
 
+    def records(self, kernel: str) -> bool:
+        """Whether a CUDA graph can hold a launch of `kernel` on this device (`_MAX_RECORDED`)."""
+        size = struct.calcsize("@" + "".join(_CODES[c] for c in self.signatures[kernel]))
+        return size <= _MAX_RECORDED or not torch.cuda.get_device_properties(self.device).is_integrated
+
     def max_threads(self, kernel: str) -> int:
         """Largest block size `kernel` launches with on this device (its register use can keep it below 1024)."""
         v = ctypes.c_int()
@@ -720,6 +726,14 @@ so the first launch of such a kernel waits for the GPU before and after.
 """
 
 
+_MAX_RECORDED = 4096
+"""Bytes of arguments up to which the driver of a Jetson records a launch in a CUDA graph.
+
+Above that `cuLaunchKernel` ends in a segmentation fault there while the stream is capturing (driver 540.4 of JetPack 6:
+4352 bytes work, 4608 do not); the same launch without a graph works, and so do graphs on other GPUs.
+"""
+
+
 class PreparedLaunch:
     """`CubinModule.launch` of one kernel with its parameter buffer allocated once.
 
@@ -754,6 +768,15 @@ class PreparedLaunch:
             _check(status, f"hipFuncGetAttribute {kernel}")
             if scratch.value > _SCRATCH.get(self._index, 0):
                 self._cu = functools.partial(self._launch_idle, scratch.value)
+        elif not module.records(kernel):
+            self._cu = self._launch_uncaptured
+
+    def _launch_uncaptured(self, *args: Any) -> int:  # noqa: ANN401 - `cuLaunchKernel`'s
+        """A launch that must not reach the driver under capture: see `_MAX_RECORDED`."""
+        if torch.cuda.is_current_stream_capturing():
+            msg = f"{self._kernel}: a Jetson's driver cannot record {self._size.value} bytes of arguments in a graph"
+            raise RuntimeError(msg)
+        return _driver().cuLaunchKernel(*args)
 
     def _launch_idle(self, scratch: int, *args: Any) -> int:  # noqa: ANN401 - `cuLaunchKernel`'s
         """The first launch of a kernel with more scratch memory than the queue has: see `_SCRATCH`."""
@@ -931,6 +954,38 @@ def _load_dll_image(image: bytes, name: str) -> ctypes.CDLL:
         # Another fastforks process can sweep the directory before the write or the copy before Windows locks it.
         directory.mkdir(exist_ok=True)
         retried = True
+
+
+@functools.cache
+def _idle_for_scratch() -> type:
+    from torch.overrides import TorchFunctionMode  # noqa: PLC0415 - a dispatch mode imports torch._dynamo: 0.7 s
+
+    class IdleForScratch(TorchFunctionMode):
+        seen: ClassVar[set[tuple[object, ...]]] = set()
+
+        def __torch_function__(self, func: Any, types: Any, args: Any = (), kwargs: Any = None) -> Any:  # noqa: ANN401
+            name = getattr(func, "__name__", "")
+            if not (name == "topk" or "attention" in name or "transformer" in name):
+                return func(*args, **kwargs or {})
+            call = name, *((a.shape, a.dtype) if isinstance(a, torch.Tensor) else str(a) for a in args)
+            if call in self.seen or torch.cuda.is_current_stream_capturing():
+                return func(*args, **kwargs or {})
+            self.seen.add(call)
+            torch.cuda.synchronize()
+            out = func(*args, **kwargs or {})
+            torch.cuda.synchronize()
+            return out
+
+    return IdleForScratch
+
+
+def idle_for_scratch() -> AbstractContextManager[object]:
+    """AMD GPUs, for calls with new input shapes: PyTorch's kernels with much scratch memory first run on an idle GPU.
+
+    `_SCRATCH` tells why; it knows our kernels only. Of PyTorch's 43000 for gfx1100 `topk` needs up to 4236 bytes, its
+    attention (AOTriton) 2372 in fp16 and 5152 in fp32, others at most 912 (SAM ViT-H's first call ended the queue).
+    """
+    return _idle_for_scratch()()
 
 
 def _reserve_scratch(lib: ctypes.CDLL, name: str, device: torch.device) -> None:

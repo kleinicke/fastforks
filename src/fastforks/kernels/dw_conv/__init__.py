@@ -81,10 +81,11 @@ def _plan(  # noqa: PLR0913, PLR0917 - a convolution's geometry
     key, square = (r, sh, sw), r == s and dh == dw == 1
     threads = outputs = n * c * p * q
     grid = None
-    if square and sh == sw == 1 and r in _TILED and (key not in _LAYOUTS or not half_rate_fp32_acc(device)):
+    below, small = _SMALL.get(key, (0, (0, 0)))
+    few = torch.version.hip is not None and r == 5 and outputs < below  # noqa: PLR2004 - 672 x 14 x 14 on an RX 7900 XTX: 8.2 us, the tile 9.7
+    if square and sh == sw == 1 and r in _TILED and (key not in _LAYOUTS or not (few or half_rate_fp32_acc(device))):
         name, grid = f"dw_tile{r}", (-(-c // 16), -(-q // 16), n * -(-p // 16))
     elif square and key in (_MORE if more else _LAYOUTS):
-        below, small = _SMALL.get(key, (0, (0, 0)))
         rows, columns = _MORE[key] if more else small if outputs < below else _LAYOUTS[key]
         name, threads = f"dw_k{r}_s{sh}x{sw}_{rows}x{columns}", n * -(-p // rows) * -(-q // columns) * (c // 4)
         name += "_more" * more

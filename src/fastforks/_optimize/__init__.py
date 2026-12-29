@@ -535,6 +535,8 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         "RelPosBias",
     }:  # before the FX trace: the bias becomes a constant instead of an MLP + gather per call
         report["relpos_cached"] = blocks.cache_relpos_bias(model)
+    if is_kernels and cuda and "Attention2d" in names:
+        report["map_attention"] = blocks.patch_map_attention(model)
     if conv_like:
         net, rep = fold.fold_bn(model, unknown=unknown)
         net.to(dev)  # timm's re-parameterization (TinyViT `ConvNorm.fuse`) builds its fused convs on the CPU

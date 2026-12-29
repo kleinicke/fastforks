@@ -22,9 +22,10 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   `l` gives row `l & 15` of A and column `l & 15` of B; the result has column `l & 15` and rows `2e + (l >> 4)`.
 - **A lane owns a row or a query** and reads its operands from global memory; one wave per block is mostly best. Attention
   is `S^T = K Q^T`, then `O^T = V^T P^T`. Write data in the order in which the next product reads it.
-- **Loads are limited by cache lines per instruction, not bytes.** Eight neighbouring lanes that read 16-byte pieces of one
-  128-byte line and swap them through shared memory (`Staged`) beat 32 lanes with a line each: 128 -> 32 channels at
-  512 x 512 0.60 -> 0.42 ms. The products alone reach 75 to 96 % of the peak.
+- **A wave waits about 160 ns for the loads of each step.** A GPU that is not full, or full of waves with few products
+  each, gains from more waves: 8 that each sum up an eighth of the channels (`Split`) take 105 us for 15 x 1024 -> 32
+  channels at 8 x 6, 7 x 7, one takes 314. This also beat sharing cache lines through shared memory (the former
+  `Staged`) for narrow outputs. The products alone reach 75 to 96 % of the peak.
 - **Registers:** a kernel without `__launch_bounds__` gets 96 vector registers and spills. The build passes
   `--gpu-max-threads-per-block=256`; a kernel launched with more threads then fails with error 719 and needs its real
   limit declared in a `.hip.cu` before the `#include`.
@@ -33,12 +34,17 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   `asm volatile` pins each sum (`igevpp_kernels.hip.cu`). Kernels with 1.6 KB or more per thread hung great-igev at
   994 x 1482; without scratch it takes 337 ms, `portable` 2125.
 - **Parameters:** HIP drops a struct at the end of the parameter buffer if its trailing padding is missing.
-- `__syncthreads()` inside a loop step keeps loads from moving across steps.
+- **`__syncthreads()` costs more than a barrier:** HIP adds fences for global memory, so every wave waits for its outstanding
+  loads and empties its L0 cache. Where a block shares data through shared memory only, `sync_shared()` (`hip/wmma.h`) orders
+  that memory alone. The loads of the next stages then run during the products (`Shared` in `hip/fused_conv.h`).
 - **Host time:** the launch itself takes 2 to 4 us, a whole step from Python about 15. Models that replay a CUDA graph (it works
-  on ROCm) do not pay it; there every launch costs about 7 us of GPU time, so fusing still helps.
-- **How to time a step:** capture a graph of some 50 copies and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
+  on ROCm) do not pay it; there a launch costs about 3 us, so fusing still helps.
+- **How to time a step:** capture a graph of at least 60 copies (submitting and waiting adds 70 to 190 us per graph under WSL2:
+  an `add_` takes 29 us in a graph of 6, 5 in one of 120) and replay it, after 0.25 s of work (the clock ramps up: LayerNorm
   26 us cold, 7 warm) and with other weights in every copy (a ViT-B block takes 107 us on weights still in the caches and
   126 in the network). Back-to-back calls from Python time the host.
+- **Two clock states** (2026-12-29): the card also switches by itself, in the middle of a process, between two speeds a third apart.
+  Two versions of a kernel compare only within one process, on the same data and in random turns, by the ratios within a turn.
 - **Two speeds:** a model that writes little gets slower 1 to 3 s after loading, in steps: efficientnet_v2_s 2.95 -> 3.42 ->
   3.67 ms (`portable` 4.55 -> 5.12), vit_base 1.77 -> 2.04 (`portable` stays at 1.91). Probably the memory clock, which WSL2
   does not show. Every model call on AMD therefore sends 640 MB of writes, 1.4 ms, each 0.5 s (`_keep_amd_speed` in
@@ -52,6 +58,13 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   at the same command, and never with a wait after each launch. `HSA_NO_SCRATCH_RECLAIM=1` and
   `HSA_ENABLE_SCRATCH_ASYNC_RECLAIM=0` did not help. Now the first launch with more scratch memory waits for the GPU, and a
   shared library reserves 512 bytes a thread when it loads (`_SCRATCH` in _core/kernels.py, `hip/scratch.cpp`).
+  PyTorch's own kernels can need more: `topk` up to 4236 bytes, attention (AOTriton) 2372 in fp16 and 5152 in fp32. That
+  hung HQ-SAM ViT-H in 2 of 3 runs and ended portable S2M2-XL and FoundationStereo ViT-S. So these two wait for an idle
+  GPU as well, once per shape, in calls whose inputs have new shapes (`idle_for_scratch`); a reserve for them would cost
+  every model 250 to 500 MB.
+- Portable fp16 misses of its reference on this card only: RAFT-small, TAPIR and BootsTAPIR pass with
+  `MIOPEN_DEBUG_CONV_WINOGRAD=0` (MIOpen's Winograd rounds more coarsely than ours); YOLOX-m does not, and HitNet
+  Middlebury is at the limit either way. All of them pass in fp32, and in fp16 with our kernels.
 - `fvm_deconv` on AMD GPUs took the next row's first pixel for the last column's tap beyond the map (up to 2026-12-28: a filter's
   row read as one tap in `hip/fused_conv.h`, right only where it ends inside the map), and at the end of the map whatever lay behind
   it: MonSter and OMNI-DC returned NaN on some calls. How it was found: the same calls failed in every run, whatever the settings;
@@ -69,6 +82,39 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   channels at 512 x 512 770 us, at 511 or 513 x 512 300. Of 14 consecutive heights only 512 is slow, the same at 64 x 64 (256
   channels), 128 x 128 and 256 x 256. Its own padding does not help, so `fvm_to_planes` adds the zero rows there and MIOpen gets none
   (2026-12-29: seven such convs 25 to 54 % faster with both layout changes, ISNet 9.5 -> 7.7 ms).
+- **Rows that are 2^n bytes apart** lie in the same part of the memory, and blocks that all start their sums at channel 0 wait for it
+  together: 1024 tokens x 512 -> 2048 took 61 us, x 504 44. Each block of filters of a product now starts 256 bytes further along
+  the row and goes on at 0 after the end (`start` in `hip/fused_conv.h`, 2026-12-29), as AMD's libraries do (`StaggerU` in Tensile):
+  44 us; 1024 x 1024 -> 1024 1.3 to 1.7 times as fast, by layout. By filter, not by row: all rows of an output channel round alike.
+  Convs of more taps do not gain.
+- **Every launch loads its code again** (2026-12-29): the instruction cache is cold after a launch, also for the same kernel and in
+  a replayed graph. On top of an empty kernel (5.2 us on a PC with a Ryzen 5 3600, 2.8 with a faster processor) a launch costs
+  1.15 us per KB of code that runs, and 0.2 us per jump over 200 bytes or more. Steps repeated in a loop cost a fifth of that.
+  The hardware's prefetch is already at its maximum (`INST_PREF_SIZE`, 8 KB), and no setting of the runtime helps (16 tried). So
+  kernels for small steps should be short: loops that shift registers down instead of an unrolled copy per piece, and separate
+  versions without what a launch does not need (`Case` in `hip/fused_conv.h`: no scale, shift or rare step; a plain product; no activation).
+  In one process, old and new in turns, in graphs of 60:
+
+  | Kernel | Times as fast |
+  |---|---|
+  | Products of 197 to 1370 rows, 256 to 3072 channels | 1.08 to 1.46 |
+  | 1 x 1 convs, 20 x 20 to 80 x 80 | 1.09 to 1.39 |
+  | 3 x 3 convs | 0.98 to 1.07 |
+  | Bias and activation after a conv of MIOpen (`planes_kernel`) | 1.28 to 2.33 |
+  | Depthwise 3 x 3 (`dw_conv.hip.cu`) | 1.04 to 1.26 |
+  | Depthwise 5 x 5 and 7 x 7, against the tiles used before | 1.02 to 1.40 |
+  | Residual and LayerNorm in one (`torch_ln.hip.cu`) | 1.07 to 1.25 |
+  | Attention (`flash_hacc.hip.cu`: full-width rows have code of their own) | 1.04 to 1.20, 48 channels 1.61 |
+  | Stem conv (`fvm_mb.hip.cu`: one activation in the code instead of one per channel) | 1.58 to 3.22 |
+  | Stem conv with its pool (`fvm_r3.hip.cu`) | 1.09 to 1.44 |
+  | LayerNorm alone | 0.99 to 1.10 (unrolled: a loop was slower for most sizes) |
+
+  No gain: loading four steps of a product ahead, touching all inputs at the start.
+  Of 36 small models (0.6 to 1.7 ms) the kernels take 50 to 90 % of a call; the rest is the submission and the wait for the
+  end. What is left there: CoAtNet, EfficientFormerV2 and SHViT make 20 to 27 layout copies with PyTorch's kernels, a fifth of their kernel
+  time; a 7 x 7 stem with its pool takes 56 us at 224 x 224.
+- **Values from another lane** (`eight`, `opposite`, shuffles) have to be read outside of every branch that a lane of the pair may
+  skip: inside, the other lane gets what was left in the register. The outputs of 8, 24 or 40 channels showed it, multiples of 16 do not.
 - A small launch costs 2.8 us in a replayed graph and 4.7 from PyTorch. Of 14 settings of the runtime (`HIP_FORCE_DEV_KERNARG`,
   `DEBUG_HIP_GRAPH_*`, `DEBUG_CLR_*`, `ROC_AQL_QUEUE_SIZE`, ...) none saves more than 0.3 us. Florence-2 makes 2600 small steps a call:
   it needs fewer launches.
@@ -86,9 +132,9 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
 | grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
-| products with rows of at least 1024, or large ones (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 197 x 3072 -> 768 33 us, ours 46 |
-| other products | ours: 577 x 768 -> 3072 with GELU 52 us, hipBLASLt 58 |
-| attention below 40 rows per SIMD (head dim 64; 60 for others) | PyTorch, 197 tokens x 12 heads: 21 us, ours 29 |
+| products with rows of at least 3072, and without an epilogue of at least 512 above 7e8 MACs (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 257 x 5120 -> 1280 75 us, ours 92 |
+| other products | ours: 577 x 768 -> 3072 with GELU 47 us, hipBLASLt 62 |
+| attention below 40 rows per SIMD (head dim 64; 4 for 72 to 80, 24 for 128, 45 for 32 and 48: `_AMD_WORTH_GROUP`) | PyTorch, 197 tokens x 12 heads: 18 us, ours 25 |
 | attention with at least 64 to 128 queries, no mask, head dims 32 to 128 | blocks of 4 waves that share their keys (below), 8 waves from 8192 queries on |
 | memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
 
@@ -142,7 +188,13 @@ of few channels (16 -> 16 at 12 x 288 x 768 17.5 ms the first time, ours 0.6), h
 107). They are ours now. With all of this: CFNet 278 -> 86 ms, IGEV-Stereo 266 -> 226, IGEV++ 368 -> 300, GREAT-IGEV 349 -> 288,
 CREStereo 218 -> 185, PSMNet 86 -> 76.
 
-HIP reports 48 compute units for the RX 7900 XTX, its pairs of units: `each` in `run_tile` counts tiles per pair and SIMD.
+HIP reports 48 compute units for the RX 7900 XTX: pairs of units, of two SIMDs each. Until 2026-12-29 `run_tile` and `flash_hacc`
+took them for 96 and saw twice the work per SIMD, so small products got tiles for large ones. With 192 SIMDs, the staggered start and
+limits fitted to 64 products and 21 convs, the layout is 2.5 and 0.8 % slower than the best of eight (before 17 and 7 % slower than
+now), and the choice between ours and hipBLASLt 1 % slower than the better one (before 10 % slower than now). How to measure a step:
+a graph of 60 of them with weights of their own, the variants in random order; a graph's start and end cost 70 to 190 us under WSL2.
+24 models with both builds in turn on one card: 1.03 times as fast in the geometric mean, from 0.986 (SegFormer-B5 7.87 -> 7.97 ms) to
+1.10 (RTMDet-m person 5.31 -> 4.81 ms); CLIP B/16 2.00 -> 1.84, Restormer 56.1 -> 52.8, DRCT 343 -> 334.
 
 Our Winograd kernel has about half the rounding error of PyTorch's fp16 convolution. Larger Winograd tiles are not accurate
 enough in fp16.
@@ -177,8 +229,14 @@ used. Open: choose it per model.
   1.75 times.
 - Tests that fail on AMD because they assume NVIDIA: the routing assertions of `flash_hacc`, kernel names in the
   `flash64` guard, `test_shared_library_loads_on_an_older_minor_driver`. Tests that miss their bound by rounding:
-  `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`.
+  `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`, `ema_vfi` (7e-5
+  instead of 1e-5) and one label resize (2 of 410700 labels, exact ties). `conv_brick` does not exist, `fits_brick` never asks for it.
+- A 1 x 1 conv of 3072 or more channels goes to hipBLASLt, which stores its sums in fp16 before our epilogue scales them: sums beyond
+  65504 become inf, as in `portable` (PyTorch's conv, then the norm). Our own tiles sum and scale in fp32
+  (`test_sums_beyond_fp16[1024-1-...]` failed for that reason until 2026-12-29).
   Not looked into: `test_grounding_dino_fusion`.
+- No rows for SeedVR2-7B: with 16 GB of main memory in the container `portable` aborts and `kernels` does not end within 300 s. Its
+  transformer is a file of 16.5 GB, read through the main memory; probably that limit, not the GPU's.
 
 ## Order of work
 
@@ -229,5 +287,41 @@ Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the thre
   permitted in the container.
 - `speed_check.py` therefore times 25 instead of 5 calls a round below 100 ms on AMD GPUs. The medians came out about 7 %
   lower than those of 5 calls taken during downloads; the spread between the rounds stayed at 5 %.
+- Another RX 7900 XTX of the same provider is up to 15 % faster or slower in both modes (Real-ESRGAN x4plus portable 287 and 329 ms):
+  a model's two modes are timed on one card, one after the other.
+- The PC around the card matters as much for some models (2026-12-29, Ryzen 5 3600 against the Ryzen 9 9950X above). Plain
+  PyTorch needs about 60 us of processor time per matrix product there: MegaLoc portable 4.6 -> 9.1 ms (5.9 of them on the GPU),
+  ClipSeg 3.8 -> 9.1, SegFormer-B5 face parsing 18 -> 44; with kernels MegaLoc stays at 3.8. `torch_import_s` of a row tells
+  the machines apart (0.74 to 0.92 s, there 1.34); rows from 2026-12-29 on have `cpu`. Marigold V2 uploads its blocks from
+  main memory for every call, 59 x 149 MB: 3473, 5709 and 2408 ms with the same kernels on three PCs (portable 4012 on
+  the third).
+- HRNet launches 387 kernels in 11 of its 12 ms, so the processor and the GPU finish together, and its eager calls took 12 to
+  58 ms depending on the process. Its graph always takes 12, but saved between 4 and 9 % of the timed eager call, and below 5
+  % the cache dropped it. On AMD GPUs a shape bound by its launches now keeps every graph that is not slower.
 - Differences below about 10 % between two such rows say nothing. For a decision on a kernel, alternate both versions in
   one session.
+
+## The authors' code on AMD (test of 12, 2026-12-29)
+
+RX 7900 XTX, WSL2, torch 2.14.0+rocm10.2.0, Python 3.12, the pinned commits of `tools/golden/*.py`, random weights. 11 of
+12 run. The times (ms, fp32 / fp16) are rough, downloads ran beside them: they are no rows for the website.
+
+| Original | Input | fp32 | fp16 |
+|---|---|---|---|
+| ConvNeXt-L (timm) | 224x224 | 16.5 | 9.8 |
+| Depth Anything V2 S | 518x770 | 38.8 | 11.5 |
+| RAFT-Stereo, 32 iterations | 480x640 | 220 | 219 |
+| SAM 2.1 tiny | 1024x1024 | crash | 28.4 |
+| VGGT | 4 x 392x518 | 1882 | 369 |
+| ALIKED + LightGlue | 768x1024 | 40.9 | 39.1 |
+| RT-DETRv2 R50 | 640x640 | 18.4 | 13.9 |
+| Restormer | 512x512 | 390 | 289 |
+| MVSplat (encoder) | 2 x 256x256 | 81 | - |
+| NMRF | 480x640 | 83 | - |
+| RTMPose-l (network) | 256x192 | 7.2 | 10.8 |
+| GIMM-VFI-R | 480x640 | needs CuPy | needs CuPy |
+
+- SAM 2 in fp32 ended the queue in 3 of 3 runs: the scratch memory of PyTorch's attention, see above. Our models wait.
+- `mmcv` 2.1.0 (54 models need it) compiles for AMD once `setup.py` asks for C++20 instead of 14 / 17: 161 s. NMS, RoIAlign,
+  both deformable convs and the deformable attention agree with the CPU to 5e-5.
+- GIMM-VFI: a dataclass that Python 3.11 refuses, then CuPy for its splatting. Whether a CuPy for ROCm 10 exists is open.

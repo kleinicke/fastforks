@@ -81,8 +81,13 @@ struct Strided {
 template <int DH, int RP, int MM, int GROUP = 1>
 DEVICE void flash(const __half* q, const __half* k, const __half* v, __half* o, const int64_t* st, int nq, int nk, float scale_log2,
                   int cv, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
-    attention<DH, MM, Strided<RP>, (MM * ((DH + 15) / 16) <= 8 ? 2 : 1), DH, GROUP>(
-        Strided<RP>(q, k, v, o, st, nk, rel), (blockIdx.x * GROUP + threadIdx.x / 32) * 16 * MM, nq, nk, scale_log2, cv);
+    const Strided<RP> rows(q, k, v, o, st, nk, rel);
+    auto run = [&](int chunks) {
+        attention<DH, MM, Strided<RP>, (MM * ((DH + 15) / 16) <= 8 ? 2 : 1), DH, GROUP>(
+            rows, (blockIdx.x * GROUP + threadIdx.x / 32) * 16 * MM, nq, nk, scale_log2, chunks);
+    };
+    if (cv == DH / 8) run(DH / 8);  // code of its own, without the tests for columns that are not there
+    else run(cv);
 }
 
 }  // namespace

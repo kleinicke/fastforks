@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import gc
 import logging
 import os
 import sys
 import types
+import weakref
 
 import numpy as np
 import pytest
@@ -20,7 +23,7 @@ from fastforks import (
     stereo,
 )
 from fastforks._core import model as core_model
-from fastforks._core import registry
+from fastforks._core import registry, shared_memory
 from fastforks.stereo._runner import Runner
 
 pytestmark = pytest.mark.usefixtures("card_min_size")  # tiny images through fake runners
@@ -159,6 +162,102 @@ def test_a_batch_too_large_for_the_gpu_runs_in_smaller_steps(fake_runner, caplog
         m(np.zeros((40, 40, 3), np.uint8), np.zeros((40, 40, 3), np.uint8))
     if sys.version_info >= (3, 11):
         assert "smaller input" in e.value.__notes__[0]
+
+
+def test_a_jetson_out_of_memory_error_is_recognised(fake_runner, caplog):
+    class SmallJetson(SmallGpu):
+        def __call__(self, left, right):
+            try:
+                return super().__call__(left, right)
+            except torch.OutOfMemoryError:
+                msg = 'NVML_SUCCESS == r INTERNAL ASSERT FAILED at "CUDACachingAllocator.cpp":1165, please report a bug'
+                raise RuntimeError(msg) from None
+
+    fake_runner["portable"] = SmallJetson
+    SmallGpu.steps = []
+    m = stereo.load("s2m2-s", device="cpu")
+    left = np.zeros((7, 4, 5, 3), np.uint8)
+    assert len(m(left, left).disparity) == 7
+    assert SmallGpu.steps == [7, 3, 1] + [1] * 6
+    assert len(caplog.records) == 2
+    with pytest.raises(torch.OutOfMemoryError, match="smaller input"):
+        m(np.zeros((40, 40, 3), np.uint8), np.zeros((40, 40, 3), np.uint8))
+
+
+def test_a_failed_call_on_a_jetson_holds_no_tensors(fake_runner):
+    """The second attempt, or a smaller batch, needs their memory (omni-dc kept 2.3 GB)."""
+    held: list[weakref.ref[torch.Tensor]] = []
+
+    class Full(Dummy):
+        def __call__(self, left, right):
+            x = left + right
+            held.append(weakref.ref(x))
+            msg = "NVML_SUCCESS == r INTERNAL ASSERT FAILED"
+            raise RuntimeError(msg)
+
+    fake_runner["portable"] = Full
+    m = stereo.load("s2m2-s", device="cpu")
+    image = np.zeros((4, 5, 3), np.uint8)
+    gc.disable()
+    try:
+        with contextlib.suppress(torch.OutOfMemoryError):
+            m(image, image)
+        assert [r() for r in held] == [None]
+    finally:
+        gc.enable()
+
+
+def test_a_jetson_gets_a_second_attempt_once_the_file_cache_is_free(fake_runner, monkeypatch):
+    """Calls, batches (before they are split) and loads: `make_room` once, then the same again."""
+    room = [1]
+
+    def make_room(_device) -> bool:
+        return bool(room) and room.pop() > 0
+
+    monkeypatch.setattr(core_model, "hidden_room", lambda _device: sum(room))
+    monkeypatch.setattr(core_model, "make_room", make_room)
+
+    class Crowded(Dummy):
+        batch = None
+        steps: list[int] = []  # noqa: RUF012 - test log
+
+        def __call__(self, left, right):
+            Crowded.steps.append(len(left))
+            if room:
+                msg = "CUDA out of memory. Tried to allocate 2.00 GiB"
+                raise torch.OutOfMemoryError(msg)
+            return super().__call__(left, right)
+
+    fake_runner["portable"] = Crowded
+    m = stereo.load("s2m2-s", device="cpu")
+    left = np.zeros((7, 4, 5, 3), np.uint8)
+    assert len(m(left, left).disparity) == 7
+    assert Crowded.steps == [7, 7]  # not split
+    room.append(1)
+    m(left[0], left[0])
+    assert Crowded.steps == [7, 7, 1, 1]
+    fake_runner["portable"] = SmallGpu  # really too large: the error after the second attempt
+    room.append(1)
+    SmallGpu.steps = []
+    with pytest.raises(torch.OutOfMemoryError):
+        stereo.load("s2m2-s", device="cpu")(np.zeros((40, 40, 3), np.uint8), np.zeros((40, 40, 3), np.uint8))
+    assert SmallGpu.steps == [1, 1]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux memory statistics")
+def test_make_room_frees_the_file_cache(monkeypatch):
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    device = torch.device("cuda")
+    if not torch.cuda.get_device_properties(device).is_integrated:
+        assert not shared_memory.make_room(device)
+        return
+    monkeypatch.setattr(shared_memory, "_WORTH", 0)
+    size = shared_memory.hidden_room(device)
+    if not size:
+        pytest.skip("the memory is free or in use")
+    assert shared_memory.make_room(device)
+    assert shared_memory._meminfo()[0] > 0.9 * size
 
 
 class PixelBudget(Dummy):
