@@ -101,7 +101,8 @@ WARMUP_AMD_S = 3.0  # warm-up on AMD GPUs, at least: they take 1 s of calls to r
 PROTOCOL = f"first call, {WARMUP} warm-up, peak of all calls, median of {ROUNDS} rounds x median of {RUNS}"
 RUNS_AMD, SHORT_AMD_S = 25, 0.1  # timed calls per round on AMD GPUs if a call is shorter: single calls vary by 20 %
 PROTOCOL_AMD = PROTOCOL.replace(" warm-up", f" warm-up and at least {WARMUP_AMD_S:g} s of them")
-PROTOCOL_AMD += f" ({RUNS_AMD} below {1e3 * SHORT_AMD_S:g} ms)"
+ROUNDS_AMD, SPREAD_AMD = 9, 0.1  # then also up to 9 rounds while they differ by over 10 %: other load comes in bursts
+PROTOCOL_AMD += f" ({RUNS_AMD} below {1e3 * SHORT_AMD_S:g} ms, there up to {ROUNDS_AMD} rounds if they differ)"
 TOL_MS, TOL_MB, TOL_MB_ABS, TOL_STATIC = 0.05, 0.05, 8, 0.03
 SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the next frame _11), under $FASTFORKS_DATA
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
@@ -359,9 +360,10 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
             break
         call()
         _sync()
-    runs = RUNS_AMD if torch.version.hip and spent < SHORT_AMD_S * i else RUNS
+    short_amd = bool(torch.version.hip) and spent < SHORT_AMD_S * i
+    runs, most = (RUNS_AMD, ROUNDS_AMD) if short_amd else (RUNS, ROUNDS)
     rounds, allt = [], []
-    for _ in range(ROUNDS):
+    while len(rounds) < ROUNDS or (len(rounds) < most and max(rounds) > (1 + SPREAD_AMD) * min(rounds)):
         ts = []
         for _ in range(runs):
             _sync()
