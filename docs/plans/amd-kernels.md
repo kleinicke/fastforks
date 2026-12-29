@@ -58,6 +58,13 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
   at the same command, and never with a wait after each launch. `HSA_NO_SCRATCH_RECLAIM=1` and
   `HSA_ENABLE_SCRATCH_ASYNC_RECLAIM=0` did not help. Now the first launch with more scratch memory waits for the GPU, and a
   shared library reserves 512 bytes a thread when it loads (`_SCRATCH` in _core/kernels.py, `hip/scratch.cpp`).
+  PyTorch's own kernels can need more: `topk` up to 4236 bytes, attention (AOTriton) 2372 in fp16 and 5152 in fp32. That
+  hung HQ-SAM ViT-H in 2 of 3 runs and ended portable S2M2-XL and FoundationStereo ViT-S. So these two wait for an idle
+  GPU as well, once per shape, in calls whose inputs have new shapes (`idle_for_scratch`); a reserve for them would cost
+  every model 250 to 500 MB.
+- Portable fp16 misses of its reference on this card only: RAFT-small, TAPIR and BootsTAPIR pass with
+  `MIOPEN_DEBUG_CONV_WINOGRAD=0` (MIOpen's Winograd rounds more coarsely than ours); YOLOX-m does not, and HitNet
+  Middlebury is at the limit either way. All of them pass in fp32, and in fp16 with our kernels.
 - `fvm_deconv` on AMD GPUs took the next row's first pixel for the last column's tap beyond the map (up to 2026-12-28: a filter's
   row read as one tap in `hip/fused_conv.h`, right only where it ends inside the map), and at the end of the map whatever lay behind
   it: MonSter and OMNI-DC returned NaN on some calls. How it was found: the same calls failed in every run, whatever the settings;

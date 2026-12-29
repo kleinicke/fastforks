@@ -53,7 +53,14 @@ from fastforks._core.errors import (
 )
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
-from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu, torch_remedy
+from fastforks._core.kernels import (
+    begin_call,
+    checked,
+    cuda_device,
+    driver_with_gpu,
+    idle_for_scratch,
+    torch_remedy,
+)
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.nan_check import NanCheck
 from fastforks._core.outputs import NumpyOutputs
@@ -237,6 +244,17 @@ def _call_error(
     return bind_error(fn, f"{type(model).__name__}(...)", (model, *args), kwargs, skip=1)
 
 
+def _note_shapes(model: Model, args: tuple[object, ...], kwargs: Mapping[str, object]) -> None:
+    """AMD GPUs: whether the inputs have new shapes, whose first call may run PyTorch kernels for the first time."""
+    if "torch" not in sys.modules or not torch.version.hip or model._device.type != "cuda":  # noqa: SLF001
+        return
+    inputs = (*args, *kwargs.values())
+    shapes = tuple(tuple(s) if (s := getattr(x, "shape", None)) is not None else type(x) for x in inputs)
+    if shapes not in model._shapes:  # noqa: SLF001
+        model._shapes.add(shapes)  # noqa: SLF001
+        model._new_shapes = 2  # noqa: SLF001 - some calls have two sessions: the encoder and the head
+
+
 def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
     """`fn` (a model's `__call__`) with a keyword typo reported as `ArgumentError`; nothing runs on the success path.
 
@@ -250,6 +268,7 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
         if forked.mlx_lost and self.backend.device == MLX:  # before anything can touch Metal (a segfault there)
             forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
+        _note_shapes(self, args, kwargs)
         out, again = None, False
         try:
             with late_ranges(), contextlib.nullcontext() if self.__dict__.get("_arrays") else torch_defaults():
@@ -538,6 +557,8 @@ class Model:
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
         self._calls, self._spill_warned = 0, False  # see `_warn_if_spilled`
+        self._shapes: set[tuple[object, ...]] = set()  # AMD GPUs: of the inputs so far, see `_note_shapes`
+        self._new_shapes = 2  # sessions that run with `idle_for_scratch`
         self._graph_settings: tuple[bool | str, ...] = ()
         self._nan_check = NanCheck(self.variant.ref, self.card.task)
         self._fits: int | None = None  # pixels of one step after an out-of-memory error; see `_steps`
@@ -948,7 +969,8 @@ class Model:
         ):
             begin_call()
             try:
-                yield
+                with self._scratch() if cuda and torch.version.hip else contextlib.nullcontext():
+                    yield
             except Exception as e:
                 _raise_jetson_full(e)
                 if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
@@ -958,6 +980,13 @@ class Model:
                 self._warn_if_spilled()
             if cuda and torch.version.hip:
                 _keep_amd_speed(self._device)
+
+    def _scratch(self) -> contextlib.AbstractContextManager[object]:
+        """AMD GPUs: `idle_for_scratch` for the first sessions with new shapes, not under `torch.compile`."""
+        if not self._new_shapes or hasattr(self._runner, "_ff_eager"):
+            return contextlib.nullcontext()
+        self._new_shapes -= 1
+        return idle_for_scratch()
 
     def _warn_if_spilled(self) -> None:
         """Once per model on Windows, where the driver moves GPU memory to the RAM instead of failing: the card is full.

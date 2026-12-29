@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from fastforks._core import model
+from fastforks._core import kernels, model
 
 
 @pytest.fixture(autouse=True)
@@ -36,3 +36,43 @@ def test_no_burst_inside_a_graph_capture(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
     model._keep_amd_speed(torch.device("cuda", 0))
     assert sent == [1]
+
+
+def test_large_scratch_kernels_first_run_on_an_idle_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PyTorch's attention and `topk`: a wait before and after, none in a graph capture."""
+    waits, capturing = [], False
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda *_: waits.append(1))
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: capturing)
+    x = torch.rand(1, 2, 5, 8)
+    with torch.inference_mode(), kernels.idle_for_scratch():
+        y = (x + 1).softmax(-1)
+        assert not waits
+        torch.nn.functional.scaled_dot_product_attention(y, y, y)
+        assert len(waits) == 2
+        torch.nn.functional.scaled_dot_product_attention(y, y, y)
+        assert len(waits) == 2, "the queue has the memory"
+        assert torch.equal(y.topk(3).values, y.sort(descending=True).values[..., :3])
+        assert len(waits) == 4
+        capturing = True
+        y.topk(2)
+    assert len(waits) == 4
+
+
+def test_new_input_shapes_wait_for_scratch_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first two sessions of a model and of every new combination of input shapes."""
+    monkeypatch.setattr(torch.version, "hip", "7", raising=False)
+    monkeypatch.setattr(model, "idle_for_scratch", lambda: "idle")
+    m = object.__new__(model.Model)
+    m._runner, m._shapes, m._new_shapes, m._result_device = object(), set(), 2, None
+    m.device = torch.device("cuda")
+    m._arrays = False
+
+    def idle(*args: object, **kwargs: object) -> list[bool]:
+        model._note_shapes(m, args, kwargs)
+        return [m._scratch() == "idle" for _ in range(3)]
+
+    small, large = torch.zeros(4, 4), torch.zeros(8, 8)
+    assert idle(small) == [True, True, False]
+    assert idle(small) == [False] * 3
+    assert idle(large) == idle(small, mask=small) == [True, True, False]
+    assert idle(large) == [False] * 3

@@ -1253,6 +1253,7 @@ class TestAutoFallback:
         class Fake:
             card = types.SimpleNamespace(task="stereo")
             variant = types.SimpleNamespace(ref="fake@1")
+            _device = torch.device("cpu")
 
             def __init__(self, name, error=None):
                 self.name, self.error = name, error
