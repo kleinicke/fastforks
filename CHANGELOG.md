@@ -11,6 +11,8 @@
   FILM at 1080p 147 -> 41 s, GIMM-VFI 49 -> 24 s. Pose, homography,
   calibration and plane fitting run on the board: PyTorch's CUDA solvers do not load there, so these small systems are solved
   on the CPU.
+- `c-foundationstereo-s` and `mvsanywhere` run without a CUDA graph on a Jetson: the driver there crashes the process while it
+  records a kernel launch with more than about 4 KB of arguments.
 - Out of memory on a Jetson, which PyTorch reports there as `NVML_SUCCESS == r INTERNAL ASSERT FAILED ... please report a bug`,
   is a `torch.OutOfMemoryError` with advice, and a batch that does not fit runs in smaller steps, as on other GPUs.
 - `restoration`: `video()` works with every model except the inpainting ones, and restoration and interpolation results have

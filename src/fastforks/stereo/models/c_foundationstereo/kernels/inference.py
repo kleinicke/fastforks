@@ -408,6 +408,7 @@ class KernelsForward:
             stereo_ops.load(device)
             self.att = _DisparityTransformer(net.cost_agg.atts["cost_vol_disp"], device)
             self.update = UpdateBlock(net.update_block, device)
+        self.graphs = not fs or self.att.k.records("tao_post")  # whether a CUDA graph can hold the forward
         prepare(net, device, pad_deconv=fs)
         if fs:
             self.update.prepare()

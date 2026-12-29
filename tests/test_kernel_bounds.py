@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from fastforks._core import kernels
 from fastforks._optimize import conv_ops
 from fastforks.kernels import (
     cfnet_volume,
+    cfs,
     gru_conv,
     image_normalize,
     locotrack_sample,
@@ -224,6 +226,32 @@ def test_missing_kernel_reports_build_and_symbol():
     assert module.symbols == {"existing"}
     with pytest.raises(kernels.KernelUnavailableError, match="sample@abc:sm_120 does not export 'new'"):
         kernels.PreparedLaunch(module, "new")
+
+
+@pytest.mark.gpu
+def test_large_arguments_never_reach_the_driver_in_a_capture() -> None:
+    """A Jetson's driver crashes the process there: the launch raises, and the models do without a graph."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    device = torch.device("cuda:0")
+    module = cfs.load(device)
+    x = torch.zeros(1, 28, device=device, dtype=torch.half)
+    qkv = torch.zeros(3, 1, 4, 1, 8, device=device, dtype=torch.half)
+    args = (x, 1, *qkv, *[0.0] * (len(module.signatures["tao_qkv"]) - 5))
+    module.launch("tao_qkv", (1, 1, 1), (128, 1, 1), *args)
+    assert module.records("tao_qkv") != torch.cuda.get_device_properties(device).is_integrated
+    refused = (
+        contextlib.nullcontext() if module.records("tao_qkv") else pytest.raises(RuntimeError, match="cannot record")
+    )
+    with torch.cuda.stream(torch.cuda.Stream()):
+        graph = torch.cuda.CUDAGraph()
+        graph.capture_begin()
+        x.zero_()  # PyTorch warns of an empty graph
+        try:
+            with refused:
+                module.launch("tao_qkv", (1, 1, 1), (128, 1, 1), *args)
+        finally:
+            graph.capture_end()
 
 
 def test_raft_stereo_flow_head_launch_geometry() -> None:

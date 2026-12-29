@@ -197,6 +197,9 @@ class Kernels(TunableStereoGraph, Runner):
 
         self._forward = KernelsForward(build(ctx), ctx.device)
 
+    def _run_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        return super()._run_pair(image1, image2) if self._forward.graphs else self._forward_pair(image1, image2)
+
     def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._forward(left, right, iters(self.ctx.params))}

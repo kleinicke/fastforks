@@ -679,6 +679,11 @@ class CubinModule:
         """The kernels this build has (`signatures` minus those its manifest does not list)."""
         return frozenset(self._funcs)
 
+    def records(self, kernel: str) -> bool:
+        """Whether a CUDA graph can hold a launch of `kernel` on this device (`_MAX_RECORDED`)."""
+        size = struct.calcsize("@" + "".join(_CODES[c] for c in self.signatures[kernel]))
+        return size <= _MAX_RECORDED or not torch.cuda.get_device_properties(self.device).is_integrated
+
     def max_threads(self, kernel: str) -> int:
         """Largest block size `kernel` launches with on this device (its register use can keep it below 1024)."""
         v = ctypes.c_int()
@@ -720,6 +725,14 @@ so the first launch of such a kernel waits for the GPU before and after.
 """
 
 
+_MAX_RECORDED = 4096
+"""Bytes of arguments up to which the driver of a Jetson records a launch in a CUDA graph.
+
+Above that `cuLaunchKernel` ends in a segmentation fault there while the stream is capturing (driver 540.4 of JetPack 6:
+4352 bytes work, 4608 do not); the same launch without a graph works, and so do graphs on other GPUs.
+"""
+
+
 class PreparedLaunch:
     """`CubinModule.launch` of one kernel with its parameter buffer allocated once.
 
@@ -754,6 +767,15 @@ class PreparedLaunch:
             _check(status, f"hipFuncGetAttribute {kernel}")
             if scratch.value > _SCRATCH.get(self._index, 0):
                 self._cu = functools.partial(self._launch_idle, scratch.value)
+        elif not module.records(kernel):
+            self._cu = self._launch_uncaptured
+
+    def _launch_uncaptured(self, *args: Any) -> int:  # noqa: ANN401 - `cuLaunchKernel`'s
+        """A launch that must not reach the driver under capture: see `_MAX_RECORDED`."""
+        if torch.cuda.is_current_stream_capturing():
+            msg = f"{self._kernel}: a Jetson's driver cannot record {self._size.value} bytes of arguments in a graph"
+            raise RuntimeError(msg)
+        return _driver().cuLaunchKernel(*args)
 
     def _launch_idle(self, scratch: int, *args: Any) -> int:  # noqa: ANN401 - `cuLaunchKernel`'s
         """The first launch of a kernel with more scratch memory than the queue has: see `_SCRATCH`."""
