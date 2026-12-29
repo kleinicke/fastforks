@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import gc
 import logging
 import os
 import sys
 import types
+import weakref
 
 import numpy as np
 import pytest
@@ -179,6 +182,29 @@ def test_a_jetson_out_of_memory_error_is_recognised(fake_runner, caplog):
     assert len(caplog.records) == 2
     with pytest.raises(torch.OutOfMemoryError, match="smaller input"):
         m(np.zeros((40, 40, 3), np.uint8), np.zeros((40, 40, 3), np.uint8))
+
+
+def test_a_failed_call_on_a_jetson_holds_no_tensors(fake_runner):
+    """The second attempt, or a smaller batch, needs their memory (omni-dc kept 2.3 GB)."""
+    held: list[weakref.ref[torch.Tensor]] = []
+
+    class Full(Dummy):
+        def __call__(self, left, right):
+            x = left + right
+            held.append(weakref.ref(x))
+            msg = "NVML_SUCCESS == r INTERNAL ASSERT FAILED"
+            raise RuntimeError(msg)
+
+    fake_runner["portable"] = Full
+    m = stereo.load("s2m2-s", device="cpu")
+    image = np.zeros((4, 5, 3), np.uint8)
+    gc.disable()
+    try:
+        with contextlib.suppress(torch.OutOfMemoryError):
+            m(image, image)
+        assert [r() for r in held] == [None]
+    finally:
+        gc.enable()
 
 
 def test_a_jetson_gets_a_second_attempt_once_the_file_cache_is_free(fake_runner, monkeypatch):

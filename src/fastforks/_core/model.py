@@ -296,18 +296,20 @@ def _gpu_full(e: Exception) -> bool:
     return isinstance(e, RuntimeError) and _GPU_FULL.search(f"{type(e).__name__}: {e}") is not None
 
 
-def _jetson_full(e: Exception) -> torch.OutOfMemoryError | None:
-    """The out-of-memory error that `e` stands for on a Jetson, else `None`.
+def _raise_jetson_full(e: Exception) -> None:
+    """Raise the out-of-memory error that `e` stands for on a Jetson, if it does.
 
     Its driver has no NVML: PyTorch, about to report an allocation that does not fit, trips over its own NVML query and
     raises a plain `RuntimeError` that asks for a bug report.
     """
     if not isinstance(e, RuntimeError) or _NVML_ASSERT not in str(e):
-        return None
-    return torch.OutOfMemoryError(
+        return
+    msg = (
         "CUDA out of memory: not enough free memory for this input (a Jetson's GPU shares it with the system). Pass a "
         "smaller input or fewer images per call, or call model.release_graphs()"
     )
+    # not kept in a variable: a frame that holds its own error is a cycle, which keeps the failed call's tensors
+    raise torch.OutOfMemoryError(msg) from e
 
 
 def _mlx_call_failed(error: BaseException) -> bool:
@@ -948,8 +950,7 @@ class Model:
             try:
                 yield
             except Exception as e:
-                if (full := _jetson_full(e)) is not None:
-                    raise full from e
+                _raise_jetson_full(e)
                 if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
                     e.add_note(_GPU_FULL_ADVICE)
                 raise
@@ -2078,8 +2079,7 @@ def _construct(rcls: type[Runner], ctx: Context) -> Runner:
         with deferred_init(), torch_defaults():
             return rcls(ctx)
     except (RuntimeError, KeyError) as e:  # CheckpointMismatchError is a WeightsError, a RuntimeError
-        if (full := _jetson_full(e)) is not None:
-            raise full from e
+        _raise_jetson_full(e)
         error = None if ctx.user_weights is None else _mismatch(e, ctx.user_weights, ctx.variant.ref)
         if error is None:
             raise

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import mmap
 import sys
 from pathlib import Path
@@ -39,6 +40,7 @@ def make_room(device: torch.device) -> bool:
     """
     if not (size := hidden_room(device)):
         return False
+    gc.collect()  # tensors of the failed attempt in reference cycles
     torch.cuda.empty_cache()
     populate = getattr(mmap, "MAP_POPULATE", 0)  # Linux only
     with mmap.mmap(-1, size, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS | populate):
