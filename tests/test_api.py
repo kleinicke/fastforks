@@ -3,11 +3,16 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import gc
+import hashlib
 import logging
+import mmap
 import os
+import re
 import sys
+import time
 import types
 import weakref
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -259,6 +264,30 @@ def test_make_room_frees_the_file_cache(monkeypatch):
         pytest.skip("the memory is free or in use")
     assert shared_memory.make_room(device)
     assert shared_memory._meminfo()[0] > 0.9 * size
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux memory statistics")
+def test_files_make_way_drops_a_mapped_file(tmp_path, monkeypatch):
+    path, size = tmp_path / "weights", 64 << 20
+    path.write_bytes(os.urandom(size))
+    with path.open("rb") as f:
+        os.fsync(f.fileno())  # dirty pages stay
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            digest = hashlib.sha256(m).digest()  # maps every page
+
+            def resident() -> int:
+                kb = re.search(
+                    rf"{re.escape(str(path))}\n(?:.*\n)*?Rss: +(\d+) kB", Path("/proc/self/smaps").read_text()
+                )
+                assert kb
+                return int(kb[1]) << 10
+
+            assert resident() > 0.9 * size
+            monkeypatch.setattr(shared_memory, "_KEEP", 1 << 60)
+            with shared_memory.files_make_way([path]):
+                time.sleep(0.2)
+            assert resident() < 0.1 * size
+            assert hashlib.sha256(m).digest() == digest
 
 
 class PixelBudget(Dummy):

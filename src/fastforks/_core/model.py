@@ -65,7 +65,7 @@ from fastforks._core.lazy import after_import, lazy
 from fastforks._core.nan_check import NanCheck
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
-from fastforks._core.shared_memory import hidden_room, make_room
+from fastforks._core.shared_memory import drop_files, files_make_way, hidden_room, make_room
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks._core.torch_ops import Ops, ops_of, swapped
@@ -2122,16 +2122,21 @@ def _construct_cuda(rcls: type[Runner], ctx: Context) -> tuple[Runner, list[Host
     from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
 
     state = ctx.user_state  # `_construct` drops it
+    runner, groups = None, []
     try:
         with collect_blocks() as groups:
-            return _construct(rcls, ctx), groups
+            runner = _construct(rcls, ctx)
     except RuntimeError as e:
         if not (_gpu_full(e) and hidden_room(ctx.device)):
             raise
-    # after the `except` block: its traceback holds the tensors of the failed build
-    make_room(ctx.device)
-    with collect_blocks() as groups:
-        return _construct(rcls, dataclasses.replace(ctx, user_state=state)), groups
+    files = () if state is not None or not hidden_room(ctx.device) else ctx.weights()
+    if runner is None:  # after the `except` block: its traceback holds the tensors of the failed build
+        make_room(ctx.device)
+        ctx = dataclasses.replace(ctx, user_state=state)
+        with files_make_way(files), collect_blocks() as groups:
+            runner = _construct(rcls, ctx)
+    drop_files(files)
+    return runner, groups
 
 
 def _library_version() -> str:

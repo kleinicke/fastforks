@@ -650,7 +650,7 @@ static int simds() {  // of the current GPU. HIP counts pairs of compute units, 
 // The larger the tile, the fewer bytes per product; but it takes enough waves to fill the GPU, and the more channels a wave sums up,
 // the longer it waits for them. On an RX 7900 XTX the 157 shapes the limits were fitted to take 4 % more time than with the best of
 // 19 layouts (15 to 57 % before `Split`), 53 others 7 %. 15 x 1024 -> 32 channels at 8 x 6, 7 x 7: 314 -> 105 us.
-// Volumes need the tall tiles for 32 outputs: 32 -> 32 channels at 48 x 249 x 371, 3 x 3 x 3: 5.0 -> 3.5 ms.
+// Large maps with few channels need the tall tiles for 32 outputs: 32 -> 32 channels at 48 x 249 x 371, 3 x 3 x 3: 5.0 -> 3.5 ms.
 template <bool Volume>
 static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
@@ -672,7 +672,10 @@ static int run_tile(Conv p, EpiArgs const& e, cudaStream_t s) {
     if (p.S > 1 && !p.pw && p.dw == 1 && p.ldx == p.C && (p.Q - 1) * p.sw + p.S <= p.W) p.C *= p.S, p.S = 1;
     if (p.K <= 32) {
         if (each < 3) return run<Split<1, 2, 8, Volume>>(p, e, s);
-        if (each >= 80 && p.C <= 96 && p.T * p.R * p.S > 1) return p.C <= 32 ? run<Alone<4, 2, Volume>>(p, e, s) : run<Split<4, 2, 2, Volume>>(p, e, s);
+        if (each >= 80 && p.T * p.R * p.S > 1) {
+            if (p.C <= (Volume ? 48 : 40)) return run<Alone<4, 2, Volume>>(p, e, s);
+            if (Volume && p.C <= 96) return run<Split<4, 2, 2, Volume>>(p, e, s);
+        }
         if (p.C <= 32 || (p.C > 96 && each < 20)) return run<Alone<1, 2, Volume>>(p, e, s);
         return p.C <= 96 ? run<Split<2, 2, 2, Volume>>(p, e, s) : run<Split<2, 2, 4, Volume>>(p, e, s);
     }
