@@ -13,6 +13,8 @@
   on the CPU.
 - `c-foundationstereo-s` and `mvsanywhere` run without a CUDA graph on a Jetson: the driver there crashes the process while it
   records a kernel launch with more than about 4 KB of arguments.
+- Large models on a Jetson no longer run out of memory by chance: its driver refuses memory that Linux still uses for cached files. A
+  call or load that fails for this frees that cache and runs once more (`llmdet-large` failed in every other process on 8 GB).
 - After a CUDA graph capture that the driver refused, `torch.rand` and everything else random on the GPU works; it raised `Offset
   increment outside graph capture encountered unexpectedly` until the end of the process. `torch.cuda.empty_cache` frees all again, too.
 - Out of memory on a Jetson, which PyTorch reports there as `NVML_SUCCESS == r INTERNAL ASSERT FAILED ... please report a bug`,

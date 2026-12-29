@@ -58,6 +58,7 @@ from fastforks._core.lazy import after_import, lazy
 from fastforks._core.nan_check import NanCheck
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
+from fastforks._core.shared_memory import hidden_room, make_room
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks._core.torch_ops import Ops, ops_of, swapped
@@ -249,6 +250,7 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
         if forked.mlx_lost and self.backend.device == MLX:  # before anything can touch Metal (a segfault there)
             forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
+        out, again = None, False
         try:
             with late_ranges(), contextlib.nullcontext() if self.__dict__.get("_arrays") else torch_defaults():
                 out = fn(self, *args, **kwargs)
@@ -260,10 +262,17 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
                 raise
             raise err from e
         except Exception as e:
-            if getattr(self, "_mps_fallback", None) is None or not _mlx_call_failed(e):
-                raise
-            _fall_back_to_mps(self, e)
-            out = fn(self, *args, **kwargs)
+            again = _gpu_full(e) and hidden_room(self._device) > 0
+            if not again:
+                if getattr(self, "_mps_fallback", None) is None or not _mlx_call_failed(e):
+                    raise
+                _fall_back_to_mps(self, e)
+                out = fn(self, *args, **kwargs)
+        if again:  # after the `except` block: its traceback holds the tensors of the failed call
+            self._release()
+            make_room(self._device)
+            with late_ranges(), torch_defaults():
+                out = fn(self, *args, **kwargs)
         return self._finish(out, kind)
 
     return call
@@ -1049,6 +1058,7 @@ class Model:
             step = min(step, max(1, self._fits // area))
         outs: list[_Result] = []
         start = 0
+        roomy = False
         while start < n:
             part = slice(start, min(n, start + step))
             try:
@@ -1061,9 +1071,12 @@ class Model:
                 start = part.stop
                 continue
             # after the `except` block: its traceback holds the tensors of the failed call
+            self._release()
+            if not roomy and make_room(self._device):  # once per batch: the same step again
+                roomy = True
+                continue
             step //= 2
             self._fits = step * area
-            self._release()
             if self._device.type == "cuda":
                 torch.cuda.empty_cache()
             logging.getLogger(f"fastforks.{self.card.task}").warning(
@@ -2025,10 +2038,7 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     if device.type == "cuda":
         with contextlib.suppress(WeightsError):  # not on this machine yet: the build downloads them
             read_cold(ctx.weights(allow_download=False))
-        from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
-
-        with collect_blocks() as groups:
-            runner = _construct(rcls, ctx)
+        runner, groups = _construct_cuda(rcls, ctx)
     else:
         runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
@@ -2076,6 +2086,23 @@ def _construct(rcls: type[Runner], ctx: Context) -> Runner:
         raise error from e
     finally:
         ctx.drop_state()
+
+
+def _construct_cuda(rcls: type[Runner], ctx: Context) -> tuple[Runner, list[HostBlocks]]:
+    """`_construct` and the blocks it streams from the host; once more if the system's file cache was in the way."""
+    from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
+
+    state = ctx.user_state  # `_construct` drops it
+    try:
+        with collect_blocks() as groups:
+            return _construct(rcls, ctx), groups
+    except RuntimeError as e:
+        if not (_gpu_full(e) and hidden_room(ctx.device)):
+            raise
+    # after the `except` block: its traceback holds the tensors of the failed build
+    make_room(ctx.device)
+    with collect_blocks() as groups:
+        return _construct(rcls, dataclasses.replace(ctx, user_state=state)), groups
 
 
 def _library_version() -> str:
