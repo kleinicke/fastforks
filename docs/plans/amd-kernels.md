@@ -368,6 +368,10 @@ up to 2 grey levels, mean error of the output that misses (range over the inputs
 | mobile-sam | IoU scores, relative | 0.0002-0.0021 | 0.0010-0.0036 |
 | nafnet-gopro | image, p99 | 0.20-0.79 | 0.20-0.92 |
 
+`rf-detr-seg-m-coco` and `-xl-coco` miss since 2026-12-30 for the same reason: on eight noisy inputs both modes are as far from
+float32. Largest score error, xl: 0.02 to 0.54 in `portable`, 0.02 to 0.57 with kernels; m: 0.01 to 0.15 and 0.01 to 0.24. On the
+reference input of xl the third detection scores 0.579 in float32, 0.405 in `portable`, 0.569 with kernels.
+
 Float16 rounding, not a faulty AMD kernel. MobileSAM's kernels are two to three times as far off as portable, and miss the same
 limit on NVIDIA's L4, L40S and A10. RTMPose-x (L40S, Jetson), `nafnet-gopro` (A10, Jetson) and `marigold-v2-depth` (L4
 portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also miss there.
@@ -379,7 +383,8 @@ portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also mi
 - PyTorch's fused attention in fp16: `clip-h14-378-dfn5b` passes with `FASTFORKS_SDPA=math` (8.3 -> 13.8 ms).
 - A tie: two neighbouring boxes of `yolox-m` score 0.8985 and 0.8988, fp16 rounding decides which one the suppression keeps, and it
   changes with MIOpen's choice of kernels (5 of 13 starts miss). MIOpen times its kernels at the first call of a shape and keeps the
-  fastest in `~/.config/miopen`, so two starts with an empty list differ.
+  fastest in `~/.config/miopen`, so two starts with an empty list differ. That search also takes memory for all of them: the first
+  Real-ESRGAN x4 model on a new machine peaks at 1268 instead of 404 MB, whichever of the two comes first.
 - No longer: `rtmpose-m-hand5` and `alltracker` pass in every one of 8 starts, `mm-grounding-dino-tiny` was compared with the reference of the
   former network.
 - Open: `depthsplat-small-re10k` misses the same way without Winograd; its kernels miss on NVIDIA cards too.
