@@ -40,6 +40,7 @@ def _gpu(monkeypatch, capability, name="NVIDIA GeForce RTX 2080"):
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: capability)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: name)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _d=None: types.SimpleNamespace(is_integrated=False))
     monkeypatch.setattr(torch.version, "hip", None)
     monkeypatch.setattr(kernels.sys, "platform", "linux")
     monkeypatch.setattr(kernels.platform, "machine", lambda: "x86_64")

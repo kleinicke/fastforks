@@ -921,8 +921,6 @@ _ENGINE_PART = {
     "pose": "network on person crops",
     "retinaface": "network",  # face detectors: the whole image, decoding and NMS outside
     "yunet": "network",
-    "ppocrv5": "text detector",
-    "ppocrv6": "text detector",
     "cellpose_sam": "one batch of 256x256 tiles",
     "nnfoundation": "encoder on a normalized, padded volume; memory estimated",
     "nninteractive": "U-Net on one prepared 8-channel, 192³ patch; memory estimated",
