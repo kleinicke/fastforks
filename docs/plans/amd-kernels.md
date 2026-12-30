@@ -253,8 +253,8 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 
 | Criterion | State |
 |---|---|
-| Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels on any GPU, on purpose (their cards say why). SeedVR2-7B has no timing at all, probably for lack of main memory (16.5 GB of weights, a container of 16 GB): not tested, a run with 32 GB would show it. Open: `birefnet-matting` with kernels has its row, but at about one start in eight the GPU hangs in the first calls. The driver reports it 30 s later as `hipErrorIllegalAddress`, whatever the cause. Not from scratch memory (none of its kernels has any). On 2026-12-30 the card stayed dead after several such starts, for every program and after a restart of the container: look for the cause only when nothing else waits for that card. Apart from the SAM hangs fixed on 2026-12-29, one other run of 1306 hung (`repvit_m0_9`) |
-| No wrong results, every miss of a reference explained | 8 kernel rows miss narrowly; 6 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), only `efficientvit-sam-xl1` and `rf-detr-seg-l-coco` here alone. 13 portable rows miss, 11 of them here alone, see "Misses of `portable`" below; open: `depthsplat-small-re10k`. `efficientvit-sam-xl0` is no miss: BatchNorm folds were undone because MIOpen's rounding failed their check (fixed on 2026-12-30; the portable times stay, 0.97 to 1.02 on nine CNNs, a second pass had merged the layers) |
+| Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels on any GPU, on purpose (their cards say why). SeedVR2-7B has no timing at all, probably for lack of main memory (16.5 GB of weights, a container of 16 GB): not tested, a run with 32 GB would show it. Open: `birefnet-matting` with kernels has its row, but at about one start in eight the GPU hangs in the first calls. The driver reports it 30 s later as `hipErrorIllegalAddress`, whatever the cause. Not from scratch memory (none of its kernels has any). On 2026-12-30 the card stayed dead after several such starts, for every program and after a restart of the container: look for the cause only when nothing else waits for that card. Apart from the SAM hangs fixed on 2026-12-29, two other runs hung: `repvit_m0_9` and, on 2026-12-30, `foundationstereo-vit-l` in `portable`, so without any kernel of ours; it passed when repeated. See "Hangs under WSL2" below |
+| No wrong results, every miss of a reference explained | 8 kernel rows miss narrowly; 6 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), only `efficientvit-sam-xl1` here alone: one quality score is off by 0.0014 to 0.0023 in fp16 (`portable` 0.0008, fp32 0.00002), rounding. `rf-detr-seg-l-coco` passes with today's kernels. 13 portable rows miss, 11 of them here alone, see "Misses of `portable`" below; open: `depthsplat-small-re10k`. `efficientvit-sam-xl0` is no miss: BatchNorm folds were undone because MIOpen's rounding failed their check (fixed on 2026-12-30; the portable times stay, 0.97 to 1.02 on nine CNNs, a second pass had merged the layers) |
 | No model slower with kernels than in `portable` | AlexNet only, 0.98 and 0.90 ms: within the noise of rows below 1 ms. Median of all models: 2.0 times as fast |
 | Kernels known to be slow are fixed or do not matter | the list below |
 
@@ -268,8 +268,10 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
    hipBLASLt, which reaches 38 to 43 TMAC/s where ours reach 33 to 41 (the card's peak is 59). At 257 rows both reach 20 to 25, and the
    products are not the limit: blocks of 128 rows or columns, 8 or 16 waves that share their data, and tiles without the empty rows
    of the last block (63 of 64 at 257) change nothing (2026-12-30, ten layouts, 24 shapes, in turns). Only fewer launches are left.
-4. Dilated 3 x 3 convs (ResNets with output stride 8: FCN, DeepLabV3; most of FCN-R101's 16 ms are our direct tiles). MIOpen's Winograd
-   could take the `d x d` phases of the map as a batch. Not measured.
+4. Dilated 3 x 3 convs (ResNets with output stride 8). As `d x d` plain maps in a batch MIOpen's Winograd takes them: 256 -> 256 at
+   128 x 256, dilation 2, 0.56 -> 0.39 ms, a third of it copies; 512 -> 512, dilation 4, 2.04 -> 1.43. With whole stages of FCN,
+   PSPNet, DeepLabV3 and V3+ on such maps (one copy at each end) the models gain 1.15 ms of 14.5 to 19.4 (2026-12-30, the same
+   class for 99.8 % of the pixels or more). Not built: 6 to 8 % on four models. Most of their time is 1 x 1 convs and heads at 37 TMAC/s.
 5. Volume convs of up to 16 filters (TotalSegmentator), Florence-2's 2600 launches, SegFormer's layout copies.
 6. Translated from NVIDIA with matrix products still in them: `ema_vfi`, `halo_conv` (off on AMD), `key_sampling`, `ocr_levels`.
    With scratch memory: `ransac` e5pt_hypotheses (64 KB a thread), `ocr_levels` db_head_f16, `torch_ln` k16.
@@ -347,6 +349,21 @@ portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also mi
 - No longer: `rtmpose-m-hand5` and `alltracker` pass in every one of 8 starts, `mm-grounding-dino-tiny` was compared with the reference of the
   former network.
 - Open: `depthsplat-small-re10k` misses the same way without Winograd; its kernels miss on NVIDIA cards too.
+
+### Hangs under WSL2 (2026-12-30)
+
+The driver library of ROCm for WSL2 (`librocdxg`, in `rocm-sdk-core`) ends a queue that makes no progress for 30 s and reports it as
+`HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION`, in HIP `hipErrorIllegalAddress`, whatever the cause. AMD's tracker has two causes:
+
+- [#15306](https://github.com/ROCm/rocm-systems/issues/15306), open: the queue stops in a long run of launches without a wait (72 convs
+  on an RX 7800 XT). A wait after every 1 to 16 or 36 launches never hung, after every 24 or 48 it did. This fits BiRefNet (its first calls)
+  and FoundationStereo (16101 launches in a call).
+- [#15398](https://github.com/ROCm/rocm-systems/issues/15398), RX 7900 XTX: the scratch memory is freed while earlier kernels use it as
+  soon as one needs more. Fixed there on 2026-12-18, after ROCm 10.2.0. `_SCRATCH` and `idle_for_scratch` in `_core/kernels.py` avoid it
+  since 2026-12-29; they can go once the oldest supported ROCm has the fix. Not the cause here: BiRefNet's kernels use none, and
+  FoundationStereo's grow it once, from nothing.
+
+`ROC_AQL_QUEUE_SIZE=64` (the smallest) limits the launches that wait to 62 and costs FoundationStereo nothing.
 
 ## The originals on AMD (2026-12-28, from reading the code; a test of 12 is below)
 
