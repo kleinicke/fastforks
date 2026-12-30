@@ -768,9 +768,10 @@ def lin(
     if not 0 <= act <= TANH:
         _need_rare("lin", act)
     if x.is_cuda and out is times is None:
-        if by_cublas(x.get_device(), x.numel() * w.shape[0], x.shape[-1], plain=res is None and not act):
+        plain, timed = res is None and not act, _lin_timed(x.device)
+        if (plain or not timed) and by_cublas(x.get_device(), x.numel() * w.shape[0], x.shape[-1], plain=plain):
             return _lin_cublas(x, w, b, res, act)  # PyTorch's own epilogues: less host time than our second launch
-        if _lin_timed(x.device):
+        if timed:
             cfg = _timed_cfg(x, w, b, res, act)
             return _lin_cublas(x, w, b, res, act) if cfg == _CUBLAS else _lin_fused(x, w, b, res, act, cfg)
     return _lin_fused(x, w, b, res, act, out=out, exact=exact, times=times)
