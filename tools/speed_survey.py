@@ -591,6 +591,12 @@ def _check_machine(dev: _devices.Device) -> dict[str, Any]:
     return info
 
 
+def _reason(stderr: str) -> str:
+    """The last 60 words; of an abort in C++ code those that start with its message, not the stack frames behind it."""
+    head, _, message = stderr.rpartition("what():")
+    return " ".join(message.split()[:60] if head else stderr.split()[-60:])
+
+
 def _measure(
     dev: _devices.Device, job: dict[str, Any], env: dict[str, str], commit: str, timeout: float
 ) -> list[dict[str, Any]]:
@@ -617,7 +623,7 @@ def _measure(
                 capture_output=True,
                 text=True,
             )
-            tail = f"rc={r.returncode}: " + " ".join(r.stderr.split()[-60:])
+            tail = f"rc={r.returncode}: " + _reason(r.stderr)
             # a memory watchdog outside the tool that kills a worker says why in this file: the row's error, once
             note = Path(os.environ.get("FASTFORKS_KILL_NOTE") or Path(tmp) / "none")
             if r.returncode == -signal.SIGKILL and note.is_file():
