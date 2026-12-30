@@ -390,6 +390,9 @@ portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also mi
   changes with MIOpen's choice of kernels (5 of 13 starts miss). MIOpen times its kernels at the first call of a shape and keeps the
   fastest in `~/.config/miopen`, so two starts with an empty list differ. That search also takes memory for all of them: the first
   Real-ESRGAN x4 model on a new machine peaks at 1268 instead of 404 MB, whichever of the two comes first.
+- PyTorch's float32 SVD of a large matrix on the card (rocSOLVER, every driver): 1024 x 4096 is off by 3e-4, the CPU by 2e-6; 128 x 128 by
+  2e-5. Up to 12 x 12, and in float64, SVD, `eigh` and `solve` are as exact as on the CPU. Only `insid3-vitl16` has one that large and missed in both
+  modes (similarity off by 0.018, limit 0.002). Since 2026-12-31 it takes `eigh` in float64 on every device: 0.0003.
 - No longer: `rtmpose-m-hand5` and `alltracker` pass in every one of 8 starts, `mm-grounding-dino-tiny` was compared with the reference of the
   former network.
 - fp16 on NVIDIA cards too: `geocalib-pinhole` (L4, L40S), `rtmo-m` (A10, L4, L40S, Jetson), `rtmo-t`, `efficientvit-sam-l0` and `-l1`,

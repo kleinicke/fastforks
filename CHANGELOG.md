@@ -16,6 +16,7 @@
   multiples of 16 (the authors' code has the same loss). Both sides are now rounded up to multiples of 32.
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain
   `..`. With such a model the dataset node read and wrote image files outside ComfyUI's folders (0.5.1 and before).
+- `insid3-vitl16` decomposes the features of its black image in float64: right on AMD GPUs too, whose float32 SVD is not exact enough.
 - Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
   file is corrupt.
 - AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux and WSL2, on RDNA 3 and
