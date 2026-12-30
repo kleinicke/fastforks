@@ -464,14 +464,20 @@ def test_label_resize_matches_torch(channels: int, source: tuple[int, int, int],
     gen = torch.Generator("cuda").manual_seed(0)
     scores = torch.randn(d, h + 2, w + 3, channels, device="cuda", generator=gen).mul(2).round().half()
     scores = scores.permute(3, 0, 1, 2)[:, :, 2:, 3:]
-    want = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0].argmax(0)
+    wide = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0]
+
+    def right(labels: torch.Tensor) -> bool:
+        """PyTorch's, or in a few voxels (2 of 410700 on AMD GPUs) another label, tied up to rounding."""
+        same = (labels.long() == wide.argmax(0)).float().mean() > 1 - 1e-4
+        return bool(same and (wide.gather(0, labels.long()[None])[0] >= wide.amax(0) - 1e-6).all())
+
     got = torch.empty(size, dtype=torch.uint8, device="cuda")
     grid = {"first_src_z": 0, "first_out_z": 0, "src_depth": d, "dst_depth": size[0]}
     vol_norm.resize_labels_(got, scores, None, **grid)
-    assert torch.equal(got.long(), want)
+    assert right(got)
     norm = torch.randint(-3, 4, (d, h + 1, w + 1), device="cuda", generator=gen).float().exp2().half()[:, 1:, 1:]
     vol_norm.resize_labels_(got, scores * norm, None, norm, **grid)
-    assert torch.equal(got.long(), want)
+    assert right(got)
     bias = torch.randn(channels, device="cuda", generator=gen)
     vol_norm.resize_labels_(got, scores * norm, None, norm, bias=bias, **grid)
     biased = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0]

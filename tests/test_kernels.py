@@ -320,6 +320,12 @@ def _expand(src: str) -> str:
     return "\n".join(out)
 
 
+def _only_amd(mod: types.ModuleType) -> set[str]:
+    """The functions of a library on AMD GPUs only: `fvm_conv.AMD` by name, `sparse_conv.AMD` by number of filters."""
+    own = getattr(mod, "AMD", {})
+    return {k if isinstance(k, str) else v for k, v in own.items()}
+
+
 @pytest.mark.parametrize(
     "lib",
     [  # a library only built on Windows so far has no `manifest.toml`
@@ -339,7 +345,8 @@ def test_signatures_match_sources(lib):
             _expand(re.sub(r"//[^\n]*", "", (lib / name).read_text(encoding="utf-8")))
         )  # comments may hold "(" / ","
     }
-    bad = {k: (v, found.get(k)) for k, v in mod.SIGNATURES.items() if found.get(k) != v}
+    nvidia = {k: v for k, v in mod.SIGNATURES.items() if k not in _only_amd(mod)}
+    bad = {k: (v, found.get(k)) for k, v in nvidia.items() if found.get(k) != v}
     assert not bad, f"{lib.name}: SIGNATURES vs .cu (declared, source): {bad}"
 
 
@@ -596,8 +603,12 @@ def test_every_export_has_a_manifest_hash(lib):
     exported = exports([(lib / s).read_text(encoding="utf-8") for s in cfg["sources"]])
     assert not set(exported) - set(raw["symbols"]), f"exports without a hash in {lib.name}/{manifest.name}"
     assert not set(raw["symbols"]) - set(exported), "hash for a function the sources no longer export"
-    sigs = getattr(importlib.import_module(f"fastforks.kernels.{lib.name}"), "SIGNATURES", {})
-    assert not set(sigs) - set(raw["symbols"]), "declared kernel signature without a hash"
+    mod = importlib.import_module(f"fastforks.kernels.{lib.name}")
+    assert not set(getattr(mod, "SIGNATURES", {})) - set(raw["symbols"]) - _only_amd(mod), "declared kernel, no hash"
+    if own := _only_amd(mod):
+        hip = tomllib.loads((lib / "manifest.hip.toml").read_text(encoding="utf-8"))
+        if hip["kind"] == "cubin":  # a shared library's functions of its own have no hash
+            assert not own - set(hip["symbols"]), "declared kernel, no hash for AMD GPUs"
 
 
 _SRC_MACRO = """

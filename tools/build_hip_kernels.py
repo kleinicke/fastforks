@@ -1,6 +1,6 @@
 """Build kernel libraries for AMD GPUs (one HIP code object per architecture) and write their `manifest.hip.toml`.
 
-    python tools/build_hip_kernels.py LIB [LIB ...] [--clang amdclang++] [--targets gfx1100]
+    python tools/build_hip_kernels.py LIB [LIB ...] [--clang amdclang++] [--targets gfx1100 ...]
 
 Needs ROCm's `amdclang++` with the HIP headers, no GPU. The binaries go to `build/kernels/<lib>/`: point
 `FASTFORKS_KERNEL_PATH` at `build/kernels` to use them before they are published.
@@ -23,7 +23,8 @@ import sys
 from build_kernels import LIBS, ROOT, URL, c_exports, check_no_home_path, lf_bytes, symbol_lines, tomllib
 
 HEADERS = LIBS / "hip"
-TARGETS = ("gfx1100",)
+# The RX 7900 cards, then one binary each for the other cards of RDNA 3 / 3.5 and for RDNA 4 (code object version 6)
+TARGETS = ("gfx1100", "gfx11-generic", "gfx12-generic")
 RECIPE = "7"  # bump when the command line changes: it is part of the build id
 # The largest block of a kernel without `__launch_bounds__`: with clang's 1024 it gets 96 registers and keeps the rest
 # in scratch memory. A larger launch fails.
@@ -121,6 +122,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
         path = out / f"{name}-{build_id}-{target}.{'so' if shared else 'hsaco'}"
         cmd = [clang, "-x", "hip", f"--offload-arch={target}", *COMMON, *kind, *flags, "-I", "hip", "-I", "."]
         cmd += [f"-DSCRATCH_BYTES={SCRATCH_BYTES}"]
+        cmd += ["-DFLAT_GRID"] * target.startswith("gfx12")  # `GRID` in hip/fused_conv.h
         # relative paths: no path of this machine gets into the binary
         subprocess.run([*cmd, "-I", name, *units, "-o", str(path)], check=True, cwd=code)
         check_no_home_path(path)

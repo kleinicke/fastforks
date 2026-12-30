@@ -7,7 +7,7 @@ other hardware, how to check your setup, and how to measure your GPU and send us
 ## What runs where
 
 `portable` is plain PyTorch and runs wherever PyTorch runs (CPU, any CUDA GPU, MPS). `kernels` adds our CUDA kernels.
-It needs all of the following:
+For AMD GPUs see [below](#amd-gpus). On NVIDIA, `kernels` needs all of the following:
 
 - Linux on x86-64 with glibc 2.28 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
 - An NVIDIA GPU with tensor cores: compute capability 7.5 (T4, RTX 20) or newer.
@@ -64,6 +64,22 @@ per load: at WARNING (visible with default logging) when kernels fails on a CUDA
 falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with the reason and a remedy.
 
 [CUDA graph replay](usage.md#video-and-repeated-sizes) is decided on your GPU while a model runs.
+
+### AMD GPUs
+
+`kernels` runs on AMD graphics cards of the generation RDNA 3 (RX 7000) or newer, with a ROCm build of PyTorch on x86-64
+Linux or WSL2; tested with ROCm 10.2 and PyTorch 2.14 (the image `rocm/pytorch`). Older cards (RX 6000 and before) lack the matrix
+instructions our kernels are built on and run `portable`, and so do the Instinct cards for data centers and PyTorch under
+Windows itself. `mode="auto"` picks the right one.
+
+| architecture | example GPUs | `kernels` uses | tested |
+|---|---|---|---|
+| gfx1100 | RX 7900 XTX, XT, GRE | gfx1100 | RX 7900 XTX under WSL2: 641 models, median 2.1x faster than `portable` |
+| other RDNA 3 and 3.5 (gfx11) | RX 7800 XT, 7700 XT, 7600, laptop chips | gfx11-generic | the files yes, on an RX 7900 XTX: 61 models match their references; none of these cards yet |
+| RDNA 4 (gfx12) | RX 9070 XT, 9070, 9060 XT | gfx12-generic | RX 9070 XT under WSL2: 60 models match their references; not tuned |
+| older, or Instinct (gfx9) | RX 6000, MI200 to MI350 | not available, `portable` only | no |
+
+If a PC has an AMD card and a processor with graphics, models load on the card unless you pass `device=`.
 
 ### What each family runs on
 

@@ -1,4 +1,4 @@
-// The matrix instructions of RDNA 3 (WMMA) and what brings their operands and results into the order of our tensors.
+// The matrix instructions of RDNA 3 and 4 (WMMA) and what brings their operands and results into the order of our tensors.
 //
 // D = A B + C of 16 x 16 tiles, by a wave of 32 lanes: `multiply(a, b, c)` with a = row `lane & 15` of A and b = column
 // `lane & 15` of B, 16 halfs each and the same in the lanes 0-15 and 16-31. c and the result: column `lane & 15`, of it the
@@ -33,8 +33,6 @@ DEVICE Half16 load(Global p, bool half) {  // half: 8 values and 8 zeros
 }
 __device__ __align__(16) const unsigned short zeros[16] = {};
 
-DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) { return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a, b, c); }
-
 DEVICE bool upper() { return threadIdx.x & 16; }
 // `upper() ? a : b` by value. Of two variables, `?:` picks an address, which keeps them (and whole arrays) in memory.
 template <class T>
@@ -43,6 +41,26 @@ DEVICE unsigned opposite(unsigned v) {  // the value of the lane 16 before or af
     return __builtin_amdgcn_permlanex16(v, v, 0x76543210u, 0xfedcba98u, false, false);
 }
 DEVICE float opposite(float v) { return __uint_as_float(opposite(__float_as_uint(v))); }
+
+#ifdef __GFX12__
+// RDNA 4: a lane gives 8 of the 16 values, the upper lanes the second half, and gets the rows 8 (lane >> 4) + e. The rows of A in the
+// order 0 2 ... 14 1 3 ... 15 make them RDNA 3's rows 2 e + (lane >> 4), so all code around a product is the same.
+DEVICE Half8 own_half(Half16 v) {
+    return in_upper(__builtin_shufflevector(v, v, 8, 9, 10, 11, 12, 13, 14, 15), __builtin_shufflevector(v, v, 0, 1, 2, 3, 4, 5, 6, 7));
+}
+DEVICE Half8 own_rows(Half16 a) {
+    typedef unsigned Uint4 __attribute__((vector_size(16)));
+    Uint4 v = __builtin_bit_cast(Uint4, own_half(a));
+#pragma unroll
+    for (int i = 0; i < 4; ++i) v[i] = __builtin_amdgcn_permlane16(v[i], v[i], 0xeca86420u, 0xfdb97531u, false, false);
+    return __builtin_bit_cast(Half8, v);
+}
+DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) {
+    return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(own_rows(a), own_half(b), c);
+}
+#else
+DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) { return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a, b, c); }
+#endif
 
 // A result has every other row in a lane, the opposite lane the rest. 8 rows in a row each: 0-7, or 8-15 in the upper lanes.
 DEVICE void eight(Float8 const& acc, float (&v)[8]) {
@@ -87,8 +105,12 @@ DEVICE Half8 own_columns(Half16 row) {
     const int lane = threadIdx.x & 15;
 #pragma unroll
     for (int i = 0; i < 16; ++i) one[i] = i == lane ? (_Float16)1 : (_Float16)0;
+#ifdef __GFX12__
+    return __builtin_amdgcn_wmma_f16_16x16x16_f16_w32_gfx12(own_rows(row), own_half(one), Half8{});
+#else
     const Half16 v = __builtin_amdgcn_wmma_f16_16x16x16_f16_w32(row, one, Half16{}, false);
     return __builtin_shufflevector(v, v, 0, 2, 4, 6, 8, 10, 12, 14);
+#endif
 }
 DEVICE Half16 transpose(Half16 row) { return all(own_columns(row)); }
 DEVICE Half16 transpose_even_odd(Half16 row) { return even_odd(own_columns(row)); }

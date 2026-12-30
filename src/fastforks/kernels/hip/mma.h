@@ -1,5 +1,5 @@
 // CUDA's <mma.h> for AMD GPUs, as far as the kernels use it: 16 x 16 x 16 products of float16 with float32 or float16 results. Its
-// fragments are opaque, so they hold what RDNA 3's instruction takes (`wmma.h`).
+// fragments are opaque, so they hold what `multiply` takes (`wmma.h`).
 #pragma once
 #include <type_traits>
 
@@ -17,7 +17,7 @@ enum layout_t { mem_row_major, mem_col_major };
 
 template <class Use, int M, int N, int K, class T, class Layout = void>
 struct fragment {
-    static_assert(M == 16 && N == 16 && K == 16, "RDNA 3 has no other tiles");
+    static_assert(M == 16 && N == 16 && K == 16, "AMD has no other tiles");
     Half16 v;
 };
 template <class T>

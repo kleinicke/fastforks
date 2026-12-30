@@ -377,6 +377,19 @@ DEVICE void known(Conv& p, E& e) {
     if (C == LINEAR) no_act(e, 0), no_mode(e, 0);
 }
 
+// A launch of x by y blocks and, in its kernel, the block's place. RDNA 4 numbers blocks in y and z with 16 bits (in x with 32), and maps
+// have more rows of tiles: there (`FLAT_GRID`, tools/build_hip_kernels.py) all blocks are in x, in the same order. Macros, so that the
+// code for RDNA 3 is the same as without them.
+#ifdef FLAT_GRID
+#define GRID(x, y) dim3((unsigned)(x) * (unsigned)(y))
+#define BLOCK_X(across) (blockIdx.x % (unsigned)(across))
+#define BLOCK_Y(across) (blockIdx.x / (unsigned)(across))
+#else
+#define GRID(x, y) dim3(x, y)
+#define BLOCK_X(across) blockIdx.x
+#define BLOCK_Y(across) blockIdx.y
+#endif
+
 template <class F, Case C>
 __global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) void fused_kernel(Params const given) {
     Params P = given;
@@ -387,7 +400,9 @@ __global__ __attribute__((amdgpu_flat_work_group_size(F::Threads, F::Threads))) 
         P.p.ph = P.p.pw = P.p.pt = 0, P.p.W = -1;
         P.image.mul = P.plane.mul = P.row.mul = 0;
     }
-    F::run(P, blockIdx.y * F::TM, blockIdx.x * F::TN, rows);
+#define ACROSS ((P.p.K + F::TN - 1) / F::TN)
+    F::run(P, BLOCK_Y(ACROSS) * F::TM, BLOCK_X(ACROSS) * F::TN, rows);
+#undef ACROSS
 }
 
 // The other file's tile for the kernels that run one themselves (`vol_norm`): a block takes 128 rows and TN_ columns
@@ -412,7 +427,7 @@ template <class F>
 static int run(Conv const& p, EpiArgs const& e, cudaStream_t st) {
     const int rows = p.N * p.O * p.P * p.Q;
     const Params P{p, e, p.O * p.P * p.Q, p.P * p.Q, p.Q, parts(p)};
-    const dim3 blocks((p.K + F::TN - 1) / F::TN, (rows + F::TM - 1) / F::TM);
+    const dim3 blocks = GRID((p.K + F::TN - 1) / F::TN, (rows + F::TM - 1) / F::TM);
     switch (case_of(p, e)) {
         case ANY: fused_kernel<F, ANY><<<blocks, F::Threads, F::Bytes, st>>>(P); break;
         case PLAIN: fused_kernel<F, PLAIN><<<blocks, F::Threads, F::Bytes, st>>>(P); break;
@@ -516,8 +531,8 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192), amdgpu_num_vgpr
     E e = steps;
     known<C>(p, e);
     const int across = Winograd::tiles(p.Q, p.dw), down = Winograd::tiles(p.P, p.dh), tiles = (p.C >> 3 & 4095) * across, blocks = (tiles + 31) / 32;
-    const int t = threadIdx.x, lane = t & 15, own = __builtin_amdgcn_readfirstlane(t / 32), high = t & 16 ? 8 : 0, n = blockIdx.x * 32;
-    const int plane = Stack ? blockIdx.y / blocks : 0, first = (blockIdx.y - plane * blocks) * 32, wide = Winograd::up16(channels);
+    const int t = threadIdx.x, lane = t & 15, own = __builtin_amdgcn_readfirstlane(t / 32), high = t & 16 ? 8 : 0, n = BLOCK_X((p.K + 31) / 32) * 32;
+    const int plane = Stack ? BLOCK_Y((p.K + 31) / 32) / blocks : 0, first = (BLOCK_Y((p.K + 31) / 32) - plane * blocks) * 32, wide = Winograd::up16(channels);
     const long long step = (long long)Winograd::up16(tiles) * 36 * wide;  // from plane to plane
     Global x[2], w[2];  // lane 0's: the same for the whole wave, so that only `lane` takes a vector register
 #pragma unroll
@@ -614,7 +629,7 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192), amdgpu_num_vgpr
     SHARED Winograd::V* wave = (SHARED Winograd::V*)smem;
     if (own < 4) wave[t] = mine;
     sync_shared();
-    const int channel = n + lane / 8 * 16 + high + lane % 8, run = moments.first + blockIdx.y - image * p.O * blocks;
+    const int channel = n + lane / 8 * 16 + high + lane % 8, run = moments.first + BLOCK_Y((p.K + 31) / 32) - image * p.O * blocks;
     if (own || channel >= p.K) return;
     Winograd::V all = wave[t];
 #pragma unroll
@@ -629,7 +644,7 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192), amdgpu_num_vgpr
 // The products, sums and epilogue of the rows of tiles in p.C (see `STACK`).
 template <WinogradOf Of, class E>
 static int winograd(Conv const& p, E const& e, int channels, Moments const& moments, cudaStream_t s) {
-    const dim3 blocks((p.K + 31) / 32, ((p.C >> 3 & 4095) * Winograd::tiles(p.Q, p.dw) + 31) / 32 * (Of == MAPS ? 1 : p.N * p.O));
+    const dim3 blocks = GRID((p.K + 31) / 32, ((p.C >> 3 & 4095) * Winograd::tiles(p.Q, p.dw) + 31) / 32 * (Of == MAPS ? 1 : p.N * p.O));
     const bool any = case_of(p, e) == ANY;
     if (Of == MOMENTS && any) return 1;
     if (any) winograd_kernel<Of == MOMENTS ? PLAIN : ANY, Of><<<blocks, 192, 24576, s>>>(p, e, channels, moments);

@@ -1,9 +1,9 @@
 # AMD kernels
 
 Goal (2026-12-27): custom kernels on AMD GPUs and very fast runtimes there, as on NVIDIA and Apple. State: all 121 kernel
-libraries build for `gfx1100`, `mode="kernels"` runs on an RX 7900 XTX, and the binaries are published (2026-12-30,
-`fastforks/kernel-libs`), so ROCm PyTorch on x86-64 Linux or WSL2 downloads them like the NVIDIA ones. RDNA 3 is the minimum:
-older cards have no matrix instruction and run `portable`.
+libraries are built for RDNA 3 and RDNA 4 and published (2026-12-30, `fastforks/kernel-libs`), so ROCm PyTorch on x86-64 Linux or
+WSL2 downloads them like the NVIDIA ones. Tuned for the RX 7900 XTX. RDNA 3 is the minimum: older cards have no matrix instruction and
+run `portable`.
 
 All numbers here: RX 7900 XTX (gfx1100, 96 compute units), ROCm 10.2, PyTorch 2.14, a rented container under WSL2. Speeds
 that get published need native Linux, or a label: under WSL2 the Windows driver runs the GPU.
@@ -320,35 +320,36 @@ activations.
 **Then, before anybody else can use it:** publish the binaries and manifests, one timing on native Linux (all numbers here are WSL2), and
 Windows (own builds of the shared libraries; ROCm PyTorch 10.2 has Windows wheels).
 
-## Other generations (research of 2026-12-30, nothing built or measured)
+## Other cards (2026-12-30)
 
-| Family | Targets | Cards | What it needs |
-|---|---|---|---|
-| RDNA 3 | gfx1101, 1102, 1103 | RX 7800 XT / 7700 XT, RX 7600, Radeon 780M | a build, other limits for the tiles (`run_tile`: SIMDs per card) |
-| RDNA 3.5 | gfx1150 to 1153 | laptop chips | as above, main memory instead of GDDR6 |
-| RDNA 4 | gfx1200, 1201 | RX 9060 XT, RX 9070 / XT | a port of `hip/wmma.h` and new limits |
-| RDNA 2 | gfx1030 to 1036 | RX 6000 | no matrix instruction: skip, `portable` |
-| CDNA | gfx90a, 942, 950 | MI200 to MI350 | 64 lanes a wave, every shuffle changes: only if somebody asks |
+The decision: RDNA 3 is the minimum, and on every other card the kernels only have to be right. Tiles and limits are tuned on the
+RX 7900 XTX alone, and only its timings go on the website. Each library has three builds, and `select_gfx` takes the card's own or
+its generation's:
 
-- **RDNA 4 has other matrix instructions.** The RDNA 3 builtins do not compile for it. The new ones take 8 values a lane instead of
-  16, without the copy in both halves of the wave and without the even / odd order of the result. All of it sits behind `multiply`,
-  `all`, `even_odd` and `transpose`, but code that relies on a lane holding 16 values of a row does not carry over. fp16 products
-  are twice as fast per compute unit; the RX 9070 XT has 64 units instead of 96 and 640 instead of 960 GB/s.
-- **One binary for a family:** `gfx11-generic` runs on all of RDNA 3 and 3.5, `gfx12-generic` on RDNA 4 (code object version 6). LLVM's
-  manual warns that the first may be slower and cannot use all registers of gfx1100 / 1101. Our largest kernels use all 256.
-- **Users** (Steam, November 2026): RDNA 4 2.84 % of all PCs, RDNA 3 2.16 (gfx1100 0.75, gfx1101 0.87, gfx1102 0.54), RDNA 2 2.92.
+| Build | Cards | State |
+|---|---|---|
+| `gfx1100` | RX 7900 XTX, XT, GRE | tuned and measured |
+| `gfx11-generic` | RX 7800 XT, 7700 XT, 7600; laptop chips of RDNA 3 and 3.5 | right on an RX 7900 XTX, which runs these files too: the GPU tests and 61 models that load every library a model uses, but SeedVR2's. No such card was free to rent |
+| `gfx12-generic` | RX 9070 / XT, 9060 XT (RDNA 4) | right on an RX 9070 XT: the GPU tests and 60 of these models (not Grounding DINO) |
+| none, `portable` | RX 6000 (RDNA 2): no matrix instruction. Instinct MI200 to MI350 (CDNA): 64 lanes a wave, every shuffle changes | only if somebody asks |
 
-Order: gfx1101 (least work), RDNA 4 (most users, a port), the rest of RDNA 3 and 3.5 through `gfx11-generic`. The smallest steps
-that decide it:
-
-1. No GPU: compile every library for `gfx11-generic` (done on 2026-12-30: all 121 compile, 22 MB), 1101, 1102 and 1201. Compare
-   registers and scratch memory, list what gfx1201 refuses.
-2. On the RX 7900 XTX: `gfx11-generic` against gfx1100. First three models in turns: Depth Pro 228.5 and 232.5 ms, SAM ViT-H 85.2 and
-   85.3, RAFT-Stereo 185.9 and 197.2 (6 % slower). So: files of their own for gfx1100, 1101 and 1102, the generic one for the laptop
-   chips. `select_gfx` already falls back to it.
-3. A few hours on an RX 7800 XT: the same 20 models with gfx1100's limits, then the limits for 120 SIMDs.
-4. On an RX 9070 XT: one fp16 product with the new instructions, checked against the CPU, then timed. Port the rest if it reaches 60 %
-   of the peak.
+- **RDNA 4 has other matrix instructions.** A lane gives 8 values instead of 16 and gets consecutive rows instead of every other one.
+  `multiply` and `own_columns` in `hip/wmma.h` hide it: they put the rows of A in the order 0 2 ... 14 1 3 ... 15 first
+  (`permlane16`), so a result has RDNA 3's order and no code around a product changes.
+- **RDNA 4 counts blocks in y and z with 16 bits.** A launch of 1 x 65536 x 1 blocks runs, 1 x 70308 x 1 ends in
+  `hipErrorInvalidConfiguration` (PSMNet, C-Fast-FoundationStereo: large volumes with 8 outputs). x has 32 bits. NVIDIA allows 65535 in
+  y and z, so only launches of our own for AMD can be too tall: with `FLAT_GRID` they put all blocks in x (`GRID` in
+  `hip/fused_conv.h`). A new `.hip.cu` with a grid of its own has to do the same.
+- PyTorch calls the RX 9070 XT compute capability (12, 0), as NVIDIA's Blackwell. Every choice by generation goes through
+  `kernels.compute_capability()`, (11, 0) on all AMD cards.
+- `gfx11-generic` against gfx1100 on the RX 7900 XTX: 60 models take 0.2 % longer (median), at most 4 %; RAFT-Stereo once 6 %. LLVM's
+  manual warns of that: it cannot use all registers of gfx1100 and 1101.
+- To tune another card one day: the limits in `run_tile` (SIMDs per card), then the 20 slowest models. Steam's shares in November 2026:
+  RDNA 4 2.84 % of all PCs, RDNA 3 2.16, RDNA 2 2.92.
+- The compiler does not repeat itself for `nmf` and `fvm_r3`: two builds of one source differ in their code. The other 119 come out the
+  same, so comparing `.text` shows whether a change reached RDNA 3.
+- A PC with built-in graphics: PyTorch may list them first (RDNA 2, no matrix instruction), and `default_gpu()` skips them. On one
+  rented PC even a plain PyTorch launch on the RX 9070 XT hung next to them. Test one before anything else.
 
 Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [builtins](https://raw.githubusercontent.com/llvm/llvm-project/main/clang/include/clang/Basic/BuiltinsAMDGPU.td),

@@ -149,6 +149,23 @@ def test_volumes_agree_with_pytorch(  # noqa: PLR0913, PLR0917 - the geometry
 
 @pytest.mark.gpu
 @pytest.mark.skipif(torch.version.hip is None, reason="needs an AMD GPU")
+@pytest.mark.parametrize("winograd", [False, True])
+@pytest.mark.parametrize("size", [(2100, 2100), (48, 300, 310), (48, 400, 460)])
+def test_more_rows_of_tiles_than_16_bits_count(
+    size: tuple[int, ...], monkeypatch: pytest.MonkeyPatch, *, winograd: bool
+) -> None:
+    """RDNA 4 refuses a launch of more than 65536 blocks in y: PSMNet's volume of 48 x 252 x 372 with 8 outputs."""
+    if winograd:
+        _all(monkeypatch)
+    g, n, form = torch.Generator("cuda").manual_seed(0), len(size), CL if len(size) == 2 else CL3
+    x = torch.randn(1, 8, *size, device="cuda", generator=g).half().contiguous(memory_format=form)
+    w = (torch.randn(8, 8, *(3,) * n, device="cuda", generator=g) * 0.1).half().contiguous(memory_format=form)
+    got = conv_ops.conv_fused(x, w, None, None, (1,) * n, (1,) * n, 0, (1,) * n)
+    _close(got, (F.conv2d if n == 2 else F.conv3d)(x.float(), w.float(), None, 1, 1))
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(torch.version.hip is None, reason="needs an AMD GPU")
 @pytest.mark.parametrize("pad", [(1, 1, 1), (0, 0, 1), (1, 2, 0)])
 def test_gated_volume(pad: tuple[int, int, int], monkeypatch: pytest.MonkeyPatch) -> None:
     """The gate `[N, K, P, Q]` of `ffs_cutlass`, one for all planes of an image, in both images."""
