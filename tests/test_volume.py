@@ -82,6 +82,7 @@ def test_cuda_decoder_slabs_match_full_map(monkeypatch: pytest.MonkeyPatch, stri
     """A slab beginning between transpose phases reads exactly the same skip and upsampled planes."""
     from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - CUDA kernels only
 
+    torch.manual_seed(48)
     channels = 16
     kwargs = {"device": "cuda", "dtype": torch.float16, "memory_format": torch.channels_last_3d}
     block = _nnunet._ConvNormAct(2 * channels, channels, (3, 3, 3), (1, 1, 1), _nnunet.read_plan(_plans(), _DATASET))
@@ -104,7 +105,8 @@ def test_cuda_decoder_slabs_match_full_map(monkeypatch: pytest.MonkeyPatch, stri
     assert actual.x is over
     torch.testing.assert_close(actual.x, want.x, atol=0, rtol=0)
     torch.testing.assert_close(actual.scale, want.scale, atol=1e-5, rtol=1e-5)
-    torch.testing.assert_close(want.x.float(), plain, atol=4e-3, rtol=1e-3)
+    # AMD's 4 x 4 tiles round more: up to 5e-3 in one value of 200000
+    torch.testing.assert_close(want.x.float(), plain, atol=8e-3 if torch.version.hip else 4e-3, rtol=1e-3)
 
 
 @pytest.mark.gpu
@@ -431,7 +433,8 @@ def test_fused_head_accumulation_matches_head_then_accumulate(channels: int, cla
     window = (slice(None), slice(1, 4), slice(2, 7), slice(5, 136))
     with torch.inference_mode():
         reference = out.clone()
-        vol_norm.accumulate_(reference[window], head(features[None])[0], weight)
+        logits = head(features[None]).contiguous(memory_format=torch.channels_last_3d)  # MIOpen (AMD) returns NCDHW
+        vol_norm.accumulate_(reference[window], logits[0], weight)
         vol_norm.head_accumulate_(out[window], features, head, weight)
     torch.testing.assert_close(out, reference, atol=4e-3, rtol=2e-3)
     window = torch.zeros_like(out, dtype=torch.bool)
