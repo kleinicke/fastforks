@@ -253,7 +253,7 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 
 | Criterion | State |
 |---|---|
-| Every model has both timings or a known reason | 640 of 644. MediaPipe face and hand have no kernels, SeedVR2-7B needs more main memory, `birefnet-matting` crashes with kernels (open) |
+| Every model has both timings or a known reason | 640 of 644. MediaPipe face and hand have no kernels, SeedVR2-7B needs more main memory, `birefnet-matting` with kernels crashed in 2 of 7 runs (open; the survey now records the message) |
 | No wrong results, every miss of a reference explained | 14 portable and 8 kernel rows miss narrowly. Not looked at: `lw-detr-xlarge-coco`, `depthsplat-small-re10k` and `efficientvit-sam-*` with kernels; `clip-h14-378-dfn5b`, `rtmpose-m-hand5`, `alltracker`, `mm-grounding-dino-tiny`, `bridgedepth-rvc-pretrain` in portable |
 | No model slower with kernels than in `portable` | AlexNet only, 0.98 and 0.90 ms: within the noise of rows below 1 ms. Median of all models: 2.0 times as fast |
 | Kernels known to be slow are fixed or do not matter | the list below |
@@ -263,19 +263,21 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 1. Stereo with large cost volumes (MonSter, DEFOM): MIOpen's Winograd 123 and 111 ms, attention 103 and 102, the layout changes around
    MIOpen's convs (`to_planes`, `planes_kernel`) 68 and 58. A Winograd kernel of our own with larger tiles, on channels-last maps, would
    save the layout changes and MIOpen's rounding. The largest piece of work here, for all dense models.
-2. `sapiens-seg-0.3b`: three transposed convs, 16.8 of 68 ms.
-3. TripoSR: `grid_mlp`, 21.6 of 70 ms.
-4. SAM's windows: packing 6 ms and attention 7.4 of ViT-H's 91. The kernel with the position bias could read the windows in place.
-5. Large ViTs at 224 to 336 pixels, 1.02 to 1.12 times as fast as `portable`: their time is in products that both modes give to
-   hipBLASLt, which reaches 38 to 43 TMAC/s where ours reach 33 to 41 (the card's peak is 59). Little left except fewer launches.
-6. Dilated 3 x 3 convs (ResNets with output stride 8: FCN, DeepLabV3; most of FCN-R101's 16 ms are our direct tiles). MIOpen's Winograd
+2. SAM's windows: packing 6 ms and attention 7.4 of ViT-H's 91. The kernel with the position bias could read the windows in place.
+3. Large ViTs at 224 to 336 pixels, 1.02 to 1.12 times as fast as `portable`: their time is in products that both modes give to
+   hipBLASLt, which reaches 38 to 43 TMAC/s where ours reach 33 to 41 (the card's peak is 59). At 257 rows both reach 20 to 25, and the
+   products are not the limit: blocks of 128 rows or columns, 8 or 16 waves that share their data, and tiles without the empty rows
+   of the last block (63 of 64 at 257) change nothing (2026-12-30, ten layouts, 24 shapes, in turns). Only fewer launches are left.
+4. Dilated 3 x 3 convs (ResNets with output stride 8: FCN, DeepLabV3; most of FCN-R101's 16 ms are our direct tiles). MIOpen's Winograd
    could take the `d x d` phases of the map as a batch. Not measured.
-7. Volume convs of up to 16 filters (TotalSegmentator), Florence-2's 2600 launches, SegFormer's layout copies.
-8. Translated from NVIDIA with matrix products still in them: `ema_vfi`, `halo_conv` (off on AMD), `key_sampling`, `ocr_levels`.
+5. Volume convs of up to 16 filters (TotalSegmentator), Florence-2's 2600 launches, SegFormer's layout copies.
+6. Translated from NVIDIA with matrix products still in them: `ema_vfi`, `halo_conv` (off on AMD), `key_sampling`, `ocr_levels`.
    With scratch memory: `ransac` e5pt_hypotheses (64 KB a thread), `ocr_levels` db_head_f16, `torch_ln` k16.
 
 How a target is found: GPU time by kernel (PyTorch's profiler, Python stacks off), then the step's multiply-adds divided by its time.
 Below 15 TMAC/s a matrix kernel of its own pays: SAM's attention with position bias 140 -> 91 ms, MoGe-3's sparse conv 149 -> 107.
+From 25 on little is left: Sapiens' transposed convs take a quarter of the model but run at 36, TripoSR's MLP a third at 25 with its
+activations.
 
 **Then, before anybody else can use it:** publish the binaries and manifests, one timing on native Linux (all numbers here are WSL2), and
 Windows (own builds of the shared libraries; ROCm PyTorch 10.2 has Windows wheels).
