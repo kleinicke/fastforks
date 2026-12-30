@@ -289,8 +289,8 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 | Criterion | State |
 |---|---|
 | Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels on any GPU, on purpose (their cards say why). SeedVR2-7B has no timing at all, probably for lack of main memory (16.5 GB of weights, a container of 16 GB): not tested, a run with 32 GB would show it. Open: `birefnet-matting` with kernels has its row, but at about one start in eight the GPU hangs in the first calls. The driver reports it 30 s later as `hipErrorIllegalAddress`, whatever the cause. Not from scratch memory (none of its kernels has any). On 2026-12-30 the card stayed dead after several such starts, for every program and after a restart of the container: look for the cause only when nothing else waits for that card. Apart from the SAM hangs fixed on 2026-12-29, two other runs hung: `repvit_m0_9` and, on 2026-12-30, `foundationstereo-vit-l` in `portable`, so without any kernel of ours; it passed when repeated. See "Hangs under WSL2" below |
-| No wrong results, every miss of a reference explained | 8 kernel rows miss narrowly; 6 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), only `efficientvit-sam-xl1` here alone: one quality score is off by 0.0014 to 0.0023 in fp16 (`portable` 0.0008, fp32 0.00002), rounding. `rf-detr-seg-l-coco` passes with today's kernels. 13 portable rows miss, 11 of them here alone, see "Misses of `portable`" below; open: `depthsplat-small-re10k`. `efficientvit-sam-xl0` is no miss: BatchNorm folds were undone because MIOpen's rounding failed their check (fixed on 2026-12-30; the portable times stay, 0.97 to 1.02 on nine CNNs, a second pass had merged the layers) |
-| No model slower with kernels than in `portable` | AlexNet only, 0.98 and 0.90 ms: within the noise of rows below 1 ms. Median of all models: 2.0 times as fast |
+| No wrong results, every miss of a reference explained | 10 kernel rows miss, all by fp16 rounding. 7 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `marigold-v2-depth`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), `rf-detr-seg-s/m/xl-coco` here alone: as far from fp32 as `portable`, see above. 10 portable rows miss, see "Misses of `portable`" below |
+| No model slower with kernels than in `portable` | None, the least gain is 1.04 (C-RADIO v4 H, large ViTs: item 3 below). Median of all models: 2.1 times as fast |
 | Kernels known to be slow are fixed or do not matter | the list below |
 
 **Kernels, by what they would save** (GPU time of the step, of the model's call):
@@ -387,7 +387,8 @@ portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also mi
   Real-ESRGAN x4 model on a new machine peaks at 1268 instead of 404 MB, whichever of the two comes first.
 - No longer: `rtmpose-m-hand5` and `alltracker` pass in every one of 8 starts, `mm-grounding-dino-tiny` was compared with the reference of the
   former network.
-- Open: `depthsplat-small-re10k` misses the same way without Winograd; its kernels miss on NVIDIA cards too.
+- fp16 on NVIDIA cards too: `geocalib-pinhole` (L4, L40S), `rtmo-m` (A10, L4, L40S, Jetson), `rtmo-t`, `efficientvit-sam-l0` and `-l1`,
+  `depthsplat-small-re10k` (its kernels; the same miss without Winograd).
 
 ### Hangs under WSL2 (2026-12-30)
 
