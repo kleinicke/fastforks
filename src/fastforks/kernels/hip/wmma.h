@@ -62,6 +62,16 @@ DEVICE Half16 all(Half8 own) {
     const Half8 got = __builtin_bit_cast(Half8, other), even = in_upper(got, own), odd = in_upper(own, got);
     return __builtin_shufflevector(even, odd, 0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
 }
+// The same with the even rows first, 0 2 ... 14 1 3 ... 15: half the instructions. For sums over the rows, if the other factor has
+// that order as well (`transpose_even_odd`).
+DEVICE Half16 even_odd(Half8 own) {
+    typedef unsigned Uint4 __attribute__((vector_size(16)));
+    Uint4 other = __builtin_bit_cast(Uint4, own);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) other[i] = opposite(other[i]);
+    const Half8 got = __builtin_bit_cast(Half8, other), even = in_upper(got, own), odd = in_upper(own, got);
+    return __builtin_shufflevector(even, odd, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+}
 // 16 values of a row, of which each lane computed its 8: the lower lanes 0-7, the upper ones 8-15.
 DEVICE Half16 both(Half8 own) {
     typedef unsigned Uint4 __attribute__((vector_size(16)));
@@ -72,11 +82,13 @@ DEVICE Half16 both(Half8 own) {
     return __builtin_shufflevector(low, high, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
 }
 // The columns of a tile whose rows the lanes have: a product with the identity.
-DEVICE Half16 transpose(Half16 row) {
+DEVICE Half8 own_columns(Half16 row) {
     Half16 one = {};
     const int lane = threadIdx.x & 15;
 #pragma unroll
     for (int i = 0; i < 16; ++i) one[i] = i == lane ? (_Float16)1 : (_Float16)0;
     const Half16 v = __builtin_amdgcn_wmma_f16_16x16x16_f16_w32(row, one, Half16{}, false);
-    return all(__builtin_shufflevector(v, v, 0, 2, 4, 6, 8, 10, 12, 14));
+    return __builtin_shufflevector(v, v, 0, 2, 4, 6, 8, 10, 12, 14);
 }
+DEVICE Half16 transpose(Half16 row) { return all(own_columns(row)); }
+DEVICE Half16 transpose_even_odd(Half16 row) { return even_odd(own_columns(row)); }

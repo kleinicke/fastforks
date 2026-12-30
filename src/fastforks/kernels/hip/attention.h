@@ -74,7 +74,7 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
 #pragma unroll
             for (int c = 0; c < DT; ++c) kt[c] = columns(rows.key(row), c, cv);
 #pragma unroll
-            for (int c = 0; c < VT; ++c) vt[c] = transpose(columns(rows.value(row), c, vv));
+            for (int c = 0; c < VT; ++c) vt[c] = transpose_even_odd(columns(rows.value(row), c, vv));
             sync_shared();
             if (!upper()) {
 #pragma unroll
@@ -135,24 +135,30 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
 #pragma unroll
                 for (int e = 0; e < 8; ++e) most = fmaxf(most, s[j][e]);
             }
-            const float top = fmaxf(peak[m], fmaxf(most, opposite(most)) * unit), alpha = ex2(peak[m] - top);
-            peak[m] = top, total[m] *= alpha;
+            // The exponentials are relative to the highest score so far. After the first keys most tiles have no higher one for any
+            // query of the wave: the sums keep their scale. A reference with some room above it would save more of these steps,
+            // but rounds the largest weights, which are 1 here.
+            most = fmaxf(most, opposite(most)) * unit;
+            if (__builtin_amdgcn_ballot_w32(most > peak[m])) {
+                const float top = fmaxf(peak[m], most), alpha = ex2(peak[m] - top);
+                peak[m] = top, total[m] *= alpha;
 #pragma unroll
-            for (int c = 0; c < VT; ++c) out[m][c] *= alpha;
+                for (int c = 0; c < VT; ++c) out[m][c] *= alpha;
+            }
 #pragma unroll
             for (int j = 0; j < KT; ++j) {
                 Half8 own;
 #pragma unroll
-                for (int e = 0; e < 8; ++e) own[e] = (_Float16)ex2(fmaf(s[j][e], unit, -top));
+                for (int e = 0; e < 8; ++e) own[e] = (_Float16)ex2(fmaf(s[j][e], unit, -peak[m]));
                 total[m] = add_all(own, total[m]);
-                p[m][j] = all(own);
+                p[m][j] = even_odd(own);
             }
         }
 #pragma unroll
         for (int c = 0; c < VT; ++c)
 #pragma unroll
             for (int j = 0; j < KT; ++j) {
-                const Half16 vt = GROUP > 1 ? Half16(stage_v[((slot + j) * VT + c) * 16 + lane]) : transpose(columns(vr[j], c, vv));
+                const Half16 vt = GROUP > 1 ? Half16(stage_v[((slot + j) * VT + c) * 16 + lane]) : transpose_even_odd(columns(vr[j], c, vv));
 #pragma unroll
                 for (int m = 0; m < MM; ++m) out[m][c] = multiply(vt, p[m][j], out[m][c]);
             }
