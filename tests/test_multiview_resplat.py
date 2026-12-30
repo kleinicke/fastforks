@@ -11,7 +11,8 @@ from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import gsraster, knn_attention
 from fastforks.multiview import _render as render
 from fastforks.multiview.models.resplat import model
-from fastforks.multiview.models.resplat.net.point_transformer import KNNAttention, knn_query
+from fastforks.multiview.models.resplat.net import point_transformer
+from fastforks.multiview.models.resplat.net.point_transformer import KNNAttention, TransformerBlock, knn_query
 
 
 def _rotations(n: int, seed: int = 0) -> torch.Tensor:
@@ -157,9 +158,9 @@ def test_rasterizer_camera_strides() -> None:
     cov = torch.eye(3, device=dev)[None] * 0.01
     opacity = torch.ones(1, device=dev)
     sh = torch.zeros(1, 3, 16, device=dev)
-    camera = torch.eye(4, device=dev).repeat(2, 1, 1)
-    camera[:, 0, 3] = torch.tensor([-0.25, 0.25], device=dev)
-    c2w = torch.linalg.inv(camera).mT.contiguous().mT
+    camera = torch.eye(4).repeat(2, 1, 1)
+    camera[:, 0, 3] = torch.tensor([-0.25, 0.25])
+    c2w = torch.linalg.inv(camera).to(dev).mT.contiguous().mT  # on the CPU: JetPack 6's cuSOLVER lacks what torch needs
     k = torch.tensor([[1.0, 0, 0.5], [0, 1.0, 0.5], [0, 0, 1]], device=dev).expand(2, -1, -1)
     args = means, cov, opacity, sh
     mod = gsraster.load(dev)
@@ -227,6 +228,28 @@ def test_tiled_point_block(channels: int) -> None:
         want = block((points, x, None), knn_idx=indices)
         got = model._point_block(block, (points, x, None), indices)
     torch.testing.assert_close(got, want, atol=0.005, rtol=0.005)
+
+
+def test_portable_point_block_in_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The chunks bound the memory only: norm, projection, attention and MLP of a point need no other chunk's row."""
+    g = torch.Generator().manual_seed(0)
+    block = TransformerBlock(32, knn_samples=4, attn_proj_channels=16).eval()
+    x, idx = torch.randn(100, 32, generator=g), torch.randint(100, (100, 4), generator=g)
+    with torch.inference_mode():
+        want = block((None, x, None), knn_idx=idx)
+        monkeypatch.setattr(point_transformer, "CHUNK", 33)
+        torch.testing.assert_close(block((None, x, None), knn_idx=idx), want)
+
+
+def test_portable_multi_view_block_in_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its convolution takes a few images at a time."""
+    g = torch.Generator().manual_seed(0)
+    block = point_transformer.MultViewLowresAttn(32).eval()
+    x = torch.randn(1, 5 * 8 * 12, 32, generator=g)
+    with torch.inference_mode():
+        want = block(x, v=5, h=8, w=12)
+        monkeypatch.setattr(point_transformer, "CHUNK", 200)
+        torch.testing.assert_close(block(x, v=5, h=8, w=12), want)
 
 
 def test_chunked_point_mlp(monkeypatch: pytest.MonkeyPatch) -> None:

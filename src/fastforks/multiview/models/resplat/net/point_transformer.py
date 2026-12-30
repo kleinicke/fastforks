@@ -121,7 +121,18 @@ class KNNAttention(nn.Module):
             self.qkv = nn.Linear(channels, channels * 3, bias=False)
             self.proj = nn.Linear(channels, channels)
 
-    def forward(self, pxo, knn_idx=None):
+    def _project(self, x, norm):
+        """`qkv(norm(x))`. fastforks: in chunks of points, whose fp32 norm (autocast) existed for all of them at once."""
+        if len(x) <= CHUNK or torch.compiler.is_exporting():
+            return self.qkv(norm(x))
+        out = None
+        for s in range(0, len(x), CHUNK):
+            part = self.qkv(norm(x[s:s + CHUNK]))
+            out = part.new_empty(len(x), part.shape[1]) if out is None else out
+            out[s:s + CHUNK] = part
+        return out
+
+    def forward(self, pxo, knn_idx=None, norm=nn.Identity()):  # fastforks: the block's norm1, see `_project`
         # [N, 3], [N, C], [B]
         p, x, o = pxo
         c = x.size(1)
@@ -133,7 +144,7 @@ class KNNAttention(nn.Module):
         head_dim = c // self.num_heads
         scale_factor = head_dim ** -0.5
 
-        qkv = self.qkv(x)
+        qkv = self._project(x, norm)
         # [N, C]
         x_q, x_k, x_v = torch.chunk(qkv, chunks=3, dim=-1)
 
@@ -142,6 +153,7 @@ class KNNAttention(nn.Module):
         out = torch.cat([self._attend(x_q[s:s + CHUNK], x_k, x_v, knn_idx[s:s + CHUNK], scale_factor)
                          for s in range(0, len(x_q), CHUNK)])
 
+        del qkv, x_q, x_k, x_v
         out = self.proj(out)
 
         return out
@@ -198,9 +210,13 @@ class TransformerBlock(nn.Module):
     def forward(self, pxo, knn_idx=None):
         p, x, o = pxo
 
-        x = x + self.attn((p, self.norm1(x), o), knn_idx=knn_idx)
+        x = x + self.attn((p, x, o), knn_idx=knn_idx, norm=self.norm1)
         # fastforks: the MLP in chunks of points (its [N, 4C] hidden layer was the 8-view peak); same rows, same math
-        return torch.cat([xs + self.mlp(self.norm2(xs)) for xs in x.split(CHUNK)])
+        if torch.is_grad_enabled() or torch.compiler.is_compiling():
+            return torch.cat([xs + self.mlp(self.norm2(xs)) for xs in x.split(CHUNK)])
+        for xs in x.split(CHUNK):
+            xs += self.mlp(self.norm2(xs))  # in place: x is this block's own sum
+        return x
 
 
 class PlainPointTransformer(nn.Module):
@@ -285,7 +301,16 @@ class MultViewLowresAttn(nn.Module):
         self.attn = Block(channels, num_heads, attn_class=SdpaAttention)  # fastforks: upstream MemEffAttention = SDPA
 
     def add_conv(self, x, residual):  # fastforks: the kernels runner adds the residual in the conv
-        return self.conv(x) + residual
+        n = max(1, CHUNK // (x.shape[2] * x.shape[3]))
+        if len(x) <= n or torch.compiler.is_exporting():
+            return self.conv(x) + residual
+        # fastforks: a few images at a time: cuDNN's workspace for all 8 views was the peak
+        out = None
+        for s in range(0, len(x), n):
+            part = self.conv(x[s:s + n]) + residual[s:s + n]
+            out = torch.empty_like(residual, dtype=part.dtype) if out is None else out
+            out[s:s + n] = part
+        return out
 
     def forward(self, x, v=None, h=None, w=None):
         f, c = self.down_factor, x.shape[-1]
