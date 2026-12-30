@@ -13,7 +13,8 @@ import torch.nn.functional as F
 from fastforks._core.kernels import half_rate_fp32_acc
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    import ctypes
+    from collections.abc import Iterator, Mapping, Sequence
 
 ACC32 = 64
 """Tile + `ACC32`: the same tile with fp32 accumulators, for cards that run them at full rate. Without it, for GeForce:
@@ -112,10 +113,37 @@ def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
     acc = 0 if half_rate and not (taps > 1 and k <= 16) else ACC32  # noqa: PLR2004
     if (p.major, p.minor) in _ROOMY:
         costs = {t: c for t, c in costs.items() if t != 8}  # noqa: PLR2004
+    if p.is_integrated and n >= 3072 and m > 128:  # noqa: PLR2004
+        costs = {t: c for t, c in costs.items() if t != 7}  # noqa: PLR2004 - Orin Nano, 257 tokens: tile 0 14 to 21 % faster
 
     if p.is_integrated and k >= 3072 and m * n * k >= 4.2e9:  # noqa: PLR2004
         return acc + 8  # Orin Nano: the last product of a ViT-B's or larger MLP, 4 to 21 % faster than with tile 0
     return acc + cheapest(costs, m, n, k, taps, p.multi_processor_count)
+
+
+def columns(m: int, n: int, k: int, device: int) -> int:
+    """How many of the `n` output columns of a GEMM one launch computes; the results are the same bits.
+
+    The blocks of a launch run 8 tiles over the columns, next to each other: on a Jetson Orin, with 8 SMs, all with the
+    same rows of x and each with its own weights. In strips of 512 columns they share both in the cache. 4096 tokens on
+    an Orin Nano: the MLP of a ViT-H 6.9 + 5.7 ms -> 5.7 + 5.0, of a ViT-L 4.3 + 3.3 -> 3.7 + 3.1; none of a ViT-B.
+    """
+    return 512 if _orin(device) and m * n * k >= 1.1e10 else n  # noqa: PLR2004
+
+
+def strips(epilogue: ctypes.Structure, w: torch.Tensor | None, n: int, step: int, y: int = 2) -> Iterator[tuple]:
+    """The launches of a GEMM, `step` of its `n` columns each: their number and weights.
+
+    Moves the pointers of `epilogue` to the next ones in between, that of the output by `y` bytes a column.
+    """
+    if w is None or step >= n:
+        yield n, None if w is None else w.data_ptr()
+        return
+    for i in range(0, n, step):
+        yield min(step, n - i), w.data_ptr() + 2 * w.shape[1] * i
+        for name, size in (("bias", 2), ("scale", 4), ("res", 2), ("y", y)):
+            if at := getattr(epilogue, name):
+                setattr(epilogue, name, at + size * step)
 
 
 def cheapest(costs: Mapping[int, float], m: int, n: int, k: int, taps: int, sms: int) -> int:  # noqa: PLR0913, PLR0917
@@ -162,7 +190,9 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     On an H100 ours reach 330 TFLOPS and cuBLAS 600, but then an epilogue (not `plain`) is a second launch: 5-10 us
     more, and it reads and writes the output again, which dominates with small K (160: the smallest measured).
     On a Jetson Orin it is faster for the input projection of the attention, which needs no epilogue: 7 to 25 % on an
-    Orin Nano for widths up to 1024 and 300 to 2000 tokens, with width 384 also for more; beyond, ours is.
+    Orin Nano for widths up to 1024 and 300 to 2000 tokens, with width 384 also for more; for larger widths with up to
+    300 tokens (5 to 18 %), from width 1408 on also with 2300 or more (up to 40 %). From K = 5120 on it takes 6 % less
+    for up to 700 tokens, with an epilogue too.
     An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
     On AMD GPUs cuBLAS is hipBLASLt, faster for very long rows and for large products without an epilogue. RX 7900 XTX,
     in a graph, weights not in the caches, with a GELU: 257 x 5120 -> 1280 75 us, ours 92; 577 x 768 -> 3072 62 and 47.
@@ -173,7 +203,10 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     if _a100(device):
         return k >= 4096  # noqa: PLR2004
     if _orin(device):
-        return plain and k <= 1024 and macs >= 4.5e8 and (k <= 384 or macs < 6.3e6 * k)  # noqa: PLR2004
+        if k > 1024:  # noqa: PLR2004
+            few, many = macs < 2e9, k >= 1408 and macs >= 1.3e10  # noqa: PLR2004
+            return (plain and (few or many)) or (k >= 5120 and macs < 6.5e9)  # noqa: PLR2004
+        return plain and macs >= 4.5e8 and (k <= 384 or macs < 6.3e6 * k)  # noqa: PLR2004
     return newer_tensor_cores(device) and (macs > 7e8 if plain else macs > 1e9 and k >= 160)  # noqa: PLR2004
 
 

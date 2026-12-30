@@ -19,7 +19,8 @@
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
   or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano.
   Convolutions with few output channels got tiles that were too wide there: RAFT-large 536 -> 461 ms and `realesr-general-wdn-x4v3`
-  1179 -> 816 ms at 1080p. The first call of an image size, which picks each convolution's kernel, is up to 3.6 times as fast:
+  1179 -> 816 ms at 1080p. Large ViTs run their matrix products in strips that share the cache, and take better tiles for few tokens:
+  `dinov2-vitg14-reg` 113 -> 94 ms, `sam-vit-h` 866 -> 813 ms. The first call of an image size, which picks each convolution's kernel, is up to 3.6 times as fast:
   FILM at 1080p 147 -> 41 s, GIMM-VFI 49 -> 24 s. Pose, homography,
   calibration and plane fitting run on the board: PyTorch's CUDA solvers do not load there, so these small systems are solved
   on the CPU.

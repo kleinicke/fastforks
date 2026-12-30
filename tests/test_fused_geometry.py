@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from fastforks._optimize import conv_ops
 from fastforks._optimize.conv_ops import conv_fused
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import _gemm, cudnn_hacc, dpt_fused, vit_gemm
 from fastforks.kernels._gemm import ACC32, row_stride, tile
 from fastforks.kernels.dpt_fused import resize_scale
 
@@ -71,6 +72,7 @@ def test_reflection_needs_a_larger_map() -> None:
         ((2, 2), (518400, 64, 64, 9), True),  # RAFT's encoder: 5.5 ms, 8.1 with 128 columns
         ((0, 0), (32400, 256, 128, 9), True),
         ((0, 0), (1025, 4096, 1024, 1), True),  # 7 took 1.3x the time
+        ((0, 0), (257, 4096, 1024, 1), True),  # 1.16x
     ],
 )
 @pytest.mark.parametrize("acc", ["fp16", "fp32"])
@@ -85,6 +87,57 @@ def test_tile_of_each_regime(
     if not jetson:
         props.minor = 0  # A100: 128 x 256 tiles save power it does not lack
         assert choice() != ACC32 + 8
+
+
+@pytest.mark.parametrize("act", [False, True])
+@pytest.mark.parametrize("bias", [False, True])
+def test_strips_of_columns_are_the_same_bits(monkeypatch: pytest.MonkeyPatch, *, act: bool, bias: bool) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    x, w, res = (torch.randn(s, device="cuda").half() / 8 for s in ((70, 96), (208, 96), (70, 208)))
+    b, scale = (torch.randn(208, device="cuda").half() if bias else None), torch.rand(208, device="cuda")
+    dpt, vit = dpt_fused.load(x.device), vit_gemm.load(x.device)
+
+    def results() -> list[torch.Tensor]:
+        return [
+            dpt.gemm(x, w, b, act="gelu" if act else "none", scale=scale, res=res),
+            dpt.gemm(x, w, b, act="gelu", out=torch.empty(70, 256, device="cuda").half()[:, 16:224]),
+            vit.gemm(x, w, b, scale=None if act else scale, res=None if act else res, gelu=act),
+            vit.gemm(x, w, b, swiglu=act, glu=not act),
+            conv_ops._lin_fused(x, w, b, None, conv_ops.GELU if act else 0),
+        ]
+
+    with torch.inference_mode():
+        want = results()
+        for module in (dpt_fused, vit_gemm, conv_ops):
+            monkeypatch.setattr(module, "columns", lambda *_: 48)
+        for a, e in zip(results(), want, strict=True):
+            assert torch.equal(a, e)
+
+
+@pytest.mark.parametrize(
+    ("shape", "plain", "want"),
+    [
+        ((257, 3840, 1280), True, True),
+        ((257, 5120, 1280), False, False),
+        ((257, 1280, 5120), False, True),
+        ((1370, 3840, 1280), True, False),
+        ((4096, 3840, 1280), True, False),
+        ((4096, 4608, 1536), True, True),
+        ((4096, 1536, 6144), False, False),
+        ((730, 3072, 1024), True, True),
+        ((4096, 3072, 1024), True, False),
+    ],
+)
+def test_cublas_on_an_orin(
+    monkeypatch: pytest.MonkeyPatch, shape: tuple[int, int, int], *, plain: bool, want: bool
+) -> None:
+    m, n, k = shape
+    for name in ("_a100", "newer_tensor_cores"):
+        monkeypatch.setattr(_gemm, name, lambda _: False)
+    monkeypatch.setattr(_gemm, "_orin", lambda _: True)
+    assert _gemm.by_cublas(0, m * n * k, k, plain=plain) is want
+    assert _gemm.columns(m, n, k, 0) == (512 if m == 4096 else n)
 
 
 @pytest.mark.parametrize("align", [False, True])

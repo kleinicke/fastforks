@@ -26,6 +26,7 @@ from fastforks.kernels._gemm import (
     EXACT,
     PLANES,
     by_cublas,
+    columns,
     need_act,
     pixel_stride,
     products,
@@ -839,6 +840,15 @@ def _aligned(t: torch.Tensor) -> torch.Tensor:
     return t.clone() if t.data_ptr() % 16 else t
 
 
+def _out_stride(y: torch.Tensor, m: int, n: int) -> int:
+    """The row stride of `lin`'s `out`."""
+    ldy = max(n, y.stride(0))
+    if y.shape != (m, n) or y.dtype is not _HALF or y.stride(1) != 1 or ldy % 8 or y.data_ptr() % 16:
+        msg = f"lin: out {tuple(y.shape)} {y.dtype} is not {m} aligned rows of {n} float16"
+        raise ValueError(msg)
+    return ldy
+
+
 def _lin_fused(
     x: torch.Tensor,
     w: torch.Tensor,
@@ -868,19 +878,22 @@ def _lin_fused(
         msg = f"lin: bias {tuple(b.shape)} is not {n} packed values"
         raise ValueError(msg)
     weight: torch.Tensor | None = w
+    step = columns(m, n, k, x.get_device()) if cfg < 0 and res is times is None else n
     if cfg < 0:
         cfg = tile(m, n, k, x.get_device()) + EXACT * exact
         x, weight, b = products(x, w.view(n, k), b, m)
-    y, ldy = x.new_empty((*sh[:-1], n)) if out is None else out, n
-    if out is not None:
-        ldy = max(n, y.stride(0))
-        if y.shape != (m, n) or y.dtype is not _HALF or y.stride(1) != 1 or ldy % 8 or y.data_ptr() % 16:
-            msg = f"lin: out {tuple(y.shape)} {y.dtype} is not {m} aligned rows of {n} float16"
-            raise ValueError(msg)
-    ptrs = x.data_ptr(), _p(weight), _p(b), 0, 0, _p(res), y.data_ptr(), 0, 0, _p(times)
-    args = fvm_conv.FUSED.pack(*ptrs, cfg, 1, m, 1, k, n, 1, 1, 0, 0, 1, 1, 1, 1, act, 0, ldx, ldy, 0, 1, n, 1.0, 0.0)
-    if rc := _conv(x).conv_fused(args, current_stream()):
-        _check_fused(rc, f"fvm_conv conv_fused cfg {cfg}, {m} rows @ w {tuple(w.shape)}")
+    y, ldy = (x.new_empty((*sh[:-1], n)), n) if out is None else (out, _out_stride(out, m, n))
+    step = n if weight is None else step
+    for i in range(0, n, step):
+        ptrs = [x.data_ptr(), _p(weight), _p(b), 0, 0, _p(res), y.data_ptr(), 0, 0, _p(times)]
+        if i:  # only without `res` and `times`
+            ptrs = [p and p + 2 * i * at for p, at in zip(ptrs, (0, k, 1, 0, 0, 0, 1, 0, 0, 0), strict=True)]
+        part = min(step, n - i)
+        args = fvm_conv.FUSED.pack(
+            *ptrs, cfg, 1, m, 1, k, part, 1, 1, 0, 0, 1, 1, 1, 1, act, 0, ldx, ldy, 0, 1, n, 1.0, 0.0
+        )
+        if rc := _conv(x).conv_fused(args, current_stream()):
+            _check_fused(rc, f"fvm_conv conv_fused cfg {cfg}, {m} rows @ w {tuple(w.shape)}")
     return y
 
 

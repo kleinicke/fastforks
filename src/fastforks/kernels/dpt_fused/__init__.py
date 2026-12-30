@@ -16,7 +16,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import ACC32, products, row_stride, tile
+from fastforks.kernels._gemm import ACC32, columns, products, row_stride, strips, tile
 
 _ACT = {"none": 0, "relu": 1, "gelu": 5, "leaky": 8}
 _P = ctypes.c_void_p
@@ -195,7 +195,9 @@ class DptFused:
             e = self._epi(m, n, None, bias, scale, None, None, None, act)
             e.y, e.ph, e.pw = y.data_ptr(), size[0] * padded, size[1] * padded
             e.ldy, e.sh, e.sw, e.gh, e.gw, e.cout = cout, sh, sw, gh, gw, cout
-        self._check(self.lib.dpt_gemm(cfg, m, n, k, x.data_ptr(), lda, _ptr(weight), e, current_stream()), "gemm")
+        step = n if shuffle else columns(m, n, k, x.get_device())
+        for some, part in strips(e, weight, n, step):
+            self._check(self.lib.dpt_gemm(cfg, m, some, k, x.data_ptr(), lda, part, e, current_stream()), "gemm")
         return y
 
     def conv(  # noqa: PLR0913 - the epilogue terms

@@ -17,7 +17,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import products, row_stride, tile
+from fastforks.kernels._gemm import columns, products, row_stride, strips, tile
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int
@@ -78,6 +78,13 @@ def _vector(t: torch.Tensor | None, dtype: torch.dtype, n: int, what: str) -> in
         msg = f"vit_gemm: {what} must be contiguous {dtype} [{n}]"
         raise ValueError(msg)
     return t.data_ptr()
+
+
+def _check(rc: int) -> None:
+    if rc:
+        reason = {1: "geometry / alignment not supported", -1: "unknown tile configuration"}.get(rc, "CUDA error")
+        msg = f"vit_gemm: gemm failed ({reason}, status {rc})"
+        raise ValueError(msg)
 
 
 class VitGemm:
@@ -153,11 +160,9 @@ class VitGemm:
                 msg = f"vit_gemm: RoPE needs {m} rows of {tokens}-token sequences and a q | k | v weight"
                 raise ValueError(msg)
             e.mode, e.cs, e.ntok, e.npre, e.cw, e.qs = _ROPE, cs.data_ptr(), tokens, prefix, n // 3, qs
-        rc = self.lib.vit_gemm(cfg, m, n, k, x.data_ptr(), lda, _ptr(weight), e, current_stream())
-        if rc:
-            reason = {1: "geometry / alignment not supported", -1: "unknown tile configuration"}.get(rc, "CUDA error")
-            msg = f"vit_gemm: gemm failed ({reason}, status {rc})"
-            raise ValueError(msg)
+        step = columns(m, n, k, x.get_device()) if rope is None else n
+        for some, part in strips(e, weight, n, step, 1 if gated else 2):
+            _check(self.lib.vit_gemm(cfg, m, some, k, x.data_ptr(), lda, part, e, current_stream()))
         return y
 
 
