@@ -395,20 +395,35 @@ portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also mi
 - fp16 on NVIDIA cards too: `geocalib-pinhole` (L4, L40S), `rtmo-m` (A10, L4, L40S, Jetson), `rtmo-t`, `efficientvit-sam-l0` and `-l1`,
   `depthsplat-small-re10k` (its kernels; the same miss without Winograd).
 
-### Hangs under WSL2 (2026-12-30)
+### Hangs under WSL2 (2026-12-31)
 
-The driver library of ROCm for WSL2 (`librocdxg`, in `rocm-sdk-core`) ends a queue that makes no progress for 30 s and reports it as
-`HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION`, in HIP `hipErrorIllegalAddress`, whatever the cause. AMD's tracker has two causes:
+**At least some are false alarms of ROCm 10.2.** Its library for WSL2 (`librocdxg`, in `rocm-sdk-core`) looks every 100 ms whether the queue
+moved. If it did not for 30 s and a launch waits, the library ends the queue with `HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION`, in HIP
+`hipErrorIllegalAddress`. Its clock runs on while the queue is empty
+([source](https://github.com/ROCm/rocm-systems/blob/therock-10.2/projects/rocr-runtime/libhsakmt/src/dxg/wddm/queue.cpp), `FaultMonitorThread`).
+So the first launch after a pause of 30 s counts as hung if it still runs when the library looks. A pause is a download, a long
+compilation in MIOpen, or a user who thinks. PyTorch alone shows it on the RX 9070 XT: a product of 1.1 s runs after a pause of 5 s;
+after 33 s it fails within 0.1 s, and Python then does not exit but keeps a core busy. Short launches (0.09 s) got through after 33 s.
+With `ROCR_DISABLE_WAIT_TIMEOUT=1` it runs at its normal speed after 33 s, 3 of 3.
+
+`import fastforks` sets that variable under WSL2 (`_core/wsl.py`) and warns if AMD's runtime is already running, which reads it once;
+`torch.cuda.is_available()` is enough to start it. The price: a kernel that really hangs is never reported. AMD waits 5 minutes since
+[#15432](https://github.com/ROCm/rocm-systems/pull/15432) (2026-11-16, not in 10.2); ROCm 10.1 and 7.14 do not have this thread.
+
+The sign of a false alarm is an error at once after a pause, with few launches waiting (`rptr=763 wptr=764` in the message). The four
+hangs on the RX 9070 XT had one waiting: `nafnet-gopro`, `rf-detr-s-coco`, and `codeformer` in both modes, probably each after a
+download or a first compilation. AMD's tracker has two real causes:
 
 - [#15306](https://github.com/ROCm/rocm-systems/issues/15306), open: the queue stops in a long run of launches without a wait (72 convs
-  on an RX 7800 XT). A wait after every 1 to 16 or 36 launches never hung, after every 24 or 48 it did. This fits BiRefNet (its first calls)
-  and FoundationStereo (16101 launches in a call).
+  on an RX 7800 XT). A wait after every 1 to 16 or 36 launches never hung, after every 24 or 48 it did. This fits FoundationStereo (16101
+  launches in a call).
 - [#15398](https://github.com/ROCm/rocm-systems/issues/15398), RX 7900 XTX: the scratch memory is freed while earlier kernels use it as
   soon as one needs more. Fixed there on 2026-12-18, after ROCm 10.2.0. `_SCRATCH` and `idle_for_scratch` in `_core/kernels.py` avoid it
-  since 2026-12-29; they can go once the oldest supported ROCm has the fix. Not the cause here: BiRefNet's kernels use none, and
-  FoundationStereo's grow it once, from nothing.
+  since 2026-12-29; they can go once the oldest supported ROCm has the fix. Not the cause of BiRefNet's hang, whose kernels use none,
+  nor of FoundationStereo's, which grow it once, from nothing.
 
-`ROC_AQL_QUEUE_SIZE=64` (the smallest) limits the launches that wait to 62 and costs FoundationStereo nothing.
+`ROC_AQL_QUEUE_SIZE=64` (the smallest) limits the launches that wait to 62 and costs FoundationStereo nothing. BiRefNet's hang, SeedVR2-7B's
+and OMNI-DC's single one on a PC whose card was in use elsewhere were not tried again without the check.
 
 **BiRefNet's hang is gone; most likely MIOpen caused it while the model loaded.** Fresh starts on one PC (Core i9-14900KF), three at once, half of
 them beside 32 busy processes; 40 of the 220 one at a time:

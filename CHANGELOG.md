@@ -20,6 +20,8 @@
   RDNA 4 cards (RX 7000 and RX 9000). They are tuned for the RX 7900 XTX: there 641 models are 2.1 times as fast as in portable mode
   (median), none is slower. RDNA 3 is the minimum: older cards run portable mode.
   Without `device=` a model loads on the AMD card, not on the processor's built-in graphics, which PyTorch can list first.
+  Under WSL2, `import fastforks` sets `ROCR_DISABLE_WAIT_TIMEOUT=1`: without it, ROCm 10.2 can fail with `hipErrorIllegalAddress` on
+  the first launch after a pause of 30 s.
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
   or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano.
   Convolutions with few output channels got tiles that were too wide there: RAFT-large 536 -> 461 ms and `realesr-general-wdn-x4v3`

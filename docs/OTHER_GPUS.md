@@ -81,6 +81,10 @@ Windows itself. `mode="auto"` picks the right one.
 
 If a PC has an AMD card and a processor with graphics, models load on the card unless you pass `device=`.
 
+Under WSL2, ROCm 10.2 takes a pause of more than 30 s for a hung kernel, and the next launch can fail with `hipErrorIllegalAddress`.
+`import fastforks` turns that check off (`ROCR_DISABLE_WAIT_TIMEOUT=1`), if it comes before the first use of the GPU, which
+`torch.cuda.is_available()` already is. Otherwise a warning asks you to set the variable yourself.
+
 ### What each family runs on
 
 Per family (families with the same support share a row; from the model cards; variants of a family share it). CPU: `portable`, float32 only.
