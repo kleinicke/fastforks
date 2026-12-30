@@ -116,19 +116,30 @@ def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
     if p.is_integrated and n >= 3072 and m > 128:  # noqa: PLR2004
         costs = {t: c for t, c in costs.items() if t != 7}  # noqa: PLR2004 - Orin Nano, 257 tokens: tile 0 14 to 21 % faster
 
-    if p.is_integrated and k >= 3072 and m * n * k >= 4.2e9:  # noqa: PLR2004
+    if p.is_integrated and k >= 3072 and (m * n * k >= 4.2e9 or (n >= 1024 and _full_strips(m, k, device))):  # noqa: PLR2004
         return acc + 8  # Orin Nano: the last product of a ViT-B's or larger MLP, 4 to 21 % faster than with tile 0
     return acc + cheapest(costs, m, n, k, taps, p.multi_processor_count)
 
 
+def _full_strips(m: int, k: int, device: int) -> bool:
+    """Whether a strip of 512 columns in tiles of 128 x 256 keeps the SMs of a Jetson Orin busy, for long rows of x."""
+    if k < 4096 or not _orin(device):  # noqa: PLR2004
+        return False
+    blocks, sms = 2 * -(-m // 128), torch.cuda.get_device_properties(device).multi_processor_count
+    return blocks > 0.85 * sms * -(-blocks // sms)
+
+
+@functools.lru_cache(maxsize=4096)
 def columns(m: int, n: int, k: int, device: int) -> int:
     """How many of the `n` output columns of a GEMM one launch computes; the results are the same bits.
 
     The blocks of a launch run 8 tiles over the columns, next to each other: on a Jetson Orin, with 8 SMs, all with the
     same rows of x and each with its own weights. In strips of 512 columns they share both in the cache. 4096 tokens on
     an Orin Nano: the MLP of a ViT-H 6.9 + 5.7 ms -> 5.7 + 5.0, of a ViT-L 4.3 + 3.3 -> 3.7 + 3.1; none of a ViT-B.
+    The last product of an MLP also gains with fewer tokens if the tiles of a strip fill the SMs: 865 tokens (7 x 2
+    tiles) of a ViT-L 0.84 -> 0.77 ms, of a ViT-g with SwiGLU 1.41 -> 1.15; with 1025 (9 x 2) strips lose 15 %.
     """
-    return 512 if _orin(device) and m * n * k >= 1.1e10 else n  # noqa: PLR2004
+    return 512 if _orin(device) and (m * n * k >= 1.1e10 or _full_strips(m, k, device)) else n  # noqa: PLR2004
 
 
 def strips(epilogue: ctypes.Structure, w: torch.Tensor | None, n: int, step: int, y: int = 2) -> Iterator[tuple]:

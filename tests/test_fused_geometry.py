@@ -136,8 +136,20 @@ def test_cublas_on_an_orin(
     for name in ("_a100", "newer_tensor_cores"):
         monkeypatch.setattr(_gemm, name, lambda _: False)
     monkeypatch.setattr(_gemm, "_orin", lambda _: True)
+    props = SimpleNamespace(multi_processor_count=8, is_integrated=True, major=8, minor=7)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: props)
     assert _gemm.by_cublas(0, m * n * k, k, plain=plain) is want
-    assert _gemm.columns(m, n, k, 0) == (512 if m == 4096 else n)
+    assert _gemm.columns.__wrapped__(m, n, k, 0) == (512 if m == 4096 else n)
+
+
+@pytest.mark.parametrize(("m", "strips"), [(433, True), (577, False), (865, True), (1025, False), (1370, True)])
+def test_the_tiles_of_a_strip_fill_an_orin(monkeypatch: pytest.MonkeyPatch, m: int, *, strips: bool) -> None:
+    monkeypatch.setattr(_gemm, "_orin", lambda _: True)
+    props = SimpleNamespace(multi_processor_count=8, is_integrated=True, major=8, minor=7)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: props)
+    monkeypatch.setenv("FASTFORKS_ACC", "fp32")
+    assert _gemm.columns.__wrapped__(m, 1024, 4096, 0) == (512 if strips else 1024)
+    assert not strips or tile.__wrapped__(m, 1024, 4096, 0) == ACC32 + 8
 
 
 @pytest.mark.parametrize("align", [False, True])
