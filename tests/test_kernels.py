@@ -767,6 +767,7 @@ def test_shared_libraries_load_only_on_their_os(monkeypatch, os_name, system, ok
 def test_aarch64_loads_only_its_own_builds(monkeypatch, tmp_path, kind):
     """A Jetson takes `manifest.aarch64.toml` and refuses the x86-64 builds, cubins included (their toolkit is newer
     than JetPack's driver)."""
+    monkeypatch.setattr(torch.version, "hip", None)
     monkeypatch.setattr(kernels.sys, "platform", "linux")
     monkeypatch.setattr(kernels.platform, "machine", lambda: "aarch64")
     x86 = tmp_path / "manifest.toml"
@@ -788,6 +789,7 @@ def _windows_manifest(tmp_path, kind="shared", name="manifest.windows.toml"):
 
 def test_host_without_a_build_reports_kernel_unavailable(monkeypatch, tmp_path):
     """Missing host builds should let auto choose, while explicit kernels still fail."""
+    monkeypatch.setattr(torch.version, "hip", None)
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
     _windows_manifest(tmp_path)
     path = tmp_path / "manifest.toml"
@@ -802,6 +804,7 @@ def test_host_without_a_build_reports_kernel_unavailable(monkeypatch, tmp_path):
 def test_windows_manifest_is_read_and_preferred_on_windows(monkeypatch, tmp_path):
     """`manifest.windows.toml` (os = "windows", a DLL build) is what Windows loads next to `manifest.toml`; Linux keeps
     `manifest.toml`, and a library without a Windows build keeps its Linux manifest (rejected by the platform gate)."""
+    monkeypatch.setattr(torch.version, "hip", None)
     path = _windows_manifest(tmp_path)
     assert read_manifest(path).system == "windows"
     linux = tmp_path / "manifest.toml"
@@ -935,6 +938,7 @@ def test_binary_names_the_driver_remedy(monkeypatch, system, machine, manifest_n
 
 def _cubin_module(monkeypatch, signature, launch=None, index=0):
     """A loaded `CubinModule` with the kernel `example`, launched by `launch` instead of the driver."""
+    monkeypatch.setattr(torch.version, "hip", None)  # a test for AMD sets it after this
     module = object.__new__(kernels.CubinModule)
     module.device = torch.device("cuda", index)
     module.tag = "test"

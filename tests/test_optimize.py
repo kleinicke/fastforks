@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import copy
 import gc
+import inspect
 import operator
 import platform
+import re
 import weakref
 
 import pytest
@@ -15,7 +17,8 @@ from torch import fx, nn
 
 from fastforks._core.deferred_init import deferred_init
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._optimize import COVERED, FastModel, _family, cnn, conv_ops, fold, graph, ops, optimize, patch
+from fastforks._core.model import Backend, Model
+from fastforks._optimize import COVERED, FastModel, _family, calls, cnn, conv_ops, fold, graph, ops, optimize, patch
 
 
 class _Tiny(nn.Module):
@@ -291,6 +294,15 @@ def test_patch_explicit_max_raises_and_options_validated():
         patch(_tiny(), mode="kernels", dtype="float32")
     fast = patch(_tiny(), mode="portable", device="cpu", dtype="float32")
     assert fast.backend.mode == "portable"
+
+
+def test_a_patched_model_has_what_the_borrowed_call_routine_uses():
+    """`Calls` runs `Model._session`: a name only `Model` has failed every patched model on AMD GPUs (2026-12-29)."""
+    borrowed = [k for k, v in vars(calls.Calls).items() if v is not None and v is vars(Model).get(k)]
+    assert {"_session", "_graph_admission", "_scratch"} <= set(borrowed)
+    used = {n for k in borrowed for n in re.findall(r"\bself\.(\w+)", inspect.getsource(getattr(Model, k)))}
+    c = calls.Calls(Backend("kernels", "cpu", "float16"), (), {})
+    assert not [n for n in used if not hasattr(c, n)]
 
 
 @pytest.mark.gpu

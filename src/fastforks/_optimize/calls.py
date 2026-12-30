@@ -38,7 +38,7 @@ from torch.utils.hooks import RemovableHandle
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.kernels import checked
-from fastforks._core.model import _GPU_CALLS, Backend, Model, _no_autocast
+from fastforks._core.model import _GPU_CALLS, Backend, Model, _no_autocast, _note_shapes
 from fastforks._core.runner import Runner
 from fastforks._core.torch_ops import ops_of
 from fastforks._core.upload import retain_for_cuda_graph
@@ -235,7 +235,7 @@ class Calls:
     """How a patched model on CUDA is called (see the module docstring)."""
 
     # as every `load` model: locks, the device, no autocast, cuDNN and SDPA as tested, graph admission
-    _session, _graph_admission = Model._session, Model._graph_admission  # noqa: SLF001
+    _session, _graph_admission, _scratch = Model._session, Model._graph_admission, Model._scratch  # noqa: SLF001
     _runner = Runner  # its defaults
 
     def __init__(self, backend: Backend, libs: tuple[str, ...], report: dict[str, Any]) -> None:
@@ -246,6 +246,8 @@ class Calls:
         self._device = torch.device(backend.device)
         self._torch_ops = ops_of(libs, every=True)
         self._lock = threading.Lock()
+        self._shapes: set[tuple[object, ...]] = set()  # AMD GPUs: `_note_shapes`
+        self._new_shapes = 2
         self._graph_settings: tuple[bool | str, ...] = ()
         self._net: nn.Module | None = None
         self._run: Callable[[torch.Tensor], Any] = _no_call
@@ -280,6 +282,7 @@ class Calls:
                 return run(image)
         graph = not (native or any(inputs)) and image.is_floating_point() and image.device == self._device
         # normal tensors, also for a caller in inference mode: outputs can feed a head that is being trained
+        _note_shapes(self, (image,), {})
         with self._session(), torch.inference_mode(False), torch.no_grad():
             if self._net is not fast.net:
                 self._forget()

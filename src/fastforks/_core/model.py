@@ -245,7 +245,7 @@ def _call_error(
     return bind_error(fn, f"{type(model).__name__}(...)", (model, *args), kwargs, skip=1)
 
 
-def _note_shapes(model: Model, args: tuple[object, ...], kwargs: Mapping[str, object]) -> None:
+def _note_shapes(model: Any, args: tuple[object, ...], kwargs: Mapping[str, object]) -> None:  # noqa: ANN401 - or `Calls`
     """AMD GPUs: whether the inputs have new shapes, whose first call may run PyTorch kernels for the first time."""
     if "torch" not in sys.modules or not torch.version.hip or model._device.type != "cuda":  # noqa: SLF001
         return
