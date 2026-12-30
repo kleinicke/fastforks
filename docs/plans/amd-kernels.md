@@ -279,8 +279,11 @@ used. Open: choose it per model.
   65504 become inf, as in `portable` (PyTorch's conv, then the norm). Our own tiles sum and scale in fp32
   (`test_sums_beyond_fp16[1024-1-...]` failed for that reason until 2026-12-29).
   Not looked into: `test_grounding_dino_fusion`.
-- No rows for SeedVR2-7B: with 16 GB of main memory in the container `portable` aborts and `kernels` does not end within 300 s. Its
-  transformer is a file of 16.5 GB, read through the main memory; probably that limit, not the GPU's.
+- No rows for SeedVR2-7B, tried four ways on 2026-12-30. It keeps 15.2 GiB of transformer blocks in page-locked main memory. With 16 GB of main
+  memory in the container `portable` aborts and `kernels` does not end within 300 s; with 32 GB both modes end in `hipErrorIllegalAddress`
+  and the card is dead afterwards; with `stream=False` (all on the card) the whole PC stopped to answer, before or while the model
+  loaded. The cause is not known. Do not try it on a rented PC again; a machine of our own, or Linux without WSL2, would show whether it
+  is WSL2. SeedVR2-3B (6.2 GiB) runs: 1513 and 577 ms.
 
 ## Next steps (2026-12-30)
 
@@ -288,8 +291,8 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 
 | Criterion | State |
 |---|---|
-| Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels on any GPU, on purpose (their cards say why). SeedVR2-7B has no timing at all, probably for lack of main memory (16.5 GB of weights, a container of 16 GB): not tested, a run with 32 GB would show it. Open: `birefnet-matting` with kernels has its row, but at about one start in eight the GPU hangs in the first calls. The driver reports it 30 s later as `hipErrorIllegalAddress`, whatever the cause. Not from scratch memory (none of its kernels has any). On 2026-12-30 the card stayed dead after several such starts, for every program and after a restart of the container: look for the cause only when nothing else waits for that card. Apart from the SAM hangs fixed on 2026-12-29, two other runs hung: `repvit_m0_9` and, on 2026-12-30, `foundationstereo-vit-l` in `portable`, so without any kernel of ours; it passed when repeated. See "Hangs under WSL2" below |
-| No wrong results, every miss of a reference explained | 10 kernel rows miss, all by fp16 rounding. 7 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `marigold-v2-depth`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), `rf-detr-seg-s/m/xl-coco` here alone: as far from fp32 as `portable`, see above. 8 portable rows miss, which ones changes a little from start to start (`yolox-m`, `rtmo-t`, `rtmo-m`), see "Misses of `portable`" below |
+| Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels on any GPU, on purpose (their cards say why). SeedVR2-7B has no timing: it ends in a hang of the card or of the PC under WSL2, see above |
+| No wrong results or crashes, every miss of a reference explained | BiRefNet hung in 5 of 51 starts, now in none of 220 (see "Hangs under WSL2"). 10 kernel rows miss, all by fp16 rounding. 7 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `marigold-v2-depth`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), `rf-detr-seg-s/m/xl-coco` here alone: as far from fp32 as `portable`, see above. 8 portable rows miss, which ones changes a little from start to start (`yolox-m`, `rtmo-t`, `rtmo-m`), see "Misses of `portable`" below |
 | No model slower with kernels than in `portable` | None, the least gain is 1.04 (C-RADIO v4 H, large ViTs: item 3 below). Median of all models: 2.1 times as fast |
 | Kernels known to be slow are fixed or do not matter | the list below |
 
@@ -404,6 +407,22 @@ The driver library of ROCm for WSL2 (`librocdxg`, in `rocm-sdk-core`) ends a que
   FoundationStereo's grow it once, from nothing.
 
 `ROC_AQL_QUEUE_SIZE=64` (the smallest) limits the launches that wait to 62 and costs FoundationStereo nothing.
+
+**BiRefNet's hang is gone; most likely MIOpen caused it while the model loaded.** Fresh starts on one PC (Core i9-14900KF), three at once, half of
+them beside 32 busy processes; 40 of the 220 one at a time:
+
+| Version | Starts | Hangs |
+|---|---|---|
+| e4ae51fa7 (2026-12-30, 02:12) | 51 | 5, and in the next round the card was dead |
+| 0d604cf7d (2026-12-30, 13:56) | 220 | 0 |
+
+In 4 of the 5 the queue stood at packet 498 to 502 of 547 to 549, in the fifth at 2664, at a graph capture. In a trace of the old
+version (`AMD_LOG_LEVEL=5` logs the kernel, the queue's indices and the scratch memory of every launch) the packets from 502 on
+are fp32 convs of MIOpen, `naive_conv_ab_nonpacked_fwd_nchw` and `miopenSp3AsmConv_v30_3_1_gfx11_fp32_f2x3`: the check of the
+merged BatchNorms at load. 6c9a13b86 lets PyTorch's own convs do that check, for its speed and accuracy. Not tested: that commit
+alone, and today's version with only the old check put back, since every hang leaves someone's card dead. MIOpen's convs still run
+in `portable` (`foundationstereo-vit-l` hung there once), and with kernels where ours do not apply and in Real-ESRGAN's large
+images. Waits after every 16 functions in the first calls (0.06 to 0.2 s) are not needed and not in the package.
 
 ## The originals on AMD (2026-12-28, from reading the code; a test of 12 is below)
 
