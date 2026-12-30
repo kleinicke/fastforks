@@ -124,7 +124,7 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 | Step | Choice |
 |---|---|
 | Real-ESRGAN's trunk from 160 x 160 on | PyTorch's convs on NCHW slices of one buffer (`_planar_blocks`): 512 x 512 194 -> 116 ms |
-| 3 x 3 conv of at least 1.5 GMAC, 32 channels in and out each and more than 128 together, on enough pixels for the weight (`fits_winograd`); dilated ones and volumes too | Winograd F(4 x 4, 3 x 3) (below): 256 -> 256 at 100 x 152 264 -> 126 us |
+| 3 x 3 conv of at least 1.5 GMAC, 32 channels in and out each and more than 128 together, on enough pixels for the weight (`fits_winograd`), dilated ones too; volumes from 48 channels together on | Winograd F(4 x 4, 3 x 3) (below): 256 -> 256 at 100 x 152 264 -> 126 us |
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
 | grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
@@ -191,8 +191,11 @@ pixels instead of 144, no layout change, and the sums, as large as the tiles, ne
 - The tiles stay in the card's cache (96 MB): parts of 64 MB are the best of 8 to 128. A weight whose filters do not fit (1280 -> 1280)
   takes ten times as long to transform as half of it; strips of it do not help, as each leaves too few blocks to fill the GPU.
 - Blocks of 16 tiles or 16 filters instead of 32 x 32 are slower, except on the smallest maps.
-- A dilated conv takes the pixels of a tile as far apart as the filter's. Volumes: the `T` input planes of an output plane are `T * C`
-  channels.
+- A dilated conv takes the pixels of a tile as far apart as the filter's.
+- Volumes: every input plane is transformed once, and an output plane sums the products of `T` of them with the filters' `T` parts.
+  Transforming them for each output plane again, as the first version did, takes 1.2 to 1.7 times as long. 96 -> 96 at 12 x 62 x 92 with
+  3 taps: 286 us (direct 681); 72 -> 32 at 16 x 256 x 384 1.90 ms (4.5); 32 -> 32 at 48 x 136 x 240 0.91 (1.17). The choice takes 1.6 %
+  more than the faster one over 840 random shapes, the direct kernels alone 74 %. Planes of fewer than 8 tiles stay direct.
 - The choice (`fits_winograd`) takes 1.4 % more than the fastest over 4839 random shapes; the one before 30 %. MIOpen was the fastest
   for 2 % of them, so our kernels do not use it for 3 x 3 convs any more. With it went its search and compilation in the first call
   after installation (MonSter 7.1 s, now 1.3).
@@ -205,6 +208,9 @@ ViT-S 682 -> 662, TotalSegmentator 675 -> 639, GwcNet 68 -> 64, Lotus 74 -> 70, 
 14.8 -> 12.2, DeepLabV3 19.2 -> 16.2, V3+ 15.6 -> 13.1, HED 3.1 -> 2.9, RAFT-small 17.4 -> 16.3. None is slower; WAFT, TAPIR, MoGe-3, HitNet,
 YOLOX-x, SAM ViT-H, ISNet and U2-Net stay within 1 %. Models of a few ms need 3 s of calls before the timed ones: with 18 calls in all
 the same build of U2-Net took 3.7 to 9.6 ms.
+
+The volumes' own tiles on top, ms: TotalSegmentator v3 640 -> 571, PSMNet 70 -> 62, Cas-GwcNet 84 -> 76, CFNet 82 -> 76, GwcNet 64 -> 58,
+TotalSegmentator 3 mm 21.4 -> 19.7, Fast-FoundationStereo 72.7 -> 70.3, IGEV 172 -> 170, FoundationStereo ViT-S 665 -> 658.
 
 Other filters stay direct: 1 x 5 and 5 x 1 at 256 x 376 849 and 794 us, MIOpen 2081 and 1379; 5 x 5 and 7 x 7 up to 1.4 x.
 

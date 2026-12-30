@@ -448,11 +448,12 @@ struct Winograd {
     DEVICE static void put(Hf* p, V v) {
         *(__attribute__((address_space(1))) Halfs*)(uintptr_t)p = __builtin_convertvector(v, Halfs);
     }
-    // Where channel c of `total` of a tile (or filter) is at a point (row, column): 16 tiles x 16 channels after each other, as the
-    // matrix instruction takes them, those of a column's 6 points in a row.
-    DEVICE static long long at(int tile, int c, int total, int row, int column) {
-        return ((((long long)(tile / 16) * 6 + column) * ((total + 15) / 16) + c / 16) * 6 + row) * 256 + tile % 16 * 16 + c % 16;
+    // Where channel c of `wide` of a tile (or filter) is at a point (row, column): 16 tiles x 16 channels after each other, as the
+    // matrix instruction takes them, those of a column's 6 points in a row. So tiles and channels are rounded up to 16.
+    DEVICE static long long at(int tile, int c, int wide, int row, int column) {
+        return ((((long long)(tile / 16) * 6 + column) * (wide / 16) + c / 16) * 6 + row) * 256 + tile % 16 * 16 + c % 16;
     }
+    __host__ __device__ static int up16(int n) { return (n + 15) / 16 * 16; }
     // The tiles along `size` pixels, and pixel i of a tile: those of a conv with dilation d are d apart.
     __host__ __device__ static int tiles(int size, int d) { return (size + 4 * d - 1) / (4 * d) * d; }
     DEVICE static int pixel(int tile, int d, int i) { return tile % d + (tile / d * 4 + i) * d; }
@@ -472,40 +473,54 @@ struct Winograd {
         y[0] = m[0] * 4.f + a * 8.f + c * 2.f, y[1] = b * 5.f + d * 3.f, y[2] = a * 3.125f + c * 4.5f, y[3] = b * 1.953125f + d * 6.75f + m[5] * 4.f;
     }
 };
-// x holds the tiles and w the filters of `fvm_tiles`, their channels / 8 are in the bits from 12 on, and C is 8 * (the first row of
-// tiles << 12 | how many).
-static constexpr int WINOGRAD = 256;
+// x holds the tiles and w the filters of `fvm_tiles`, the map's channels / 8 are in the bits from 12 on, and C is 8 * (the first row
+// of tiles << 12 | how many). `STACK`: of each plane of a volume, else the rows of all images are one after the other.
+static constexpr int WINOGRAD = 256, STACK = 512;
 
 // A block takes 32 tiles and 32 filters. Each of its 6 waves sums up the products of 6 points, a column of the 36, and makes 4 rows of
 // them in registers. Then, 16 tiles and 16 filters at a time, every thread of 4 waves gets the 6 columns of its row through shared
-// memory and finishes 4 pixels of 8 channels. So the sums, as large as the tiles, never go through memory.
-template <Case C, class E>
+// memory and finishes 4 pixels of 8 channels. So the sums, as large as the tiles, never go through memory. `Stack`: a volume's output
+// plane sums the products of T planes with the filters' T parts.
+template <Case C, bool Stack, class E>
 __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_kernel(Conv const given, E const steps, int channels) {
     extern __shared__ __align__(128) char smem[];
     SHARED Float8* sums = (SHARED Float8*)smem;  // [column][row][lane]
     Conv p = given;
     E e = steps;
     known<C>(p, e);
-    const int across = Winograd::tiles(p.Q, p.dw), down = Winograd::tiles(p.P, p.dh), tiles = (p.C >> 3 & 4095) * across;
-    const int t = threadIdx.x, lane = t & 15, own = t / 32, high = t & 16 ? 8 : 0, first = blockIdx.y * 32, n = blockIdx.x * 32;
+    const int across = Winograd::tiles(p.Q, p.dw), down = Winograd::tiles(p.P, p.dh), tiles = (p.C >> 3 & 4095) * across, blocks = (tiles + 31) / 32;
+    const int t = threadIdx.x, lane = t & 15, own = t / 32, high = t & 16 ? 8 : 0, n = blockIdx.x * 32;
+    const int plane = Stack ? blockIdx.y / blocks : 0, first = (blockIdx.y - plane * blocks) * 32, wide = Winograd::up16(channels);
+    const long long step = (long long)Winograd::up16(tiles) * 36 * wide;  // from plane to plane
     Global x[2], w[2];
 #pragma unroll
     for (int i = 0; i < 2; ++i) {  // 16 beyond the last ones: those again, `store` drops them
-        x[i] = (Global)p.x + Winograd::at(min(first / 16 + i, (tiles - 1) / 16) * 16 + lane, 0, channels, 0, own);
-        w[i] = (Global)p.w + Winograd::at(min(n / 16 + i, (p.K - 1) / 16) * 16 + lane, 0, channels, 0, own);
+        x[i] = (Global)p.x + Winograd::at(min(first / 16 + i, (tiles - 1) / 16) * 16 + lane, 0, wide, 0, own);
+        w[i] = (Global)p.w + Winograd::at(min(n / 16 + i, (p.K - 1) / 16) * 16 + lane, 0, (Stack ? p.T : 1) * wide, 0, own);
     }
     Float8 acc[6][4];
 #pragma unroll
     for (int i = 0; i < 24; ++i) acc[i / 4][i % 4] = Float8{};
+    const int image = Stack ? plane / p.O : 0, from = (plane - image * p.O) * p.st - p.pt;
+    int tap = Stack ? max(0, -from) : 0;
+    const int end = Stack ? min(p.T, p.D - from) : 1;  // the taps inside the volume
+    if (Stack) {
+        x[0] += (image * p.D + from + tap) * step, x[1] += (image * p.D + from + tap) * step;
+        w[0] += tap * 96ll * wide, w[1] += tap * 96ll * wide;
+    }
 #pragma clang loop unroll(disable)
-    for (int c = 0; c < channels; c += 16) {
+    for (; tap < end; ++tap) {
+#pragma clang loop unroll(disable)
+        for (int c = 0; c < wide; c += 16) {
 #pragma unroll
-        for (int i = 0; i < 6; ++i) {
-            const Half16 a[2] = {load(w[0], false), load(w[1], false)}, b[2] = {load(x[0], false), load(x[1], false)};
-            w[0] += 256, w[1] += 256, x[0] += 256, x[1] += 256;
+            for (int i = 0; i < 6; ++i) {
+                const Half16 a[2] = {load(w[0], false), load(w[1], false)}, b[2] = {load(x[0], false), load(x[1], false)};
+                w[0] += 256, w[1] += 256, x[0] += 256, x[1] += 256;
 #pragma unroll
-            for (int k = 0; k < 4; ++k) acc[i][k] = multiply(a[k % 2], b[k / 2], acc[i][k]);
+                for (int k = 0; k < 4; ++k) acc[i][k] = multiply(a[k % 2], b[k / 2], acc[i][k]);
+            }
         }
+        if (Stack) x[0] += step - 96ll * wide, x[1] += step - 96ll * wide;
     }
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
@@ -521,7 +536,7 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_
         for (int r = 0; r < 4; ++r) sums[(own * 4 + r) * 32 + t % 32] = acc[r][0];
         sync_shared();
         if (own < 4) {
-            const int tile = first + k / 2 * 16 + lane, channel = n + k % 2 * 16 + high, row = (p.C >> 15) + tile / across, image = row / down;
+            const int tile = first + k / 2 * 16 + lane, channel = n + k % 2 * 16 + high, row = (p.C >> 15) + tile / across, image = row / down, to = plane + image;
             const int r = Winograd::pixel(row - image * down, p.dh, own);
             Float8 m[6], y[4];
 #pragma unroll
@@ -535,7 +550,7 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_
                 eight(y[0], v);  // by all lanes: they take values from each other
                 if (some && q < p.Q) {
                     Columns(p, channel)(p, v);
-                    store(e, ((long long)image * p.P + r) * p.Q + q, channel, p.K, v);
+                    store(e, ((long long)to * p.P + r) * p.Q + q, channel, p.K, v);
                 }
                 y[0] = y[1], y[1] = y[2], y[2] = y[3];
             }
@@ -598,10 +613,18 @@ static int run_conv(int cfg, Conv p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     if (rows < 1) return 0;  // an empty batch: nothing to compute
     if (cfg & WINOGRAD) {
-        const dim3 blocks((p.K + 31) / 32, ((p.C >> 3 & 4095) * Winograd::tiles(p.Q, p.dw) + 31) / 32);
+        dim3 blocks((p.K + 31) / 32, ((p.C >> 3 & 4095) * Winograd::tiles(p.Q, p.dw) + 31) / 32);
         const int channels = (cfg >> 12) * 8;
-        if (case_of(p, e) == ANY) winograd_kernel<ANY><<<blocks, 192, 24576, s>>>(p, e, channels);
-        else winograd_kernel<PLAIN><<<blocks, 192, 24576, s>>>(p, e, channels);
+#if defined(VOLUME)
+        if (cfg & STACK) {
+            blocks.y *= p.N * p.O;
+            if (case_of(p, e) == ANY) winograd_kernel<ANY, true><<<blocks, 192, 24576, s>>>(p, e, channels);
+            else winograd_kernel<PLAIN, true><<<blocks, 192, 24576, s>>>(p, e, channels);
+            return cudaGetLastError() == cudaSuccess ? 0 : 3;
+        }
+#endif
+        if (case_of(p, e) == ANY) winograd_kernel<ANY, false><<<blocks, 192, 24576, s>>>(p, e, channels);
+        else winograd_kernel<PLAIN, false><<<blocks, 192, 24576, s>>>(p, e, channels);
         return cudaGetLastError() == cudaSuccess ? 0 : 3;
     }
     if (!p.w) {

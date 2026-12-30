@@ -23,6 +23,8 @@ EXACT = 128
 """Tile + `EXACT`: fp16 sums keep all their rounding errors: half the error, 14 % more time. Fp32 sums ignore it."""
 WINOGRAD = 256
 """Tile + `WINOGRAD`: x and the weight are transformed tiles and filters (AMD GPUs, `fvm_conv.winograd`)."""
+STACK = 512
+"""`WINOGRAD` + `STACK`: of each plane of a volume."""
 
 
 def need_act(op: str, act: int, most: int) -> None:

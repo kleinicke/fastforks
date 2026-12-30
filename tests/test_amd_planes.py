@@ -26,6 +26,9 @@ CL, CL3 = torch.channels_last, torch.channels_last_3d
         ((1, 1280, 31, 47), (1280, 1280, 3, 3), True),
         ((1, 2560, 8, 12), (1280, 2560, 3, 3), False),  # a wide weight for few pixels
         ((16, 2560, 8, 12), (1280, 2560, 3, 3), True),
+        ((1, 32, 48, 136, 240), (32, 32, 3, 3, 3), True),
+        ((1, 16, 48, 136, 240), (16, 16, 3, 3, 3), False),
+        ((1, 320, 8, 8, 8), (320, 320, 3, 3, 3), False),  # 4 tiles a plane
     ],
 )
 def test_choice(x: tuple[int, ...], w: tuple[int, ...], *, winograd: bool) -> None:
@@ -44,7 +47,11 @@ def test_other_gpus_keep_their_kernels(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sums is x
     assert weight is w
     v, taps = torch.empty(1, 256, 9, 100, 152, device="meta"), torch.empty(256, 256, 3, 3, 3, device="meta")
-    assert not fvm_conv.fits_winograd3d(v.to(memory_format=CL3), taps.to(memory_format=CL3), (1, 1, 1), 9)
+    v, taps, ones = v.to(memory_format=CL3), taps.to(memory_format=CL3), (1, 1, 1)
+    ((flag, g, sums, weight),) = fvm_conv.launches3d(v, taps, None, (9, 100, 152), ones, ones)
+    assert (flag, *g) == (0, 1, 9, 100, 152, 256, 256, 3, 3, 3, *ones, *ones)
+    assert sums is v
+    assert weight is taps
 
 
 def _all(monkeypatch: pytest.MonkeyPatch) -> None:
