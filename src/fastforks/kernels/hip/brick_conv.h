@@ -1,5 +1,5 @@
-// `../brick_conv.h` for AMD GPUs, where no volume is computed from bricks: `conv_ops.fits_brick` says no, and its 3x3x3
-// convolutions run as the others (`fused_conv.h`). The structs are the ones the library's C API takes.
+// `../brick_conv.h` for AMD GPUs: the same input, output and moments, by the tiles of `Winograd` (`fvm_volume_conv` in `fvm_conv.hip.cu`).
+// The structs are the ones the library's C API takes.
 #pragma once
 #include "fused_conv.h"
 
@@ -26,5 +26,31 @@ struct BrickConv {
 static int brick_plan(BrickConv&) { return 0; }
 template <class Sum>
 static int brick_conv(BrickConv const&, cudaStream_t) { return 1; }
-// Its input are the moments of a brick convolution: never launched
-__global__ void brick_norm(const float4*, float2*, const Hf*, const Hf*, int, int, float) { __builtin_trap(); }
+
+// scale [N, K]: scale and shift of an instance norm with weight and bias w, b [K] from the moments of the volumes
+__global__ void brick_norm(const float4* __restrict__ moments, float2* __restrict__ scale, const Hf* __restrict__ w, const Hf* __restrict__ b,
+                           int runs, int K, float eps) {
+    __shared__ float3 part[8][32];
+    const int lane = threadIdx.x % 32, wave = threadIdx.x / 32, c = blockIdx.x * 32 + lane;
+    moments += (long long)blockIdx.y * runs * K + min(c, K - 1);
+    const float from = moments->x;
+    float3 all = {0, 0, 0};
+    for (int i = wave; i < runs; i += 64) {
+        float4 a[8];  // all loads before their use: they do not wait for each other
+#pragma unroll
+        for (int j = 0; j < 8; ++j) a[j] = moments[(long long)min(i + j * 8, runs - 1) * K];
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            const bool in = i + j * 8 < runs;
+            const float d = a[j].x - from;
+            all.x += in ? fmaf(d, a[j].w, a[j].y) : 0.f, all.y += in ? fmaf(d, fmaf(d, a[j].w, 2.f * a[j].y), a[j].z) : 0.f, all.z += in ? a[j].w : 0.f;
+        }
+    }
+    part[wave][lane] = all;
+    __syncthreads();
+    if (wave || c >= K) return;
+#pragma unroll
+    for (int i = 1; i < 8; ++i) all.x += part[i][lane].x, all.y += part[i][lane].y, all.z += part[i][lane].z;
+    const float mean = all.x / all.z, s = __half2float(w[c]) * rsqrtf(fmaxf(all.y / all.z - mean * mean, 0.f) + eps);
+    scale[(long long)blockIdx.y * K + c] = make_float2(s, fmaf(-(from + mean), s, __half2float(b[c])));
+}

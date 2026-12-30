@@ -16,7 +16,7 @@ import torch.nn.functional as F
 
 from fastforks._core.patch import base_type, override
 from fastforks._optimize.conv_ops import Voxels, brick_scale, conv_brick, fits_brick
-from fastforks.kernels import cudnn_hacc, vol_norm
+from fastforks.kernels import cudnn_hacc, fvm_conv, vol_norm
 from fastforks.volume._nnunet import _SLAB_BYTES, _BasicBlock, _ConvNormAct, _Decoder, _Stacked, conv3d
 
 if TYPE_CHECKING:
@@ -37,9 +37,15 @@ def _takes(x: torch.Tensor) -> bool:
     )
 
 
-def _is_brick(conv: nn.Conv3d) -> bool:
-    shape, device = conv.weight.shape, conv.weight.device
-    return conv.groups == 1 and max(conv.dilation) == 1 and fits_brick(shape, conv.padding, conv.stride, device)  # ty: ignore[invalid-argument-type]
+def _is_brick(conv: nn.Conv3d, n: int, size: Sequence[int]) -> bool:
+    """Whether `conv_brick` is the fastest for `n` volumes of this `size`."""
+    if conv.groups > 1 or max(conv.dilation) > 1:
+        return False
+    w, padding, stride = conv.weight, conv.padding, conv.stride
+    if torch.version.hip:
+        plain = (*w.shape[2:], *padding, *stride) == (3, 3, 3, 1, 1, 1, 1, 1, 1)
+        return plain and w.shape[0] % 8 == 0 and fvm_conv.fits_winograd((n, w.shape[1], *size), w.shape)
+    return fits_brick(w.shape, padding, stride, w.device)  # ty: ignore[invalid-argument-type]
 
 
 def _brick(
@@ -73,7 +79,7 @@ def _brick(
 
 def _conv(block: _ConvNormAct, v: Voxels, *, over: bool = False) -> Voxels:
     """The convolution of `block` (its bias would vanish in the norm); `over`: `v`'s map may be overwritten."""
-    if _is_brick(block.conv):
+    if _is_brick(block.conv, v.x.shape[0], v.x.shape[2:]):
         return _brick(block, lambda *_: [v], v.x.shape[2], v.x if over else None)
     y = conv3d(block.conv, settle(v), None).contiguous(memory_format=_CL)
     norm = block.norm
@@ -131,7 +137,8 @@ def _up_stage(  # noqa: PLR0913, PLR0917 - `_Decoder.up_stage`
 ) -> torch.Tensor:
     first = cast("_ConvNormAct", stage.convs[0])
     tiles = up.kernel_size == up.stride and not any((*up.padding, *up.output_padding)) and max(up.dilation) == 1
-    if not (_takes(x) and _is_brick(first.conv) and tiles and up.groups == 1 and {*up.stride} <= {1, 2}):
+    fits = tiles and up.groups == 1 and {*up.stride} <= {1, 2} and x.shape[1] % 8 == 0
+    if not (fits and _takes(x) and _is_brick(first.conv, x.shape[0], pending[-1].shape[2:])):
         return base_type(self).up_stage(self, up, stage, x, pending, owned)
     skip = pending.pop().contiguous(memory_format=_CL)
     v = _brick(first, partial(_joined, up, x, skip), skip.shape[2], skip if owned else None)

@@ -48,7 +48,7 @@ SIGNATURES = {
     "fvm_input_nhwc8": "ppiiilp",
 }
 
-AMD = {"fvm_tiles": "pppiiip"}
+AMD = {"fvm_tiles": "pppiiip", "fvm_volume_conv": "pppiiiiip"}
 """Only in the build for AMD GPUs (`fvm_conv.hip.cu`)."""
 
 
@@ -189,6 +189,30 @@ def winograd(
         count = min(rows, down - first)
         transform(x, tiles, first, count)
         yield WINOGRAD | STACK * bool(d) | c // 8 << 12, (first << 12 | count) << 3, tiles, taps
+
+
+def volume_conv(p: BrickConv, w: torch.Tensor, *, moments: bool) -> torch.Tensor | None:
+    """On AMD GPUs, `conv_ops.conv_brick` by `winograd`'s tiles; returns its moments `[N, runs, K, 4]`."""
+    lib, stream, wide = load(w.device), current_stream(), _up16(p.C)
+    start, across, down = max(p.first - 1, 0), -(-p.W // 4), -(-p.H // 4)
+    planes = min(p.first + p.O + 1, p.D) - start  # those the outputs read
+    rows = max(1, min(4095, down, _BAND // max(1, 2 * 36 * p.N * planes * across * wide)))
+    parts = [(first, min(rows, down - first)) for first in range(0, down, rows)]
+    runs = [p.O * -(-count * across // 32) for _, count in parts]
+    p.runs = sum(runs)
+    sums = torch.empty((p.N, p.runs, p.K, 4), device=w.device) if moments else None
+    p.moments = None if sums is None else sums.data_ptr()
+    taps = torch.empty((_up16(p.K), 36, 3 * wide), dtype=w.dtype, device=w.device)
+    tiles = torch.empty((p.N * planes, _up16(rows * across), 36, wide), dtype=w.dtype, device=w.device)
+    g = (ctypes.c_int * 11)(1, 3, 3, p.C, 3, 1, 1, 1, 1, 1, 1)
+    rc, run = lib.tiles(w.data_ptr(), taps.data_ptr(), g, 1, 0, p.K, stream), 0
+    for (first, count), more in zip(parts, runs, strict=True):
+        args = ctypes.addressof(p), tiles.data_ptr(), taps.data_ptr(), start, planes, first, count, run, stream
+        rc, run = rc or lib.volume_conv(*args), run + more
+    if rc:
+        msg = f"fvm_volume_conv failed with code {rc}: {[p.N, p.C, p.D, p.H, p.W]} * {(*w.shape,)}"
+        raise RuntimeError(msg)
+    return sums
 
 
 def _up16(n: int) -> int:

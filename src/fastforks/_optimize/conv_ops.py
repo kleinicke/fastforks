@@ -375,7 +375,7 @@ def fits_brick(
     shape: Sequence[int], padding: Sequence[int], stride: Sequence[int], device: torch.device | None = None
 ) -> bool:
     """Whether `conv_brick` is faster for a weight `[K, C, 3, 3, 3]`: few channels (64 -> 64 is 0.9x cuDNN)."""
-    if torch.version.hip:  # no brick kernels for AMD GPUs
+    if torch.version.hip:  # it depends on the volume: `fvm_conv.fits_winograd`
         return False
     k, c, *taps = shape
     most = 64 if device is None or shared_memory(device) > 64 << 10 else 48  # channels that fit into a block's memory
@@ -434,6 +434,8 @@ def conv_brick(
         res = res.contiguous(memory_format=torch.channels_last_3d)
     terms = _p(bias), *_affine(k, scale, shift), _p(res)
     p = fvm_conv.BrickConv(v, _p(w), *terms, _p(y), None, n, d, h, wd, c, k, stop - first, first, act, after)
+    if torch.version.hip:
+        return y, fvm_conv.volume_conv(p, w, moments=moments)
     lib, sums = _conv(w), None
     if moments:
         sums = torch.empty((n, lib.brick_runs(ctypes.addressof(p)), k, 4), device=w.device)

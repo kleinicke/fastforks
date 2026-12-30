@@ -476,27 +476,54 @@ struct Winograd {
 // x holds the tiles and w the filters of `fvm_tiles`, the map's channels / 8 are in the bits from 12 on, and C is 8 * (the first row
 // of tiles << 12 | how many). `STACK`: of each plane of a volume, else the rows of all images are one after the other.
 static constexpr int WINOGRAD = 256, STACK = 512;
+typedef float Eight __attribute__((ext_vector_type(8)));
+
+template <int N>
+DEVICE float from_lane(float x) {  // the value of lane `lane ^ N` of the 16
+    return __builtin_bit_cast(float, __builtin_amdgcn_update_dpp(0u, __builtin_bit_cast(unsigned, x), 0x160 + N, 15, 15, true));
+}
+DEVICE float all_lanes(float x) {  // the 16 lanes' sum
+    x += from_lane<1>(x), x += from_lane<2>(x), x += from_lane<4>(x);
+    return x + from_lane<8>(x);
+}
+// x[lane % 8], with `Sum` of all 16 lanes: a lane gives away the half it does not need, three times.
+template <bool Sum>
+DEVICE float own_channel(Eight x, int lane) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) x[j] = (lane & 4 ? x[j + 4] : x[j]) + (Sum ? from_lane<4>(lane & 4 ? x[j] : x[j + 4]) : 0.f);
+#pragma unroll
+    for (int j = 0; j < 2; ++j) x[j] = (lane & 2 ? x[j + 2] : x[j]) + (Sum ? from_lane<2>(lane & 2 ? x[j] : x[j + 2]) : 0.f);
+    const float a = (lane & 1 ? x[1] : x[0]) + (Sum ? from_lane<1>(lane & 1 ? x[0] : x[1]) : 0.f);
+    return Sum ? a + from_lane<8>(a) : a;
+}
+
+enum WinogradOf { MAPS, PLANES, MOMENTS };  // MOMENTS: planes, and their output's moments (without activation and residual)
+struct Moments {  // [N, runs, K]: of a block's part of an output plane some value v, the sums of y - v and (y - v)^2, the number of pixels
+    float4* to;
+    int runs, first;  // runs per image, those of this launch
+};
 
 // A block takes 32 tiles and 32 filters. Each of its 6 waves sums up the products of 6 points, a column of the 36, and makes 4 rows of
 // them in registers. Then, 16 tiles and 16 filters at a time, every thread of 4 waves gets the 6 columns of its row through shared
 // memory and finishes 4 pixels of 8 channels. So the sums, as large as the tiles, never go through memory. `Stack`: a volume's output
-// plane sums the products of T planes with the filters' T parts.
-template <Case C, bool Stack, class E>
-__global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_kernel(Conv const given, E const steps, int channels) {
+// plane sums the products of T planes with the filters' T parts. 240 registers: with more, a compute unit takes one block instead of two.
+template <Case C, WinogradOf Of, class E>
+__global__ __attribute__((amdgpu_flat_work_group_size(192, 192), amdgpu_num_vgpr(240))) void winograd_kernel(Conv const given, E const steps, int channels, Moments const moments) {
+    constexpr bool Stack = Of != MAPS;
     extern __shared__ __align__(128) char smem[];
     SHARED Float8* sums = (SHARED Float8*)smem;  // [column][row][lane]
     Conv p = given;
     E e = steps;
     known<C>(p, e);
     const int across = Winograd::tiles(p.Q, p.dw), down = Winograd::tiles(p.P, p.dh), tiles = (p.C >> 3 & 4095) * across, blocks = (tiles + 31) / 32;
-    const int t = threadIdx.x, lane = t & 15, own = t / 32, high = t & 16 ? 8 : 0, n = blockIdx.x * 32;
+    const int t = threadIdx.x, lane = t & 15, own = __builtin_amdgcn_readfirstlane(t / 32), high = t & 16 ? 8 : 0, n = blockIdx.x * 32;
     const int plane = Stack ? blockIdx.y / blocks : 0, first = (blockIdx.y - plane * blocks) * 32, wide = Winograd::up16(channels);
     const long long step = (long long)Winograd::up16(tiles) * 36 * wide;  // from plane to plane
-    Global x[2], w[2];
+    Global x[2], w[2];  // lane 0's: the same for the whole wave, so that only `lane` takes a vector register
 #pragma unroll
     for (int i = 0; i < 2; ++i) {  // 16 beyond the last ones: those again, `store` drops them
-        x[i] = (Global)p.x + Winograd::at(min(first / 16 + i, (tiles - 1) / 16) * 16 + lane, 0, wide, 0, own);
-        w[i] = (Global)p.w + Winograd::at(min(n / 16 + i, (p.K - 1) / 16) * 16 + lane, 0, (Stack ? p.T : 1) * wide, 0, own);
+        x[i] = (Global)p.x + Winograd::at(min(first / 16 + i, (tiles - 1) / 16) * 16, 0, wide, 0, own);
+        w[i] = (Global)p.w + Winograd::at(min(n / 16 + i, (p.K - 1) / 16) * 16, 0, (Stack ? p.T : 1) * wide, 0, own);
     }
     Float8 acc[6][4];
 #pragma unroll
@@ -514,10 +541,10 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_
         for (int c = 0; c < wide; c += 16) {
 #pragma unroll
             for (int i = 0; i < 6; ++i) {
-                const Half16 a[2] = {load(w[0], false), load(w[1], false)}, b[2] = {load(x[0], false), load(x[1], false)};
+                const Half16 a[2] = {load(w[0] + lane * 16, false), load(w[1] + lane * 16, false)}, b[2] = {load(x[0] + lane * 16, false), load(x[1] + lane * 16, false)};
                 w[0] += 256, w[1] += 256, x[0] += 256, x[1] += 256;
 #pragma unroll
-                for (int k = 0; k < 4; ++k) acc[i][k] = multiply(a[k % 2], b[k / 2], acc[i][k]);
+                for (int k = 0; k < 4; ++k) acc[i][k] = multiply(a[k / 2], b[k % 2], acc[i][k]);
             }
         }
         if (Stack) x[0] += step - 96ll * wide, x[1] += step - 96ll * wide;
@@ -530,13 +557,16 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_
 #pragma unroll
         for (int r = 0; r < 4; ++r) acc[r][k] = y[r];
     }
+    Eight near = {}, sum = {}, square = {};  // MOMENTS: of the 8 channels at work, around the first pixel's value: they do not cancel
+    float pixels = 0.f;
+    Winograd::V mine = {};  // the wave's of channel n + lane / 8 * 16 + high + lane % 8: that value, both sums, the pixels
 #pragma clang loop unroll(disable)
     for (int k = 0; k < 4; ++k) {
 #pragma unroll
         for (int r = 0; r < 4; ++r) sums[(own * 4 + r) * 32 + t % 32] = acc[r][0];
         sync_shared();
         if (own < 4) {
-            const int tile = first + k / 2 * 16 + lane, channel = n + k % 2 * 16 + high, row = (p.C >> 15) + tile / across, image = row / down, to = plane + image;
+            const int tile = first + k % 2 * 16 + lane, channel = n + k / 2 * 16 + high, row = (p.C >> 15) + tile / across, image = row / down, to = plane + image;
             const int r = Winograd::pixel(row - image * down, p.dh, own);
             Float8 m[6], y[4];
 #pragma unroll
@@ -548,11 +578,29 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_
                 const int q = Winograd::pixel(tile % across, p.dw, i);
                 float v[8];
                 eight(y[0], v);  // by all lanes: they take values from each other
+                if (Of == MOMENTS) {
+                    const bool in = tile < tiles && r < p.P && q < p.Q;
+                    if (k % 2 == 0 && i == 0) {
+                        sum = square = Eight{}, pixels = 0.f;
+#pragma unroll
+                        for (int j = 0; j < 8; ++j) near[j] = __builtin_bit_cast(float, __builtin_amdgcn_permlane16(0u, __builtin_bit_cast(unsigned, v[j]), 0u, 0u, true, false));
+                    }
+                    pixels += in ? 1.f : 0.f;
+#pragma unroll
+                    for (int j = 0; j < 8; ++j) {
+                        const float d = in ? v[j] - near[j] : 0.f;
+                        sum[j] += d, square[j] = fmaf(d, d, square[j]);
+                    }
+                }
                 if (some && q < p.Q) {
                     Columns(p, channel)(p, v);
                     store(e, ((long long)to * p.P + r) * p.Q + q, channel, p.K, v);
                 }
                 y[0] = y[1], y[1] = y[2], y[2] = y[3];
+            }
+            if (Of == MOMENTS && k % 2) {
+                const Winograd::V all = {own_channel<false>(near, lane), own_channel<true>(sum, lane), own_channel<true>(square, lane), all_lanes(pixels)};
+                if (lane / 8 == k / 2) mine = all;
             }
         }
         sync_shared();
@@ -561,6 +609,32 @@ __global__ __attribute__((amdgpu_flat_work_group_size(192, 192))) void winograd_
 #pragma unroll
             for (int l = 1; l < 4; ++l) acc[r][l - 1] = acc[r][l];
     }
+    if (Of != MOMENTS) return;
+    // The four waves' moments of a lane's channel, by wave 0
+    SHARED Winograd::V* wave = (SHARED Winograd::V*)smem;
+    if (own < 4) wave[t] = mine;
+    sync_shared();
+    const int channel = n + lane / 8 * 16 + high + lane % 8, run = moments.first + blockIdx.y - image * p.O * blocks;
+    if (own || channel >= p.K) return;
+    Winograd::V all = wave[t];
+#pragma unroll
+    for (int l = 1; l < 4; ++l) {
+        const Winograd::V a = wave[t + l * 32];
+        const float d = a.x - all.x;
+        all.y += fmaf(d, a.w, a.y), all.z += fmaf(d, fmaf(d, a.w, 2.f * a.y), a.z), all.w += a.w;
+    }
+    moments.to[((long long)image * moments.runs + run) * p.K + channel] = make_float4(all.x, all.y, all.z, all.w);
+}
+
+// The products, sums and epilogue of the rows of tiles in p.C (see `STACK`).
+template <WinogradOf Of, class E>
+static int winograd(Conv const& p, E const& e, int channels, Moments const& moments, cudaStream_t s) {
+    const dim3 blocks((p.K + 31) / 32, ((p.C >> 3 & 4095) * Winograd::tiles(p.Q, p.dw) + 31) / 32 * (Of == MAPS ? 1 : p.N * p.O));
+    const bool any = case_of(p, e) == ANY;
+    if (Of == MOMENTS && any) return 1;
+    if (any) winograd_kernel<Of == MOMENTS ? PLAIN : ANY, Of><<<blocks, 192, 24576, s>>>(p, e, channels, moments);
+    else winograd_kernel<PLAIN, Of><<<blocks, 192, 24576, s>>>(p, e, channels, moments);
+    return cudaGetLastError() == cudaSuccess ? 0 : 3;
 }
 
 static int simds() {  // of the current GPU. HIP counts pairs of compute units, of two SIMDs each: 48 on an RX 7900 XTX
@@ -613,19 +687,11 @@ static int run_conv(int cfg, Conv p, EpiArgs const& e, cudaStream_t s) {
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     if (rows < 1) return 0;  // an empty batch: nothing to compute
     if (cfg & WINOGRAD) {
-        dim3 blocks((p.K + 31) / 32, ((p.C >> 3 & 4095) * Winograd::tiles(p.Q, p.dw) + 31) / 32);
         const int channels = (cfg >> 12) * 8;
 #if defined(VOLUME)
-        if (cfg & STACK) {
-            blocks.y *= p.N * p.O;
-            if (case_of(p, e) == ANY) winograd_kernel<ANY, true><<<blocks, 192, 24576, s>>>(p, e, channels);
-            else winograd_kernel<PLAIN, true><<<blocks, 192, 24576, s>>>(p, e, channels);
-            return cudaGetLastError() == cudaSuccess ? 0 : 3;
-        }
+        if (cfg & STACK) return winograd<PLANES>(p, e, channels, {}, s);
 #endif
-        if (case_of(p, e) == ANY) winograd_kernel<ANY, false><<<blocks, 192, 24576, s>>>(p, e, channels);
-        else winograd_kernel<PLAIN, false><<<blocks, 192, 24576, s>>>(p, e, channels);
-        return cudaGetLastError() == cudaSuccess ? 0 : 3;
+        return winograd<MAPS>(p, e, channels, {}, s);
     }
     if (!p.w) {
         const long long total = rows * (p.K / 8);

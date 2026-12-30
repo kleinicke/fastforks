@@ -163,3 +163,41 @@ def test_gated_volume(pad: tuple[int, int, int], monkeypatch: pytest.MonkeyPatch
     lib = ffs_cutlass.load(v.device)
     lib._conv(v, w, None, pad, (1, 1, 1), size, got, 24, ffs_cutlass.ACT_RELU, None, gate)
     _close(got, y.relu() * gate[:, :, None].float())
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(torch.version.hip is None, reason="needs an AMD GPU")
+@pytest.mark.parametrize("up", [(1, 1, 1), (2, 2, 2), (1, 2, 2)])
+@pytest.mark.parametrize(("size", "planes"), [((6, 18, 22), None), ((6, 40, 34), (0, 2)), ((8, 10, 70), (3, 7))])
+def test_sources_of_a_volume(
+    up: tuple[int, int, int],
+    size: tuple[int, int, int],
+    planes: tuple[int, int] | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`conv_brick`: two inputs, normalized on the way in, one the cells of an upsampling; the output's moments."""
+    _all(monkeypatch)
+    n, c, k, g = 2, (16, 24), 40, torch.Generator("cuda").manual_seed(0)
+    parts = [torch.randn(n, i, *size, device="cuda", generator=g).half().contiguous(memory_format=CL3) for i in c]
+    scales = [torch.rand(n, i, 2, device="cuda", generator=g) + 0.3 for i in c]
+    w = (torch.randn(k, sum(c), 3, 3, 3, device="cuda", generator=g) * 0.05).half().contiguous(memory_format=CL3)
+    normed = [
+        F.leaky_relu(p.float() * s[..., 0, None, None, None] + s[..., 1, None, None, None], slope)
+        for p, s, slope in zip(parts, scales, (0.01, 1.0), strict=True)
+    ]
+    first, stop = planes or (0, size[0])
+    want = F.conv3d(torch.cat(normed, 1), w.float(), padding=1)[:, :, first:stop]
+    cells = parts[0]
+    if up != (1, 1, 1):
+        d, h, wd = (s // u for s, u in zip(size, up, strict=True))
+        cells = cells.movedim(1, -1).reshape(n, d, up[0], h, up[1], wd, up[2], c[0])
+        cells = cells.permute(0, 1, 3, 5, 2, 4, 6, 7).reshape(n, d, h, wd, -1, c[0]).contiguous()
+    v = [conv_ops.Voxels(cells, scales[0], 0.01, up), conv_ops.Voxels(parts[1], scales[1])]
+    y, moments = conv_ops.conv_brick(v, w, planes=planes, moments=True)
+    _close(y, want)
+    assert torch.equal(conv_ops.conv_brick(v, w, planes=planes)[0], y)
+    one = torch.ones(k, device="cuda", dtype=torch.float16)
+    scale, shift = conv_ops.brick_scale([moments], one, one * 0, 1e-5).double().unbind(-1)
+    var, mean = torch.var_mean(y.double(), (2, 3, 4), correction=0)
+    torch.testing.assert_close(scale, (var + 1e-5).rsqrt(), rtol=1e-3, atol=0)
+    torch.testing.assert_close(shift, -mean * scale, rtol=1e-3, atol=1e-3)

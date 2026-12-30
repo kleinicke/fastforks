@@ -212,6 +212,19 @@ the same build of U2-Net took 3.7 to 9.6 ms.
 The volumes' own tiles on top, ms: TotalSegmentator v3 640 -> 571, PSMNet 70 -> 62, Cas-GwcNet 84 -> 76, CFNet 82 -> 76, GwcNet 64 -> 58,
 TotalSegmentator 3 mm 21.4 -> 19.7, Fast-FoundationStereo 72.7 -> 70.3, IGEV 172 -> 170, FoundationStereo ViT-S 665 -> 658.
 
+**`conv_brick` for AMD** (the same day, `volume_conv` in `kernels/fvm_conv`): the nnU-Nets' chains of 3 x 3 x 3 convs with instance norms.
+The transform reads the input where it lies: up to two joined volumes, one of them the cells of a 2 x 2 x 2 upsampling, each with its
+pending norm and activation. `winograd_kernel` sums the moments for the next norm while it writes. So the norms' two passes, the join,
+the upsampling's bias and its layout change are gone. TotalSegmentator v3 576 -> 455 ms, nnInteractive 67.4 -> 58.0.
+
+- **More than 240 registers can halve a kernel's speed.** An RX 7900 XTX has 1536 per SIMD, given out by 24: up to 240 six waves fit, from
+  241 on five. A block of six waves then runs alone on its compute unit instead of in twos. The kernel with moments took 272 ms of
+  TotalSegmentator's GPU time with 256 registers, 205 with 241 and 244, 161 with 240 (`amdgpu_num_vgpr`). From five blocks per unit on it
+  does not matter: `Shared<2, 2, 2, 2>` and `Alone<2, 4>` held to 120 and 144 registers (`amdgpu_waves_per_eu`) got 0 to 28 % slower. No other
+  kernel of the 121 libraries is this close above a limit where one block becomes two.
+- Smaller RDNA 3 chips (gfx1102, 1103) have 1024 registers per SIMD ([AMD's table](https://rocm.docs.amd.com/en/latest/reference/gpu-arch-specs.html):
+  512 instead of 768 KiB for four SIMDs). There these blocks always run alone: expect less from this kernel on them.
+
 Other filters stay direct: 1 x 5 and 5 x 1 at 256 x 376 849 and 794 us, MIOpen 2081 and 1379; 5 x 5 and 7 x 7 up to 1.4 x.
 
 The rules in `cudnn_hacc` that keep a conv on cuDNN because it is faster than ours there sent it to PyTorch on AMD GPUs: 3-D convs
@@ -260,7 +273,8 @@ used. Open: choose it per model.
 - Tests that fail on AMD because they assume NVIDIA: the routing assertions of `flash_hacc`, kernel names in the
   `flash64` guard, `test_shared_library_loads_on_an_older_minor_driver`. Tests that miss their bound by rounding:
   `torch_resize`, `conv_epilogue`, `entmax`, `few_rows`, `head_conv`, `aliked_stem`, `torch_ln`, `ocr_warp`, `ema_vfi` (7e-5
-  instead of 1e-5) and one label resize (2 of 410700 labels, exact ties). `conv_brick` does not exist, `fits_brick` never asks for it.
+  instead of 1e-5) and one label resize (2 of 410700 labels, exact ties). `conv_brick` has kernels of its own on AMD
+  GPUs since 2026-12-30, its tests are in `tests/test_amd_planes.py`.
 - A 1 x 1 conv of 3072 or more channels goes to hipBLASLt, which stores its sums in fp16 before our epilogue scales them: sums beyond
   65504 become inf, as in `portable` (PyTorch's conv, then the norm). Our own tiles sum and scale in fp32
   (`test_sums_beyond_fp16[1024-1-...]` failed for that reason until 2026-12-29).
@@ -288,7 +302,7 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
    products are not the limit: blocks of 128 rows or columns, 8 or 16 waves that share their data, and tiles without the empty rows
    of the last block (63 of 64 at 257) change nothing (2026-12-30, ten layouts, 24 shapes, in turns). Only fewer launches are left.
 4. Done with 1: dilated 3 x 3 convs (ResNets with output stride 8).
-5. Volume convs of up to 16 filters (TotalSegmentator), Florence-2's 2600 launches, SegFormer's layout copies.
+5. TotalSegmentator's volume convs of up to 16 filters, Florence-2's 2600 launches, SegFormer's layout copies.
 6. Translated from NVIDIA with matrix products still in them: `ema_vfi`, `halo_conv` (off on AMD), `key_sampling`, `ocr_levels`.
    With scratch memory: `ransac` e5pt_hypotheses (64 KB a thread), `ocr_levels` db_head_f16, `torch_ln` k16.
 
