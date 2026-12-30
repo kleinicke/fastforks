@@ -627,7 +627,8 @@ def download(
             or does not verify is logged and skipped (it fails again when it is requested itself).
 
     Raises:
-        WeightsDownloadError: Network or HTTP failure, or the archive has no such member.
+        WeightsDownloadError: Network or HTTP failure, a web page instead of the file, or the archive has no such
+            member.
         WeightsHashError: The downloaded bytes do not match `spec` (size or SHA-256).
     """
     asked, url = url, hub_url(url)
@@ -848,7 +849,16 @@ def _fetch(url: str, out: Path, limit: int | None, total: int | None) -> str:
         return _opener().open(req, timeout=60)
 
     with contextlib.closing(Download(url, get)) as src:
-        return _copy(src, out, limit, url, _Progress(url, total or src.size))
+        digest = _copy(src, out, limit, url, _Progress(url, total or src.size))
+    with out.open("rb") as f:
+        page = f.read(256).lstrip().lower().startswith((b"<!doctype html", b"<html"))
+    if page:
+        drive = (
+            "://drive." in url and " (Google Drive does that after too many downloads of a file: try again tomorrow)"
+        )
+        msg = f"{url}: the server sent a web page instead of the file{drive or ''}"
+        raise WeightsDownloadError(msg)
+    return digest
 
 
 def _place(part: Path, digest: str, spec: FileSpec, dest: Path, url: str) -> None:

@@ -479,6 +479,17 @@ def test_mirror_is_the_fallback(tmp_path, caplog, primary):
         locate(spec, group="fam", env_var=ENV)
 
 
+@pytest.mark.parametrize("host", ["drive.usercontent.google.com", "example.org"])
+def test_a_web_page_is_no_corrupt_file(monkeypatch, host):
+    """Google Drive answers with a page (status 200) once a file was downloaded too often that day."""
+    page = b"\n<!DOCTYPE html><html><head><title>Google Drive - Quota exceeded</title></head></html>"
+    response = type("Response", (io.BytesIO,), {"size": None})
+    monkeypatch.setattr(transfer, "Download", lambda *_: response(page))
+    with pytest.raises(WeightsDownloadError, match=r"sent a web page instead of the file.*as <dir>/fam/") as e:
+        locate(spec_for(b"weights" * 99, f"https://{host}/download?id=1"), group="fam", env_var=ENV)
+    assert ("try again tomorrow" in str(e.value)) == host.startswith("drive.")
+
+
 def test_download_failure_says_what_to_do(tmp_path):
     spec = dataclasses.replace(spec_for(b"x", (tmp_path / "missing").as_uri()), mirror=(tmp_path / "gone").as_uri())
     with pytest.raises(WeightsDownloadError, match=r"fam: cannot download .*mirror: .*failed.*as <dir>/fam/") as e:

@@ -16,6 +16,8 @@
   multiples of 16 (the authors' code has the same loss). Both sides are now rounded up to multiples of 32.
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain
   `..`. With such a model the dataset node read and wrote image files outside ComfyUI's folders (0.5.1 and before).
+- Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
+  file is corrupt.
 - AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux and WSL2, on RDNA 3 and
   RDNA 4 cards (RX 7000 and RX 9000). They are tuned for the RX 7900 XTX: there 641 models are 2.1 times as fast as in portable mode
   (median), none is slower. RDNA 3 is the minimum: older cards run portable mode.
