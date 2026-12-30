@@ -167,8 +167,17 @@ weights that a whole wave shares through scalar loads (address space 4). Of the 
 and dw_conv's unrolled 7 x 7 (`dw_tile7` is 2 to 4 times faster there); not looked at: ocr_levels' db_head, fs, cfs, ransac.
 
 How to find such kernels: a wait at every launch, then compare the time of a kernel with its multiply-adds at 25 to 30 TMAC/s. Those
-translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: ema_vfi, fvm_mb, halo_conv,
-key_sampling, nmf, ocr_levels, sparse_conv.
+translated from `mma16816` reach 1 to 5; without a `.hip.cu` yet: ema_vfi, halo_conv, key_sampling, ocr_levels.
+
+SAM's global attention (`flash{D}s_rp_*`): the bias of the rows and columns of the image is added to the scores inside the shared-key
+kernel, at 64 and 80 values per head; before, PyTorch got a mask of 4096 x 4096 per head. ViT-H 140 -> 91 ms, HQ-SAM ViT-H 142 -> 92.
+MoGe-3's sparse conv (`sparse_conv.hip.cu`): a block gathers the voxels and filters of a tap to shared memory for all its waves and
+skips taps that none of its 64 voxels has: 2 to 5 times as fast as the translated kernels, the model 149 -> 107 ms.
+
+What a step of the attention loop consists of (`flash64s_2x4`, 2 x 16 queries, 32 keys): 36 matrix instructions and 400 to 540 others,
+for the exponentials, the shuffles between the halves of a wave and copies. Two cuts on 2026-12-30: rows of `V^T P^T` in the
+instruction's own order (even ones first) on both sides, and sums rescaled only when a query finds a new highest score. 1.02 to 1.06
+times as fast from 2000 tokens on, the same below. The kernel uses all 256 registers.
 
 Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
 
@@ -238,15 +247,73 @@ used. Open: choose it per model.
 - No rows for SeedVR2-7B: with 16 GB of main memory in the container `portable` aborts and `kernels` does not end within 300 s. Its
   transformer is a file of 16.5 GB, read through the main memory; probably that limit, not the GPU's.
 
-## Order of work
+## Next steps (2026-12-30)
 
-1. `portable` and `kernels` rows of every model with one build, then the slowest ratios first.
-2. Kernels that still spill: `ransac` e5pt_hypotheses (64 KB), `ocr_levels` db_head_f16, `torch_ln` k16.
-3. Kernels that are still translated only: `dw_conv15` (MemFlow, SKFlow), `readout8`, `win_heads16/32` and `cos_heads`,
-   `channel_attn`, `ocr_levels`, `deform_conv`, `mask_up`, `gmflow_match`.
-4. Small ViTs: vit_base takes 1.76 ms, `portable` 1.90. SigLIP 2 has not been measured again.
-5. Native Linux and native Windows (own builds of the shared libraries, ROCm PyTorch for Windows), then other targets: `gfx12` (RX 9000) and CDNA (MI300X, 64 lanes per wave: every shuffle needs a check).
-6. Publish the binaries and the manifests.
+One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when these four hold.
+
+| Criterion | State |
+|---|---|
+| Every model has both timings or a known reason | 640 of 644. MediaPipe face and hand have no kernels, SeedVR2-7B needs more main memory, `birefnet-matting` crashes with kernels (open) |
+| No wrong results, every miss of a reference explained | 14 portable and 8 kernel rows miss narrowly. Not looked at: `lw-detr-xlarge-coco`, `depthsplat-small-re10k` and `efficientvit-sam-*` with kernels; `clip-h14-378-dfn5b`, `rtmpose-m-hand5`, `alltracker`, `mm-grounding-dino-tiny`, `bridgedepth-rvc-pretrain` in portable |
+| No model slower with kernels than in `portable` | AlexNet only, 0.98 and 0.90 ms: within the noise of rows below 1 ms. Median of all models: 2.0 times as fast |
+| Kernels known to be slow are fixed or do not matter | the list below |
+
+**Kernels, by what they would save** (GPU time of the step, of the model's call):
+
+1. Stereo with large cost volumes (MonSter, DEFOM): MIOpen's Winograd 123 and 111 ms, attention 103 and 102, the layout changes around
+   MIOpen's convs (`to_planes`, `planes_kernel`) 68 and 58. A Winograd kernel of our own with larger tiles, on channels-last maps, would
+   save the layout changes and MIOpen's rounding. The largest piece of work here, for all dense models.
+2. `sapiens-seg-0.3b`: three transposed convs, 16.8 of 68 ms.
+3. TripoSR: `grid_mlp`, 21.6 of 70 ms.
+4. SAM's windows: packing 6 ms and attention 7.4 of ViT-H's 91. The kernel with the position bias could read the windows in place.
+5. Large ViTs at 224 to 336 pixels, 1.02 to 1.12 times as fast as `portable`: their time is in products that both modes give to
+   hipBLASLt, which reaches 38 to 43 TMAC/s where ours reach 33 to 41 (the card's peak is 59). Little left except fewer launches.
+6. Dilated 3 x 3 convs (ResNets with output stride 8: FCN, DeepLabV3; most of FCN-R101's 16 ms are our direct tiles). MIOpen's Winograd
+   could take the `d x d` phases of the map as a batch. Not measured.
+7. Volume convs of up to 16 filters (TotalSegmentator), Florence-2's 2600 launches, SegFormer's layout copies.
+8. Translated from NVIDIA with matrix products still in them: `ema_vfi`, `halo_conv` (off on AMD), `key_sampling`, `ocr_levels`.
+   With scratch memory: `ransac` e5pt_hypotheses (64 KB a thread), `ocr_levels` db_head_f16, `torch_ln` k16.
+
+How a target is found: GPU time by kernel (PyTorch's profiler, Python stacks off), then the step's multiply-adds divided by its time.
+Below 15 TMAC/s a matrix kernel of its own pays: SAM's attention with position bias 140 -> 91 ms, MoGe-3's sparse conv 149 -> 107.
+
+**Then, before anybody else can use it:** publish the binaries and manifests, one timing on native Linux (all numbers here are WSL2), and
+Windows (own builds of the shared libraries; ROCm PyTorch 10.2 has Windows wheels).
+
+## Other generations (research of 2026-12-30, nothing built or measured)
+
+| Family | Targets | Cards | What it needs |
+|---|---|---|---|
+| RDNA 3 | gfx1101, 1102, 1103 | RX 7800 XT / 7700 XT, RX 7600, Radeon 780M | a build, other limits for the tiles (`run_tile`: SIMDs per card) |
+| RDNA 3.5 | gfx1150 to 1153 | laptop chips | as above, main memory instead of GDDR6 |
+| RDNA 4 | gfx1200, 1201 | RX 9060 XT, RX 9070 / XT | a port of `hip/wmma.h` and new limits |
+| RDNA 2 | gfx1030 to 1036 | RX 6000 | no matrix instruction: skip, `portable` |
+| CDNA | gfx90a, 942, 950 | MI200 to MI350 | 64 lanes a wave, every shuffle changes: only if somebody asks |
+
+- **RDNA 4 has other matrix instructions.** The RDNA 3 builtins do not compile for it. The new ones take 8 values a lane instead of
+  16, without the copy in both halves of the wave and without the even / odd order of the result. All of it sits behind `multiply`,
+  `all`, `even_odd` and `transpose`, but code that relies on a lane holding 16 values of a row does not carry over. fp16 products
+  are twice as fast per compute unit; the RX 9070 XT has 64 units instead of 96 and 640 instead of 960 GB/s.
+- **One binary for a family:** `gfx11-generic` runs on all of RDNA 3 and 3.5, `gfx12-generic` on RDNA 4 (code object version 6). LLVM's
+  manual warns that the first may be slower and cannot use all registers of gfx1100 / 1101. Our largest kernels use all 256.
+- **Users** (Steam, November 2026): RDNA 4 2.84 % of all PCs, RDNA 3 2.16 (gfx1100 0.75, gfx1101 0.87, gfx1102 0.54), RDNA 2 2.92.
+
+Order: gfx1101 (least work), RDNA 4 (most users, a port), the rest of RDNA 3 and 3.5 through `gfx11-generic`. The smallest steps
+that decide it:
+
+1. No GPU: compile every library for `gfx11-generic`, 1101, 1102 and 1201. Compare registers and scratch memory, list what
+   gfx1201 refuses.
+2. On the RX 7900 XTX: `gfx11-generic` against gfx1100, 20 models in turns, with their references. Within 3 %: ship the generic one.
+3. A few hours on an RX 7800 XT: the same 20 models with gfx1100's limits, then the limits for 120 SIMDs.
+4. On an RX 9070 XT: one fp16 product with the new instructions, checked against the CPU, then timed. Port the rest if it reaches 60 %
+   of the peak.
+
+Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
+[builtins](https://raw.githubusercontent.com/llvm/llvm-project/main/clang/include/clang/Basic/BuiltinsAMDGPU.td),
+[AMD on RDNA 4's matrix cores](https://gpuopen.com/learn/using_matrix_core_amd_rdna4/),
+[ROCm's supported cards](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html),
+[PyTorch on ROCm](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html),
+[Steam survey](https://store.steampowered.com/hwsurvey/videocard/).
 
 ## Misses against the reference outputs (2026-12-28)
 
@@ -267,7 +334,7 @@ Float16 rounding, not a faulty AMD kernel. MobileSAM's kernels are two to three 
 limit on NVIDIA's L4, L40S and A10. RTMPose-x (L40S, Jetson), `nafnet-gopro` (A10, Jetson) and `marigold-v2-depth` (L4
 portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also miss there.
 
-## The originals on AMD (2026-12-28, code read, no model run yet)
+## The originals on AMD (2026-12-28, from reading the code; a test of 12 is below)
 
 Of 663 models: 579 without a blocker in the code, 69 need a package or extension built for AMD (mmcv: 54), 11 are not
 PyTorch (PP-OCR, PP-LCNet, HitNet, MediaPipe, CREStereo), 4 have CUDA-only code (GIMM-VFI: CuPy kernels, SeedVR2:
