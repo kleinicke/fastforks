@@ -432,6 +432,9 @@ Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the thre
   the machines apart (0.74 to 0.92 s, there 1.34); rows from 2026-12-29 on have `cpu`. Marigold V2 uploads its blocks from
   main memory for every call, 59 x 149 MB: 3473, 5709 and 2408 ms with the same kernels on three PCs (portable 4012 on
   the third).
+- A model's two modes belong on one processor. Portable rows of small models are 10 to 25 % slower on a Core i9-14900KF than on a
+  Ryzen 7 9800X3D (2026-12-30: DEIM-n 6.0 to 6.3 ms in three starts against 5.0, LW-DETR-small 4.8 to 4.9 against 4.0), also with an empty list of
+  MIOpen's choices. SEA-RAFT-M (Spring) is MIOpen's choice: 34.6 to 34.9 ms in five of six starts, 30.3 in one.
 - **MIOpen draws a random number for every convolution** (`std::random_device`, in the descriptor PyTorch creates per call). libstdc++ takes it
   from the processor's `rdseed`: 31 us on a Ryzen 7 9800X3D under WSL2 (2026-12-30; `rdrand` 0.014). Models whose eager calls the processor
   limits are twice as slow in `portable`: YOLOX-m 10.1 -> 4.5 ms with a `random_device` that asks the kernel, RTMDet-s 9.4 -> 4.7.
