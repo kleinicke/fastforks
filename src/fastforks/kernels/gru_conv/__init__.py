@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import PLANES, pixel_stride, products, tile
-from fastforks.kernels.fvm_conv import miopen_conv
+from fastforks.kernels._gemm import pixel_stride, tile
+from fastforks.kernels.fvm_conv import launches
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -128,12 +128,10 @@ class GruConv:
         rc = 1
         if ok:
             cfg = tile(n * p * q, k, c, x.get_device(), taps=r * s)
-            geometry = (n, hh, ww, c, k, r, s, ph, pw)
-            if (sums := miopen_conv(x, w, (1, 1), (ph, pw))) is not None:
-                cfg, weight = cfg | PLANES, None
-            else:
-                sums, weight, _ = products(x, w, None, n * p * q, (1, 1), (ph, pw))
-            rc = self.lib.gru_conv(cfg, sums.data_ptr(), _ptr(weight), _ptr(bias), *geometry, e, current_stream())
+            for flag, channels, sums, weight in launches(x, w, None, n * p * q, (1, 1), (ph, pw)):
+                conv = sums.data_ptr(), _ptr(weight), _ptr(bias), n, hh, ww, channels, k, r, s, ph, pw
+                if rc := self.lib.gru_conv(cfg | flag, *conv, e, current_stream()):
+                    break
         if rc:
             shapes = {name: tuple(t.shape) for name, t in ({"x": x, "w": w} | buffers).items() if t is not None}
             if rc == 1:

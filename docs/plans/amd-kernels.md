@@ -128,12 +128,13 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 |---|---|
 | 3 x 3 conv, 48 to 96 filters, more than 128 channels, large image | Winograd F(2 x 2, 3 x 3), 256 -> 96 at 270 x 480: 1.52 -> 0.98 ms |
 | Real-ESRGAN's trunk from 160 x 160 on | PyTorch's convs on NCHW slices of one buffer (`_planar_blocks`): 512 x 512 194 -> 116 ms |
-| 3 x 3 conv of at least 3 GMAC with 192 channels in and out together | MIOpen's Winograd between two layout changes (below) |
+| 3 x 3 conv of at least 2 GMAC with 128 channels in and out each; of 20 GMAC with 64 each and 320 together (`fits_winograd`) | Winograd F(4 x 4, 3 x 3) as matrix products (below): 640 -> 640 at 62 x 93 401 -> 212 us |
+| other 3 x 3 convs of at least 3 GMAC with 160 channels in and out together | MIOpen's Winograd between two layout changes (below) |
 | other convs | direct tiles, chosen by filters and tiles per SIMD (`run_tile`) |
 | grouped conv (`fvm_gconv2`) | one wave per 16 pixels x 32 filters: RegNetY's 11 groups of 112 at 14 x 14 22 us, PyTorch 54, the translated kernel 444 |
 | conv without horizontal padding (patch embeddings, 2 x 2 and 4 x 4 downsampling) | a row of the filter is one tap: 16 x 16 x 3 -> 768 23 us, before 57, PyTorch 73 |
-| products with rows of at least 3072, and without an epilogue of at least 512 above 7e8 MACs (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 257 x 5120 -> 1280 75 us, ours 92 |
-| other products | ours: 577 x 768 -> 3072 with GELU 47 us, hipBLASLt 62 |
+| products with rows of at least 3072; of 2048 above 2e8 MACs; of 1280 above 7e9; without an epilogue of 512 above 7e8 (`by_cublas` in `kernels/_gemm.py`) | hipBLASLt (`F.linear`), then our epilogue: 257 x 5120 -> 1280 75 us, ours 92; 4097 x 1536 -> 6144 867 and 1030 |
+| other products | ours: 577 x 768 -> 3072 with GELU 47 us, hipBLASLt 62; 8192 x 384 -> 1536 146 and 166 |
 | attention below 40 rows per SIMD (head dim 64; 4 for 72 to 80, 24 for 128, 45 for 32 and 48: `_AMD_WORTH_GROUP`) | PyTorch, 197 tokens x 12 heads: 18 us, ours 25 |
 | attention with at least 64 to 128 queries, no mask, head dims 32 to 128 | blocks of 4 waves that share their keys (below), 8 waves from 8192 queries on |
 | memory attention of SAM 2 / 3 | ours for 64-wide values (145 -> 3.1 ms, PyTorch 5.8), PyTorch for 256 |
@@ -181,6 +182,24 @@ times as fast from 2000 tokens on, the same below. The kernel uses all 256 regis
 
 Rows of different sessions differ by up to 20 % for models below 20 ms: judge a kernel by runs of both trees in turn on one GPU.
 
+**Large 3 x 3 convs are matrix products of 4 x 4 tiles** since 2026-12-30 (`winograd` in `kernels/fvm_conv`): `fvm_tiles` transforms the
+map and the weight into 36 matrices each, hipBLASLt multiplies them (`torch.bmm`), and `winograd4_kernel` turns the sums into pixels
+with our epilogue. 36 products for 16 pixels instead of 144, and no layout change.
+
+- Rounding decides the points. With the usual 0, 1, -1, 2, -2 the mean error is 2.4e-3 of the mean output, with 0, +-5/8, +-3/2 it is
+  1.1e-3 to 1.6e-3 for noise (MIOpen 1.0e-3 to 1.4e-3, direct 1.8e-4) and 4.4e-4 for smooth maps (MIOpen 1.0e-3). The powers of two sit
+  in the sums' transform, so that tiles and filters keep the size of map and weight. The four corner pixels of a tile have twice the
+  error of the inner ones, the largest one of a million values is 2 to 3 % of the mean (MIOpen 1 to 2 %). A NaN fills its tile.
+- Everything has to stay in the card's cache (96 MB): maps in parts of 64 MB of tiles and sums (384 -> 256 at 248 x 368 1199 us in one
+  part, 965 in six), weights above 96 MB in strips of 32 MB (1280 -> 1280 at 31 x 47 508 -> 340 us).
+- A volume's `T` input planes are `T * C` channels, as with MIOpen below.
+- The choice between the three (`fits_winograd`, `fits_miopen`) takes 2 % more than the fastest over 2434 random shapes; without this
+  kernel 20 %, without MIOpen at best 1 %.
+- Models, both trees in turn on one card, ms: Depth Pro 280 -> 246, RAFT-Stereo 229 -> 200, Marigold 157 -> 143, GREAT-IGEV 268 -> 249,
+  Depth Anything V2-L 33.3 -> 31.1, Lotus 84 -> 79, MonSter 510 -> 482, DEFOM 473 -> 446, Selective-IGEV 241 -> 228, IGEV++ 277 -> 264,
+  MoGe-3 109 -> 104; MEMFOF, WAFT-Stereo, YOLOX-x and InSPyReNet unchanged. The first call after installation is faster too: MIOpen
+  searches and compiles its kernels then (MonSter 7.1 s, now 1.3).
+
 MIOpen has a Winograd conv with larger tiles, for NCHW only. PyTorch's layout conversions cost more than it saves (2 ms for 192
 channels at 512 x 512), so `fvm_to_planes` turns the map and the weight (7.8 MB in 16 us), and our epilogue reads the
 channels-first sums (`planes_kernel`). us for conv + bias + ReLU, all steps included, ours before: 256 -> 256 at 100 x 152 180
@@ -200,13 +219,14 @@ CREStereo 218 -> 185, PSMNet 86 -> 76.
 HIP reports 48 compute units for the RX 7900 XTX: pairs of units, of two SIMDs each. Until 2026-12-29 `run_tile` and `flash_hacc`
 took them for 96 and saw twice the work per SIMD, so small products got tiles for large ones. With 192 SIMDs, the staggered start and
 limits fitted to 64 products and 21 convs, the layout is 2.5 and 0.8 % slower than the best of eight (before 17 and 7 % slower than
-now), and the choice between ours and hipBLASLt 1 % slower than the better one (before 10 % slower than now). How to measure a step:
+now), and the choice between ours and hipBLASLt 1 % slower than the better one (before 10 % slower than now). These products had up to
+1370 rows; ViT-H and larger models at thousands of tokens became slower (Sapiens2 1B 503 -> 528 ms). Since 2026-12-30 the limit is
+fitted to 451 products of up to 32400 rows: 492 ms, MEMFOF 652 -> 644. How to measure a step:
 a graph of 60 of them with weights of their own, the variants in random order; a graph's start and end cost 70 to 190 us under WSL2.
 24 models with both builds in turn on one card: 1.03 times as fast in the geometric mean, from 0.986 (SegFormer-B5 7.87 -> 7.97 ms) to
 1.10 (RTMDet-m person 5.31 -> 4.81 ms); CLIP B/16 2.00 -> 1.84, Restormer 56.1 -> 52.8, DRCT 343 -> 334.
 
-Our Winograd kernel has about half the rounding error of PyTorch's fp16 convolution. Larger Winograd tiles are not accurate
-enough in fp16.
+The F(2 x 2, 3 x 3) kernel has about half the rounding error of PyTorch's fp16 convolution.
 
 ## `portable` and the layout of PyTorch's convolutions
 
@@ -260,9 +280,7 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 
 **Kernels, by what they would save** (GPU time of the step, of the model's call):
 
-1. Stereo with large cost volumes (MonSter, DEFOM): MIOpen's Winograd 123 and 111 ms, attention 103 and 102, the layout changes around
-   MIOpen's convs (`to_planes`, `planes_kernel`) 68 and 58. A Winograd kernel of our own with larger tiles, on channels-last maps, would
-   save the layout changes and MIOpen's rounding. The largest piece of work here, for all dense models.
+1. Done on 2026-12-30: Winograd with 4 x 4 tiles for large 3 x 3 convs (above). Left in MonSter and DEFOM: attention, 103 and 102 ms.
 2. SAM's windows: packing 6 ms and attention 7.4 of ViT-H's 91. The kernel with the position bias could read the windows in place.
 3. Large ViTs at 224 to 336 pixels, 1.02 to 1.12 times as fast as `portable`: their time is in products that both modes give to
    hipBLASLt, which reaches 38 to 43 TMAC/s where ours reach 33 to 41 (the card's peak is 59). At 257 rows both reach 20 to 25, and the

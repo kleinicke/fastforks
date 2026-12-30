@@ -212,7 +212,6 @@ def _conv3d(
             raise ValueError(msg)
         res = res.contiguous(memory_format=cl)
     cfg = tile(n * o * p * q, k, c, x.get_device(), taps=math.prod(taps))
-    g = (ctypes.c_int * 15)(n, *size, c, k, *taps, *padding, *stride)
     if (parts := fvm_conv.miopen_conv3d(x, w, stride, padding, n * o)) is not None:
         for first, sums in parts:  # as volumes of one image, a tap and `len(sums)` planes
             g = (ctypes.c_int * 15)(1, len(sums), p, q, k, k, *(1,) * 3, *(0,) * 3, *(1,) * 3)
@@ -221,10 +220,10 @@ def _conv3d(
             rc = _conv(x).conv3d(cfg | PLANES, *ptrs, act, after, current_stream())
             _check(rc, f"fvm_conv conv3d of planes {(*x.shape,)} * {(*w.shape,)}")
         return y
-    sums, weight, _ = products(x, w, bias, n * o * p * q, stride, padding)
-    ptrs = sums.data_ptr(), _p(weight), g, _p(bias), *_affine(k, scale, shift), _p(res), y.data_ptr()
-    rc = _conv(x).conv3d(cfg, *ptrs, act, after, current_stream())
-    _check(rc, f"fvm_conv conv3d cfg {cfg} {(*x.shape,)} * {(*w.shape,)}")
+    for flag, g, sums, weight in fvm_conv.launches3d(x, w, bias, (o, p, q), stride, padding):
+        ptrs = sums.data_ptr(), _p(weight), g, _p(bias), *_affine(k, scale, shift), _p(res), y.data_ptr()
+        rc = _conv(x).conv3d(cfg | flag, *ptrs, act, after, current_stream())
+        _check(rc, f"fvm_conv conv3d cfg {cfg | flag} {(*x.shape,)} * {(*w.shape,)}")
     return y
 
 
@@ -351,18 +350,14 @@ def conv_fused(
         plain = act < SLOPE and affine == (1.0, 0.0)
         at, times, pitch, late = _rare(copy, extra, times, shape, ldy, plain=plain)
         more = _p(copy), _p(extra[1] if extra else None), _p(times)
-    sums = None if exact else fvm_conv.miopen_conv(x, w, stride, padding, dilation)
-    if sums is None:
-        sums, weight, _ = products(x, w, bias, shape[0] * shape[2] * shape[3], stride, padding, dilation)
-    else:
-        weight, ldx = None, 0
-        cfg |= PLANES
-    ptrs = sums.data_ptr(), _p(weight), _p(bias), *_affine(k, scale, shift), _p(res), y.data_ptr(), *more
-    args = fvm_conv.FUSED.pack(
-        *ptrs, cfg, *geometry, act, after, ldx, ldy, at, shape[3] if minus_x else 1, pitch, *affine
-    )
-    if rc := _conv(x).conv_fused(args, current_stream()):
-        _check_fused(rc, f"fvm_conv conv_fused cfg {cfg} x {tuple(x.shape)} w {tuple(w.shape)}")
+    ptrs = _p(bias), *_affine(k, scale, shift), _p(res), y.data_ptr(), *more
+    rest = act, after, ldx, ldy, at, shape[3] if minus_x else 1, pitch, *affine
+    pixels = shape[0] * shape[2] * shape[3]
+    for flag, c, sums, weight in fvm_conv.launches(x, w, bias, pixels, stride, padding, dilation, exact=exact):
+        g = *geometry[:3], c, *geometry[4:]
+        args = fvm_conv.FUSED.pack(sums.data_ptr(), _p(weight), *ptrs, cfg | flag, *g, *rest)
+        if rc := _conv(x).conv_fused(args, current_stream()):
+            _check_fused(rc, f"fvm_conv conv_fused cfg {cfg | flag} x {tuple(x.shape)} w {tuple(w.shape)}")
     return y if late is None else torch.mul(y, late, out=out)
 
 

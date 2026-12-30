@@ -20,8 +20,8 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import PLANES, need_act, products, tile
-from fastforks.kernels.fvm_conv import miopen_conv
+from fastforks.kernels._gemm import need_act, tile
+from fastforks.kernels.fvm_conv import launches, launches3d
 
 ACT_NONE, ACT_RELU, ACT_GELU, ACT_LEAKY, ACT_SIGMOID, ACT_TANH = 0, 1, 5, 8, 9, 10  # LeakyReLU(0.01); GELU (erf)
 _V = 8  # channels per 16-byte fp16 vector
@@ -152,15 +152,19 @@ class FfsCutlass:
         need_act("ffs_cutlass conv", act, ACT_TANH)
         (n, c, *dhw), (k, _, *trs) = x.shape, w.shape
         one = [1] * (_RANK3 - x.dim())
-        g = (_I * 15)(n, *one, *dhw, c, k, *one, *trs, *pad, *stride)
+        g = n, *one, *dhw, c, k, *one, *trs, *pad, *stride
         cfg = tile(n * math.prod(zpq), k, c, x.get_device(), taps=math.prod(trs))
         ptrs = (_ptr(b), _ptr(res), _ptr(gate), y.data_ptr())
-        if (sums := miopen_conv(x, w, stride[-len(dhw) :], pad[-len(dhw) :])) is not None:
-            cfg, weight = cfg | PLANES, None
+        if x.dim() == _RANK3:
+            parts = launches3d(x, w, b, zpq, stride, pad)
         else:
-            sums, weight, _ = products(x, w, b, n * math.prod(zpq), stride[-len(dhw) :], pad[-len(dhw) :])
-        rc = self.lib.ffs_conv(cfg, sums.data_ptr(), _ptr(weight), g, *ptrs, ldy, act, current_stream())
-        _check("conv", rc, f"{tuple(x.shape)} * {tuple(w.shape)}")
+            maps = launches(x, w, b, n * math.prod(zpq), stride[1:], pad[1:])
+            parts = ((flag, (_I * 15)(*g[:4], channels, *g[5:]), y, taps) for flag, channels, y, taps in maps)
+        for flag, geometry, sums, weight in parts:
+            rc = self.lib.ffs_conv(
+                cfg | flag, sums.data_ptr(), _ptr(weight), geometry, *ptrs, ldy, act, current_stream()
+            )
+            _check("conv", rc, f"{tuple(x.shape)} * {tuple(w.shape)}")
 
     def stem_c8(  # noqa: PLR0913, PLR0917 - the kernel's arguments
         self, x: torch.Tensor, wt: torch.Tensor, b: torch.Tensor | None, k: int, rs: tuple[int, int],

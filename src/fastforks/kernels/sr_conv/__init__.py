@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import PLANES, products, tile
-from fastforks.kernels.fvm_conv import miopen_conv
+from fastforks.kernels._gemm import tile
+from fastforks.kernels.fvm_conv import launches
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -116,7 +116,7 @@ class SrConvs:
             msg = "sr_conv: input and output batch and spatial dimensions must match"
             raise ValueError(msg)
         xs, ds = _pixel_stride(x, self.device), _pixel_stride(out, self.device)
-        layout = (tile(n * h * w, k, c, self.device.index, taps=9), xs, n, h, w, c, k)
+        layout = (tile(n * h * w, k, c, self.device.index, taps=9), xs, n, h, w, k)
 
         def launch(weight: torch.Tensor, bias: torch.Tensor) -> None:
             _check_weights(weight, bias, c, k, self.device)
@@ -184,25 +184,21 @@ class SrConvs:
         if copy is not None:
             e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy, self.device)
         cfg = tile(n * h * w, k, c, self.device.index, taps=9)
-        self._launch(x, weight, e, (cfg, _pixel_stride(x, self.device), n, h, w, c, k))
+        self._launch(x, weight, e, (cfg, _pixel_stride(x, self.device), n, h, w, k))
         return out
 
     def _launch(
-        self, x: torch.Tensor, weight: torch.Tensor, e: SrArgs, layout: tuple[int, int, int, int, int, int, int]
+        self, x: torch.Tensor, weight: torch.Tensor, e: SrArgs, layout: tuple[int, int, int, int, int, int]
     ) -> None:
-        cfg, xs, n, h, w, c, k = layout
+        cfg, xs, n, h, w, k = layout
         if torch.cuda.current_device() != self.device.index:
             msg = f"sr_conv: expected current CUDA device {self.device}"
             raise RuntimeError(msg)
-        if (sums := miopen_conv(x, weight, (1, 1), (1, 1))) is not None:
-            cfg, taps = cfg | PLANES, None
-        else:
-            sums, taps, _ = products(x, weight, None, n * h * w, (1, 1), (1, 1))
-        at = None if taps is None else taps.data_ptr()
-        rc = self.lib.sr_conv3x3(cfg, sums.data_ptr(), xs, at, n, h, w, c, k, ctypes.byref(e), current_stream())
-        if rc:
-            msg = f"sr_conv: conv {tuple(x.shape)} * {tuple(weight.shape)} failed (code {rc})"
-            raise RuntimeError(msg)
+        for flag, channels, sums, taps in launches(x, weight, None, n * h * w, (1, 1), (1, 1)):
+            conv = sums.data_ptr(), xs, None if taps is None else taps.data_ptr(), n, h, w, channels, k
+            if rc := self.lib.sr_conv3x3(cfg | flag, *conv, ctypes.byref(e), current_stream()):
+                msg = f"sr_conv: conv {tuple(x.shape)} * {tuple(weight.shape)} failed (code {rc})"
+                raise RuntimeError(msg)
 
 
 @functools.cache

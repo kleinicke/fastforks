@@ -44,3 +44,59 @@ extern "C" int fvm_to_planes(const void* x, void* y, int D, int C, int HW, int T
     to_planes_kernel<<<count * ((HW + 2 * edge + 63) / 64) * ((T * C + 63) / 64), 64, 0, st>>>(p);
     return cudaGetLastError() == cudaSuccess ? 0 : 3;
 }
+
+struct Tiles {  // see `fvm_tiles`
+    const Hf* x;
+    Hf* y;
+    int D, H, W, C, T, O, stride, pt, ph, pw, down, across, first, tiles;
+};
+
+// A tile's 4 channels per thread, 8 tiles and 64 channels per block. `Filters`: x is a weight [tiles, T, 3, 3, C].
+template <bool Filters>
+__global__ __attribute__((amdgpu_flat_work_group_size(128, 128))) void tiles_kernel(Tiles const p) {
+    const int total = p.T * p.C, wide = (total + 63) / 64, t = threadIdx.x, tile = blockIdx.x / wide * 8 + t / 16, k = blockIdx.x % wide * 64 + t % 16 * 4;
+    if (tile >= p.tiles || k >= total) return;
+    constexpr int N = Filters ? 3 : 6;
+    const int tap = k / p.C, c = k - tap * p.C, row = p.first + tile / p.across, image = row / p.down;
+    const int h = (row - image * p.down) * 4 - p.ph, v = tile % p.across * 4 - p.pw, plane = image % p.O * p.stride - p.pt + tap;
+    const bool some = Filters || (unsigned)plane < (unsigned)p.D;
+    const Hf* from = p.x + (Filters ? ((long long)tile * p.T + tap) * 9 : (((long long)(image / p.O) * p.D + plane) * p.H + h) * p.W + v) * p.C + c;
+    Winograd4::V part[6][6];  // [column of the tile][point of its rows]
+#pragma unroll
+    for (int j = 0; j < N; ++j) {
+        Winograd4::V m[6];
+#pragma unroll
+        for (int i = 0; i < N; ++i) {
+            const bool in = Filters || (some & (unsigned)(h + i) < (unsigned)p.H & (unsigned)(v + j) < (unsigned)p.W);
+            m[i] = Winograd4::load(in ? from + ((long long)i * (Filters ? 3 : p.W) + j) * p.C : (const Hf*)zeros);
+        }
+        if (Filters) Winograd4::taps(m);
+        else Winograd4::tile(m);
+#pragma unroll
+        for (int i = 0; i < 6; ++i) part[j][i] = m[i];
+    }
+    Hf* to = p.y + (long long)tile * total + k;
+#pragma unroll
+    for (int i = 0; i < 6; ++i) {
+        Winograd4::V m[6];
+#pragma unroll
+        for (int j = 0; j < N; ++j) m[j] = part[j][i];
+        if (Filters) Winograd4::taps(m);
+        else Winograd4::tile(m);
+#pragma unroll
+        for (int j = 0; j < 6; ++j) Winograd4::put(to + (long long)(i * 6 + j) * p.tiles * total, m[j]);
+    }
+}
+
+// The tiles of `Winograd4` as matrices, y [36, tiles, T * C] fp16, C % 8 == 0. g: D, H, W, C, T, O, stride, padding (3), P, Q: of the N * O
+// outputs [P, Q] of a conv of x [N, D, H, W, C] with a filter of T x 3 x 3 the `count` rows of tiles from `first` on, all outputs' in a
+// row; an output's T planes give T * C channels. `filters`: of its weight x [count, T, 3, 3, C].
+extern "C" int fvm_tiles(const void* x, void* y, const int* g, int filters, int first, int count, cudaStream_t st) {
+    const int across = filters ? 1 : (g[11] + 3) / 4, tiles = count * across, blocks = (tiles + 7) / 8 * ((g[4] * g[3] + 63) / 64);
+    if (g[3] % 8 || uintptr_t(x) % 16) return 1;
+    if (tiles < 1) return 0;
+    const Tiles p{(const Hf*)x, (Hf*)y, g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], filters ? count : (g[10] + 3) / 4, across, first, tiles};
+    if (filters) tiles_kernel<true><<<blocks, 128, 0, st>>>(p);
+    else tiles_kernel<false><<<blocks, 128, 0, st>>>(p);
+    return cudaGetLastError() == cudaSuccess ? 0 : 3;
+}

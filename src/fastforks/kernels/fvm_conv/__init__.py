@@ -18,11 +18,13 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
+from fastforks.kernels._gemm import PLANES, WINOGRAD, products
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from types import ModuleType
 
+_CL = torch.channels_last
 _CTYPES = {
     "p": ctypes.c_void_p,
     "i": ctypes.c_int,
@@ -46,7 +48,7 @@ SIGNATURES = {
     "fvm_input_nhwc8": "ppiiilp",
 }
 
-AMD = {"fvm_to_planes": "ppiiiiiiiiiip"}
+AMD = {"fvm_to_planes": "ppiiiiiiiiiip", "fvm_tiles": "pppiiip"}
 """Only in the build for AMD GPUs (`fvm_conv.hip.cu`)."""
 _STACKED = 128 << 20
 """Bytes of the stacked planes of a volume that `miopen_conv3d` computes at once."""
@@ -174,9 +176,7 @@ def _edge(size: Sequence[int], padding: Sequence[int]) -> int:
     return padding[0] if (h * w).bit_count() == 1 and w % 8 == 0 else 0
 
 
-def miopen_conv(
-    x: torch.Tensor, w: torch.Tensor, stride: Sequence[int], padding: Sequence[int], dilation: Sequence[int] = (1, 1)
-) -> torch.Tensor | None:
+def miopen_conv(x: torch.Tensor, w: torch.Tensor, stride: Sequence[int], padding: Sequence[int]) -> torch.Tensor | None:
     """On AMD GPUs, a large 3 x 3 conv without bias by MIOpen: channels-first sums for `_gemm.PLANES`, else `None`.
 
     Its Winograd kernels are channels-first only, and compute larger tiles than ours.
@@ -184,7 +184,7 @@ def miopen_conv(
     if (
         not torch.version.hip
         or w.shape[2:] != (3, 3)
-        or {*stride, *dilation} != {1}
+        or {*stride} != {1}
         or not x.is_contiguous(memory_format=torch.channels_last)
         or x.is_contiguous()
         or not fits_miopen(x.shape, w.shape)
@@ -192,6 +192,129 @@ def miopen_conv(
         return None
     rows = _edge(x.shape[2:], padding)
     return torch.conv2d(_to_planes(x, rows=rows), _to_planes(w), None, 1, (padding[0] - rows, padding[1]))
+
+
+def fits_winograd(x: Sequence[int], w: Sequence[int]) -> bool:
+    """Whether `winograd` is the fastest conv of a map `[N, C, H, W]` with a weight `[K, C, 3, 3]`.
+
+    RX 7900 XTX, conv + bias + ReLU, us: 256 -> 256 channels at 100 x 152 124, MIOpen 176; 384 -> 256 at 248 x 368 993
+    and 1338; 640 -> 640 at 62 x 93 212 and 401; 256 -> 64 at 646 x 645 1503, ours 2159; but 96 -> 192 at 324 x 485 1076
+    and 705. On few pixels a wide weight's own tiles cost more than they save: 2560 -> 1280 at 8 x 12 435, ours 172.
+    Over 2434 shapes this choice (with `fits_miopen`) takes 2 % more than the fastest, without this kernel 20 %. Its
+    mean error is MIOpen's: 1.1e-3 of the mean output.
+    """
+    pixels, c, k = x[0] * math.prod(x[2:]), x[1], w[0]
+    macs, few = pixels * c * k * 9, min(c, k)
+    if c % 8 or x[0] * x[2] >= 1 << 17:  # the number of a row of tiles has 16 bits
+        return False
+    if few < 128:  # noqa: PLR2004
+        return few >= 64 and c + k >= 320 and macs >= 2e10  # noqa: PLR2004
+    return macs >= 2e9 and (pixels >= 384 or c * k < 930_000)  # noqa: PLR2004
+
+
+_BAND = 64 << 20
+"""Bytes of the transformed tiles and sums of a map that `winograd` holds at once: they stay in the card's cache."""
+_STRIP = 32 << 20
+"""The same of a weight's filters, for a map in one part and a weight that needs three times as much."""
+
+
+def winograd(
+    x: torch.Tensor, w: torch.Tensor, stride: Sequence[int], padding: Sequence[int]
+) -> Iterator[tuple[int, torch.Tensor]]:
+    """On AMD GPUs, a 3 x 3 conv without bias by F(4 x 4, 3 x 3): the sums `[36, tiles, K]` for `_gemm.WINOGRAD`.
+
+    In parts of some rows of tiles, each with the C of its geometry: 8 * (the first row << 12 | how many). A volume
+    `[N, C, D, H, W]` with a weight `[K, C, T, 3, 3]`: the O output planes of all N as maps of `T * C` channels, those
+    of each one's T input planes.
+    """
+    n, c, *_, h, wd = x.shape
+    k, flat = w.shape[0], x.dim() == 4  # noqa: PLR2004
+    d, t, step, pt = (1, 1, 1, 0) if flat else (x.shape[2], w.shape[2], stride[0], padding[0])
+    (ph, pw), o = padding[-2:], (d + 2 * pt - t) // step + 1
+    p, q = h + 2 * ph - 2, wd + 2 * pw - 2
+    down, across = n * o * -(-p // 4), -(-q // 4)
+    rows = max(1, min(4095, _BAND // (2 * 36 * across * (t * c + k))))
+    g, tiles = (ctypes.c_int * 12)(d, h, wd, c, t, o, step, pt, ph, pw, p, q), load(x.device).tiles
+
+    def transformed(v: torch.Tensor, first: int, count: int, *, filters: bool = False) -> torch.Tensor:
+        y = torch.empty((36, count if filters else count * across, t * c), dtype=x.dtype, device=x.device)
+        if rc := tiles(v.data_ptr(), y.data_ptr(), g, filters, first, count, current_stream()):
+            msg = f"fvm_tiles failed with code {rc}: {(*x.shape,)} * {(*w.shape,)}"
+            raise RuntimeError(msg)
+        return y
+
+    if rows < down:
+        taps = transformed(w, 0, k, filters=True).transpose(1, 2)
+        for first in range(0, down, rows):
+            count = min(rows, down - first)
+            yield (first << 12 | count) << 3, torch.bmm(transformed(x, first, count), taps)
+        return
+    parts, sums = transformed(x, 0, down), torch.empty((36, down * across, k), dtype=x.dtype, device=x.device)
+    each = 2 * 36 * t * c  # bytes of a filter
+    step = max(64, _STRIP // each // 64 * 64) if k * each > 3 * _STRIP else k
+    for i in range(0, k, step):
+        taps = transformed(w[i : i + step], 0, min(step, k - i), filters=True)
+        torch.bmm(parts, taps.transpose(1, 2), out=sums[:, :, i : i + step])
+    yield down << 3, sums
+
+
+def launches(  # noqa: PLR0913, PLR0917 - the conv's arguments
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    rows: int,
+    stride: Sequence[int],
+    padding: Sequence[int],
+    dilation: Sequence[int] = (1, 1),
+    *,
+    exact: bool = False,
+) -> Iterable[tuple[int, int, torch.Tensor, torch.Tensor | None]]:
+    """What `fused_conv.h` computes a conv of maps from (`rows`: its pixels): one launch, or one per part of the output.
+
+    Each: the flag of its tile, the C of its geometry, and x and w, or a faster conv's sums and `None`.
+    """
+    if not exact and torch.version.hip and w.shape[2:] == (3, 3) and {*stride, *dilation} == {1}:
+        if all(v.is_contiguous(memory_format=_CL) for v in (x, w)) and fits_winograd(x.shape, w.shape):
+            return ((WINOGRAD, part, sums, None) for part, sums in winograd(x, w, stride, padding))
+        if (sums := miopen_conv(x, w, stride, padding)) is not None:
+            return ((PLANES, x.shape[1], sums, None),)
+    sums, weight, _ = products(x, w, bias, rows, stride, padding, dilation)
+    return ((0, x.shape[1], sums, weight),)
+
+
+def launches3d(  # noqa: PLR0913, PLR0917 - the conv's arguments
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    size: Sequence[int],
+    stride: Sequence[int],
+    padding: Sequence[int],
+) -> Iterable[tuple[int, ctypes.Array[ctypes.c_int], torch.Tensor, torch.Tensor | None]]:
+    """`launches` of a volume, packed channels-last, to the output `size` `(O, P, Q)`: with the whole geometry."""
+    (n, c, *planes), (k, _, *taps) = x.shape, w.shape
+    outputs, geometry = n * size[0], ctypes.c_int * 15
+    if fits_winograd3d(x, w, stride, outputs):
+        g = n, size[0], *planes[1:]
+        rest = k, 1, 3, 3, 0, *padding[1:], 1, 1, 1
+        return ((WINOGRAD, geometry(*g, part, *rest), y, None) for part, y in winograd(x, w, stride, padding))
+    sums, weight, _ = products(x, w, bias, n * math.prod(size), stride, padding)
+    return ((0, geometry(n, *planes, c, k, *taps, *padding, *stride), sums, weight),)
+
+
+def fits_winograd3d(x: torch.Tensor, w: torch.Tensor, stride: Sequence[int], outputs: int) -> bool:
+    """`fits_winograd` of a volume `[N, C, D, H, W]`: `outputs` (N * O) maps of `T * C` channels.
+
+    RX 7900 XTX, us: 192 -> 192 channels at 6 x 31 x 46 121, MIOpen 192; 128 -> 128 with 5 taps at 12 x 62 x 92 670 and
+    861; 96 -> 96 there with 3 taps 369 and 337.
+    """
+    _, c, taps, *size = w.shape
+    return bool(
+        torch.version.hip
+        and size == [3, 3]
+        and {*stride[1:]} == {1}
+        and all(v.is_contiguous(memory_format=torch.channels_last_3d) for v in (x, w))
+        and fits_winograd((outputs, taps * c, *x.shape[3:]), w.shape)
+    )
 
 
 def miopen_conv3d(
@@ -207,6 +330,7 @@ def miopen_conv3d(
         not torch.version.hip
         or size != [3, 3]
         or {*stride[1:]} != {1}
+        or fits_winograd3d(x, w, stride, outputs)
         or not fits_miopen3d((outputs, taps * c, *x.shape[3:]), w.shape)
     ):
         return None

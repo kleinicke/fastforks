@@ -17,6 +17,7 @@ import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
 from fastforks.kernels._gemm import ACC32, columns, products, row_stride, strips, tile
+from fastforks.kernels.fvm_conv import launches
 
 _ACT = {"none": 0, "relu": 1, "gelu": 5, "leaky": 8}
 _P = ctypes.c_void_p
@@ -243,13 +244,12 @@ class DptFused:
                 msg = f"dpt_fused: padded must be contiguous fp16 {(b, p + 2, q + 2, k)}, without y2"
                 raise ValueError(msg)
             e.y2, e.ldy2, e.ph, e.pw = padded.data_ptr(), k, p, q
-        g = (_I * 11)(b, h, w_, c, k, r, s, padding, padding, stride, stride)
         cfg = tile(m, k, c, x.get_device(), taps=r * s)
         nchw = x.permute(0, 3, 1, 2), w.permute(0, 3, 1, 2)
-        sums, weight, _ = products(*nchw, bias, m, (stride, stride), (padding, padding))
-        rc = self.lib.dpt_conv(cfg, sums.data_ptr(), _ptr(weight), g, e, current_stream())
-        if rc:
-            self._check(rc, f"conv {tuple(x.shape)} * {tuple(w.shape)}")
+        for flag, channels, sums, weight in launches(*nchw, bias, m, (stride, stride), (padding, padding)):
+            g = (_I * 11)(b, h, w_, channels, k, r, s, padding, padding, stride, stride)
+            if rc := self.lib.dpt_conv(cfg | flag, sums.data_ptr(), _ptr(weight), g, e, current_stream()):
+                self._check(rc, f"conv {tuple(x.shape)} * {tuple(w.shape)}")
         result = padded if y is None else y
         assert result is not None  # noqa: S101 - one of the two is written
         return result

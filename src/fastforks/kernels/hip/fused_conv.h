@@ -636,6 +636,82 @@ __global__ __attribute__((amdgpu_flat_work_group_size(64, 64))) void planes_kern
     }
 }
 
+// 3 x 3 filters by Winograd's F(4 x 4, 3 x 3): 36 products of transformed tiles and filters for 16 pixels instead of 144, here as 36
+// matrix products (hipBLASLt). At the points 0, 5/8, -5/8, 3/2, -3/2 and infinity: a mean rounding error of 1.3e-3 of the mean output
+// for noise, 2.4e-3 with 1 and 2 (or 1 and 1/2) instead. Powers of two move from the tiles and filters to the sums, so that their
+// largest values stay about those of the map and the weight.
+struct Winograd4 {
+    typedef float V __attribute__((ext_vector_type(4)));
+    typedef _Float16 Halfs __attribute__((ext_vector_type(4)));
+    DEVICE static V load(const Hf* p) { return __builtin_convertvector(*(GLOBAL Halfs*)(Global)p, V); }
+    DEVICE static void put(Hf* p, V v) {
+        *(__attribute__((address_space(1))) Halfs*)(uintptr_t)p = __builtin_convertvector(v, Halfs);
+    }
+    DEVICE static void tile(V (&v)[6]) {
+        const V e = v[2] * 0.38722689f - v[4] * 0.17210084f, o = v[1] * 0.24201681f - v[3] * 0.10756303f;
+        const V f = v[4] * 0.23902894f - v[2] * 0.09337068f, q = v[3] * 0.35854342f - v[1] * 0.14005602f;
+        const V zero = v[0] * 0.25f - v[2] * 0.75111111f + v[4] * 0.28444444f, end = v[1] * 0.21972656f - v[3] * 0.66015625f + v[5] * 0.25f;
+        v[0] = zero, v[1] = e + o, v[2] = e - o, v[3] = f + q, v[4] = f - q, v[5] = end;
+    }
+    DEVICE static void taps(V (&v)[6]) {  // of three
+        const V a = v[0], b = v[1], c = v[2];
+        const V e = a * 0.5f + c * 0.1953125f, o = b * 0.3125f, f = a * 0.25f + c * 0.5625f, q = b * 0.375f;
+        v[1] = e + o, v[2] = e - o, v[3] = f + q, v[4] = f - q, v[5] = c;
+    }
+    DEVICE static void pixels(V const (&m)[6], V (&y)[4]) {
+        const V a = m[1] + m[2], b = m[1] - m[2], c = m[3] + m[4], d = m[3] - m[4];
+        y[0] = m[0] * 4.f + a * 8.f + c * 2.f, y[1] = b * 5.f + d * 3.f, y[2] = a * 3.125f + c * 4.5f, y[3] = b * 1.953125f + d * 6.75f + m[5] * 4.f;
+    }
+};
+static constexpr int WINOGRAD = 512;  // no weight: x holds the sums [36, tiles, K] of some rows of tiles, C: 8 * (the first << 12 | how many)
+
+// Finishes them: a block takes 8 tiles and 64 channels. Every thread computes 4 channels of a tile, then stores 8 of half of it.
+template <Case C, class E>
+__global__ __attribute__((amdgpu_flat_work_group_size(128, 128))) void winograd4_kernel(Conv const given, E const steps) {
+    typedef Winograd4::V V;
+    extern __shared__ __align__(16) char smem[];  // [tile][pixel][4 channels of 64]
+    SHARED V* sums = (SHARED V*)smem;
+    Conv p = given;
+    E e = steps;
+    known<C>(p, e);
+    const int across = (p.Q + 3) / 4, down = (p.P + 3) / 4, tiles = (p.C >> 3 & 4095) * across, wide = (p.K + 63) / 64;
+    const int t = threadIdx.x, mine = t / 16, tile = blockIdx.x / wide * 8 + mine, n = blockIdx.x % wide * 64 + t % 16 * 4;
+    if (tile < tiles && n < p.K) {
+        const Hf* from = p.x + (long long)tile * p.K + n;
+        V part[4][6];
+#pragma unroll
+        for (int j = 0; j < 6; ++j) {
+            V m[6], y[4];
+#pragma unroll
+            for (int i = 0; i < 6; ++i) m[i] = Winograd4::load(from + (long long)(i * 6 + j) * tiles * p.K);
+            Winograd4::pixels(m, y);
+#pragma unroll
+            for (int r = 0; r < 4; ++r) part[r][j] = y[r];
+        }
+#pragma unroll
+        for (int r = 0; r < 4; ++r) {
+            V y[4];
+            Winograd4::pixels(part[r], y);
+#pragma unroll
+            for (int q = 0; q < 4; ++q) sums[(mine * 16 + r * 4 + q) * 16 + t % 16] = y[q];
+        }
+    }
+    sync_shared();
+    const int row = (p.C >> 15) + tile / across, image = row / down, k = n & ~7;
+    if (tile >= tiles || k >= p.K) return;
+    const Columns columns(p, k);
+#pragma clang loop unroll(disable)
+    for (int i = t % 2 * 8; i < t % 2 * 8 + 8; ++i) {
+        const int r = (row - image * down) * 4 + i / 4, q = tile % across * 4 + i % 4;
+        if (r >= p.P || q >= p.Q) continue;
+        const SHARED V* at = sums + (mine * 16 + i) * 16 + (t % 16 & ~1);
+        const V low = at[0], high = at[1];
+        float v[8] = {low.x, low.y, low.z, low.w, high.x, high.y, high.z, high.w};
+        columns(p, v);
+        store(e, ((long long)image * p.P + r) * p.Q + q, k, p.K, v);
+    }
+}
+
 static int simds() {  // of the current GPU. HIP counts pairs of compute units, of two SIMDs each: 48 on an RX 7900 XTX
     static int known[64] = {};
     int d = 0;
@@ -693,6 +769,12 @@ static int run_conv(int cfg, Conv p, EpiArgs const& e, cudaStream_t s) {
     if (p.K % 8 || at % 16) return 1;
     const long long rows = (long long)p.N * p.O * p.P * p.Q;
     if (rows < 1) return 0;  // an empty batch: nothing to compute
+    if (!p.w && cfg & WINOGRAD) {
+        const int blocks = (((p.C >> 3 & 4095) * ((p.Q + 3) / 4) + 7) / 8) * ((p.K + 63) / 64);
+        if (case_of(p, e) == ANY) winograd4_kernel<ANY><<<blocks, 128, 32768, s>>>(p, e);
+        else winograd4_kernel<PLAIN><<<blocks, 128, 32768, s>>>(p, e);
+        return cudaGetLastError() == cudaSuccess ? 0 : 3;
+    }
     if (!p.w && cfg & PLANES) {
         const int blocks = p.N * p.O * ((p.P * p.Q + 63) / 64) * ((p.K + 63) / 64);
         if (case_of(p, e) == ANY) planes_kernel<ANY><<<blocks, 64, 0, s>>>(p, e);
