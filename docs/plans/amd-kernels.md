@@ -301,6 +301,8 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
    hipBLASLt, which reaches 38 to 43 TMAC/s where ours reach 33 to 41 (the card's peak is 59). At 257 rows both reach 20 to 25, and the
    products are not the limit: blocks of 128 rows or columns, 8 or 16 waves that share their data, and tiles without the empty rows
    of the last block (63 of 64 at 257) change nothing (2026-12-30, ten layouts, 24 shapes, in turns). Only fewer launches are left.
+  In Depth Anything V2-L (2035 rows) the products take a fifth longer than alone, whichever kernel computes them: all by ours 30.0 ms,
+  all by hipBLASLt 29.0, today's choice 29.6. Rows further apart than 2^n bytes: up to 3 %, 8 % for a weight of 4096 columns at 577 rows.
 4. Done with 1: dilated 3 x 3 convs (ResNets with output stride 8).
 5. TotalSegmentator's volume convs of up to 16 filters, Florence-2's 2600 launches, SegFormer's layout copies.
 6. Translated from NVIDIA with matrix products still in them: `ema_vfi`, `halo_conv` (off on AMD), `key_sampling`, `ocr_levels`.
@@ -335,9 +337,11 @@ Windows (own builds of the shared libraries; ROCm PyTorch 10.2 has Windows wheel
 Order: gfx1101 (least work), RDNA 4 (most users, a port), the rest of RDNA 3 and 3.5 through `gfx11-generic`. The smallest steps
 that decide it:
 
-1. No GPU: compile every library for `gfx11-generic`, 1101, 1102 and 1201. Compare registers and scratch memory, list what
-   gfx1201 refuses.
-2. On the RX 7900 XTX: `gfx11-generic` against gfx1100, 20 models in turns, with their references. Within 3 %: ship the generic one.
+1. No GPU: compile every library for `gfx11-generic` (done on 2026-12-30: all 121 compile, 22 MB), 1101, 1102 and 1201. Compare
+   registers and scratch memory, list what gfx1201 refuses.
+2. On the RX 7900 XTX: `gfx11-generic` against gfx1100. First three models in turns: Depth Pro 228.5 and 232.5 ms, SAM ViT-H 85.2 and
+   85.3, RAFT-Stereo 185.9 and 197.2 (6 % slower). So: files of their own for gfx1100, 1101 and 1102, the generic one for the laptop
+   chips. `select_gfx` already falls back to it.
 3. A few hours on an RX 7800 XT: the same 20 models with gfx1100's limits, then the limits for 120 SIMDs.
 4. On an RX 9070 XT: one fp16 product with the new instructions, checked against the CPU, then timed. Port the rest if it reaches 60 %
    of the peak.
