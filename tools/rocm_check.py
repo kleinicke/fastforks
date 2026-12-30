@@ -11,7 +11,9 @@ kernels runs once more in portable mode, which shows whether the kernels are to 
 
 Prepare the machine with tools/rocm_survey.py (libraries, device entry), and under WSL2 with its environment. A hang
 ends the process there after about 30 s (`hipErrorIllegalAddress`) and can take the card down with it: after `--crashes`
-of them the check stops. Results: `--work`/rows.jsonl; the same command goes on after the last one.
+of them the check stops. Gated weights are left out, because no Hugging Face token belongs on a stranger's machine. Name
+such a model to check it, with its files already in `--work`/cache/fastforks (made with temporary links, for instance).
+Results: `--work`/rows.jsonl; the same command goes on after the last one.
 """
 
 from __future__ import annotations
@@ -178,7 +180,7 @@ def _forward(lines: IO[str], answers: queue.Queue[str | None]) -> None:
 
 
 def jobs(refs: list[str]) -> list[Job]:
-    """The models with kernels and a golden, without gated weights; smallest first."""
+    """The models with kernels and a golden, smallest first; those with gated weights only if `refs` names them."""
     import goldens  # noqa: PLC0415
     from fastforks._core import registry  # noqa: PLC0415
 
@@ -189,7 +191,8 @@ def jobs(refs: list[str]) -> list[Job]:
                 card, variant = registry.resolve(task, ref)
                 name = ref.partition("@")[0]
                 known |= {ref, name}
-                if "kernels" in card.modes and not entry.get("gated") and (not refs or {ref, name} & set(refs)):
+                wanted = {ref, name} & set(refs) if refs else not entry.get("gated")
+                if "kernels" in card.modes and wanted:
                     out.append(Job(name, ref, {w.sha256: (w.size or 0) / 1e9 for w in variant.weights}))
     if unknown := set(refs) - known:
         msg = f"no golden of {', '.join(sorted(unknown))}"

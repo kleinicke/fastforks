@@ -22,6 +22,10 @@ def test_jobs_take_every_model_with_kernels_but_no_gated_weights():
     assert [j.gb for j in got] == sorted(j.gb for j in got)
 
 
+def test_jobs_take_a_gated_model_by_name():
+    assert [j.name for j in rocm_check.jobs(["dinov3-vits16"])] == ["dinov3-vits16"]
+
+
 def test_jobs_of_an_unknown_model():
     with pytest.raises(SystemExit, match="no golden of nonsense"):
         rocm_check.jobs(["nonsense"])
