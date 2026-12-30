@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.half import half_weights
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -47,6 +48,8 @@ def _net(ctx: Context) -> S2M2:
         return net.eval().to(  # ty: ignore[no-matching-overload] - PyTorch combines device, dtype and layout at runtime.
             device=ctx.device, dtype=torch.float16, memory_format=torch.channels_last
         )
+    if ctx.mode == "portable" and ctx.device.type == "cuda" and ctx.dtype == "float16":
+        half_weights(net, channels_last=False)  # as autocast casts them in every call: s2m2-xl 1.6 -> 0.8 GB
     return net.eval().to(ctx.device)
 
 

@@ -10,6 +10,9 @@ from .unet import Unet
 from .refinenet import LocalRefiner, GlobalRefiner
 from .utils import custom_unfold
 
+ONE_BY_ONE = 1024**3  # fastforks: bytes of both images' fp32 features at half resolution from which each runs alone
+
+
 class S2M2(nn.Module):
     def __init__(self,
                  feature_channels: int,
@@ -93,9 +96,21 @@ class S2M2(nn.Module):
         img0 (b,3,h,w)
         img1 (b,3,h,w)
         '''
+        b, _, h, w = img0.shape
+        if (
+            img0.is_cuda
+            and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled())
+            and 2 * b * self.feature_channels * (h // 2) * (w // 2) * 4 >= ONE_BY_ONE
+        ):
+            # fastforks: large images one after the other. The fp32 GroupNorm at half resolution of both was the peak
+            # (s2m2-xl 994x1482), and the right image's half-resolution features are not used.
+            feature1 = self.cnn_backbone(img1)[0]
+            feature0, feature0_2x = self.cnn_backbone(img0)
+            return torch.cat([feature0, feature1], dim=0), feature0_2x
+
         feature, feature_2x = self.cnn_backbone(torch.cat([img0, img1], dim=0))
 
-        return feature, feature_2x
+        return feature, feature_2x.chunk(2, dim=0)[0]
 
 
     def upsample4x(self, x: Tensor, up_weights: Tensor):
@@ -140,8 +155,7 @@ class S2M2(nn.Module):
         img0_nor, img1_nor = self.normalize_img(img0, img1)
 
         # CNN feature extraction
-        feature_4x, feature_2x = self.extract_feature(img0_nor, img1_nor)  # list of features
-        feature0_2x, _ = feature_2x.chunk(2, dim=0)
+        feature_4x, feature0_2x = self.extract_feature(img0_nor, img1_nor)  # both images at 1/4, the left at 1/2
 
         # feature pyramid by unet
         feature_py_4x, feature_py_8x, feature_py_16x, feature_py_32x = self.feat_pyramid(feature_4x)

@@ -23,7 +23,8 @@
   `dinov2-vitg14-reg` 113 -> 94 ms, `sam-vit-h` 866 -> 813 ms. Depth Anything 3 uses the fused layer norm, RoPE and SwiGLU kernels
   there too: `da3-small` 24.4 -> 19.0 ms, `da3-small-multiview` (8 photos) 254 -> 200 ms.
   Transposed convolutions with many channels run in cuDNN (1536 -> 1024 channels at 128 x 96: 76 -> 50 ms). `resplat-base-re10k` fits in portable mode too
-  (8 photos of 512x640, peak 3.2 GB): the refinement takes points and images in chunks. The first call of an image size, which picks each convolution's kernel, is up to 3.6 times as fast:
+  (8 photos of 512x640, peak 3.2 GB): the refinement takes points and images in chunks.
+  S2M2's portable fp16 weights take half the memory on CUDA (`s2m2-xl` 1.6 -> 0.8 GB) and its encoder takes large images one by one. The first call of an image size, which picks each convolution's kernel, is up to 3.6 times as fast:
   FILM at 1080p 147 -> 41 s, GIMM-VFI 49 -> 24 s. Pose, homography,
   calibration and plane fitting run on the board: PyTorch's CUDA solvers do not load there, so these small systems are solved
   on the CPU.
