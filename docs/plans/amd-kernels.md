@@ -254,7 +254,7 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 | Criterion | State |
 |---|---|
 | Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels on any GPU, on purpose (their cards say why). SeedVR2-7B has no timing at all, probably for lack of main memory (16.5 GB of weights, a container of 16 GB): not tested, a run with 32 GB would show it. Open: `birefnet-matting` with kernels has its row, but at about one start in eight the GPU hangs in the first calls. The driver reports it 30 s later as `hipErrorIllegalAddress`, whatever the cause. Not from scratch memory (none of its kernels has any). On 2026-12-30 the card stayed dead after several such starts, for every program and after a restart of the container: look for the cause only when nothing else waits for that card. Apart from the SAM hangs fixed on 2026-12-29, one other run of 1306 hung (`repvit_m0_9`) |
-| No wrong results, every miss of a reference explained | 8 kernel rows miss narrowly; 6 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), only `efficientvit-sam-xl1` and `rf-detr-seg-l-coco` here alone. 13 portable rows miss, 11 of them here alone; explained: `raft-small`, `tapir`, `bootstapir`, `yolox-m`, `hitnet-middlebury-d400`. Not looked at: `clip-h14-378-dfn5b`, `rtmpose-m-hand5`, `alltracker`, `mm-grounding-dino-tiny`, `depthsplat-small-re10k`. `efficientvit-sam-xl0` is no miss: BatchNorm folds were undone because MIOpen's rounding failed their check (fixed on 2026-12-30; the portable times stay, 0.97 to 1.02 on nine CNNs, a second pass had merged the layers) |
+| No wrong results, every miss of a reference explained | 8 kernel rows miss narrowly; 6 of these models miss on NVIDIA cards too (`depthsplat-small-re10k`, `efficientvit-sam-l1`, `lw-detr-xlarge-coco`, `mobile-sam`, `rtmo-t`, `rtmpose-x-halpe26-384`), only `efficientvit-sam-xl1` and `rf-detr-seg-l-coco` here alone. 13 portable rows miss, 11 of them here alone, see "Misses of `portable`" below; open: `depthsplat-small-re10k`. `efficientvit-sam-xl0` is no miss: BatchNorm folds were undone because MIOpen's rounding failed their check (fixed on 2026-12-30; the portable times stay, 0.97 to 1.02 on nine CNNs, a second pass had merged the layers) |
 | No model slower with kernels than in `portable` | AlexNet only, 0.98 and 0.90 ms: within the noise of rows below 1 ms. Median of all models: 2.0 times as fast |
 | Kernels known to be slow are fixed or do not matter | the list below |
 
@@ -336,6 +336,18 @@ Float16 rounding, not a faulty AMD kernel. MobileSAM's kernels are two to three 
 limit on NVIDIA's L4, L40S and A10. RTMPose-x (L40S, Jetson), `nafnet-gopro` (A10, Jetson) and `marigold-v2-depth` (L4
 portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also miss there.
 
+### Misses of `portable` (2026-12-30)
+
+- MIOpen's Winograd: `raft-small`, `tapir`, `bootstapir`, `hitnet-middlebury-d400` pass with `MIOPEN_DEBUG_CONV_WINOGRAD=0` (raft-small
+  94 -> 115 ms, the others 1 %).
+- PyTorch's fused attention in fp16: `clip-h14-378-dfn5b` passes with `FASTFORKS_SDPA=math` (8.3 -> 13.8 ms).
+- A tie: two neighbouring boxes of `yolox-m` score 0.8985 and 0.8988, fp16 rounding decides which one the suppression keeps, and it
+  changes with MIOpen's choice of kernels (5 of 13 starts miss). MIOpen times its kernels at the first call of a shape and keeps the
+  fastest in `~/.config/miopen`, so two starts with an empty list differ.
+- No longer: `rtmpose-m-hand5` and `alltracker` pass in every one of 8 starts, `mm-grounding-dino-tiny` was compared with the reference of the
+  former network.
+- Open: `depthsplat-small-re10k` misses the same way without Winograd; its kernels miss on NVIDIA cards too.
+
 ## The originals on AMD (2026-12-28, from reading the code; a test of 12 is below)
 
 Of 663 models: 579 without a blocker in the code, 69 need a package or extension built for AMD (mmcv: 54), 11 are not
@@ -364,6 +376,12 @@ Rented RX 7900 XTX under WSL2 (Ryzen 9 9950X), 2026-12-28. Above 100 ms the thre
   the machines apart (0.74 to 0.92 s, there 1.34); rows from 2026-12-29 on have `cpu`. Marigold V2 uploads its blocks from
   main memory for every call, 59 x 149 MB: 3473, 5709 and 2408 ms with the same kernels on three PCs (portable 4012 on
   the third).
+- **MIOpen draws a random number for every convolution** (`std::random_device`, in the descriptor PyTorch creates per call). libstdc++ takes it
+  from the processor's `rdseed`: 31 us on a Ryzen 7 9800X3D under WSL2 (2026-12-30; `rdrand` 0.014). Models whose eager calls the processor
+  limits are twice as slow in `portable`: YOLOX-m 10.1 -> 4.5 ms with a `random_device` that asks the kernel, RTMDet-s 9.4 -> 4.7.
+  Eight others do not change (their time is the GPU's, or a graph replays), and kernels do not in any of the ten. An earlier PC with the same
+  processor gave YOLOX-m 6.1, so rows of `portable` from before 2026-12-30 can be too slow and their speedups too high. Since then both
+  modes are timed with such a `random_device` (`LD_PRELOAD`), and models with convs below 80 ms are timed again.
 - HRNet launches 387 kernels in 11 of its 12 ms, so the processor and the GPU finish together, and its eager calls took 12 to
   58 ms depending on the process. Its graph always takes 12, but saved between 4 and 9 % of the timed eager call, and below 5
   % the cache dropped it. On AMD GPUs a shape bound by its launches now keeps every graph that is not slower.
