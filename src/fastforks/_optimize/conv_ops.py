@@ -25,6 +25,7 @@ from fastforks.kernels._gemm import (
     ACC32,
     EXACT,
     PLANES,
+    _orin,
     by_cublas,
     columns,
     need_act,
@@ -517,6 +518,10 @@ class Deconv:
         parts: Its filters (`deconv_weight`) for some phases of each axis: one launch for all of them. Where the stride
             does not divide the size (3 / 2), the last phases of the first two axes have a tap less and their own
             launches (RTX 5060 Ti: 25-35 % faster than with zeros for it).
+        cudnn: cuDNN computes it, `parts` hold only its own weight, and `epilogue` adds the rest: on a Jetson Orin for
+            4 x 4 with stride 2 and 256 or more channels on both sides. Orin Nano, against our kernel: 1536 -> 1024
+            channels at 128 x 96 76 -> 50 ms, 512 -> 512 at 128 x 128 18.5 -> 13.6, 256 -> 256 at 32 x 24 0.23 -> 0.21.
+            With fewer channels and for 2 x 2 ours takes 0.3 to 0.9 x the time.
     """
 
     def __init__(
@@ -535,6 +540,11 @@ class Deconv:
         self.c, self.k, *self.size = w.shape
         self.padding, self.stride, self.exact = tuple(padding), tuple(stride), exact
         self.output_padding = tuple(output_padding) or (0,) * len(self.size)
+        shape = (*self.size, *self.stride) == (4, 4, 2, 2) and min(self.c, self.k) >= 256  # noqa: PLR2004
+        self.cudnn = shape and w.is_cuda and _orin(w.get_device())
+        if self.cudnn:
+            self.parts = [(w.detach().contiguous(memory_format=_CL), ())]
+            return
         cuts = [
             [(0, t % s), (t % s, s)] if i < 2 and t > s and t % s else [(0, s)]  # noqa: PLR2004 - the first two axes
             for i, (t, s) in enumerate(zip(self.size, stride, strict=True))
@@ -577,6 +587,12 @@ class Deconv:
             shapes = [None if t is None else tuple(t.shape) for t in (x, bias, res, y)]
             msg = f"Deconv {(self.c, self.k, *self.size)}: x, bias, residual and out do not fit: {shapes}"
             raise ValueError(msg)
+        if self.cudnn:
+            del y  # cuDNN's output takes its place
+            y = F.conv_transpose2d(x, self.parts[0][0], None, self.stride, self.padding, self.output_padding)
+            if bias is res is scale is shift is out is None and not act:
+                return y.contiguous(memory_format=cl)
+            return epilogue(y, bias, res, act, scale=scale, shift=shift, after=after, out=y if out is None else out)
         flat, one = (0,) * (3 - len(size)), (1,) * (3 - len(size))  # the depth of a map
         ends = *flat, *self.padding, *one, *self.stride, *one, *shape[2:]
         terms = _p(bias), *_affine(self.k, scale, shift), _p(res), y.data_ptr(), act, after, ldy, current_stream()

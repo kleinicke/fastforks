@@ -449,6 +449,26 @@ def test_deconv_reads_only_its_input(channels: tuple[int, int], size: int, paddi
     torch.testing.assert_close(y.float(), want, rtol=4e-3, atol=1e-2)
 
 
+@pytest.mark.parametrize("terms", ["none", "bias", "all"])
+def test_deconv_by_cudnn_as_on_a_jetson_orin(monkeypatch: pytest.MonkeyPatch, terms: str) -> None:
+    """cuDNN and the epilogue give what our kernel gives: into a new map, and into a slice of a wider one."""
+    g = torch.Generator("cuda").manual_seed(0)
+    x, w = _ints(g, 4, 2, 256, 7, 9).contiguous(memory_format=CL), _ints(g, 2, 256, 264, 4, 4) / 16
+    b, res = _ints(g, 8, 264), _ints(g, 8, 2, 264, 14, 18).contiguous(memory_format=CL)
+    more = {"none": {}, "bias": {"bias": b}, "all": {"bias": b, "res": res, "act": conv_ops.GELU}}[terms]
+    want = F.conv_transpose2d(x.float(), w.float(), None if terms == "none" else b.float(), 2, 1)
+    want = F.gelu(want + res.float()) if terms == "all" else want
+    for orin in (False, True):
+        monkeypatch.setattr(conv_ops, "_orin", lambda _, orin=orin: orin)
+        deconv = conv_ops.Deconv(w, (1, 1), (2, 2))
+        assert deconv.cudnn is orin
+        wide = torch.zeros(2, 280, 14, 18, device="cuda").half().contiguous(memory_format=CL)
+        for y in (deconv(x, **more), deconv(x, **more, out=wide[:, 8:272])):
+            torch.testing.assert_close(y.float(), want, rtol=4e-3, atol=2e-2)
+        assert not wide[:, :8].any()
+        assert not wide[:, 272:].any()
+
+
 def test_a_plane_padded_in_depth() -> None:
     """The one output plane lies in the padding."""
     x = torch.ones(1, 16, 1, 5, 6, device="cuda").half().contiguous(memory_format=CL3)
