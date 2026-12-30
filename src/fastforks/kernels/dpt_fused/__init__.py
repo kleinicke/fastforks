@@ -16,7 +16,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import ACC32, columns, products, row_stride, strips, tile
+from fastforks.kernels._gemm import ACC32, bulk_rows, columns, products, row_stride, strips, tile
 from fastforks.kernels.fvm_conv import launches
 
 _ACT = {"none": 0, "relu": 1, "gelu": 5, "leaky": 8}
@@ -175,6 +175,13 @@ class DptFused:
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != k:
             msg = f"dpt_fused: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
+        if shuffle is None and (h := bulk_rows(m, n, k, x.get_device())) < m:
+            y = out if out is not None else x.new_empty((*x.shape[:-1], n))
+            rows, to, more = x.view(m, k), y.view(m, n), None if res is None else res.view(m, n)
+            for at in (slice(h), slice(h, m)):
+                r = None if more is None else more[at]
+                self.gemm(rows[at], w, bias, act=act, scale=scale, res=r, out=to[at], image=image)
+            return y
         cfg = tile(m, n, k, x.get_device()) | ACC32 * image
         plain = scale is res is out is shuffle is None and act == "none"
         x, weight, bias = products(x, w, bias, m, plain=plain)

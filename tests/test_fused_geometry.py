@@ -113,6 +113,10 @@ def test_strips_of_columns_are_the_same_bits(monkeypatch: pytest.MonkeyPatch, *,
             monkeypatch.setattr(module, "columns", lambda *_: 48)
         for a, e in zip(results(), want, strict=True):
             assert torch.equal(a, e)
+        for module in (dpt_fused, vit_gemm, conv_ops):  # and in two parts of the rows
+            monkeypatch.setattr(module, "bulk_rows", lambda m, *_: min(m, 64))
+        for a, e in zip(results(), want, strict=True):
+            assert torch.allclose(a, e, rtol=2e-3, atol=2e-4)  # other tiles sum in another order
 
 
 @pytest.mark.parametrize(
@@ -158,6 +162,32 @@ def test_hipblaslt_on_an_amd_gpu(monkeypatch: pytest.MonkeyPatch, shape: tuple[i
     m, n, k = shape
     monkeypatch.setattr(torch.version, "hip", "7.17", raising=False)
     assert _gemm.by_cublas(0, m * n * k, k, plain=False) is want
+
+
+@pytest.mark.parametrize(
+    ("shape", "rows"),
+    [
+        ((257, 1024, 4096), 256),
+        ((261, 1024, 4096), 256),
+        ((256, 1024, 4096), 256),
+        ((201, 1024, 4096), 201),
+        ((257, 1280, 5120), 257),  # 20 tiles for 8 SMs, and cuBLAS
+        ((1025, 1280, 5120), 1024),
+        ((1370, 1024, 4096), 1370),
+        ((257, 4096, 1024), 257),
+        ((5, 1024, 4096), 5),
+    ],
+)
+def test_the_class_token_gets_a_launch_of_its_own_on_an_orin(
+    monkeypatch: pytest.MonkeyPatch, shape: tuple[int, int, int], rows: int
+) -> None:
+    props = SimpleNamespace(multi_processor_count=8, is_integrated=True, major=8, minor=7)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: props)
+    for name in ("_a100", "newer_tensor_cores", "_orin"):
+        monkeypatch.setattr(_gemm, name, lambda _, orin=name == "_orin": orin)
+    assert _gemm.bulk_rows.__wrapped__(*shape, 0) == rows
+    monkeypatch.setattr(_gemm, "_orin", lambda _: False)
+    assert _gemm.bulk_rows.__wrapped__(*shape, 0) == shape[0]
 
 
 @pytest.mark.parametrize(("m", "strips"), [(433, True), (577, False), (865, True), (1025, False), (1370, True)])

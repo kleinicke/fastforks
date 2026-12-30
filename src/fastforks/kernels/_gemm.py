@@ -144,6 +144,22 @@ def columns(m: int, n: int, k: int, device: int) -> int:
     return 512 if _orin(device) and (m * n * k >= 1.1e10 or _full_strips(m, k, device)) else n  # noqa: PLR2004
 
 
+@functools.lru_cache(maxsize=4096)
+def bulk_rows(m: int, n: int, k: int, device: int) -> int:
+    """How many of the `m` rows of a GEMM the first of two launches computes, `m` for one launch.
+
+    The class token of a ViT is one row more than the tiles of 128 hold: it starts a wave of nearly empty tiles. On a
+    Jetson Orin, for the last product of a large MLP, a launch of its own is shorter where the others fill the 8 SMs.
+    Orin Nano, 257 tokens: ViT-L 0.37 -> 0.32 ms (29.6 -> 28.0 for the network), ViT-H (20 tiles) none; 1025 tokens:
+    ViT-H 1.65 -> 1.46, ViT-g 2.22 -> 2.00. The second launch reads all weights again: too long for other products.
+    """
+    whole = m // 128 * 128
+    if not _orin(device) or k < 4096 or not whole or not 0 < m - whole <= 8:  # noqa: PLR2004
+        return m
+    tiles, sms = whole // 128 * -(-n // 128), torch.cuda.get_device_properties(device).multi_processor_count
+    return m if tiles % sms or by_cublas(device, m * n * k, k, plain=False) else whole
+
+
 def strips(epilogue: ctypes.Structure, w: torch.Tensor | None, n: int, step: int, y: int = 2) -> Iterator[tuple]:
     """The launches of a GEMM, `step` of its `n` columns each: their number and weights.
 

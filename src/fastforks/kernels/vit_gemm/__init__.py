@@ -17,7 +17,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import columns, products, row_stride, strips, tile
+from fastforks.kernels._gemm import bulk_rows, columns, products, row_stride, strips, tile
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int
@@ -135,6 +135,14 @@ class VitGemm:
             msg = f"vit_gemm: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
         gated = swiglu or geglu or glu
+        if rope is None and (h := bulk_rows(m, n, k, x.get_device())) < m:
+            ny = n // 2 if gated else n
+            y = out if out is not None else x.new_empty((*x.shape[:-1], ny))
+            rows, to, more = x.view(m, k), y.view(m, ny), None if res is None else res.view(m, n)
+            part = functools.partial(self.gemm, scale=scale, swiglu=swiglu, geglu=geglu, glu=glu, gelu=gelu)
+            for at in (slice(h), slice(h, m)):
+                part(rows[at], w, bias, res=None if more is None else more[at], out=to[at])
+            return y
         cfg = tile(m, n, k, x.get_device())
         plain = scale is res is out is rope is None and not (gated or gelu)
         x, weight, bias = products(x, w, bias, m, plain=plain)

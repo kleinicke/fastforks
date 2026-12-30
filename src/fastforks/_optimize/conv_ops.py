@@ -25,6 +25,7 @@ from fastforks.kernels._gemm import (
     ACC32,
     EXACT,
     _orin,
+    bulk_rows,
     by_cublas,
     columns,
     need_act,
@@ -802,7 +803,8 @@ def _timed_cfg(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, res: to
     Timed on the shape's first call, then cached. On a Jetson Orin fp32 accumulation runs at the fp16-accumulate
     rate, so the fused kernel's only edge is the epilogue launch it saves, and both cuBLAS's and the shape rule's tile
     choices win at some shapes and lose at others with no size rule (ViT-B GEMMs: from 0.47x to 1.42x). During a CUDA
-    graph capture an untimed shape keeps the fused kernel on the shape rule's tile.
+    graph capture an untimed shape keeps the fused kernel on the shape rule's tile. So does a GEMM in two parts of its
+    rows (`bulk_rows`): its launches cost less in a graph than when they are timed.
     """
     dev = x.device.index if x.device.index is not None else torch.cuda.current_device()
     k = x.shape[-1]
@@ -810,7 +812,7 @@ def _timed_cfg(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, res: to
     hit = _CHOICE.get(key)
     if hit is not None:
         return hit
-    if torch.cuda.is_current_stream_capturing():
+    if torch.cuda.is_current_stream_capturing() or bulk_rows(key[1], key[3], k, dev) < key[1]:
         return -1
 
     def ms(f: Callable[[], torch.Tensor]) -> float:
@@ -852,6 +854,39 @@ def _out_stride(y: torch.Tensor, m: int, n: int) -> int:
     return ldy
 
 
+def _lin_operands(
+    m: int, n: int, b: torch.Tensor | None, res: torch.Tensor | None, times: torch.Tensor | None
+) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    """The residual and the factors as aligned rows; ValueError for another dtype or a bias that does not fit."""
+    if res is not None:
+        res = _aligned(res.reshape(m, n))
+    if times is not None:
+        times = _aligned(times.reshape(m, n))
+        _need_half("lin", factors=times)
+    if (b is not None and b.dtype is not _HALF) or (res is not None and res.dtype is not _HALF):
+        _need_half("lin", bias=b, residual=res)
+    if b is not None and (b.shape != (n,) or not b.is_contiguous()):
+        msg = f"lin: bias {tuple(b.shape)} is not {n} packed values"
+        raise ValueError(msg)
+    return res, times
+
+
+def _lin_parts(
+    h: int,
+    x: torch.Tensor,
+    w: torch.Tensor,
+    b: torch.Tensor | None,
+    act: int,
+    y: torch.Tensor,
+    *more: torch.Tensor | None,
+    exact: bool,
+) -> None:
+    """`_lin_fused` of the first `h` rows and of the others into `y`, `more`: the residual and the factors."""
+    for at in (slice(h), slice(h, len(x))):
+        res, times = (None if t is None else t[at] for t in more)
+        _lin_fused(x[at], w, b, res, act, out=y[at], exact=exact, times=times)
+
+
 def _lin_fused(
     x: torch.Tensor,
     w: torch.Tensor,
@@ -870,16 +905,11 @@ def _lin_fused(
     if not (x.dtype is w.dtype is _HALF and w.shape[1] == k and w.is_contiguous()):
         msg = f"lin: x {tuple(sh)} {x.dtype}, weight {tuple(w.shape)} {w.dtype}: both must be float16 and packed"
         raise ValueError(msg)
-    if res is not None:
-        res = _aligned(res.reshape(m, n))
-    if times is not None:
-        times = _aligned(times.reshape(m, n))
-        _need_half("lin", factors=times)
-    if (b is not None and b.dtype is not _HALF) or (res is not None and res.dtype is not _HALF):
-        _need_half("lin", bias=b, residual=res)
-    if b is not None and (b.shape != (n,) or not b.is_contiguous()):
-        msg = f"lin: bias {tuple(b.shape)} is not {n} packed values"
-        raise ValueError(msg)
+    res, times = _lin_operands(m, n, b, res, times)
+    if cfg < 0 and x.is_contiguous() and (h := bulk_rows(m, n, k, x.get_device())) < m:
+        y = x.new_empty((*sh[:-1], n)) if out is None else out
+        _lin_parts(h, x.view(m, k), w, b, act, y.view(m, n), res, times, exact=exact)
+        return y
     weight: torch.Tensor | None = w
     step = columns(m, n, k, x.get_device()) if cfg < 0 and res is times is None else n
     if cfg < 0:
