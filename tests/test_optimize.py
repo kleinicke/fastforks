@@ -761,6 +761,20 @@ class _DeviceCache(nn.Module):
         return self.bn(self.conv(x)) + self.cache[key]
 
 
+@pytest.mark.parametrize(("hip", "enabled"), [(None, True), ("7.17.0", False)])
+def test_bn_fold_check_runs_exact_convs(monkeypatch, hip, enabled):
+    """The check compares float32 outputs: not through MIOpen on AMD, whose Winograd rounding undid correct folds."""
+    seen = []
+    net = nn.Sequential(nn.Conv2d(3, 4, 3), nn.BatchNorm2d(4)).eval()
+    net.register_forward_pre_hook(lambda *_: seen.append((cudnn.enabled, cudnn.allow_tf32)))
+    cudnn = torch.backends.cudnn
+    monkeypatch.setattr(torch.version, "hip", hip)
+    before = cudnn.enabled, cudnn.allow_tf32
+    fold.fold_bn(net)
+    assert set(seen) == {(enabled, False)}
+    assert (cudnn.enabled, cudnn.allow_tf32) == before
+
+
 def test_fold_leaves_no_proxy_in_a_forward_cache():
     """Each fold pass traces the model; a Proxy cached by one trace must not reach the next one (EfficientFormer)."""
     torch.manual_seed(0)

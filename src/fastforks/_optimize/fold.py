@@ -443,20 +443,24 @@ def flatten(model: nn.Module) -> fx.GraphModule | None:
 
 
 @contextlib.contextmanager
-def _no_tf32() -> Generator[None]:
+def _exact_sums() -> Generator[None]:
     """True float32 convs / GEMMs inside the block (restored after).
 
     The fold check compares fp32 forwards at 1e-3 of the output range; with PyTorch's default TF32 convolutions on CUDA
     the rounding alone failed it for some convs (ResNet-18: 5 of 20), which fx `fuse` then folded into new modules,
-    leaving the user's fp32 originals on the device (+20 MB). Process-wide flags: a concurrent float32 call only gets
-    more precise for the moment.
+    leaving the user's fp32 originals on the device (+20 MB). On AMD GPUs MIOpen's Winograd rounds as much
+    (EfficientViT-SAM-XL0: 0 to 44 of 44 folded, RegNetY-160: 0 of 59) and takes 2 to 4 s to set up: there PyTorch's own
+    convs run. Process-wide flags: a concurrent float32 call only
+    gets more precise for the moment.
     """
-    old = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
-    torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
+    cudnn, matmul = torch.backends.cudnn, torch.backends.cuda.matmul
+    old = cudnn.allow_tf32, matmul.allow_tf32, cudnn.enabled
+    cudnn.allow_tf32 = matmul.allow_tf32 = False
+    cudnn.enabled = old[2] and not torch.version.hip  # PyTorch's switch for MIOpen too
     try:
         yield
     finally:
-        torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = old
+        cudnn.allow_tf32, matmul.allow_tf32, cudnn.enabled = old
 
 
 def fold_bn(model: nn.Module, *, unknown: bool = False) -> tuple[nn.Module, dict[str, int]]:
@@ -558,7 +562,7 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
 
 
 def _fold_bn(model: nn.Module, *, unknown: bool) -> tuple[nn.Module, dict[str, int]]:
-    with _no_tf32():
+    with _exact_sums():
         rep = {"reparam": int(reparam(model)), "bn_folded": fold_bn_hooks(model)}
     gm = flatten(model) if not unknown or repeats(model) else None
     if unknown and gm is not None and not separate_writes(gm):
