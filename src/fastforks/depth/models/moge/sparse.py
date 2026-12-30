@@ -36,6 +36,7 @@ from torch import nn
 
 from fastforks._core.kernels import CubinModule, linear
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import sparse_conv
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -272,11 +273,13 @@ class SparseKernels:
     def __init__(self, lib: CubinModule, net: nn.Module, *, sort: bool = True) -> None:
         """`lib`: `sparse_conv` on the device of `net` (fp16); `sort`: tiles of voxels with the same neighbour mask."""
         self.lib, self.sort = lib, sort
-        self.wt: dict[SubmConv3d, torch.Tensor] = {}  # [27, C_in, C_out]: the B operand of each tap
+        # [27, C_in, C_out]: the B operand of each tap; AMD GPUs take the filters as stored, [C_out, 27, C_in]
+        self.wt: dict[SubmConv3d, torch.Tensor] = {}
         for m in net.modules():
             if isinstance(m, SubmConv3d):  # replaces the weight
                 w = m.weight.detach()
-                self.wt[m] = w.reshape(w.shape[0], len(_TAPS), w.shape[-1]).permute(1, 2, 0).contiguous()
+                w = w.reshape(w.shape[0], len(_TAPS), w.shape[-1])
+                self.wt[m] = (w if torch.version.hip else w.permute(1, 2, 0)).contiguous()
                 m.register_parameter("weight", None)
 
     def _level(
@@ -319,9 +322,13 @@ class SparseKernels:
         """`act(subm_conv(x) (+ res))`, act = SiLU. Reuse only an owned, distinct residual."""
         n, c_in = x.shape
         wt = self.wt[m]
-        c_out = wt.shape[2]
-        name = self.VARIANT.get(c_out) or _conv_kernel(c_out)
-        bn, threads, smem = _CONV_TILES[name]
+        c_out = m.bias.shape[0]
+        if torch.version.hip:
+            bn, threads, smem = 64 if c_out % 64 == 0 else 32, 128, 0
+            name = sparse_conv.AMD[bn]
+        else:
+            name = self.VARIANT.get(c_out) or _conv_kernel(c_out)
+            bn, threads, smem = _CONV_TILES[name]
         out = res if reuse_res and res is not None else x.new_empty(n, c_out)
         grid = ((n + 63) // 64, c_out // bn, 1)
         h, w = lv.extent[:2]

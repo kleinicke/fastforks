@@ -1,11 +1,22 @@
-"""MoGe 3 pooling keeps batch boundaries, stable child order and the matching skip on the way up."""
+"""MoGe 3: pooling keeps batch boundaries, stable child order and the matching skip on the way up; the sparse conv."""
 
 from __future__ import annotations
 
 import pytest
 import torch
 
-from fastforks.depth.models.moge.sparse import Level, Pool, SparseKernels, _segment_mean, _unpool, pool_level
+from fastforks.depth.models.moge.sparse import (
+    Level,
+    Pool,
+    SparseKernels,
+    SubmConv3d,
+    _grid_coords,
+    _segment_mean,
+    _unpool,
+    pool_level,
+    sparse_level,
+    subm_conv,
+)
 from fastforks.kernels import sparse_conv
 
 
@@ -67,3 +78,32 @@ def test_kernels(c: int) -> None:
     torch.testing.assert_close(got, (sums / counts[:, None]).half(), atol=0, rtol=0)
     expected = _unpool(got, parent, skip)
     torch.testing.assert_close(kern.unpool(got, parent, skip), expected, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "size"), [(32, (1, 45, 70)), (64, (2, 33, 40)), (128, (1, 24, 37)), (256, (1, 9, 7))])
+@pytest.mark.parametrize("grid", [True, False])
+@pytest.mark.parametrize("rough", [0.5, 4.0])
+def test_sparse_conv(c: int, size: tuple[int, int, int], *, grid: bool, rough: float) -> None:
+    """The kernels' conv, plain and with its epilogue, against PyTorch in fp32: smooth and rough depths, both levels."""
+    dev = torch.device("cuda")
+    gen = torch.Generator(device=dev).manual_seed(c)
+    b, h, w = size
+    z = (torch.randn(size, device=dev, generator=gen) * rough + torch.arange(w, device=dev) / 6 + 20).round().long()
+    conv = SubmConv3d(c, c).to(dev)
+    for p in conv.parameters():
+        torch.nn.init.normal_(p, std=0.05, generator=gen)
+    weight, bias = conv.weight.detach().float(), conv.bias.detach().float()
+    n = b * h * w
+    x, res = (torch.randn(2, n, c, device=dev, generator=gen) / 2).half().unbind(0)
+    extent = (h, w, int(z.max()) + 1)
+    coords = _grid_coords(z)
+    kern = SparseKernels(sparse_conv.load(dev), torch.nn.ModuleList([conv.half()]))
+    level = kern.grid_level(z) if grid else kern.sparse_level(coords, extent)
+    ref = subm_conv(x.float(), sparse_level(coords, extent), weight.half().float(), bias.half().float())
+    with torch.inference_mode():
+        plain = kern.conv(x, level, conv)
+        full = kern.conv(x, level, conv, act=True, res=res)
+    scale = ref.abs().mean().item()
+    assert (plain.float() - ref).abs().mean().item() < 2e-3 * scale
+    assert (full.float() - torch.nn.functional.silu(ref + res.float())).abs().mean().item() < 2e-3 * scale
