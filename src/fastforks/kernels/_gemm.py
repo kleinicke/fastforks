@@ -150,7 +150,7 @@ def bulk_rows(m: int, n: int, k: int, device: int) -> int:
 
     The class token of a ViT is one row more than the tiles of 128 hold: it starts a wave of nearly empty tiles. On a
     Jetson Orin, for the last product of a large MLP, a launch of its own is shorter where the others fill the 8 SMs.
-    Orin Nano, 257 tokens: ViT-L 0.37 -> 0.32 ms (29.6 -> 28.0 for the network), ViT-H (20 tiles) none; 1025 tokens:
+    Orin Nano, 257 tokens: ViT-L 0.37 -> 0.32 ms (2 % of a model's call), ViT-H (20 tiles) none; 1025 tokens:
     ViT-H 1.65 -> 1.46, ViT-g 2.22 -> 2.00. The second launch reads all weights again: too long for other products.
     """
     whole = m // 128 * 128

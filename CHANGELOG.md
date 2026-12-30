@@ -20,8 +20,8 @@
   or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano.
   Convolutions with few output channels got tiles that were too wide there: RAFT-large 536 -> 461 ms and `realesr-general-wdn-x4v3`
   1179 -> 816 ms at 1080p. Large ViTs run their matrix products in strips that share the cache, and take better tiles for few tokens:
-  `dinov2-vitg14-reg` 113 -> 94 ms, `sam-vit-h` 866 -> 813 ms. The class token of a ViT-L gets a launch of its own (224 x 224:
-  29.8 -> 28.1 ms). Depth Anything 3 uses the fused layer norm, RoPE and SwiGLU kernels
+  `dinov2-vitg14-reg` 113 -> 94 ms, `sam-vit-h` 866 -> 813 ms. The class token of a ViT-L gets a launch of its own
+  (`clip-l14-openai` 30.3 -> 29.7 ms). Depth Anything 3 uses the fused layer norm, RoPE and SwiGLU kernels
   there too: `da3-small` 24.4 -> 19.0 ms, `da3-small-multiview` (8 photos) 254 -> 200 ms.
   Transposed convolutions with many channels run in cuDNN (1536 -> 1024 channels at 128 x 96: 76 -> 50 ms). `resplat-base-re10k` fits in portable mode too
   (8 photos of 512x640, peak 3.2 GB): the refinement takes points and images in chunks.
