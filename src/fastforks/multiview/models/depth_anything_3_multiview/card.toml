@@ -42,7 +42,7 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["flash_hacc", "dpt_fused", "dpt_resize", "cv_resample", "torch_ln", "rope_affine", "vit_gemm", "torch_resize"]
-kernel_targets = { torch_ln = ["linux:sm_120"], rope_affine = ["linux:sm_120"], vit_gemm = ["linux:sm_120"] }
+kernel_targets = { torch_ln = ["linux:sm_120", "linux:sm_87"], rope_affine = ["linux:sm_120", "linux:sm_87"], vit_gemm = ["linux:sm_120", "linux:sm_87"] }
 
 [[papers]]
 title = "Depth Anything 3: Recovering the Visual Space from Any Views"

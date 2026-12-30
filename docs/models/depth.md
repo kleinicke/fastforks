@@ -181,7 +181,7 @@ Commercial use: `da3mono-large`, `da3metric-large`, `da3-small`, `da3-base`: yes
 - Training data: Public academic datasets only (model cards); teacher-student training on synthetic and real multi-view data per the paper
 - Licence note: The Mono, Metric, Small and Base weights are Apache-2.0 but their training data terms are unchecked (a note only); the other variants' weights are CC-BY-NC-4.0 (`no`).
 - Options: `stream` = False (speed only), `long_side` = 504 (>= 14; also `process_res`)
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `dpt_resize`, `cv_resample`, `torch_ln` (linux:sm_120), `rope_affine` (linux:sm_120), `vit_gemm` (linux:sm_120), `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `dpt_resize`, `cv_resample`, `torch_ln` (linux:sm_120, linux:sm_87), `rope_affine` (linux:sm_120, linux:sm_87), `vit_gemm` (linux:sm_120, linux:sm_87), `torch_resize`
 - Variants: `da3mono-large`, `da3metric-large`, `da3-small`, `da3-base`, `da3-large-1.1`, `da3-giant-1.1`, `da3nested-giant-large-1.1`
 - Outputs: depth, confidence, intrinsics, mask, sky (in `extras`); kind: `metric`
 - Input size:

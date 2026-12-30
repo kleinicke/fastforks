@@ -132,7 +132,7 @@ Commercial use: `da3-small-multiview`, `da3-base-multiview`: yes; `da3-large-1.1
 - Training data: Public academic datasets only (model cards); teacher-student training on synthetic and real multi-view data per the paper
 - Licence note: The Small and Base weights are Apache-2.0 but their training data terms are unchecked (a note only); the Large and Giant weights are CC-BY-NC-4.0 (`no`).
 - Options: `long_side` = 504 (>= 14; also `process_res`)
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `dpt_resize`, `cv_resample`, `torch_ln` (linux:sm_120), `rope_affine` (linux:sm_120), `vit_gemm` (linux:sm_120), `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `dpt_resize`, `cv_resample`, `torch_ln` (linux:sm_120, linux:sm_87), `rope_affine` (linux:sm_120, linux:sm_87), `vit_gemm` (linux:sm_120, linux:sm_87), `torch_resize`
 - Variants: `da3-small-multiview`, `da3-base-multiview`, `da3-large-1.1-multiview`, `da3-giant-1.1-multiview`
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
