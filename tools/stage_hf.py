@@ -1,6 +1,6 @@
 """Stage our Hugging Face repos (kernel binaries, golden outputs, converted weights) in a local directory (no upload).
 
-    uv run python tools/stage_hf.py kernels OUT [--from build/kernels --from DIR2 ...] [--standin]
+    uv run python tools/stage_hf.py kernels OUT [--from build/kernels --from DIR2 ...] [--only-hip] [--standin]
     uv run python tools/stage_hf.py goldens OUT --from $FASTFORKS_GOLDEN_PATH [--from DIR2 ...] [--skip-missing]
         [--standin]
     FASTFORKS_WEIGHTS_PATH=... uv run python tools/stage_hf.py mirrors OUT [--standin]
@@ -10,7 +10,8 @@
     uv run python tools/stage_hf.py create CARDS_DIR [--dry-run] [--batch 20] [--pause 60]
 
 `kernels` copies the files the committed `manifest.toml`s list (hash- and size-checked) to `OUT/<lib>/<file>`, the
-layout of the manifests' `url`, and writes the repo card. `goldens` copies each hash-checked local `<ref>.npz` to
+layout of the manifests' `url`, and writes the repo card. With `--only-hip` it copies the builds for AMD GPUs
+only; the card still lists every build. `goldens` copies each hash-checked local `<ref>.npz` to
 `OUT`, using the reference's `file` entry if present, with a card listing the model each output comes from.
 `mirrors` copies the weights whose card entry has `mirror = true` from the local weight
 store (hash-checked) to `OUT/<family>/<file>`, with a card naming each file's licence and original URL (the first
@@ -98,27 +99,27 @@ def _check(src: Path, sha256: str, size: int | None = None) -> None:
         sys.exit(f"{src}: SHA-256 differs from the recorded one")
 
 
-def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
-    """Verify all platform builds before creating the staging directory."""
+def stage_kernels(srcs: list[Path], out: Path, *, only_hip: bool = False) -> list[str]:
+    """Verify all platform builds (or those for AMD GPUs) before creating the staging directory."""
     copies: list[tuple[Path, Path]] = []
     missing = []
     rows = []
     for manifest in sorted(KERNELS.glob("*/manifest*.toml")):  # + manifest.compat.toml (older-driver builds)
         m = tomllib.loads(manifest.read_text(encoding="utf-8"))
         lib = m["name"]
-        for f in m["files"].values():
+        for f in m["files"].values() if manifest.name == "manifest.hip.toml" or not only_hip else ():
             name = Path(lib) / f["name"]
             src = _find_pinned(srcs, name, f["sha256"], f["size"])
             if src is None:
                 missing.append(str(name))
             else:
                 check_no_home_path(src)
-                if manifest.name in {"manifest.toml", "manifest.compat.toml"} and name.suffix == ".so":
+                if name.suffix == ".so" and manifest.stem in {"manifest", "manifest.compat", "manifest.hip"}:
                     check_glibc(src)
                 copies.append((src, out / name))
-        targets = ", ".join(m["files"])
+        targets, hip = ", ".join(m["files"]), "HIP " if m.get("os") == "hip" else ""
         rows.append(
-            f"| `{lib}` | {m['build_id']} | {m['toolkit']} | {targets} | {m['licence']} | {m['derived_from']} |"
+            f"| `{lib}` | {m['build_id']} | {hip}{m['toolkit']} | {targets} | {m['licence']} | {m['derived_from']} |"
         )
     if missing:
         sys.exit("Missing kernel binaries or incorrect size or SHA-256:\n" + "\n".join(missing))
@@ -335,18 +336,19 @@ KERNELS_CARD = """\
 license: other
 license_name: per-library
 library_name: fastforks
-tags: [cuda, kernels, fastforks, fastforks-kernels]
+tags: [cuda, rocm, kernels, fastforks, fastforks-kernels]
 ---
 # fastforks kernels
 
-Prebuilt CUDA kernels of the [fastforks](https://github.com/kleinicke/fastforks) `mode="kernels"` backends, one file per
-library, build and GPU architecture. fastforks downloads them on demand and checks each against the SHA-256 in the
-library's `manifest.toml`; nothing here is loaded without that check.
+Prebuilt kernels of the [fastforks](https://github.com/kleinicke/fastforks) `mode="kernels"` backends for
+NVIDIA (CUDA) and AMD (ROCm / HIP, x86-64 Linux) GPUs, one file per library, build and GPU architecture. fastforks
+downloads them on demand and checks each against the SHA-256 in the library's manifest; nothing here is loaded without
+that check.
 
 Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers (until v0.5.1) also contain CUTLASS
 code (BSD-3-Clause, see `THIRD_PARTY_NOTICES.md`). The toolkit and host compiler of every build are in its manifest.
 
-| library | build | CUDA | targets | licence | derived from |
+| library | build | CUDA or HIP | targets | licence | derived from |
 |---|---|---|---|---|---|
 """
 
@@ -1015,6 +1017,7 @@ def _args() -> argparse.Namespace:
     )
     ap.add_argument("--skip-missing", action="store_true", help="goldens: leave out refs with no local file")
     ap.add_argument("--check-live", action="store_true", help="cards: compare with the published cards, upload nothing")
+    ap.add_argument("--only-hip", action="store_true", help="kernels: copy the builds for AMD GPUs only")
     ap.add_argument("--standin", action="store_true", help="stage into a huggingface.co stand-in rooted at OUT")
     ap.add_argument("--dry-run", action="store_true", help="create: print the repos that would be created")
     ap.add_argument("--batch", type=int, default=20, help="create: repos per round")
@@ -1024,6 +1027,8 @@ def _args() -> argparse.Namespace:
         ap.error("--check-live is for cards")
     if a.out is None and not a.check_live:
         ap.error("OUT is required")
+    if a.only_hip and a.what != "kernels":
+        ap.error("--only-hip is for kernels")
     if a.standin and a.what == "cards":
         ap.error("cards has no --standin")
     return a
@@ -1057,7 +1062,7 @@ def main() -> None:
         print(f"staged {len(ids)} model cards in {out}")
         return
     if a.what == "kernels":
-        rows, card = stage_kernels(a.src or [ROOT / "build" / "kernels"], out), KERNELS_CARD
+        rows, card = stage_kernels(a.src or [ROOT / "build" / "kernels"], out, only_hip=a.only_hip), KERNELS_CARD
     elif a.what == "mirrors":
         rows, card = stage_mirrors(out), MIRRORS_CARD
     elif a.src is None:

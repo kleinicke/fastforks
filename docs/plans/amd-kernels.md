@@ -1,8 +1,9 @@
 # AMD kernels
 
 Goal (2026-12-27): custom kernels on AMD GPUs and very fast runtimes there, as on NVIDIA and Apple. State: all 121 kernel
-libraries build for `gfx1100` and `mode="kernels"` runs on an RX 7900 XTX. The binaries are not published, so an installed
-fastforks still runs `portable` on AMD.
+libraries build for `gfx1100`, `mode="kernels"` runs on an RX 7900 XTX, and the binaries are published (2026-12-30,
+`fastforks/kernel-libs`), so ROCm PyTorch on x86-64 Linux or WSL2 downloads them like the NVIDIA ones. RDNA 3 is the minimum:
+older cards have no matrix instruction and run `portable`.
 
 All numbers here: RX 7900 XTX (gfx1100, 96 compute units), ROCm 10.2, PyTorch 2.14, a rented container under WSL2. Speeds
 that get published need native Linux, or a label: under WSL2 the Windows driver runs the GPU.
@@ -10,7 +11,7 @@ that get published need native Linux, or a label: under WSL2 the Windows driver 
 ## How it is built
 
 - `tools/build_hip_kernels.py [LIB ...]` compiles the NVIDIA sources with the stand-in headers in `kernels/hip/` and
-  writes `manifest.hip.toml` per library. These manifests are not committed while the binaries are not published.
+  writes `manifest.hip.toml` per library. Upload the binaries before the manifests are pushed (`tools/stage_hf.py kernels OUT --only-hip`).
 - The NVIDIA manifests hash the `.cu` / `.h` files, so AMD variants never edit them: shared code goes to `kernels/hip/*.h`,
   a library's own to `<lib>/<name>.hip.cu`, which may `#include` the original.
 - cuDNN has no AMD counterpart. `hip/fused_conv.h` replaces it: convolution, bias, activation, residual and scale in one

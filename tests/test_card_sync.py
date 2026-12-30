@@ -133,6 +133,25 @@ def test_stage_kernels_checks_all_platforms_before_copying(tmp_path, monkeypatch
         assert (out / "ops" / name).read_bytes() == name.encode()
 
 
+def test_stage_kernels_only_hip_needs_no_other_build(tmp_path, monkeypatch):
+    """The card still lists every build: an upload of it replaces the published one."""
+    import hashlib  # noqa: PLC0415
+
+    manifests, src, out = (tmp_path / name for name in ("kernels", "src", "staged"))
+    monkeypatch.setattr(stage_hf, "KERNELS", manifests)
+    for root in (manifests, src):
+        (root / "ops").mkdir(parents=True)
+    for platform, head in (("", ""), (".hip", 'os = "hip"\n')):
+        (manifests / "ops" / f"manifest{platform}.toml").write_text(
+            f'name = "ops"\nbuild_id = "abc"\ntoolkit = "7.17"\nlicence = "MIT"\nderived_from = "test"\n{head}'
+            f'[files.test]\nname = "ops{platform}"\nsize = 1\nsha256 = "{hashlib.sha256(b"x").hexdigest()}"\n'
+        )
+    (src / "ops/ops.hip").write_bytes(b"x")
+    rows = stage_hf.stage_kernels([src], out, only_hip=True)
+    assert [p.name for p in (out / "ops").iterdir()] == ["ops.hip"]
+    assert ["HIP 7.17" in r for r in rows] == [True, False]
+
+
 def test_stage_goldens_copies_a_per_os_golden(tmp_path, monkeypatch):
     """A `[refs."<ref>".windows]` golden is staged next to the ref's own file, each under its published name."""
     import hashlib  # noqa: PLC0415

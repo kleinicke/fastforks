@@ -937,6 +937,7 @@ def test_launch_passes_one_parameter_buffer(monkeypatch, signature):
         got.append(ctypes.string_at(extra[1], ctypes.c_size_t.from_address(extra[3]).value))
 
     module = _cubin_module(monkeypatch, signature, launch)
+    monkeypatch.setattr(module, "records", lambda _: True)  # asks the device: none on a CPU host
     x = torch.zeros(3)
     pointers = itertools.cycle((x, None, 4099))
     args = [

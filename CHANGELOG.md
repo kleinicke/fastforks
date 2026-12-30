@@ -16,6 +16,9 @@
   multiples of 16 (the authors' code has the same loss). Both sides are now rounded up to multiples of 32.
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain
   `..`. With such a model the dataset node read and wrote image files outside ComfyUI's folders (0.5.1 and before).
+- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux and WSL2, on RDNA 3 cards
+  with the chip of the RX 7900 XTX (gfx1100). There 641 models are 2.1 times as fast as in portable mode (median), none is slower.
+  RDNA 3 (RX 7000) is the minimum: older cards run portable mode.
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
   or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano.
   Convolutions with few output channels got tiles that were too wide there: RAFT-large 536 -> 461 ms and `realesr-general-wdn-x4v3`
