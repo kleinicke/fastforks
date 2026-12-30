@@ -253,7 +253,7 @@ One generation first: RDNA 3, tested on the RX 7900 XTX. It counts as done when 
 
 | Criterion | State |
 |---|---|
-| Every model has both timings or a known reason | 640 of 644. MediaPipe face and hand have no kernels, SeedVR2-7B needs more main memory, `birefnet-matting` with kernels crashed in 2 of 7 runs (open; the survey now records the message) |
+| Every model has both timings or a known reason | 641 of 644. MediaPipe face and hand have no kernels, SeedVR2-7B needs more main memory. Open: `birefnet-matting` with kernels has its row, but of 35 further starts 3 ended in an illegal memory access and 2 hung, all in the first calls; not from scratch memory (none of its kernels has any) |
 | No wrong results, every miss of a reference explained | 14 portable and 8 kernel rows miss narrowly. Not looked at: `lw-detr-xlarge-coco`, `depthsplat-small-re10k` and `efficientvit-sam-*` with kernels; `clip-h14-378-dfn5b`, `rtmpose-m-hand5`, `alltracker`, `mm-grounding-dino-tiny`, `bridgedepth-rvc-pretrain` in portable |
 | No model slower with kernels than in `portable` | AlexNet only, 0.98 and 0.90 ms: within the noise of rows below 1 ms. Median of all models: 2.0 times as fast |
 | Kernels known to be slow are fixed or do not matter | the list below |
