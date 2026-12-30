@@ -205,12 +205,15 @@ def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
     300 tokens (5 to 18 %), from width 1408 on also with 2300 or more (up to 40 %). From K = 5120 on it takes 6 % less
     for up to 700 tokens, with an epilogue too.
     An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
-    On AMD GPUs cuBLAS is hipBLASLt, faster for very long rows and for large products without an epilogue. RX 7900 XTX,
-    in a graph, weights not in the caches, with a GELU: 257 x 5120 -> 1280 75 us, ours 92; 577 x 768 -> 3072 62 and 47.
-    Of 54 products of ViTs and ConvNets the choice takes 1 % more time than the better one.
+    On AMD GPUs cuBLAS is hipBLASLt, faster for long rows and for large products without an epilogue. RX 7900 XTX, in a
+    graph, weights not in the caches, with a GELU: 257 x 5120 -> 1280 75 us, ours 92; 577 x 768 -> 3072 62 and 47;
+    4097 x 1536 -> 6144 866 and 1030. Of 451 products with an epilogue, 197 to 32400 rows of 256 to 2560 columns, the
+    choice takes 2 % more time than the better one, ours alone 6 %.
     """
     if torch.version.hip:
-        return k >= 3072 or (plain and k >= 512 and macs > 7e8)  # noqa: PLR2004
+        if plain and k >= 512 and macs > 7e8:  # noqa: PLR2004
+            return True
+        return k >= 3072 or (k >= 2048 and macs > 2e8) or (k >= 1280 and macs > 7e9)  # noqa: PLR2004
     if _a100(device):
         return k >= 4096  # noqa: PLR2004
     if _orin(device):

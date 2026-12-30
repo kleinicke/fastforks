@@ -142,6 +142,24 @@ def test_cublas_on_an_orin(
     assert _gemm.columns.__wrapped__(m, n, k, 0) == (512 if m == 4096 else n)
 
 
+@pytest.mark.parametrize(
+    ("shape", "want"),
+    [
+        ((257, 1280, 5120), True),
+        ((257, 6144, 1536), False),
+        ((4097, 6144, 1536), True),
+        ((4097, 1536, 1536), True),
+        ((4097, 4096, 1024), False),
+        ((49, 512, 2048), False),
+        ((196, 512, 2048), True),
+    ],
+)
+def test_hipblaslt_on_an_amd_gpu(monkeypatch: pytest.MonkeyPatch, shape: tuple[int, int, int], *, want: bool) -> None:
+    m, n, k = shape
+    monkeypatch.setattr(torch.version, "hip", "7.17", raising=False)
+    assert _gemm.by_cublas(0, m * n * k, k, plain=False) is want
+
+
 @pytest.mark.parametrize(("m", "strips"), [(433, True), (577, False), (865, True), (1025, False), (1370, True)])
 def test_the_tiles_of_a_strip_fill_an_orin(monkeypatch: pytest.MonkeyPatch, m: int, *, strips: bool) -> None:
     monkeypatch.setattr(_gemm, "_orin", lambda _: True)
