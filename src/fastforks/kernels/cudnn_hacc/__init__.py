@@ -394,14 +394,13 @@ class CudnnHalfConv:
                 return won
             if torch.cuda.is_current_stream_capturing() or not x.shape[0]:
                 return True
-            args, kwargs = (x, w, b, *g), {"res": res, "act": act, "after": after, "exact": exact, "affine": affine}
             events: list[list[tuple[torch.cuda.Event, torch.cuda.Event]]] = [[], []]
             for rep in range(1 + TUNE_REPS):  # one warm-up (it builds cuDNN's plan), then in turns: the clock may move
                 for fused in (True, False):
                     self._wins[key] = fused  # what `conv` reads
                     start, end = _events()
                     start.record()
-                    self.conv(*args, **kwargs)
+                    self.conv(x, w, b, *g, res=res, act=act, after=after, exact=exact, affine=affine)
                     end.record()
                     if rep:
                         events[fused].append((start, end))

@@ -64,10 +64,10 @@ def test_gate_is_channel_attention(conv: bool) -> None:  # noqa: FBT001
     volume = volume.contiguous(memory_format=torch.channels_last_3d)
     logits = torch.randn(2, 16, 9, 37, device="cuda", generator=rng).half().contiguous(memory_format=CL)
     weight = torch.randn(16, 9, device="cuda", generator=rng) if conv else None
-    want = volume.float()
+    want = volume.double()  # PyTorch's fp32 conv is less exact than the kernel on a Jetson
     if weight is not None:
-        want = torch.nn.functional.conv3d(want, weight.view(16, 1, 1, 3, 3), padding=(0, 1, 1), groups=16)
-    want = (want * logits.float().sigmoid().unsqueeze(2)).half()
+        want = torch.nn.functional.conv3d(want, weight.double().view(16, 1, 1, 3, 3), padding=(0, 1, 1), groups=16)
+    want = (want * logits.double().sigmoid().unsqueeze(2)).half()
     got = acv_volume.gate(volume, logits, weight)
     assert (got is volume) == (weight is None)
     torch.testing.assert_close(got, want, rtol=2e-3, atol=2e-5)

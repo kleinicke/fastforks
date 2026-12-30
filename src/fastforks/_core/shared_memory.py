@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Sequence
 
 torch = lazy("torch")
 
@@ -76,7 +76,7 @@ def drop_files(files: Sequence[Path]) -> None:
 
 
 @contextlib.contextmanager
-def files_make_way(paths: Sequence[Path]) -> Iterator[None]:
+def files_make_way(paths: Sequence[Path]) -> Generator[None]:
     """While a model loads from the files `paths`, drop them from memory whenever less than `_KEEP` is free (Linux).
 
     A load leaves what it read in the file cache, which grows as fast as the model on the GPU: `anysplat` (2.9 GB) ran
