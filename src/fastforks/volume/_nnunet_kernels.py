@@ -137,8 +137,8 @@ def _up_stage(  # noqa: PLR0913, PLR0917 - `_Decoder.up_stage`
 ) -> torch.Tensor:
     first = cast("_ConvNormAct", stage.convs[0])
     tiles = up.kernel_size == up.stride and not any((*up.padding, *up.output_padding)) and max(up.dilation) == 1
-    fits = tiles and up.groups == 1 and {*up.stride} <= {1, 2} and x.shape[1] % 8 == 0
-    if not (fits and _takes(x) and _is_brick(first.conv, x.shape[0], pending[-1].shape[2:])):
+    cells = tiles and up.groups == 1 and {*up.stride} <= {1, 2}
+    if not (cells and _takes(x) and _is_brick(first.conv, x.shape[0], pending[-1].shape[2:])):
         return base_type(self).up_stage(self, up, stage, x, pending, owned)
     skip = pending.pop().contiguous(memory_format=_CL)
     v = _brick(first, partial(_joined, up, x, skip), skip.shape[2], skip if owned else None)
