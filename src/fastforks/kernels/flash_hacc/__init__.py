@@ -42,18 +42,22 @@ SIGNATURES = {
     "varlen64s": "ppppppp" + "l" * 8 + "f",
 }
 HEAD_DIM = 64
+RP_DIMS = (64, 80) if torch.version.hip else (64,)  # the head dims of `attention_rp`
 # AMD GPUs (flash_hacc.hip.cu): a block is one wave with 1, 2 or 4 tiles of 16 queries; no fp16 scores, no wide blocks
 _AMD_DIMS = {16: (4, 2, 1), 32: (4, 2, 1), **dict.fromkeys((48, 64, 80, 96, 128), (2, 1)), 192: (1,), 256: (1,)}
 # Blocks of 4 or 8 waves that load their keys and values once, for all of them: (head dim, tiles a wave, waves)
 _AMD_GROUPS = ((32, 2, 4), (48, 2, 4), (64, 2, 4), (64, 2, 8), (80, 1, 4), (96, 1, 4), (128, 1, 4))
 _AMD_GROUP = {d: (m, g) for d, m, g in _AMD_GROUPS if g == 4}  # noqa: PLR2004
+_AMD_RP = {64: ("2", "2x4", "2x8"), 80: ("1", "1x4", "1x8")}  # tiles a wave, waves a block of `attention_rp`
+_AMD_RP_LONG = 3072  # queries from which 8 waves are faster than 4 there (80 wide, 4096 tokens: 1.69 ms, 2.18)
 _AMD_LONG = 8192  # queries from which 8 waves are faster than 4
 _AMD_DIM = [next(n for n in _AMD_DIMS if n >= 8 * i) for i in range(DIMS[-1] // 8 + 1)]  # by d / 8
 _AMD_SIGNATURES = {
     **{f"flash{d}s_{m}": _ARGS for d, tiles in _AMD_DIMS.items() for m in tiles},
     **{f"flash{d}b_{m}": _ARGS + "plll" for d, tiles in _AMD_DIMS.items() for m in tiles},
     **{f"flash{d}s_{m}x{g}": _ARGS for d, m, g in _AMD_GROUPS},
-    **{name: SIGNATURES[name] for name in ("flash64s_rp", "flash64s_table", "varlen64s")},
+    **{f"flash{d}s_rp_{form}": SIGNATURES["flash64s_rp"] for d, forms in _AMD_RP.items() for form in forms},
+    **{name: SIGNATURES[name] for name in ("flash64s_table", "varlen64s")},
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), _AMD_SIGNATURES if torch.version.hip else SIGNATURES)
 _ROWS, _WIDE = 64, 128  # query rows per block
@@ -403,16 +407,16 @@ def attention_rp(  # noqa: PLR0913, PLR0917
     *,
     fp16_scores: bool = False,
 ) -> torch.Tensor:
-    """`softmax(q k^T / sqrt(d) + rel_h[:, :, :, key // kw] + rel_w[:, :, :, key % kw]) v`, d = 64.
+    """`softmax(q k^T / sqrt(d) + rel_h[:, :, :, key // kw] + rel_w[:, :, :, key % kw]) v`, d one of `RP_DIMS`.
 
     `rel_h` / `rel_w` are fp16 `[B, H, Nq, table width]` (the decomposed relative-position terms, unscaled),
     key `j` sits at row `j // kw`, column `j % kw` of the key grid; `kw` and the width of `rel_w` are even.
     Returns the layout of `attention`.
     """
-    rows = q.shape[:3]
+    rows, d = q.shape[:3], q.shape[-1]
     if (
         not _fits(q, k, v)
-        or q.shape[-1] != HEAD_DIM
+        or d not in RP_DIMS
         or kw % 2
         or rel_w.shape[-1] % 2
         or rel_h.shape[:3] != rows
@@ -420,14 +424,15 @@ def attention_rp(  # noqa: PLR0913, PLR0917
         or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 4 for t in (rel_h, rel_w))
         or any(s % 2 for s in rel_w.stride()[:3])
     ):
-        msg = (
-            "Expected fp16 [B, H, N, 64] q/k/v and fp16 [B, H, Nq, width] relative-position tables with even key width"
-        )
+        msg = f"Expected fp16 [B, H, N, d in {RP_DIMS}] q/k/v and fp16 [B, H, Nq, width] tables with even key width"
         raise ValueError(msg)
     extra = (rel_h, rel_w, *rel_h.stride()[:3], *rel_w.stride()[:3], kw)
-    block = _AMD_ROWS if torch.version.hip else _ROWS
-    fp16_scores = fp16_scores and not torch.version.hip
-    return _launch(f"64{'' if fp16_scores else 's'}_rp", q, k, v, *extra, scale=HEAD_DIM**-0.5, rows=block)
+    if torch.version.hip:
+        m = _AMD_GROUP[d][0]
+        waves = 8 if rows[2] >= _AMD_RP_LONG else 4 if rows[2] >= 64 * m else 1
+        name = f"{d}s_rp_{m}" + (f"x{waves}" if waves > 1 else "")
+        return _launch(name, q, k, v, *extra, scale=d**-0.5, rows=16 * m * waves, threads=32 * waves)
+    return _launch(f"64{'' if fp16_scores else 's'}_rp", q, k, v, *extra, scale=d**-0.5)
 
 
 def attention_table(

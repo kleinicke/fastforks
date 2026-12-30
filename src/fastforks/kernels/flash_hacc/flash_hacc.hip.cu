@@ -33,24 +33,43 @@ struct Bias {
             from = cell < 0 ? -1 : (cell / kwid + rows - 1) * span + cell % kwid + kwid - 1;
         }
     }
-    DEVICE void add(float (&s)[8], int key, int nk) const {
+    struct Held {
+        Half16 terms;  // of the 16 keys from `key` on
+        float down;
+    };
+    DEVICE Held fetch(int key, int nk) const {
+        Held t;
         if constexpr (RP == 3) {
             const int end = (nk + 7) / 8 * 8;  // a row's halves
-            const Half16 v = load(h + min(key, end - 8), key + 16 > end);
+            t.terms = load(h + min(key, end - 8), key + 16 > end);
+        } else if constexpr (RP == 1) {
+            const int row = key / kwid;
+            if (kwid % 16 == 0) {  // the 16 keys are of one row of the grid
+                typedef _Float16 Terms __attribute__((vector_size(32), aligned(4)));
+                t.terms = *(GLOBAL Terms*)(w + key - row * kwid);
+                t.down = h[row];
+            }
+        }
+        return t;
+    }
+    DEVICE void add(float (&s)[8], int key, int nk, Held const& t) const {
+        if (RP == 3 || (RP == 1 && kwid % 16 == 0)) {
+            const float down = RP == 1 ? t.down : 0.f;
 #pragma unroll
-            for (int e = 0; e < 8; ++e) s[e] += in_upper((float)v[2 * e + 1], (float)v[2 * e]) * LOG2E;
-        } else if constexpr (RP != 0) {
+            for (int e = 0; e < 8; ++e) s[e] += (down + in_upper((float)t.terms[2 * e + 1], (float)t.terms[2 * e])) * LOG2E;
+            return;
+        }
+        const int row = key / kwid;
 #pragma unroll
-            for (int e = 0; e < 8; ++e) {
-                const int j = min(key + 2 * e + (upper() ? 1 : 0), nk - 1);
-                if constexpr (RP == 1) {
-                    const int row = j / kwid;
-                    s[e] += ((float)h[row] + (float)w[j - row * kwid]) * LOG2E;
-                } else {
-                    const int cell = j - 1, to = cell < 0 ? -1 : cell + cell / kwid * (kwid - 1);
-                    const int entry = from < 0 ? (to < 0 ? last + 2 : last) : to < 0 ? last + 1 : from - to;
-                    s[e] += (float)h[entry] * LOG2E;
-                }
+        for (int e = 0; e < 8; ++e) {
+            const int j = min(key + 2 * e + (upper() ? 1 : 0), nk - 1);
+            if constexpr (RP == 1) {
+                const int c = j - row * kwid, more = kwid >= 16 ? (c >= kwid ? 1 : 0) : c / kwid;
+                s[e] += ((float)h[row + more] + (float)w[c - more * kwid]) * LOG2E;
+            } else {
+                const int cell = j - 1, to = cell < 0 ? -1 : cell + cell / kwid * (kwid - 1);
+                const int entry = from < 0 ? (to < 0 ? last + 2 : last) : to < 0 ? last + 1 : from - to;
+                s[e] += (float)h[entry] * LOG2E;
             }
         }
     }
@@ -121,11 +140,22 @@ UP_TO_4(16) UP_TO_4(32) UP_TO_2(48) UP_TO_2(64) UP_TO_2(80) UP_TO_2(96) UP_TO_2(
     }
 GROUPED(32, 2, 4) GROUPED(48, 2, 4) GROUPED(64, 2, 4) GROUPED(64, 2, 8) GROUPED(80, 1, 4) GROUPED(96, 1, 4) GROUPED(128, 1, 4)
 
-KERNEL flash64s_rp(ARGS, const __half* relh, const __half* relw, int64_t hb, int64_t hh, int64_t hn, int64_t wb, int64_t wh,
-                   int64_t wn, int kwid) {
-    const int64_t rs[6] = {hb, hh, hn, wb, wh, wn};
-    RUN(64, 1, 2, Rel{relh, relw, rs, kwid});
-}
+// flash{d}s_rp_{m}, flash{d}s_rp_{m}x{g}: the same with RP 1
+#define RP_ARGS                                                                                                       \
+    ARGS, const __half *relh, const __half *relw, int64_t hb, int64_t hh, int64_t hn, int64_t wb, int64_t wh, int64_t wn, int kwid
+#define DECOMPOSED(DH, MM)                                                                                            \
+    KERNEL flash##DH##s_rp_##MM(RP_ARGS) {                                                                            \
+        const int64_t rs[6] = {hb, hh, hn, wb, wh, wn};                                                               \
+        RUN(DH, 1, MM, Rel{relh, relw, rs, kwid});                                                                    \
+    }
+#define DECOMPOSED_GROUPED(DH, MM, GROUP)                                                                             \
+    extern "C" __global__ __attribute__((amdgpu_flat_work_group_size(32 * GROUP, 32 * GROUP))) void                   \
+        flash##DH##s_rp_##MM##x##GROUP(RP_ARGS) {                                                                     \
+        const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on}, rs[6] = {hb, hh, hn, wb, wh, wn};    \
+        flash<DH, 1, MM, GROUP>(q, k, v, o, st, nq, nk, scale_log2, cv, Rel{relh, relw, rs, kwid});                   \
+    }
+DECOMPOSED(64, 2) DECOMPOSED(80, 1)
+DECOMPOSED_GROUPED(64, 2, 4) DECOMPOSED_GROUPED(64, 2, 8) DECOMPOSED_GROUPED(80, 1, 4) DECOMPOSED_GROUPED(80, 1, 8)
 KERNEL flash64s_table(ARGS, const __half* table, int64_t th, int kwid) { RUN(64, 2, 2, Rel{table, nullptr, &th, kwid}); }
 
 // Packed variable-length sequences, see flash_hacc.cu

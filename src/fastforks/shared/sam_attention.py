@@ -157,14 +157,14 @@ def attend_rp(
 ) -> torch.Tensor | None:
     """Packed qkv `[B, N, 3C]` -> `[B, N, C]` on `flash_hacc.attention_rp`, or None if the kernel does not take it.
 
-    Head dim 64, an even grid width, fp16 CUDA operands without autograd (kernels mode). `fp16_scores` only for callers
-    whose raw scores stay far below the fp16 range (`flash_hacc`).
+    Head dim 64 (AMD GPUs: or 80), an even grid width, fp16 CUDA operands without autograd (kernels mode).
+    `fp16_scores` only for callers whose raw scores stay far below the fp16 range (`flash_hacc`).
     """
     from fastforks.kernels import flash_hacc  # noqa: PLC0415 - kernels mode only
 
     b, n, c3 = qkv.shape
     d, (h, w) = c3 // 3 // nh, hw
-    if not qkv.is_cuda or d != flash_hacc.HEAD_DIM or w % 2 or torch.is_grad_enabled():
+    if not qkv.is_cuda or d not in flash_hacc.RP_DIMS or w % 2 or torch.is_grad_enabled():
         return None
     rh, rw, _ = rel
     q, k, v = (t.transpose(1, 2) for t in qkv.view(b, n, 3, nh, d).unbind(2))

@@ -246,13 +246,16 @@ def test_varlen_rejects_other_layouts(change: dict[str, torch.Tensor]) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("kh", "kw"), [(17, 24), (8, 10)])
+@pytest.mark.parametrize(("kh", "kw"), [(17, 24), (8, 10), (5, 6), (32, 32), (64, 64), (45, 80)])
+@pytest.mark.parametrize("d", [64, 80])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
-def test_rel_pos_matches_dense_bias(kh: int, kw: int, scores: str) -> None:
+def test_rel_pos_matches_dense_bias(kh: int, kw: int, d: int, scores: str) -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+    if d not in flash_hacc.RP_DIMS:
+        pytest.skip("a head dim of AMD GPUs")
     g = torch.Generator("cuda").manual_seed(kh * kw)
-    b, h, d, n = 1, 3, 64, kh * kw
+    b, h, n = 1, 3, kh * kw
     q, k, v = (torch.randn(b, n, h, d, device="cuda", generator=g).half().transpose(1, 2) for _ in range(3))
     rel_h = (torch.randn(b, h, n, kh, device="cuda", generator=g) * 0.5).half()
     rel_w = (torch.randn(b, h, n, kw, device="cuda", generator=g) * 0.5).half()

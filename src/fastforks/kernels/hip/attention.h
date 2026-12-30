@@ -13,6 +13,17 @@ DEVICE float add_all(Half8 v, float sum) {
     return sum;
 }
 
+// What a bias loads for 16 keys, asked for before the products of their scores: it arrives during them. Only for a type with `fetch`.
+struct Nothing {};
+template <class B>
+DEVICE auto fetch(B const& bias, int key, int nk, int) -> decltype(bias.fetch(key, nk)) { return bias.fetch(key, nk); }
+template <class B>
+DEVICE Nothing fetch(B const&, int, int, long) { return {}; }
+template <class B, class T>
+DEVICE void add_bias(B const& bias, float (&s)[8], int key, int nk, T const& held) { bias.add(s, key, nk, held); }
+template <class B>
+DEVICE void add_bias(B const& bias, float (&s)[8], int key, int nk, Nothing const&) { bias.add(s, key, nk); }
+
 template <int N>
 DEVICE SHARED Aligned16* shared_tiles() {  // N tiles of 16 x 16 halfs in the block's shared memory
     __shared__ __align__(16) __half tiles[N * 256];
@@ -78,6 +89,15 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
         for (int m = 0; m < MM; ++m)
 #pragma unroll
             for (int j = 0; j < KT; ++j) score[m][j] = Float8{};
+        decltype(fetch(rows.bias(0), 0, nk, 0)) held[MM][KT];
+        if (Rows::BIAS)
+#pragma unroll
+            for (int m = 0; m < MM; ++m) {
+                const auto bias = rows.bias(min(q0 + m * 16 + lane, nq - 1));
+#pragma unroll
+                for (int j = 0; j < KT; ++j)
+                    if (key + j * 16 < nk) held[m][j] = fetch(bias, key + j * 16, nk, 0);
+            }
         Global kr[KT], vr[KT];
 #pragma unroll
         for (int j = 0; j < KT; ++j) {
@@ -107,7 +127,7 @@ DEVICE void attention(Rows const& rows, int q0, int nq, int nk, float scale_log2
                 const int first = key + j * 16;
 #pragma unroll
                 for (int e = 0; e < 8; ++e) s[j][e] = Rows::BIAS ? score[m][j][e] * scale_log2 : score[m][j][e];
-                if (Rows::BIAS && first < nk) bias.add(s[j], first, nk);
+                if (Rows::BIAS && first < nk) add_bias(bias, s[j], first, nk, held[m][j]);
                 if (first + 16 > nk)
 #pragma unroll
                     for (int e = 0; e < 8; ++e)
