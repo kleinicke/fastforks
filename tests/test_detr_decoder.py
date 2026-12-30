@@ -8,11 +8,11 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.detection._attention import sample_maps
 from fastforks.detection._rtdetr import Mlp, inverse_sigmoid
 from fastforks.detection._rtdetr_kernels import full
 from fastforks.detection.models.dfine.net import distance2bbox, weighting_function
 from fastforks.kernels import detr_decoder as ops
+from fastforks.shared.deformable import sample_maps
 
 if TYPE_CHECKING:
     from collections.abc import Callable

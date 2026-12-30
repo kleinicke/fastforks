@@ -701,6 +701,6 @@ def test_da3_kernel_dependencies_follow_backbone():
         ("da3nested-giant-large-1.1", {"rope_affine", "vit_gemm"}),
     ):
         card = depth.model_card(ref)
-        assert set(card.cuda_kernel_libs((12, 0), platform="linux")) == base | {"torch_ln"} | extra
-        assert set(card.cuda_kernel_libs((8, 7), platform="linux")) == base
+        for capability in ((12, 0), (8, 7)):
+            assert set(card.cuda_kernel_libs(capability, platform="linux")) == base | {"torch_ln"} | extra
         assert set(card.cuda_kernel_libs((12, 0), platform="win32")) == base

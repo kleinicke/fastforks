@@ -23,7 +23,10 @@ def test_upload_preserves_cpu_storage_aliases_and_offsets() -> None:
     integer = module.get_buffer("integer")
     assert module.get_parameter("tied") is weight
     assert stride_view.stride() == original[1::2, 2::2].stride()
-    assert len({t.untyped_storage().data_ptr() for t in (weight, stride_view, integer)}) == 1
+    # one arena; on an integrated GPU a storage of its own each (`arena._upload_each`)
+    separate = torch.cuda.get_device_properties(0).is_integrated
+    assert stride_view.untyped_storage().data_ptr() == weight.untyped_storage().data_ptr()
+    assert (integer.untyped_storage().data_ptr() != weight.untyped_storage().data_ptr()) == separate
     torch.testing.assert_close(stride_view.cpu(), original[1::2, 2::2])
     torch.testing.assert_close(integer.cpu(), torch.arange(7, dtype=torch.int16))
 
