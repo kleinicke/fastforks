@@ -21,10 +21,8 @@ ACC32 = 64
 fp16 sums with their rounding errors added back (`Fp16Steps` in `fused_conv.h`)."""
 EXACT = 128
 """Tile + `EXACT`: fp16 sums keep all their rounding errors: half the error, 14 % more time. Fp32 sums ignore it."""
-PLANES = 256
-"""Tile + `PLANES`, without a weight: the sums are channels-first (AMD GPUs, `fvm_conv.miopen_conv`)."""
-WINOGRAD = 512
-"""Tile + `WINOGRAD`, without a weight: the sums are those of transformed tiles (AMD GPUs, `fvm_conv.winograd`)."""
+WINOGRAD = 256
+"""Tile + `WINOGRAD`: x and the weight are transformed tiles and filters (AMD GPUs, `fvm_conv.winograd`)."""
 
 
 def need_act(op: str, act: int, most: int) -> None:

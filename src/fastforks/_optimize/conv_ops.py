@@ -24,7 +24,6 @@ from fastforks.kernels import fvm_conv
 from fastforks.kernels._gemm import (
     ACC32,
     EXACT,
-    PLANES,
     _orin,
     by_cublas,
     columns,
@@ -212,14 +211,6 @@ def _conv3d(
             raise ValueError(msg)
         res = res.contiguous(memory_format=cl)
     cfg = tile(n * o * p * q, k, c, x.get_device(), taps=math.prod(taps))
-    if (parts := fvm_conv.miopen_conv3d(x, w, stride, padding, n * o)) is not None:
-        for first, sums in parts:  # as volumes of one image, a tap and `len(sums)` planes
-            g = (ctypes.c_int * 15)(1, len(sums), p, q, k, k, *(1,) * 3, *(0,) * 3, *(1,) * 3)
-            at = [None if t is None else t.data_ptr() + 2 * first * k * p * q for t in (res, y)]
-            ptrs = sums.data_ptr(), None, g, _p(bias), *_affine(k, scale, shift), *at
-            rc = _conv(x).conv3d(cfg | PLANES, *ptrs, act, after, current_stream())
-            _check(rc, f"fvm_conv conv3d of planes {(*x.shape,)} * {(*w.shape,)}")
-        return y
     for flag, g, sums, weight in fvm_conv.launches3d(x, w, bias, (o, p, q), stride, padding):
         ptrs = sums.data_ptr(), _p(weight), g, _p(bias), *_affine(k, scale, shift), _p(res), y.data_ptr()
         rc = _conv(x).conv3d(cfg | flag, *ptrs, act, after, current_stream())
