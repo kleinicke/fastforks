@@ -11,6 +11,7 @@ import torch.nn.functional as F
 
 from fastforks._core import mps
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.kernels import compute_capability
 from fastforks._core.memory import fits_free_memory
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
@@ -313,11 +314,7 @@ def _prepare_patch_embed(pe: PatchEmbed) -> None:
         ffn2=(ffn2.weight.detach().flatten(1).half(), ffn2.bias.detach().half()),
         s2d=_s2d_weights(conv0, conv1) if _integrated(conv0.weight.device) else None,
     )
-    blocked = (
-        sys.platform == "linux"
-        and conv0.weight.is_cuda
-        and torch.cuda.get_device_capability(conv0.weight.device) == (12, 0)
-    )
+    blocked = sys.platform == "linux" and conv0.weight.is_cuda and compute_capability(conv0.weight.device) == (12, 0)
     override(pe, _blocked_embed if blocked else _patch_embed, "_embed")
 
 

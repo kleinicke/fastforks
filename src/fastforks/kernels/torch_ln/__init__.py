@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import compute_capability, cubin_library
 from fastforks._core.patch import is_base, override
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ Norm = tuple[torch.Tensor, torch.Tensor, float]  # weight, bias, eps
 
 @cache
 def _quick_rows(device: torch.device) -> int:
-    return 1024 if torch.cuda.get_device_capability(device) == (12, 0) else 0
+    return 1024 if compute_capability(device) == (12, 0) else 0
 
 
 def _short(x: torch.Tensor) -> bool:

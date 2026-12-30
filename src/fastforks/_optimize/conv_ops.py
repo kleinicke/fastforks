@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import current_stream, half_rate_fp32_acc, note_fallback, shared_memory
+from fastforks._core.kernels import compute_capability, current_stream, half_rate_fp32_acc, note_fallback, shared_memory
 from fastforks._core.patch import override, reachable
 from fastforks.kernels import fvm_conv
 from fastforks.kernels._gemm import (
@@ -795,7 +795,7 @@ _TIMED_CFGS = (-1, ACC32 + 9, ACC32 + 10, ACC32 + 11)
 def _lin_timed(dev: torch.device) -> bool:
     i = dev.index if dev.index is not None else torch.cuda.current_device()
     if i not in _TIMED:
-        _TIMED[i] = torch.cuda.get_device_capability(i) in _LIN_TIMED
+        _TIMED[i] = compute_capability(i) in _LIN_TIMED
     return _TIMED[i]
 
 

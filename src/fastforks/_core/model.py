@@ -57,6 +57,7 @@ from fastforks._core.kernels import (
     begin_call,
     checked,
     cuda_device,
+    default_gpu,
     driver_with_gpu,
     idle_for_scratch,
     torch_remedy,
@@ -1751,7 +1752,7 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
     if device is None:
         if torch.cuda.is_available():
             _amd_channels_last()
-            return cuda_device(torch.device("cuda"))
+            return default_gpu()
         _explain_cpu()
         on_mps = card is not None and bool(card.portable_mps_dtypes) and torch.backends.mps.is_available()
         return torch.device("mps" if on_mps else "cpu")

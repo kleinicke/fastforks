@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.kernels import half_rate_fp32_acc
+from fastforks._core.kernels import compute_capability, half_rate_fp32_acc
 
 if TYPE_CHECKING:
     import ctypes
@@ -200,17 +200,17 @@ torch_attention = inspect.unwrap(F.scaled_dot_product_attention)
 @functools.lru_cache
 def newer_tensor_cores(device: int) -> bool:
     """Whether this GPU (H100, H200, B200) has tensor-core instructions that NVIDIA's libraries use and we do not."""
-    return torch.cuda.get_device_capability(device)[0] in {9, 10}
+    return compute_capability(device)[0] in {9, 10}
 
 
 @functools.lru_cache
 def _a100(device: int) -> bool:
-    return torch.cuda.get_device_capability(device) == (8, 0)
+    return compute_capability(device) == (8, 0)
 
 
 @functools.lru_cache
 def _orin(device: int) -> bool:
-    return torch.cuda.get_device_capability(device) == (8, 7)
+    return compute_capability(device) == (8, 7)
 
 
 def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:

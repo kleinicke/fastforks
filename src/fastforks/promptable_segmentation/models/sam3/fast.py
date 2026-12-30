@@ -21,6 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
+from fastforks._core.kernels import compute_capability
 from fastforks._optimize.conv_ops import Deconv
 from fastforks.kernels import cudnn_hacc, flash_hacc, sam3_fpn, sam3_tracker, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
@@ -105,7 +106,7 @@ class FastEncoder:
         ln = vit.layer_norm
         self.ln_pre = (ln.weight.detach().half().to(device), ln.bias.detach().half().to(device), ln.eps)
         self.ropes = {window: _rope_table(window, 1.0, device), 0: _rope_table(GRID, window / GRID, device)}
-        self.shuffle_neck = sys.platform == "linux" and torch.cuda.get_device_capability(device) == (12, 0)
+        self.shuffle_neck = sys.platform == "linux" and compute_capability(device) == (12, 0)
         self.neck = [self._fpn(f, device) for f in cast("list[FpnLayer]", list(enc.neck.fpn_layers))]
 
     @staticmethod

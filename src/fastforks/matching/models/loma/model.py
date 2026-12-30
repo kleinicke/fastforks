@@ -30,6 +30,7 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.errors import InputError
+from fastforks._core.kernels import compute_capability
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
@@ -393,7 +394,7 @@ class Kernels(Portable):
         if (
             p.dim <= _ROTARY_WIDTH
             and p.dim * p.max_keypoints <= _ROTARY_ELEMENTS
-            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
+            and compute_capability(ctx.device) == (12, 0)
             and sys.platform == "linux"
         ):
             override(self.net.matcher, _paired_matcher)

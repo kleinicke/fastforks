@@ -437,9 +437,9 @@ class ModelCard:
             The Metal libraries on Apple MPS, else the CUDA ones.
         """
         if device.type == "cuda" and self.kernel_targets:
-            import torch  # noqa: PLC0415 - only the runtime device path needs PyTorch
+            from fastforks._core.kernels import compute_capability  # noqa: PLC0415 - only the runtime device path needs PyTorch
 
-            return self.cuda_kernel_libs(torch.cuda.get_device_capability(device))
+            return self.cuda_kernel_libs(compute_capability(device))
         return self.mps_kernel_libs if device.type == "mps" else self.kernel_libs
 
     def kernels_dtype_on(self, device: torch.device) -> Dtype:

@@ -300,10 +300,12 @@ def _parse_arch(text: str) -> tuple[int, int]:
     if t == "native":
         import torch  # noqa: PLC0415 - only needed to query the GPU
 
+        from fastforks._core.kernels import compute_capability  # noqa: PLC0415 - imports torch
+
         if not torch.cuda.is_available():
             msg = "--arch native needs a visible CUDA GPU; name the target instead, e.g. --arch sm_89"
             raise FastforksError(msg)
-        return torch.cuda.get_device_capability()
+        return compute_capability()
     m = re.fullmatch(r"(?:sm_)?(\d+)\.(\d)|(?:sm_)?(\d+)(\d)", t)
     if not m:
         extra = (
@@ -327,6 +329,7 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
     `compat` build too. Shared libraries: the build of this OS (`platform_manifest`).
     """
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
+        default_gpu,
         for_driver,
         gfx_target,
         gpu_reason,
@@ -355,7 +358,7 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
             print(f"note: skipping {lib}: {reason}", file=sys.stderr)
             return []
         if manifest.system == "hip":
-            target = gfx_target(manifest, torch.device("cuda", 0))
+            target = gfx_target(manifest, default_gpu())
             return [(f"{manifest.tag}:{target}", manifest.files[target])]
         if reason := gpu_reason(torch.device("cuda")):
             msg = f"{lib}: {reason}"

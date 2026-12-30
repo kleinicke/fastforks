@@ -285,9 +285,28 @@ def cuda_device(device: torch.device) -> torch.device:
     return device
 
 
+def default_gpu() -> torch.device:
+    """PyTorch's current GPU. With an AMD card in the PC never the processor's graphics, which can come first."""
+    current = cuda_device(torch.device("cuda"))
+    several = torch.version.hip and torch.cuda.device_count() > 1
+    if not several or not torch.cuda.get_device_properties(current).is_integrated:
+        return current
+    cards = (i for i in range(torch.cuda.device_count()) if not torch.cuda.get_device_properties(i).is_integrated)
+    return torch.device("cuda", next(cards, current.index))
+
+
 def gfx_arch(device: torch.device | int) -> str:
     """The architecture of an AMD GPU, e.g. `gfx1100`."""
     return torch.cuda.get_device_properties(device).gcnArchName.partition(":")[0]
+
+
+def compute_capability(device: torch.device | int | None = None) -> tuple[int, int]:
+    """PyTorch's compute capability, for choices measured on one NVIDIA generation; (11, 0) on every AMD GPU.
+
+    PyTorch gives AMD's GPUs numbers of the same kind: an RX 9070 XT is (12, 0) like NVIDIA's Blackwell, RDNA 2 is
+    (10, 3). (11, 0) is the RX 7900 XTX, on which our choices for AMD were measured.
+    """
+    return (11, 0) if torch.version.hip else torch.cuda.get_device_capability(device)
 
 
 def half_rate_fp32_acc(device: torch.device) -> bool:

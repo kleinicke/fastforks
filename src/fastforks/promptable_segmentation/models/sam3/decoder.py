@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.kernels import compute_capability
 from fastforks._core.patch import override
 
 from .net.sam3 import DetrDecoder, encode_boxes, inverse_sigmoid
@@ -91,7 +92,7 @@ def prepare_decoder(decoder: DetrDecoder) -> None:
     device = decoder.reference_points.weight.device
     if device.type != "cuda" or torch.get_float32_matmul_precision() != "highest":
         return
-    if sys.platform == "linux" and torch.cuda.get_device_capability(device) == (12, 0):
+    if sys.platform == "linux" and compute_capability(device) == (12, 0):
         # The 14400 x 2 by 2 x 256 GEMM runs faster with contiguous rows in the right operand.
         for axis in (decoder.box_rpb_embed_x, decoder.box_rpb_embed_y):
             weight = axis.layer1.weight

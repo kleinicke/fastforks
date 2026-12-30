@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import compute_capability, cubin_library
 
 RANK = 64
 SIGNATURES = {"coefficients": "p" * 7 + "ii", "products": "pppiii", "update_bases": "p" * 7 + "iii"}
@@ -49,7 +49,7 @@ def factorise(x: torch.Tensor, bases: torch.Tensor, steps: int) -> tuple[torch.T
 def fits16(x: torch.Tensor) -> bool:
     """Whether `factorise16` takes the channels of `x` `[B, C, H, W]`: a block of Turing has too little for 1024."""
     d = x.shape[1]
-    return f"step_{d}" in SIGNATURES and (d < 1024 or torch.cuda.get_device_capability(x.device) >= (8, 0))  # noqa: PLR2004
+    return f"step_{d}" in SIGNATURES and (d < 1024 or compute_capability(x.device) >= (8, 0))  # noqa: PLR2004
 
 
 def factorise16(x: torch.Tensor, bases: torch.Tensor, steps: int) -> tuple[torch.Tensor, torch.Tensor]:

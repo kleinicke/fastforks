@@ -176,6 +176,31 @@ def test_amd_headers_repeat_the_shared_declarations():
         assert texts[0] == texts[1] != "", f"{name}: {start}"
 
 
+@pytest.mark.parametrize(("hip", "want"), [(None, (12, 0)), ("7.17.0", (11, 0))])
+def test_an_amd_gpu_is_no_nvidia_generation(monkeypatch, hip, want):
+    """PyTorch calls an RX 9070 XT (12, 0), as NVIDIA's Blackwell."""
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (12, 0))
+    assert kernels.compute_capability(0) == want
+
+
+@pytest.mark.parametrize(
+    ("hip", "built_in", "want"),
+    [("7.17.0", [1, 0], 1), ("7.17.0", [0, 1], 0), ("7.17.0", [1], 0), ("7.17.0", [1, 1], 0), (None, [1, 0], 0)],
+)
+def test_the_default_gpu_is_a_card(monkeypatch, hip, built_in, want):
+    """A PC with a Ryzen 9 7950X3D and an RX 9070 XT: PyTorch's device 0 is the processor's graphics."""
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: len(built_in))
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda d: types.SimpleNamespace(is_integrated=built_in[d if isinstance(d, int) else d.index]),
+    )
+    assert kernels.default_gpu() == torch.device("cuda", want)
+
+
 @pytest.mark.parametrize(("hip", "end"), [(None, 0), ("7.17.0", 3)])
 def test_launch_ends_its_parameters_as_the_driver_expects(monkeypatch, hip, end):
     """CU_LAUNCH_PARAM_END is 0, HIP_LAUNCH_PARAM_END 3; the dynamic shared memory limit is a CUDA attribute only."""

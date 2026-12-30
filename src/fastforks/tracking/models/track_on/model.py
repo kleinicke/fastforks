@@ -22,6 +22,7 @@ import torch
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
+from fastforks._core.kernels import compute_capability
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
@@ -289,7 +290,7 @@ class Kernels(Portable):
         fold_batchnorms(self.net.backbone.vit_encoder.spm)
         install(self.net)
         # Attending only to the filled history changes the GEMMs' shapes and with them their rounding: where measured.
-        profile = (torch.cuda.get_device_capability(ctx.device), ctx.params.support_grid, ctx.params.memory)
+        profile = (compute_capability(ctx.device), ctx.params.support_grid, ctx.params.memory)
         self._compact_history = profile == _COMPACT_PROFILE
         # the rest of the network kept fp32 weights (requires_grad=False: no autocast weight cache), cast to fp16 by
         # every conv / Linear of every frame; stored in fp16 the outputs are bit-identical (480 x 854: 1128 -> 1101 ms)
