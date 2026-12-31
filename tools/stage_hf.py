@@ -118,10 +118,10 @@ def stage_kernels(srcs: list[Path], out: Path, *, only_hip: bool = False) -> lis
                 if name.suffix == ".so" and manifest.stem in {"manifest", "manifest.compat", "manifest.hip"}:
                     check_glibc(src)
                 copies.append((src, out / name))
-        targets, hip = ", ".join(m["files"]), "HIP " if amd else ""
-        rows.append(
-            f"| `{lib}` | {m['build_id']} | {hip}{m['toolkit']} | {targets} | {m['licence']} | {m['derived_from']} |"
-        )
+        targets, toolkit = ", ".join(m["files"]), m["toolkit"]
+        if amd:
+            toolkit = f"HIP {toolkit}" + (", Windows" if m["os"] == "hip-windows" else "")
+        rows.append(f"| `{lib}` | {m['build_id']} | {toolkit} | {targets} | {m['licence']} | {m['derived_from']} |")
     if missing:
         sys.exit("Missing kernel binaries or incorrect size or SHA-256:\n" + "\n".join(missing))
     for src, dest in copies:
@@ -345,6 +345,9 @@ Prebuilt kernels of the [fastforks](https://github.com/kleinicke/fastforks) `mod
 NVIDIA (CUDA) and AMD (ROCm / HIP, x86-64 Linux) GPUs, one file per library, build and GPU architecture. fastforks
 downloads them on demand and checks each against the SHA-256 in the library's manifest; nothing here is loaded without
 that check.
+
+The builds marked "HIP ..., Windows" are untested on a real Windows PC and off by default
+([how to help](https://github.com/kleinicke/fastforks/blob/dev/v0.5.2/docs/OTHER_GPUS.md#help-test-amd-kernels-on-windows)).
 
 Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers (until v0.5.1) also contain CUTLASS
 code (BSD-3-Clause, see `THIRD_PARTY_NOTICES.md`). The toolkit and host compiler of every build are in its manifest.

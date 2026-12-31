@@ -141,15 +141,16 @@ def test_stage_kernels_only_hip_needs_no_other_build(tmp_path, monkeypatch):
     monkeypatch.setattr(stage_hf, "KERNELS", manifests)
     for root in (manifests, src):
         (root / "ops").mkdir(parents=True)
-    for platform, head in (("", ""), (".hip", 'os = "hip"\n')):
+    for platform, head in (("", ""), (".hip", 'os = "hip"\n'), (".hip.windows", 'os = "hip-windows"\n')):
         (manifests / "ops" / f"manifest{platform}.toml").write_text(
             f'name = "ops"\nbuild_id = "abc"\ntoolkit = "7.17"\nlicence = "MIT"\nderived_from = "test"\n{head}'
             f'[files.test]\nname = "ops{platform}"\nsize = 1\nsha256 = "{hashlib.sha256(b"x").hexdigest()}"\n'
         )
-    (src / "ops/ops.hip").write_bytes(b"x")
+    for name in ("ops.hip", "ops.hip.windows"):
+        (src / "ops" / name).write_bytes(b"x")
     rows = stage_hf.stage_kernels([src], out, only_hip=True)
-    assert [p.name for p in (out / "ops").iterdir()] == ["ops.hip"]
-    assert ["HIP 7.17" in r for r in rows] == [True, False]
+    assert sorted(p.name for p in (out / "ops").iterdir()) == ["ops.hip", "ops.hip.windows"]
+    assert sorted(r.split(" | ")[2] for r in rows) == ["7.17", "HIP 7.17", "HIP 7.17, Windows"]
 
 
 def test_stage_goldens_copies_a_per_os_golden(tmp_path, monkeypatch):
