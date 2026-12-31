@@ -274,15 +274,16 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 
 @pytest.fixture
 def desktop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The kernel choices of a desktop card on a Jetson: no timed products, no attention left to PyTorch."""
+    """The kernel choices of a desktop card on a Jetson: nothing timed, no attention left to PyTorch."""
     import torch  # noqa: PLC0415
 
     from fastforks._optimize import conv_ops  # noqa: PLC0415
-    from fastforks.kernels import _gemm, flash_hacc  # noqa: PLC0415
+    from fastforks.kernels import _gemm, cudnn_hacc, flash_hacc  # noqa: PLC0415
 
     def gpu(device: torch.device) -> tuple[int, bool]:
         return torch.cuda.get_device_properties(device).multi_processor_count, False
 
     monkeypatch.setattr(conv_ops, "_lin_timed", lambda _: False)
     monkeypatch.setattr(_gemm, "_orin", lambda _: False)
+    monkeypatch.setattr(cudnn_hacc.CudnnHalfConv, "_fused_wins", lambda *_, **__: True)
     monkeypatch.setattr(flash_hacc, "_gpu", gpu)

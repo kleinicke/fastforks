@@ -3,6 +3,7 @@
 import pytest
 import torch
 
+from fastforks._core.small_linalg import linalg
 from fastforks.kernels import soma_fit
 from fastforks.pose.models.gemx import cuda as gcuda
 
@@ -48,7 +49,7 @@ def test_first_matches_torch_fit() -> None:
     torch.testing.assert_close(got, want, rtol=0, atol=1e-12)
     eye = torch.eye(3, dtype=torch.float64, device="cuda")
     torch.testing.assert_close(got @ got.transpose(-1, -2), eye.expand_as(got), rtol=0, atol=1e-12)
-    torch.testing.assert_close(torch.linalg.det(got), torch.ones(batch, joints, dtype=torch.float64, device="cuda"))
+    torch.testing.assert_close(linalg.det(got), torch.ones(batch, joints, dtype=torch.float64, device="cuda"))
 
 
 @pytest.mark.gpu

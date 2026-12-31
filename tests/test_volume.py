@@ -77,6 +77,7 @@ def test_cuda_label_merge_maps_and_preserves_background() -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 @pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
 def test_cuda_decoder_slabs_match_full_map(monkeypatch: pytest.MonkeyPatch, stride: tuple[int, int, int]) -> None:
     """A slab beginning between transpose phases reads exactly the same skip and upsampled planes."""
@@ -530,6 +531,7 @@ def test_streamed_labels_match_whole_volume(monkeypatch: pytest.MonkeyPatch, fn:
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 def test_tiled_decoder_preserves_consumed_skip_halo(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The tiled convolution reads the original skip at each boundary and handles its final partial tile."""
     from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - CUDA kernels only
