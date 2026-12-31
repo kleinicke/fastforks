@@ -11,6 +11,8 @@ from typing import Tuple
 import torch
 from torch.nn import functional as F
 
+from fastforks._core.small_linalg import inverse
+
 
 # ---------------------------------------------------------------- utils/misc.py
 def last_stack(tensors: list[torch.Tensor]) -> torch.Tensor:
@@ -142,7 +144,7 @@ class PinholeCamera:
         uv_homogeneous = torch.cat(
             [uv_flat, torch.ones(b, 1, h * w, device=uv.device)], dim=1
         )  # [B, 3, H*W]
-        K_inv = torch.inverse(self.K.float())
+        K_inv = inverse(self.K.float())  # fastforks: on the host on a Jetson (was torch.inverse)
         xyz = K_inv @ uv_homogeneous
         xyz = xyz / xyz[:, -1:].clip(min=1e-4)
         xyz = xyz.reshape(-1, 3, h, w)  # fastforks: -1 (upstream b): the batch comes from K, as BatchCamera's

@@ -65,7 +65,10 @@ def test_summary_counts_only_golden_passes():
 
 def test_wsl_turns_expandable_segments_off(monkeypatch):
     monkeypatch.setattr(rocm_survey, "is_wsl", lambda: True)
-    assert rocm_survey.wsl_env() == {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:False"}
+    assert rocm_survey.wsl_env() == {
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:False",
+        "ROCR_DISABLE_WAIT_TIMEOUT": "1",
+    }
     monkeypatch.setattr(rocm_survey, "is_wsl", lambda: False)
     assert rocm_survey.wsl_env() == {}
 

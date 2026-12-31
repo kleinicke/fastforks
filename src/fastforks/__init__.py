@@ -18,7 +18,7 @@ import importlib.metadata
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core import forked as _forked  # noqa: F401 - registers the fork hook
-from fastforks._core import registry
+from fastforks._core import registry, wsl
 from fastforks._core.arguments import typo_checked_load
 from fastforks._core.arrays import get_outputs, set_outputs
 from fastforks._core.errors import (
@@ -52,6 +52,8 @@ if TYPE_CHECKING:
     from fastforks._core.model import Backend, ModeArg, Model
     from fastforks._core.sizes import SizeRange
     from fastforks._optimize import FastModel, patch
+
+wsl.pauses_are_no_hangs()  # before the first question to the GPU
 
 __version__ = importlib.metadata.version("fastforks-core")
 __all__ = [

@@ -49,6 +49,7 @@ results: the model it builds is the same as from the float32 file. A float32 fil
 | `FASTFORKS_WEIGHTS_PATH` | extra directories searched for weight files before downloading (`os.pathsep`-separated) |
 | `FASTFORKS_READ_CACHES` | other fastforks cache directories whose files are used in place, never written (`os.pathsep`-separated; e.g. the user cache when an app moves `FASTFORKS_CACHE`) |
 | `FASTFORKS_KERNEL_PATH` | extra directories searched for kernel binaries (offline machines, own builds) |
+| `FASTFORKS_AMD_WINDOWS` | `1` tries the AMD kernels on native Windows, where nobody has tested them yet (without it: portable) |
 | `FASTFORKS_OFFLINE` | `1` = never touch the network (also `HF_HUB_OFFLINE=1`); missing files raise `WeightsDownloadError` |
 | `FASTFORKS_NONCOMMERCIAL` | `1` = also download weights with non-commercial licences (off in every install, also `fastforks`) |
 | `FASTFORKS_COMMERCIAL_ONLY` | `1` = refuse (and hide from `list`, `download`) every model not cleared for commercial use |
@@ -480,6 +481,7 @@ reference code is recorded (the "Parity" rows of the model pages).
 |---|---|---|
 | `"portable"` | CPU, CUDA, Apple silicon ([MPS](apple.md#apple-silicon-mps)), other PyTorch devices where the network's ops exist | the original network in plain PyTorch, checked against the reference |
 | `"kernels"` (CUDA) | NVIDIA RTX 20 series, T4 or newer, [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model), usually with less memory. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
+| `"kernels"` (AMD) | RX 7000 series (RDNA 3) or newer, ROCm PyTorch, [Linux x86-64 or WSL2](OTHER_GPUS.md#amd-gpus) | the same kernels built for AMD GPUs; same error behaviour |
 | `"kernels"` (Metal) | Apple silicon, macOS, the families listed under [Apple silicon](apple.md#apple-silicon-mps) | Metal kernels, compiled on the device on first use; same error behaviour: a family without them raises `BackendUnavailableError` on `device="mps"`, it is never replaced by MLX |
 | either, with `device="mlx"` | Apple silicon, the `mlx` extra, the families with an [MLX port](apple.md#apple-silicon-mlx) | the same network through Apple's MLX instead of PyTorch MPS; `kernels` adds Metal kernels run by MLX. A family without a port raises `BackendUnavailableError` |
 | `"auto"` (default) | anywhere | `kernels` if it can run and the recorded measurements prefer it for this model, else `portable` (a few plain ViT classifiers gain nothing from kernels); on `device="mps"` it may also take the model's MLX port ([what auto picks on a Mac](apple.md#what-auto-picks-on-a-mac)). The choice is logged once per load (WARNING if kernels fails on a CUDA device, else INFO) and recorded in `result.backend` |
@@ -1013,6 +1015,8 @@ allocation (GPU buffers only); on the CPU no memory.
 `deprecated` (kept for old code, will be removed). `--tier` filters by it.
 
 ## Supported platforms
+
+Per GPU generation and system, AMD included: [none, portable or kernels](OTHER_GPUS.md#overview-none-portable-or-kernels).
 
 | | portable | kernels (CUDA) |
 |---|---|---|

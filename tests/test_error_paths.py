@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 import importlib
 import logging
+import re
 import socket
 import types
 
@@ -131,7 +132,8 @@ def test_cudnn_hacc_errors_name_the_model(monkeypatch):
     with pytest.raises(KernelUnavailableError, match=r"backend API is not usable: libcudnn\.so\.9"):
         cudnn_hacc.CudnnHalfConv()
     monkeypatch.setattr(cudnn_hacc._backend, "version", lambda: 90100)  # cuDNN 9.1.0: older than MIN_VERSION
-    with pytest.raises(KernelUnavailableError, match=r"needs cuDNN >= 9\.10\.0, torch loaded cuDNN 9\.1\.0"):
+    needs = re.escape(cudnn_hacc._backend.version_str(cudnn_hacc._backend.MIN_VERSION))  # 9.3 on a Jetson
+    with pytest.raises(KernelUnavailableError, match=rf"needs cuDNN >= {needs}, torch loaded cuDNN 9\.1\.0"):
         cudnn_hacc.CudnnHalfConv()
 
 

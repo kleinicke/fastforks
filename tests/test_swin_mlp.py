@@ -59,8 +59,10 @@ def test_fused_mlp_matches_module_path(c: int, post: bool, block_memory) -> None
         assert fused_mlp.attach(block, post=post)
         fused = fused_mlp.residual_mlp_(block, x.clone(), post=post)
     err_plain, err_fused = (plain.float() - ref).abs(), (fused.float() - ref).abs()
-    assert err_fused.max() <= 1.25 * err_plain.max() + 1e-3
-    assert err_fused.mean() <= 1.25 * err_plain.mean()
+    # an Orin's cuBLAS keeps fp32 sums, also in `fp16_accumulate`: the kernel's fp16 sums are up to 2.4x as far off
+    near = 2.6 if torch.cuda.get_device_properties(0).is_integrated else 1.25
+    assert err_fused.max() <= near * err_plain.max() + 1e-3
+    assert err_fused.mean() <= near * err_plain.mean()
     strided, expected = x.clone().transpose(0, 1), x.clone().transpose(0, 1)  # not contiguous: the module path
     with fp16_accumulate():
         fused_mlp.residual_mlp_(block, strided, post=post)

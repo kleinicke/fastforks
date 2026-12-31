@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import torch
 
+from fastforks._core.small_linalg import linalg
 from fastforks.multiview import unproject
 
 
@@ -31,7 +32,7 @@ def _reference(depth, k, poses):
     n, h, w = depth.shape
     y, x = torch.meshgrid(torch.arange(h), torch.arange(w), indexing="ij")
     pixels = torch.stack((x, y, torch.ones_like(x)), dim=-1).to(depth).reshape(1, -1, 3)
-    rays = pixels @ torch.linalg.inv(k).transpose(1, 2)
+    rays = pixels @ linalg.inv(k).transpose(1, 2)
     points = rays * depth.reshape(n, -1, 1)
     return (points @ poses[:, :3, :3].transpose(1, 2) + poses[:, None, :3, 3]).reshape(n, h, w, 3)
 

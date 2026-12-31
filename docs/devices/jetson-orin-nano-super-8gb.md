@@ -10,8 +10,8 @@
 | hardware | Ampere, sm_87, 6-core Arm CPU, 25 W power mode |
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
-| measured | 2026-12-15 to 2026-12-30 |
-| rows | 1319 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| measured | 2026-12-15 to 2026-12-31 |
+| rows | 1324 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -651,11 +651,12 @@ Note: the card has no kernels mode.
 | [`dinov3-vitl16`](../models/features.md#dinov3) | 29.8 | 18.7 | 1.6x | 603 / 634 | 583 / 630 |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 5.30 | 3.94 | 1.3x | 63 / 84 | 44 / 62 |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 11.6 | 7.95 | 1.5x | 205 / 252 | 197 / 230 |
+| [`pe-core-g14-448`](../models/features.md#perception_encoder) | 162 | 124 | 1.3x | 3617 / 3632 | 3625 / 3654 |
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 40.8 | 30.8 | 1.3x | 635 / 672 | 627 / 654 |
 | [`pe-core-s16-384`](../models/features.md#perception_encoder) | 5.49 | 4.62 | 1.2x | 69 / 88 | 60 / 86 |
 | [`pe-core-t16-384`](../models/features.md#perception_encoder) | 4.00 | 3.21 | 1.2x | 34 / 60 | 24 / 40 |
 | [`pe-spatial-b16-512`](../models/features.md#perception_encoder) | 11.5 | 8.08 | 1.4x | 191 / 252 | 183 / 210 |
-| [`pe-spatial-g14-448`](../models/features.md#perception_encoder) | – | 122 | – | – | 3561 / 3856 |
+| [`pe-spatial-g14-448`](../models/features.md#perception_encoder) | 163 | 123 | 1.3x | 3559 / 3572 | 3568 / 3636 |
 | [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 40.2 | 30.1 | 1.3x | 610 / 634 | 602 / 634 |
 | [`pe-spatial-s16-512`](../models/features.md#perception_encoder) | 5.29 | 4.31 | 1.2x | 65 / 88 | 56 / 80 |
 | [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 3.73 | 2.69 | 1.4x | 33 / 60 | 23 / 36 |
@@ -705,12 +706,6 @@ Note: the card has no kernels mode.
 
 ## Multiview
 
-### Multiview, synthetic, 336x518
-
-| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
-|---|---|---|---|---|---|
-| [`vggt-1b`](../models/multiview.md#vggt) | 4127 | 3447 | 1.2x | 3486 / 4210 | 3679 / 4318 |
-
 ### Multiview, synthetic, 512x512
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
@@ -729,6 +724,7 @@ Note: the card has no kernels mode.
 | [`depthsplat-small-dl3dv`](../models/multiview.md#depthsplat) | OOM | – | 1847 | – | – | 3186 / 3888 |
 | [`depthsplat-small-re10k`](../models/multiview.md#depthsplat) | 999 | – | 318 (golden fail) | – | 947 / 1048 | – |
 | [`lingbot-map`](../models/multiview.md#lingbot_map) | 4958 | – | 3278 | 1.5x | 3904 / 3970 | 3471 / 3850 |
+| [`loopmap`](../models/multiview.md#loopmap) | – | 15259 (golden fail) | 9550 | – | – | 2589 / 2692 |
 | [`mapanything-apache`](../models/multiview.md#mapanything) | 4328 | – | 3478 | 1.2x | 3463 / 3910 | 3341 / 3870 |
 | [`mvsanywhere`](../models/multiview.md#mvsanywhere) | 1120 | – | 763 | 1.5x | 741 / 884 | 608 / 702 |
 | [`mvsplat-re10k`](../models/multiview.md#mvsplat) | 1096 | – | 470 | 2.3x | 1197 / 1412 | 806 / 890 |
@@ -737,6 +733,7 @@ Note: the card has no kernels mode.
 | [`pi3x`](../models/multiview.md#pi3x) | – | 7337 (golden fail) | 4149 | – | – | 3297 / 3504 |
 | [`resplat-base-re10k`](../models/multiview.md#resplat) | 22533 | – | 6008 | 3.8x | 3183 / 3874 | 2981 / 3444 |
 | [`resplat-small-dl3dv`](../models/multiview.md#resplat) | 6889 | – | 1558 | 4.4x | 1173 / 1322 | 1040 / 1168 |
+| [`vggt-1b`](../models/multiview.md#vggt) | 5335 | – | 3500 | 1.5x | 3696 / 3996 | 3531 / 3732 |
 | [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 4441 | – | 2988 | 1.5x | 3071 / 3334 | 2626 / 2776 |
 
 ## Flow

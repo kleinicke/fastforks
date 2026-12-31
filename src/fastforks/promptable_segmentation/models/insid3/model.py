@@ -29,6 +29,7 @@ from fastforks._core.image import checked_ranges
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.model import load_variant
 from fastforks._core.runner import host
+from fastforks._core.small_linalg import host_linalg
 from fastforks._core.upload import to_device
 from fastforks.features._api import TASK, FeaturesModel
 from fastforks.promptable_segmentation._runner import Forward, Runner
@@ -156,12 +157,12 @@ class Portable(Runner):
             self.encoder = encoder(mode=self.encoder_mode, dtype=ctx.dtype if self.encoder_mode == "portable" else None)
         del state
         z = e - e.mean(1, keepdim=True)
-        # MPS runs an SVD this size on the CPU anyway, with a warning. Integrated CUDA (Jetson): torch's CUDA linalg
-        # library does not load against JetPack 6's cuSOLVER (`_core.small_linalg`); once per load, so on the host
-        on_cpu = z.device.type == "mps" or (
-            z.device.type == "cuda" and torch.cuda.get_device_properties(z.device).is_integrated
-        )
-        u = torch.linalg.svd(z.cpu() if on_cpu else z, full_matrices=False)[0][:, : p.svd_components].to(z.device)
+        # The left singular vectors of `z` (upstream: a float32 SVD) as eigenvectors in float64. AMD's float32 SVD of
+        # this size is some 100 times less exact than the CPU's: the similarity was off by 0.018, now 0.0005. On the
+        # host: MPS has no float64, and torch's CUDA linalg library does not load on a Jetson (`_core.small_linalg`)
+        on_cpu = z.device.type == "mps" or host_linalg(z.device)
+        z = (z.cpu() if on_cpu else z).double()
+        u = torch.linalg.eigh(z @ z.T).eigenvectors[:, -p.svd_components :].float().to(ctx.device)
         self.p_perp = torch.eye(u.shape[0], device=ctx.device) - u @ u.T
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:

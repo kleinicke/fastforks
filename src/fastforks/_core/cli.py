@@ -104,8 +104,10 @@ from fastforks._core.files import (
 from fastforks._core.sizes import EXAMPLE_SIZE, size_range
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from types import ModuleType
+
+    import torch
 
     from fastforks._core.cards import ModelCard, Variant
     from fastforks._core.files import FileSpec
@@ -163,6 +165,7 @@ def _list(args: argparse.Namespace) -> None:
 
 
 _SUMMARY = 70
+_NOT_LOCAL = "not downloaded yet (fastforks download --kernels)"
 _LIST_FIELDS = (
     "id", "task", "tier", "commercial", "commercial_reasons", "code_licence", "weights_licence", "training_data",
     "notes", "revision", "weights_urls", "weights_sha256",
@@ -357,7 +360,7 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
         if reason := platform_reason(manifest):  # binaries for this machine: none it cannot load
             print(f"note: skipping {lib}: {reason}", file=sys.stderr)
             return []
-        if manifest.system == "hip":
+        if manifest.amd:
             target = gfx_target(manifest, default_gpu())
             return [(f"{manifest.tag}:{target}", manifest.files[target])]
         if reason := gpu_reason(torch.device("cuda")):
@@ -981,16 +984,67 @@ def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: t
     try:
         locate(manifest.files[target], group=lib, env_var=KERNEL_PATH_ENV, allow_download=False)
     except FastforksError:
-        return f"{target}, not downloaded yet (fastforks download --kernels)"
+        return f"{target}, {_NOT_LOCAL}"
     jit = " (PTX, JIT-compiled on first load)" if target.startswith("compute_") else ""
     old = "" if manifest is full else f" (its CUDA {'.'.join(map(str, manifest.toolkit))} build for this driver)"
     return f"{target}{jit}{old}, local"
 
 
+def _amd_status(lib: str, device: torch.device) -> str:
+    """`_kernel_status` on an AMD GPU."""
+    from fastforks._core.kernels import KERNEL_PATH_ENV, device_target, read_manifest  # noqa: PLC0415 - imports torch
+
+    if lib == "cudnn_hacc":  # no binary of its own
+        return "our conv kernels (fvm_conv); PyTorch's convolution for the few they do not take"
+    path = _kernel_manifest(lib)
+    if not path.is_file():
+        return "no kernel build for AMD GPUs"
+    manifest = read_manifest(path)
+    try:
+        target = device_target(manifest, device)
+    except KernelUnavailableError as e:
+        return f"unusable here: {e.reason}"
+    try:
+        locate(manifest.files[target], group=lib, env_var=KERNEL_PATH_ENV, allow_download=False)
+    except FastforksError:
+        return f"{target}, {_NOT_LOCAL}"
+    return f"{target}, local"
+
+
+def _amd_rows(cards: Iterable[ModelCard]) -> dict[str, str]:
+    """`env`'s lines about the GPU and its kernels with a ROCm PyTorch."""
+    import torch  # noqa: PLC0415 - heavy, only for these commands
+
+    from fastforks._core.kernels import default_gpu, gfx_arch  # noqa: PLC0415
+
+    if not torch.cuda.is_available():
+        return {"gpu": "no usable AMD GPU"}
+    device = default_gpu()
+    libs = {lib for card in cards for lib in card.kernel_libs_on(device)}
+    gpu = {"gpu": f"{torch.cuda.get_device_name(device)}, {gfx_arch(device)}"}
+    return gpu | _library_rows({lib: _amd_status(lib, device) for lib in sorted(libs)})
+
+
+def _library_rows(status: dict[str, str]) -> dict[str, str]:
+    """One line per status text: most libraries have the same."""
+    groups: dict[str, list[str]] = {}
+    for lib, text in status.items():
+        groups.setdefault(text, []).append(lib)
+    return {
+        f"kernels {libs[0]}" if len(libs) == 1 else f"kernels ({len(libs)} libraries)": text
+        for text, libs in groups.items()
+    }
+
+
+def _torch_build(torch: ModuleType) -> str:
+    if torch.version.hip:
+        return f"ROCm, HIP {torch.version.hip}"
+    return f"CUDA {torch.version.cuda}" if torch.version.cuda else "CPU-only"
+
+
 def _cpu_text(torch: ModuleType, *, gpu: bool) -> str:
     """`env`'s one CPU line: threads, cores, the torch build, and what a model runs on without a GPU (CUDA or MPS)."""
-    build = "CPU-only" if torch.version.cuda is None and torch.version.hip is None else f"CUDA {torch.version.cuda}"
-    text = f"{torch.get_num_threads()} torch threads, {os.cpu_count()} cores, torch {build} build"
+    text = f"{torch.get_num_threads()} torch threads, {os.cpu_count()} cores, torch {_torch_build(torch)} build"
     return text if gpu else f"{text}; no GPU: models run portable on the CPU (float32)"
 
 
@@ -1042,7 +1096,9 @@ def _env(_args: argparse.Namespace) -> None:
     rows = {
         "fastforks": __version__,
         "python": f"{platform.python_version()} ({sys.platform} {platform.machine()})",
-        "torch": f"{torch.__version__} (CUDA {torch.version.cuda or '-'}, cuDNN {torch.backends.cudnn.version()})",
+        "torch": f"{torch.__version__} ({_torch_build(torch)})"
+        if torch.version.hip
+        else f"{torch.__version__} (CUDA {torch.version.cuda or '-'}, cuDNN {torch.backends.cudnn.version()})",
     }
     rows["cpu"] = _cpu_text(torch, gpu=cuda or torch.backends.mps.is_available())
     if sys.platform == "darwin" or torch.backends.mps.is_available():  # Apple GPU first on a Mac
@@ -1052,7 +1108,9 @@ def _env(_args: argparse.Namespace) -> None:
         metal = sorted({lib for card in cards for lib in card.mps_kernel_libs})
         rows |= {f"metal {lib}": "Metal source, compiled on first use" for lib in metal} if mps else {}
         rows["apple mlx"] = _mlx_env_text()
-    if not cuda and driver is None:  # no NVIDIA driver at all (e.g. a Mac): per-library CUDA rows say nothing
+    if torch.version.hip:
+        rows |= _amd_rows(cards)
+    elif not cuda and driver is None:  # no NVIDIA driver at all (e.g. a Mac): per-library CUDA rows say nothing
         rows["cuda"] = "not available (no NVIDIA driver); CUDA kernels unused"
     else:
         try:
@@ -1070,11 +1128,7 @@ def _env(_args: argparse.Namespace) -> None:
             rows["kernels"] = f"unusable here: {unusable}"
         used = [] if unusable else cards
         libs = sorted({lib for card in used for lib in (card.cuda_kernel_libs(arch) if arch else card.kernel_libs)})
-        by_status: dict[str, list[str]] = {}  # identical lines (most libraries) collapse into one
-        for lib in libs:
-            by_status.setdefault(_kernel_status(lib, arch, driver, cudnn), []).append(lib)
-        for text, group in by_status.items():
-            rows[f"kernels {group[0]}" if len(group) == 1 else f"kernels ({len(group)} libraries)"] = text
+        rows |= _library_rows({lib: _kernel_status(lib, arch, driver, cudnn) for lib in libs})
     rows["cache"] = _cache_text()
     flags = (OFFLINE_ENV, registry.NONCOMMERCIAL_ENV, registry.COMMERCIAL_ONLY_ENV)
     rows["switches"] = ", ".join(f"{name.removeprefix('FASTFORKS_').lower()} {_flag_text(name)}" for name in flags)
@@ -1243,21 +1297,32 @@ def _shown_ids(ids: Sequence[str]) -> str:
 
 
 def _without_kernels() -> dict[str, list[str]]:
-    """The models `auto` runs on portable because their CUDA kernels cannot load here, by reason (with its remedy).
+    """The models `auto` runs on portable because their kernels cannot load on this GPU, by reason (with its remedy).
 
     Reads manifests only. Models that run on portable by design (measured no faster) are left out; without an NVIDIA
-    driver there is nothing to report (`env` says so).
+    driver or an AMD GPU there is nothing to report (`env` says so).
     """
     import torch  # noqa: PLC0415 - heavy, only for this command
 
-    from fastforks._core.kernels import device_target, driver_version, for_driver, read_manifest  # noqa: PLC0415
+    from fastforks._core.kernels import (  # noqa: PLC0415
+        default_gpu,
+        device_target,
+        driver_version,
+        for_driver,
+        read_manifest,
+    )
     from fastforks._core.model import _no_auto_kernels  # noqa: PLC0415 - `auto`'s own rule
 
-    try:
-        driver_version()
-    except (OSError, RuntimeError):
-        return {}
-    device = torch.device("cuda")
+    if torch.version.hip:
+        if not torch.cuda.is_available():
+            return {}
+        device = default_gpu()
+    else:
+        try:
+            driver_version()
+        except (OSError, RuntimeError):
+            return {}
+        device = torch.device("cuda")
 
     @functools.cache
     def problem(lib: str) -> str | None:

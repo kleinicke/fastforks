@@ -34,8 +34,8 @@ struct Source {
 // A tile's 4 channels per thread, 8 tiles and 64 channels per block. FILTERS: x is a weight [tiles, T, 3, 3, C].
 template <TilesOf Of>
 __global__ __attribute__((amdgpu_flat_work_group_size(128, 128))) void tiles_kernel(Tiles const p, int total) {
-    const int t = threadIdx.x, per = Winograd::up16(p.tiles), at = blockIdx.y * 8 + t / 16, stack = at / per, tile = at - stack * per;
-    const int k = blockIdx.x * 64 + t % 16 * 4, tap = k / p.wide, c = k - tap * p.wide;
+    const int t = threadIdx.x, per = Winograd::up16(p.tiles), at = BLOCK_Y((total + 63) / 64) * 8 + t / 16, stack = at / per, tile = at - stack * per;
+    const int k = BLOCK_X((total + 63) / 64) * 64 + t % 16 * 4, tap = k / p.wide, c = k - tap * p.wide;
     if (tile >= p.tiles || k >= total) return;
     constexpr int N = Of == FILTERS ? 3 : 6;
     const int row = p.first + tile / p.across, image = row / p.down;
@@ -97,7 +97,7 @@ extern "C" int fvm_tiles(const void* x, void* y, const int* g, int filters, int 
     const int across = filters ? 1 : Winograd::tiles(g[10], g[8]), tiles = count * across, wide = Winograd::up16(g[3]), total = filters ? g[4] * wide : wide;
     if (tiles < 1) return 0;
     const Tiles p{(const Hf*)x, (Hf*)y, g[1], g[2], g[3], wide, g[5], g[6], g[7], g[8], filters ? count : Winograd::tiles(g[9], g[7]), across, first, tiles};
-    const dim3 blocks((total + 63) / 64, (filters ? 1 : g[0]) * Winograd::up16(tiles) / 8);
+    const dim3 blocks = GRID((total + 63) / 64, (filters ? 1 : g[0]) * Winograd::up16(tiles) / 8);
     if (filters) tiles_kernel<FILTERS><<<blocks, 128, 0, st>>>(p, total);
     else tiles_kernel<IMAGES><<<blocks, 128, 0, st>>>(p, total);
     return cudaGetLastError() == cudaSuccess ? 0 : 3;
@@ -112,7 +112,7 @@ extern "C" int fvm_volume_conv(const void* args, void* tiles, const void* taps, 
     const int across = Winograd::tiles(a.W, 1), wide = Winograd::up16(a.C);
     if (count * across * a.N * a.O < 1) return 0;
     const Tiles t{nullptr, (Hf*)tiles, a.H, a.W, a.C, wide, 1, 1, 1, 1, Winograd::tiles(a.H, 1), across, first, count * across, a.x, start, planes};
-    tiles_kernel<VOLUMES><<<dim3((wide + 63) / 64, a.N * planes * Winograd::up16(t.tiles) / 8), 128, 0, st>>>(t, wide);
+    tiles_kernel<VOLUMES><<<GRID((wide + 63) / 64, a.N * planes * Winograd::up16(t.tiles) / 8), 128, 0, st>>>(t, wide);
     Conv p = conv2d(tiles, taps, a.N, a.H, a.W, (first << 12 | count) << 3, a.K, 3, 3, 1, 1, 1, 1, a.bias, a.scale, a.shift);
     p.D = planes, p.T = 3, p.pt = 1 + start - a.first, p.O = a.O;
     const EpiArgs e{a.res, a.y, a.act, a.after ? AFTER : 0, a.K};

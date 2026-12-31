@@ -19,12 +19,20 @@
   multiples of 16 (the authors' code has the same loss). Both sides are now rounded up to multiples of 32.
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain
   `..`. With such a model the dataset node read and wrote image files outside ComfyUI's folders (0.5.1 and before).
-- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux and WSL2, on RDNA 3 cards
-  with the chip of the RX 7900 XTX (gfx1100). There 641 models are 2.1 times as fast as in portable mode (median), none is slower.
-  RDNA 3 (RX 7000) is the minimum: older cards run portable mode.
+- `insid3-vitl16` decomposes the features of its black image in float64: right on AMD GPUs too, whose float32 SVD is not exact enough.
+- Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
+  file is corrupt.
+- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux and WSL2, on RDNA 3 and
+  RDNA 4 cards (RX 7000 and RX 9000). They are tuned for the RX 7900 XTX: there 641 models are 2.1 times as fast as in portable mode
+  (median), none is slower. RDNA 3 is the minimum: older cards run portable mode.
   Without `device=` a model loads on the AMD card, not on the processor's built-in graphics, which PyTorch can list first.
+  Under WSL2, `import fastforks` sets `ROCR_DISABLE_WAIT_TIMEOUT=1`: without it, ROCm 10.2 can fail with `hipErrorIllegalAddress` on
+  the first launch after a pause of 30 s.
+  Windows itself stays on portable mode: nobody has run the kernels there yet.
+  `fastforks env` and `fastforks doctor` name the AMD card's architecture, its kernel builds, and why a card has none.
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
-  or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano.
+  or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano. The choice can differ
+  between two starts of a program, and with it the last bits of a result.
   Convolutions with few output channels got tiles that were too wide there: RAFT-large 536 -> 461 ms and `realesr-general-wdn-x4v3`
   1179 -> 816 ms at 1080p. Large ViTs run their matrix products in strips that share the cache, and take better tiles for few tokens:
   `dinov2-vitg14-reg` 113 -> 94 ms, `sam-vit-h` 866 -> 813 ms. The class token of a ViT-L gets a launch of its own
@@ -36,6 +44,8 @@
   FILM at 1080p 147 -> 41 s, GIMM-VFI 49 -> 24 s. Pose, homography,
   calibration and plane fitting run on the board: PyTorch's CUDA solvers do not load there, so these small systems are solved
   on the CPU.
+- Jetson: `unidepth-v2-vitl14`, `unik3d-vitl` and `pi3x` failed with given `intrinsics` (JetPack's cuSOLVER is too old for PyTorch).
+  They invert them on the processor there now.
 - `c-foundationstereo-s` and `mvsanywhere` run without a CUDA graph on a Jetson: the driver there crashes the process while it
   records a kernel launch with more than about 4 KB of arguments.
 - Large models on a Jetson no longer run out of memory by chance: its driver refuses memory that Linux still uses for cached files. A

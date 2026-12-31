@@ -1,9 +1,9 @@
 # AMD kernels
 
 Goal (2026-12-27): custom kernels on AMD GPUs and very fast runtimes there, as on NVIDIA and Apple. State: all 121 kernel
-libraries build for `gfx1100`, `mode="kernels"` runs on an RX 7900 XTX, and the binaries are published (2026-12-30,
-`fastforks/kernel-libs`), so ROCm PyTorch on x86-64 Linux or WSL2 downloads them like the NVIDIA ones. RDNA 3 is the minimum:
-older cards have no matrix instruction and run `portable`.
+libraries are built for RDNA 3 and RDNA 4 and published (2026-12-30, `fastforks/kernel-libs`), so ROCm PyTorch on x86-64 Linux or
+WSL2 downloads them like the NVIDIA ones. Tuned for the RX 7900 XTX. RDNA 3 is the minimum: older cards have no matrix instruction and
+run `portable`.
 
 All numbers here: RX 7900 XTX (gfx1100, 96 compute units), ROCm 10.2, PyTorch 2.14, a rented container under WSL2. Speeds
 that get published need native Linux, or a label: under WSL2 the Windows driver runs the GPU.
@@ -318,37 +318,63 @@ From 25 on little is left: Sapiens' transposed convs take a quarter of the model
 activations.
 
 **Then, before anybody else can use it:** publish the binaries and manifests, one timing on native Linux (all numbers here are WSL2), and
-Windows (own builds of the shared libraries; ROCm PyTorch 10.2 has Windows wheels).
+Windows ("Native Windows" below).
 
-## Other generations (research of 2026-12-30, nothing built or measured)
+## Other cards (2026-12-30)
 
-| Family | Targets | Cards | What it needs |
-|---|---|---|---|
-| RDNA 3 | gfx1101, 1102, 1103 | RX 7800 XT / 7700 XT, RX 7600, Radeon 780M | a build, other limits for the tiles (`run_tile`: SIMDs per card) |
-| RDNA 3.5 | gfx1150 to 1153 | laptop chips | as above, main memory instead of GDDR6 |
-| RDNA 4 | gfx1200, 1201 | RX 9060 XT, RX 9070 / XT | a port of `hip/wmma.h` and new limits |
-| RDNA 2 | gfx1030 to 1036 | RX 6000 | no matrix instruction: skip, `portable` |
-| CDNA | gfx90a, 942, 950 | MI200 to MI350 | 64 lanes a wave, every shuffle changes: only if somebody asks |
+The decision: RDNA 3 is the minimum, and on every other card the kernels only have to be right. Tiles and limits are tuned on the
+RX 7900 XTX alone, and only its timings go on the website. Each library has three builds, and `select_gfx` takes the card's own or
+its generation's:
 
-- **RDNA 4 has other matrix instructions.** The RDNA 3 builtins do not compile for it. The new ones take 8 values a lane instead of
-  16, without the copy in both halves of the wave and without the even / odd order of the result. All of it sits behind `multiply`,
-  `all`, `even_odd` and `transpose`, but code that relies on a lane holding 16 values of a row does not carry over. fp16 products
-  are twice as fast per compute unit; the RX 9070 XT has 64 units instead of 96 and 640 instead of 960 GB/s.
-- **One binary for a family:** `gfx11-generic` runs on all of RDNA 3 and 3.5, `gfx12-generic` on RDNA 4 (code object version 6). LLVM's
-  manual warns that the first may be slower and cannot use all registers of gfx1100 / 1101. Our largest kernels use all 256.
-- **Users** (Steam, November 2026): RDNA 4 2.84 % of all PCs, RDNA 3 2.16 (gfx1100 0.75, gfx1101 0.87, gfx1102 0.54), RDNA 2 2.92.
+| Build | Cards | State |
+|---|---|---|
+| `gfx1100` | RX 7900 XTX, XT, GRE | tuned and measured |
+| `gfx11-generic` | RX 7800 XT, 7700 XT, 7600; laptop chips of RDNA 3 and 3.5 | right on an RX 7900 XTX, which runs these files too: the GPU tests and 61 models that load every library a model uses, but SeedVR2's. No such card was free to rent |
+| `gfx12-generic` | RX 9070 / XT, 9060 XT (RDNA 4) | right on an RX 9070 XT: the GPU tests and 652 of 660 models ("The full check" below) |
+| none, `portable` | newer chips with generic targets of their own (`gfx1170`, `gfx1250`) | until 2026-12-31 `select_gfx` gave them the builds above, which cannot run there |
+| none, `portable` | RX 6000 (RDNA 2): no matrix instruction. Instinct MI200 to MI350 (CDNA): 64 lanes a wave, every shuffle changes | only if somebody asks |
 
-Order: gfx1101 (least work), RDNA 4 (most users, a port), the rest of RDNA 3 and 3.5 through `gfx11-generic`. The smallest steps
-that decide it:
+- **RDNA 4 has other matrix instructions.** A lane gives 8 values instead of 16 and gets consecutive rows instead of every other one.
+  `multiply` and `own_columns` in `hip/wmma.h` hide it: they put the rows of A in the order 0 2 ... 14 1 3 ... 15 first
+  (`permlane16`), so a result has RDNA 3's order and no code around a product changes.
+- **RDNA 4 counts blocks in y and z with 16 bits.** A launch of 1 x 65536 x 1 blocks runs, 1 x 70308 x 1 ends in
+  `hipErrorInvalidConfiguration` (PSMNet, C-Fast-FoundationStereo: large volumes with 8 outputs). x has 32 bits. NVIDIA allows 65535 in
+  y and z, so only launches of our own for AMD can be too tall: with `FLAT_GRID` they put all blocks in x (`GRID` in
+  `hip/fused_conv.h`). A new `.hip.cu` with a grid of its own has to do the same.
+- PyTorch calls the RX 9070 XT compute capability (12, 0), as NVIDIA's Blackwell. Every choice by generation goes through
+  `kernels.compute_capability()`, (11, 0) on all AMD cards.
+- `gfx11-generic` against gfx1100 on the RX 7900 XTX: 60 models take 0.2 % longer (median), at most 4 %; RAFT-Stereo once 6 %. LLVM's
+  manual warns of that: it cannot use all registers of gfx1100 and 1101.
+- To tune another card one day: the limits in `run_tile` (SIMDs per card), then the 20 slowest models. Steam's shares in November 2026:
+  RDNA 4 2.84 % of all PCs, RDNA 3 2.16, RDNA 2 2.92.
+- The compiler does not repeat itself for `nmf` and `fvm_r3`: two builds of one source differ in their code. The other 119 come out the
+  same, so comparing `.text` shows whether a change reached RDNA 3.
+- A PC with built-in graphics: PyTorch may list them first (RDNA 2, no matrix instruction), and `default_gpu()` skips them. On one
+  rented PC even a plain PyTorch launch on the RX 9070 XT hung next to them. Test one before anything else.
 
-1. No GPU: compile every library for `gfx11-generic` (done on 2026-12-30: all 121 compile, 22 MB), 1101, 1102 and 1201. Compare
-   registers and scratch memory, list what gfx1201 refuses.
-2. On the RX 7900 XTX: `gfx11-generic` against gfx1100. First three models in turns: Depth Pro 228.5 and 232.5 ms, SAM ViT-H 85.2 and
-   85.3, RAFT-Stereo 185.9 and 197.2 (6 % slower). So: files of their own for gfx1100, 1101 and 1102, the generic one for the laptop
-   chips. `select_gfx` already falls back to it.
-3. A few hours on an RX 7800 XT: the same 20 models with gfx1100's limits, then the limits for 120 SIMDs.
-4. On an RX 9070 XT: one fp16 product with the new instructions, checked against the CPU, then timed. Port the rest if it reaches 60 %
-   of the peak.
+### The full check on the RX 9070 XT (2026-12-31)
+
+`tools/rocm_check.py` runs every model with kernels, compares it with its reference and, after a miss, tries `portable` too. It downloads
+beside the runs and deletes weights no other model needs, so 45 GB of disk are enough for the 397 GB of the 641 models that anybody can
+download. The 19 with restricted access ran on their own. Not checked: SeedVR2-7B, which hangs, and MediaPipe's two, which have no kernels.
+
+652 of 660 match. The others:
+
+| Model | Why |
+|---|---|
+| `mobile-sam`, `rtmpose-x-halpe26-384`, `depthsplat-small-re10k` | narrow misses that the RX 7900 XTX and NVIDIA cards have too |
+| `rtmo-t`, `efficientvit-sam-l1` | miss in `portable` as well |
+| `marigold-v2-depth` | 0.025 with kernels, 0.048 in `portable`; also misses on the L4 and L40S |
+| `depthfm-v1` | 0.023 (limit 0.02) on the reference's image only. On nine copies of it with noise of up to 2 grey levels kernels are closer to float32 than `portable` in every one: 0.003 to 0.009 against 0.006 to 0.014. The output is stretched between its smallest and largest pixel, so one pixel moves all of it |
+| `lw-detr-small-coco` | 1.5 % over a tight limit in some calls, not in others; `portable` varies as much |
+
+- 13 models timed in both modes: 1.13 (`parseq-tiny`) to 10.4 times as fast (`dfine-n-coco`), median 2.23. No rows for the website: the
+  tiles are those of the RX 7900 XTX.
+- Open: `codeformer` gave one wrong picture in the full run. About 190 repeats, also after the same models and with an empty MIOpen list,
+  were right.
+- The references of Grounding DINO, MM-Grounding-DINO and LLMDet (8 files) are not online yet; the check took them from our copies.
+- A rented PC can vanish: the first one did at model 600. The rows belong on another machine every few minutes. Measure a new one's
+  downloads first: the next two had 11 and 278 MB/s.
 
 Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [builtins](https://raw.githubusercontent.com/llvm/llvm-project/main/clang/include/clang/Basic/BuiltinsAMDGPU.td),
@@ -356,6 +382,60 @@ Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [ROCm's supported cards](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html),
 [PyTorch on ROCm](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html),
 [Steam survey](https://store.steampowered.com/hwsurvey/videocard/).
+
+## Native Windows (built, not run yet, 2026-12-31)
+
+Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. Today they
+get `portable`. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
+
+**What is known**
+
+- 112 of the 121 libraries are code objects without host code. AMD's runtime asks for the same file on both systems (`EM_AMDGPU`, OS ABI
+  `AMDGPU_HSA`) and its chip table has our three builds for Windows too, the generic ones included
+  ([hip_fatbin.cpp](https://github.com/ROCm/rocm-systems/blob/45dfe66ff051dd830b7dd3346e9bfc1bdf1f8a6c/projects/clr/hipamd/src/hip_fatbin.cpp#L217),
+  [device.cpp](https://github.com/ROCm/rocm-systems/blob/45dfe66ff051dd830b7dd3346e9bfc1bdf1f8a6c/projects/clr/rocclr/device/device.cpp)).
+  So the published files should run unchanged, as NVIDIA's do. Not tried.
+- 9 have host code and need a DLL per build (27 files): `dpt_fused`, `ffs_cutlass`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `gru_conv`,
+  `sr_conv`, `vit_gemm`. All 9 sources already build as DLLs for NVIDIA.
+- AMD's wheels for Windows have all that is needed: PyTorch 2.14 and 2.15 for ROCm 10.2, and in `rocm-sdk-core` (830 MB) `amdclang++.exe`,
+  the HIP headers, `amdhip64.lib` and `amdhip64_7.dll`. The C++ headers come from Visual Studio, which GitHub's Windows machines have.
+
+**Steps**
+
+| # | Step | Needs | Done when |
+|---|---|---|---|
+| 1 | done: the loader takes PyTorch's `amdhip64_7.dll` by its module handle, `manifest.hip.windows.toml` lists the DLLs of the 9 libraries | no GPU | unit tests with stand-ins; on GitHub's machine every DLL loads next to AMD's PyTorch |
+| 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
+| 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
+| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
+| 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
+
+8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as
+two Linux builds of it in different folders do. clang's defaults for Windows had changed it:
+`-fwrapv` and no strict aliasing, for the GPU's side too; the build sets both back. So what is open on Windows is AMD's runtime, not our kernels.
+
+Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_AMD_WINDOWS=1` switches the kernels on for testers.
+
+**Risks**
+
+- Two copies of the runtime: AMD's driver may put an `amdhip64_7.dll` into System32 besides PyTorch's. A DLL of ours has to bind to
+  PyTorch's, or its streams are unknown there. Windows takes a loaded module of that name first; the gate checks the path.
+- Windows resets a card whose launch takes more than about 2 seconds. Our launches are far shorter; a large `portable` model may not be.
+- The runtime is another one below HIP (PAL instead of ROCr): private memory, launch costs and errors can differ. The hang check of
+  "Hangs under WSL2" belongs to WSL2's part and should not exist here.
+- uv cannot install AMD's PyTorch for Windows: `rocm-sdk-core` has a program named `amdclang++`, which uv refuses. pip takes it.
+- A parameter over 4 KB (`mvsanywhere`) needed a Windows build of its own on NVIDIA.
+
+**Where to test**
+
+| Machine | Card | Price | Catch |
+|---|---|---|---|
+| Somebody's own Windows PC | RX 7000 or 9000 | free | one evening of their time: a script that runs steps 3 and 4 and writes a report |
+| A card for our Windows PC (RTX 5060 Ti) | RX 7600 or 9060 | the card | the only one that stays for later releases; two GPU drivers side by side, a free slot and enough power |
+| [Azure NV28adms V710 v5](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/nvadsv710-v5-series) | Radeon PRO V710 (`gfx1101`, 24 GB) | $3.69 an hour, spot $0.68 (US East, [price list](https://prices.azure.com/api/retail/prices), 2026-12-31) | new accounts often have to apply for GPUs; only Microsoft's drivers; AMD lists the V710 for Linux only, so the gate can fail for reasons of its own |
+| [Maximum Settings](https://maximumsettings.com/), Bare Metal | RX 7900 XTX or RX 9070 XT | 29.95 CAD a month, 8 hours a day | sold out, waiting list; Linux Mint on the machine itself (that would also be the missing test on native Linux), Windows only in a virtual machine with an own licence |
+
+Salad runs containers under WSL2 only.
 
 ## Misses against the reference outputs (2026-12-28)
 
@@ -389,25 +469,43 @@ portable, L40S both modes: 0.035 and 0.044; RX 7900 XTX 0.014 and 0.031) also mi
   changes with MIOpen's choice of kernels (5 of 13 starts miss). MIOpen times its kernels at the first call of a shape and keeps the
   fastest in `~/.config/miopen`, so two starts with an empty list differ. That search also takes memory for all of them: the first
   Real-ESRGAN x4 model on a new machine peaks at 1268 instead of 404 MB, whichever of the two comes first.
+- PyTorch's float32 SVD of a large matrix on the card (rocSOLVER, every driver): 1024 x 4096 is off by 3e-4, the CPU by 2e-6; 128 x 128 by
+  2e-5. Up to 12 x 12, and in float64, SVD, `eigh` and `solve` are as exact as on the CPU. Only `insid3-vitl16` has one that large and missed in both
+  modes (similarity off by 0.018, limit 0.002). Since 2026-12-31 it takes `eigh` in float64 on every device: 0.0003.
 - No longer: `rtmpose-m-hand5` and `alltracker` pass in every one of 8 starts, `mm-grounding-dino-tiny` was compared with the reference of the
   former network.
 - fp16 on NVIDIA cards too: `geocalib-pinhole` (L4, L40S), `rtmo-m` (A10, L4, L40S, Jetson), `rtmo-t`, `efficientvit-sam-l0` and `-l1`,
   `depthsplat-small-re10k` (its kernels; the same miss without Winograd).
 
-### Hangs under WSL2 (2026-12-30)
+### Hangs under WSL2 (2026-12-31)
 
-The driver library of ROCm for WSL2 (`librocdxg`, in `rocm-sdk-core`) ends a queue that makes no progress for 30 s and reports it as
-`HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION`, in HIP `hipErrorIllegalAddress`, whatever the cause. AMD's tracker has two causes:
+**At least some are false alarms of ROCm 10.2.** Its library for WSL2 (`librocdxg`, in `rocm-sdk-core`) looks every 100 ms whether the queue
+moved. If it did not for 30 s and a launch waits, the library ends the queue with `HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION`, in HIP
+`hipErrorIllegalAddress`. Its clock runs on while the queue is empty
+([source](https://github.com/ROCm/rocm-systems/blob/therock-10.2/projects/rocr-runtime/libhsakmt/src/dxg/wddm/queue.cpp), `FaultMonitorThread`).
+So the first launch after a pause of 30 s counts as hung if it still runs when the library looks. A pause is a download, a long
+compilation in MIOpen, or a user who thinks. PyTorch alone shows it on the RX 9070 XT: a product of 1.1 s runs after a pause of 5 s;
+after 33 s it fails within 0.1 s, and Python then does not exit but keeps a core busy. Short launches (0.09 s) got through after 33 s.
+With `ROCR_DISABLE_WAIT_TIMEOUT=1` it runs at its normal speed after 33 s, 3 of 3.
+
+`import fastforks` sets that variable under WSL2 (`_core/wsl.py`) and warns if AMD's runtime is already running, which reads it once;
+`torch.cuda.is_available()` is enough to start it. The price: a kernel that really hangs is never reported. AMD waits 5 minutes since
+[#15432](https://github.com/ROCm/rocm-systems/pull/15432) (2026-11-16, not in 10.2); ROCm 10.1 and 7.14 do not have this thread.
+
+The sign of a false alarm is an error at once after a pause, with few launches waiting (`rptr=763 wptr=764` in the message). The four
+hangs on the RX 9070 XT had one waiting: `nafnet-gopro`, `rf-detr-s-coco`, and `codeformer` in both modes, probably each after a
+download or a first compilation. AMD's tracker has two real causes:
 
 - [#15306](https://github.com/ROCm/rocm-systems/issues/15306), open: the queue stops in a long run of launches without a wait (72 convs
-  on an RX 7800 XT). A wait after every 1 to 16 or 36 launches never hung, after every 24 or 48 it did. This fits BiRefNet (its first calls)
-  and FoundationStereo (16101 launches in a call).
+  on an RX 7800 XT). A wait after every 1 to 16 or 36 launches never hung, after every 24 or 48 it did. This fits FoundationStereo (16101
+  launches in a call).
 - [#15398](https://github.com/ROCm/rocm-systems/issues/15398), RX 7900 XTX: the scratch memory is freed while earlier kernels use it as
   soon as one needs more. Fixed there on 2026-12-18, after ROCm 10.2.0. `_SCRATCH` and `idle_for_scratch` in `_core/kernels.py` avoid it
-  since 2026-12-29; they can go once the oldest supported ROCm has the fix. Not the cause here: BiRefNet's kernels use none, and
-  FoundationStereo's grow it once, from nothing.
+  since 2026-12-29; they can go once the oldest supported ROCm has the fix. Not the cause of BiRefNet's hang, whose kernels use none,
+  nor of FoundationStereo's, which grow it once, from nothing.
 
-`ROC_AQL_QUEUE_SIZE=64` (the smallest) limits the launches that wait to 62 and costs FoundationStereo nothing.
+`ROC_AQL_QUEUE_SIZE=64` (the smallest) limits the launches that wait to 62 and costs FoundationStereo nothing. BiRefNet's hang, SeedVR2-7B's
+and OMNI-DC's single one on a PC whose card was in use elsewhere were not tried again without the check.
 
 **BiRefNet's hang is gone; most likely MIOpen caused it while the model loaded.** Fresh starts on one PC (Core i9-14900KF), three at once, half of
 them beside 32 busy processes; 40 of the 220 one at a time:

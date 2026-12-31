@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 import torch
 
+from fastforks._core.kernels import hip_dll, loaded_dll
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator
 
@@ -182,7 +184,9 @@ def _runtime() -> ctypes.CDLL | None:
 
 
 def _windows_runtime() -> ctypes.CDLL | None:
-    """Find an already loaded CUDA runtime, including in a conda environment outside `torch/lib`."""
+    """Find an already loaded CUDA or HIP runtime, including in a conda environment outside `torch/lib`."""
+    if torch.version.hip:
+        return loaded_dll(hip_dll())
     if torch.version.cuda is None:
         return None
     major = torch.version.cuda.split(".", 1)[0]

@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, Tuple
 import torch
 import torch.nn as nn
 
-from fastforks._core.small_linalg import cholesky_solve_ex  # fastforks: no cuSOLVER on CUDA
+from fastforks._core.small_linalg import cholesky_solve_ex, inverse  # fastforks: no cuSOLVER on CUDA
 
 from .camera import BaseCamera, camera_models
 from .gravity import Gravity
@@ -588,7 +588,7 @@ class LMOptimizer(nn.Module):
             camera_R_rig=camera_R_rig,
             grid=grid,
         )
-        Cov = torch.inverse(Hess)
+        Cov = inverse(Hess)  # fastforks: on the host on a Jetson (was torch.inverse)
 
         B = camera_opt.shape[0]
 

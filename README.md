@@ -12,8 +12,8 @@ Every model has two backends; kernels run only where the GPU and driver fit (oth
 - **portable**: the original network in plain PyTorch, checked against the authors' code. Validated on CPU, NVIDIA
   CUDA and Apple MPS; other PyTorch devices are untested. On Apple silicon,
   many models also have an [MLX](https://fastforks.dev/usage#apple-silicon-mlx) port.
-- **kernels**: the same network with our CUDA kernels (NVIDIA RTX 20 series or newer, Linux or Windows x86-64) and, for 19 families, Metal
-  kernels on Apple silicon.
+- **kernels**: the same network with our CUDA kernels (NVIDIA RTX 20 series or newer, Linux or Windows x86-64), their AMD builds (RX 7000
+  series or newer, Linux x86-64 or WSL2) and, for 19 families, Metal kernels on Apple silicon.
   <!-- gain:begin (tools/gen_docs.py, from docs/data/speed.jsonl) -->
   On an RTX 5060 Ti the median of 642 models is 2.3x faster than portable, a quarter
   are 3.2x or more, the best 9x ([benchmarks](https://fastforks.dev/benchmarks)).
@@ -91,7 +91,8 @@ newer and for Macs. On other machines install PyTorch first:
 | --- | --- |
 | Windows, driver 580 or newer | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130` |
 | Driver 525 to 575, or a GTX 10 / V100 GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126` |
-| No NVIDIA GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu` |
+| AMD GPU, Linux or WSL2 | the ROCm build of PyTorch: see [AMD's guide](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/) |
+| No NVIDIA or AMD GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu` |
 
 `nvidia-smi` shows the driver version. Then:
 
@@ -150,6 +151,7 @@ handles your Hugging Face token.
 FastForks requires Python >= 3.10 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide).
 Desktop CUDA kernels need Linux or Windows on x86-64 and an NVIDIA GPU with tensor cores: RTX 20 series,
 T4 and later (GTX 16 cards have none). On Linux the NVIDIA driver must be 525 or newer, on Windows 580 or newer.
+AMD kernels need Linux x86-64 or WSL2, a ROCm build of PyTorch and an RX 7000 card or newer (RDNA 3).
 `fastforks doctor` names the models that run without their kernels on your machine, and why, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send
 us the numbers.

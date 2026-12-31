@@ -59,6 +59,11 @@ class _Linalg:
 linalg = _Linalg()
 
 
+def inverse(a: torch.Tensor) -> torch.Tensor:
+    """`torch.inverse` of the camera matrices given to a network; on a Jetson on the host, as `linalg`."""
+    return torch.inverse(a.cpu()).to(a.device) if host_linalg(a.device) else torch.inverse(a)
+
+
 def det3x3(a: torch.Tensor) -> torch.Tensor:
     """`torch.linalg.det` of `[..., 3, 3]` by cofactor expansion along the first row."""
     return (

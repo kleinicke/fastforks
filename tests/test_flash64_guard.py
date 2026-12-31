@@ -223,6 +223,7 @@ def test_wide_blocks_where_they_halve_the_blocks_per_sm(monkeypatch):
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 @pytest.mark.parametrize("fp16_scores", [True, False])
 def test_both_block_sizes_are_as_accurate(fp16_scores, monkeypatch):
     """64 and 128 queries per block, on views of a packed qkv and query counts off both."""
@@ -255,6 +256,7 @@ def test_no_family_launches_flash64_directly():
     assert not bad, f"flash64 launched outside flash_hacc: {bad}"
 
 
+@pytest.mark.usefixtures("desktop")
 @pytest.mark.gpu
 @pytest.mark.parametrize("wide", [True, False])
 def test_overflowing_logits_give_the_fp32_result(wide, monkeypatch):

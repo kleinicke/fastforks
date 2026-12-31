@@ -123,6 +123,7 @@ def test_waves_that_share_their_keys(d: int, tiles: int, waves: int, nk: int) ->
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 def test_which_calls_the_kernels_take(monkeypatch: pytest.MonkeyPatch) -> None:
     """fp16 inference calls; PyTorch's function for all others, with its results."""
     q = torch.randn(2, 8, 2048, 64, device="cuda").half()
@@ -131,7 +132,7 @@ def test_which_calls_the_kernels_take(monkeypatch: pytest.MonkeyPatch) -> None:
         names, out = _launched(monkeypatch, *args, every=every, **kwargs)
         with sdpa_kernel(SDPBackend.MATH):  # the others fault on unaligned tensors
             want = F.scaled_dot_product_attention(*args, **kwargs)
-        assert (out.float() - want.float()).abs().max() < 5e-3
+        assert (out.float() - want.float()).abs().max() < 2e-3 * args[2].abs().max()  # as above
         assert (out.shape, out.dtype) == (want.shape, want.dtype)
         return bool(names)
 
@@ -193,12 +194,14 @@ def test_a_query_without_keys_is_zero() -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 @pytest.mark.parametrize("cross", [False, True])
-def test_varlen_equals_per_segment_attention(*, cross: bool) -> None:
+def test_varlen_equals_per_segment_attention(monkeypatch: pytest.MonkeyPatch, *, cross: bool) -> None:
     """Packed segments (LightGlue's sides `[m_0, n_0, m_1, n_1, ...]`), strided q / k / v: each segment's queries
     over its own keys or (`cross`) its partner's give the bits of `attention` on that segment alone."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+    monkeypatch.setattr(flash_hacc, "_is_wide", lambda *_, **__: False)  # `varlen` has 64 queries per block only
     lens = [300, 1, 700, 513, 64, 130]
     cu = [0, *itertools.accumulate(lens)]
     keys = [j ^ 1 if cross else j for j in range(len(lens))]

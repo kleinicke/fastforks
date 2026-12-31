@@ -107,7 +107,8 @@ def stage_kernels(srcs: list[Path], out: Path, *, only_hip: bool = False) -> lis
     for manifest in sorted(KERNELS.glob("*/manifest*.toml")):  # + manifest.compat.toml (older-driver builds)
         m = tomllib.loads(manifest.read_text(encoding="utf-8"))
         lib = m["name"]
-        for f in m["files"].values() if manifest.name == "manifest.hip.toml" or not only_hip else ():
+        amd = m.get("os", "").startswith("hip")  # Linux or Windows
+        for f in m["files"].values() if amd or not only_hip else ():
             name = Path(lib) / f["name"]
             src = _find_pinned(srcs, name, f["sha256"], f["size"])
             if src is None:
@@ -117,7 +118,7 @@ def stage_kernels(srcs: list[Path], out: Path, *, only_hip: bool = False) -> lis
                 if name.suffix == ".so" and manifest.stem in {"manifest", "manifest.compat", "manifest.hip"}:
                     check_glibc(src)
                 copies.append((src, out / name))
-        targets, hip = ", ".join(m["files"]), "HIP " if m.get("os") == "hip" else ""
+        targets, hip = ", ".join(m["files"]), "HIP " if amd else ""
         rows.append(
             f"| `{lib}` | {m['build_id']} | {hip}{m['toolkit']} | {targets} | {m['licence']} | {m['derived_from']} |"
         )
