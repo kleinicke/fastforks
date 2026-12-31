@@ -156,6 +156,8 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     build = hashlib.sha256(f"{RECIPE} {hip} {sorted(tools.items())} {src.hexdigest()}".encode())
     for path in (*compiled, *sorted(HEADERS.glob("*.h")), *HEADERS.glob("*.cpp")):
         build.update(lf_bytes(path))
+    if WINDOWS:  # other settings, other file names
+        build.update(repr(SHARED_WINDOWS).encode())
     build_id = build.hexdigest()[:12]
     out = ROOT / "build" / "kernels" / name
     out.mkdir(parents=True, exist_ok=True)

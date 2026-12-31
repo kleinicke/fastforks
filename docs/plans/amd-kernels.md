@@ -359,7 +359,7 @@ Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [PyTorch on ROCm](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html),
 [Steam survey](https://store.steampowered.com/hwsurvey/videocard/).
 
-## Native Windows (plan, 2026-12-31)
+## Native Windows (built, not run yet, 2026-12-31)
 
 Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. Today they
 get `portable`. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
@@ -380,11 +380,15 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
 
 | # | Step | Needs | Done when |
 |---|---|---|---|
-| 1 | Loader: find PyTorch's `amdhip64_7.dll` by its module handle instead of `/proc/self/maps` (`_open_hip`, `host_blocks._runtime`); let `platform_reason` accept Windows x64; `manifest.hip.windows.toml` for the 9 libraries; `doctor`'s texts | no GPU | unit tests with fake handles, on Linux and on GitHub's Windows machine |
-| 2 | DLLs: `build_hip_kernels.py` on Windows (`.def` file instead of a version script, static C runtime, `/Brepro`), as a workflow started by hand | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and system DLLs |
+| 1 | done: the loader takes PyTorch's `amdhip64_7.dll` by its module handle, `manifest.hip.windows.toml` lists the DLLs of the 9 libraries | no GPU | unit tests with stand-ins; on GitHub's machine every DLL loads next to AMD's PyTorch |
+| 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
 | 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
-| 4 | Check: the GPU tests, then `tools/rocm_check.py` with the 61 models that load every library but SeedVR2's (it needs Windows paths and process handling) | the same PC, 33 GB of downloads | no miss that WSL2 does not have |
+| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
 | 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
+
+8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as
+two Linux builds of it in different folders do. clang's defaults for Windows had changed it:
+`-fwrapv` and no strict aliasing, for the GPU's side too; the build sets both back. So what is open on Windows is AMD's runtime, not our kernels.
 
 Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_AMD_WINDOWS=1` switches the kernels on for testers.
 
@@ -395,6 +399,7 @@ Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_A
 - Windows resets a card whose launch takes more than about 2 seconds. Our launches are far shorter; a large `portable` model may not be.
 - The runtime is another one below HIP (PAL instead of ROCr): private memory, launch costs and errors can differ. The hang check of
   "Hangs under WSL2" belongs to WSL2's part and should not exist here.
+- uv cannot install AMD's PyTorch for Windows: `rocm-sdk-core` has a program named `amdclang++`, which uv refuses. pip takes it.
 - A parameter over 4 KB (`mvsanywhere`) needed a Windows build of its own on NVIDIA.
 
 **Where to test**
@@ -406,7 +411,7 @@ Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_A
 | [Azure NV28adms V710 v5](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/nvadsv710-v5-series) | Radeon PRO V710 (`gfx1101`, 24 GB) | $3.69 an hour, spot $0.68 (US East, [price list](https://prices.azure.com/api/retail/prices), 2026-12-31) | new accounts often have to apply for GPUs; only Microsoft's drivers; AMD lists the V710 for Linux only, so the gate can fail for reasons of its own |
 | [Maximum Settings](https://maximumsettings.com/), Bare Metal | RX 7900 XTX or RX 9070 XT | 29.95 CAD a month, 8 hours a day | sold out, waiting list; Linux Mint on the machine itself (that would also be the missing test on native Linux), Windows only in a virtual machine with an own licence |
 
-Salad runs containers under WSL2 only. Steps 1 and 2 need none of these machines.
+Salad runs containers under WSL2 only.
 
 ## Misses against the reference outputs (2026-12-28)
 
