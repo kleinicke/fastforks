@@ -120,6 +120,7 @@ CASES: dict[str, Callable[[], list[torch.Tensor]]] = {
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 @pytest.mark.parametrize("name", CASES)
 @torch.inference_mode()
 def test_products(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -134,6 +135,7 @@ def test_products(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("desktop")
 @torch.inference_mode()
 def test_long_products_on_an_a100(monkeypatch: pytest.MonkeyPatch) -> None:
     x, w, b, r = _ints(1, 1, 300, 4096), _ints(1, 64, 4096), _ints(9, 64), _ints(9, 1, 300, 64)

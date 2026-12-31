@@ -413,6 +413,9 @@ filterwarnings = [
   # Triton's code generator builds `ast.AnnAssign` without `simple`; Python 3.13.16 warns, and an error aborts the
   # Inductor compile (TapNext compile test). Third-party, harmless before Python 3.15.
   "default:AnnAssign.__init__ missing 1 required positional argument:DeprecationWarning",
+  # torch 2.11's own ONNX exporter and `torch.jit` call what torch deprecates.
+  'default:`isinstance\(treespec, LeafSpec\)` is deprecated:FutureWarning',
+  'default:`torch\.jit\.\w+` is deprecated:DeprecationWarning',
 ]
 markers = [
   "model: needs model weights (per-model parity tests)",

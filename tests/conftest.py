@@ -270,3 +270,19 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     }
     with Path(path).open("a") as f:  # one short write per line: appends from several workers do not interleave
         f.write(json.dumps(row) + "\n")
+
+
+@pytest.fixture
+def desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The kernel choices of a desktop card on a Jetson: no timed products, no attention left to PyTorch."""
+    import torch  # noqa: PLC0415
+
+    from fastforks._optimize import conv_ops  # noqa: PLC0415
+    from fastforks.kernels import _gemm, flash_hacc  # noqa: PLC0415
+
+    def gpu(device: torch.device) -> tuple[int, bool]:
+        return torch.cuda.get_device_properties(device).multi_processor_count, False
+
+    monkeypatch.setattr(conv_ops, "_lin_timed", lambda _: False)
+    monkeypatch.setattr(_gemm, "_orin", lambda _: False)
+    monkeypatch.setattr(flash_hacc, "_gpu", gpu)

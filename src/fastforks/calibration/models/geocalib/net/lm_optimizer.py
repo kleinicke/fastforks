@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, Tuple
 import torch
 import torch.nn as nn
 
-from fastforks._core.small_linalg import cholesky_solve_ex  # fastforks: no cuSOLVER on CUDA
+from fastforks._core.small_linalg import cholesky_solve_ex, inverse  # fastforks: no cuSOLVER on CUDA
 
 from .camera import BaseCamera, camera_models
 from .gravity import Gravity
@@ -60,9 +60,7 @@ def get_trivial_estimation(data: Dict[str, torch.Tensor], camera_model: BaseCame
     return camera, gravity
 
 
-def scaled_loss(
-    x: torch.Tensor, fn: Callable, a: float
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def scaled_loss(x: torch.Tensor, fn: Callable, a: float) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Apply a loss function to a tensor and pre- and post-scale it.
 
     Args:
@@ -116,9 +114,7 @@ def update_lambda(
     return lamb
 
 
-def optimizer_step(
-    G: torch.Tensor, H: torch.Tensor, lambda_: torch.Tensor, eps: float = 1e-6
-) -> torch.Tensor:
+def optimizer_step(G: torch.Tensor, H: torch.Tensor, lambda_: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
     """One optimization step with Gauss-Newton or Levenberg-Marquardt.
 
     Args:
@@ -146,9 +142,7 @@ def optimizer_step(
     return torch.where((info != 0).any(), torch.zeros_like(delta), delta)
 
 
-def setup_system_rig_unshared_intrinsics(
-    Grad: torch.Tensor, Hess: torch.Tensor
-) -> Tuple[torch.Tensor, torch.Tensor]:
+def setup_system_rig_unshared_intrinsics(Grad: torch.Tensor, Hess: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
     B = Hess.shape[0]
     N_int = Hess.shape[-1] - 2  # number of intrinsic parameters
 
@@ -211,9 +205,7 @@ def setup_system_shared_intrinsics(
     return Grad, Hess
 
 
-def get_gravity_uncertainty(
-    delta_uncertainty: torch.Tensor, B: int, device: torch.device
-) -> torch.Tensor:
+def get_gravity_uncertainty(delta_uncertainty: torch.Tensor, B: int, device: torch.device) -> torch.Tensor:
     try:
         eigenvalues = torch.linalg.eigvalsh(delta_uncertainty.cpu())
         return torch.max(eigenvalues, dim=-1).values.to(device).expand(B)
@@ -275,15 +267,13 @@ class LMOptimizer(nn.Module):
         Args:
             camera_model (str): Camera model to use.
         """
-        assert (
-            camera_model in camera_models.keys()
-        ), f"Unknown camera model: {camera_model} not in {camera_models.keys()}"
+        assert camera_model in camera_models.keys(), (
+            f"Unknown camera model: {camera_model} not in {camera_models.keys()}"
+        )
         self.camera_model = camera_models[camera_model]
         self.camera_has_distortion = hasattr(self.camera_model, "dist")
 
-        logger.debug(
-            f"Using camera model: {camera_model} (with distortion: {self.camera_has_distortion})"
-        )
+        logger.debug(f"Using camera model: {camera_model} (with distortion: {self.camera_has_distortion})")
 
     def setup_optimization_and_priors(
         self, data: Dict[str, torch.Tensor] = None, shared_intrinsics: bool = False
@@ -320,9 +310,7 @@ class LMOptimizer(nn.Module):
             logger.debug("Using provided distortion as prior.")
 
         self.gravity_delta_dims = (0, 1) if self.estimate_gravity else (-1,)
-        self.focal_delta_dims = (
-            (max(self.gravity_delta_dims) + 1,) if self.estimate_focal else (-1,)
-        )
+        self.focal_delta_dims = (max(self.gravity_delta_dims) + 1,) if self.estimate_focal else (-1,)
 
         self.dist_delta_dims = None
         if self.estimate_dist:
@@ -588,7 +576,7 @@ class LMOptimizer(nn.Module):
             camera_R_rig=camera_R_rig,
             grid=grid,
         )
-        Cov = torch.inverse(Hess)
+        Cov = inverse(Hess)  # fastforks: on the host on a Jetson (was torch.inverse)
 
         B = camera_opt.shape[0]
 
@@ -608,10 +596,7 @@ class LMOptimizer(nn.Module):
 
                 if self.estimate_focal:
                     focal_var = Cov[..., 2, 2].expand(B)
-                    fov_var = (
-                        J_focal2fov(camera_opt.f[..., 1], camera_opt.size[..., 1]) ** 2
-                        * Cov[..., 2, 2]
-                    )
+                    fov_var = J_focal2fov(camera_opt.f[..., 1], camera_opt.size[..., 1]) ** 2 * Cov[..., 2, 2]
             else:
                 # Gravity is shared, intrinsics are not.
                 roll_var = Cov[..., -2, -2].expand(B)
@@ -624,10 +609,7 @@ class LMOptimizer(nn.Module):
                     for i in range(B):
                         idx = i * N_int
                         focal_var[i] = Cov[..., idx, idx]
-                        fov_var[i] = (
-                            J_focal2fov(camera_opt.f[i, 1], camera_opt.size[i, 1]) ** 2
-                            * Cov[..., idx, idx]
-                        )
+                        fov_var[i] = J_focal2fov(camera_opt.f[i, 1], camera_opt.size[i, 1]) ** 2 * Cov[..., idx, idx]
         else:
             if self.estimate_gravity:
                 roll_var = Cov[..., 0, 0]
@@ -637,9 +619,7 @@ class LMOptimizer(nn.Module):
 
             if self.estimate_focal:
                 focal_var = Cov[..., self.focal_delta_dims[0], self.focal_delta_dims[0]]
-                fov_var = (
-                    J_focal2fov(camera_opt.f[..., 1], camera_opt.size[..., 1]) ** 2 * focal_var
-                )
+                fov_var = J_focal2fov(camera_opt.f[..., 1], camera_opt.size[..., 1]) ** 2 * focal_var
 
         return {
             "covariance": Cov,
@@ -739,7 +719,7 @@ class LMOptimizer(nn.Module):
         infos = {"stop_at": self.num_steps}
         for i in range(self.num_steps):
             if self.conf.verbose:
-                logger.info(f"Step {i+1}/{self.num_steps}")
+                logger.info(f"Step {i + 1}/{self.num_steps}")
 
             if i == 0:
                 prev_cost = sum(c.mean(-1) for c in costs.values())
@@ -768,9 +748,7 @@ class LMOptimizer(nn.Module):
                 delta_dist = delta[..., -self.n_intrinsic_params + 1 :].expand(B, -1)
                 delta = torch.cat([delta_g, delta_f, delta_dist], dim=-1)
 
-            camera_opt, gravity_opt = self.update_estimate(
-                camera_opt, gravity_opt, delta, camera_R_rig=camera_R_rig
-            )
+            camera_opt, gravity_opt = self.update_estimate(camera_opt, gravity_opt, delta, camera_R_rig=camera_R_rig)
             # These residuals and weights also start the next step or finish the fit.
             errors = self.calculate_residuals(camera_opt, gravity_opt, data, grid=grid)
             costs, weights = self.calculate_costs(errors, data)
@@ -792,7 +770,7 @@ class LMOptimizer(nn.Module):
 
                 if self.conf.early_stop:
                     if self.conf.verbose:
-                        logger.info(f"Early stopping at step {i+1}")
+                        logger.info(f"Early stopping at step {i + 1}")
                     break
 
             prev_cost = new_cost
@@ -824,12 +802,10 @@ class LMOptimizer(nn.Module):
         self.setup_optimization_and_priors(data, shared_intrinsics=self.shared_intrinsics)
 
         start = time.time()
-        camera_opt, gravity_opt, infos = self.optimize(
-            data, camera_init, gravity_init, camera_R_rig=camera_R_rig
-        )
+        camera_opt, gravity_opt, infos = self.optimize(data, camera_init, gravity_init, camera_R_rig=camera_R_rig)
 
         if self.conf.verbose:
-            logger.info(f"Optimization took {(time.time() - start)*1000:.2f} ms")
+            logger.info(f"Optimization took {(time.time() - start) * 1000:.2f} ms")
 
             logger.info(f"Initial camera:\n{rad2deg(camera_init.vfov)}")
             logger.info(f"Optimized camera:\n{rad2deg(camera_opt.vfov)}")

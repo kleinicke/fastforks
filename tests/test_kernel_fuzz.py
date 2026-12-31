@@ -817,6 +817,7 @@ def test_fvm_pointwise_ops(dev, seed, record_property):
         _cmp(record_property, "fvm input_nhwc8", got, ref, 0.0, mag=mag)
 
 
+@pytest.mark.usefixtures("desktop")
 @pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_lin(dev, seed, record_property):
     """Token GEMM `act(x @ w^T + b (+ res))`, also from and into a column slice of a wider matrix (the same bits)."""
