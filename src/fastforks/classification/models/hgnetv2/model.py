@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import types
 from typing import TYPE_CHECKING, Any
 
+from fastforks._core.patch import override
 from fastforks.shared import libnet
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ class _Network:
     def network(self, ctx: Context) -> torch.nn.Module:
         """The timm network with the stem of `_stem`."""
         net: Any = libnet.build(ctx)
-        net.stem.forward = types.MethodType(_stem, net.stem)
+        override(net.stem, _stem)
         return net
 
 
