@@ -318,7 +318,7 @@ From 25 on little is left: Sapiens' transposed convs take a quarter of the model
 activations.
 
 **Then, before anybody else can use it:** publish the binaries and manifests, one timing on native Linux (all numbers here are WSL2), and
-Windows (own builds of the shared libraries; ROCm PyTorch 10.2 has Windows wheels).
+Windows ("Native Windows" below).
 
 ## Other cards (2026-12-30)
 
@@ -331,7 +331,7 @@ its generation's:
 | `gfx1100` | RX 7900 XTX, XT, GRE | tuned and measured |
 | `gfx11-generic` | RX 7800 XT, 7700 XT, 7600; laptop chips of RDNA 3 and 3.5 | right on an RX 7900 XTX, which runs these files too: the GPU tests and 61 models that load every library a model uses, but SeedVR2's. No such card was free to rent |
 | `gfx12-generic` | RX 9070 / XT, 9060 XT (RDNA 4) | right on an RX 9070 XT: the GPU tests and 60 of these models (not Grounding DINO) |
-| none, `portable` | newer chips with generic targets of their own (`gfx1170`, `gfx1250`): until 2026-12-31 `select_gfx` gave them the builds above, which cannot run there |
+| none, `portable` | newer chips with generic targets of their own (`gfx1170`, `gfx1250`) | until 2026-12-31 `select_gfx` gave them the builds above, which cannot run there |
 | none, `portable` | RX 6000 (RDNA 2): no matrix instruction. Instinct MI200 to MI350 (CDNA): 64 lanes a wave, every shuffle changes | only if somebody asks |
 
 - **RDNA 4 has other matrix instructions.** A lane gives 8 values instead of 16 and gets consecutive rows instead of every other one.
@@ -358,6 +358,55 @@ Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [ROCm's supported cards](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html),
 [PyTorch on ROCm](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html),
 [Steam survey](https://store.steampowered.com/hwsurvey/videocard/).
+
+## Native Windows (plan, 2026-12-31)
+
+Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. Today they
+get `portable`. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
+
+**What is known**
+
+- 112 of the 121 libraries are code objects without host code. AMD's runtime asks for the same file on both systems (`EM_AMDGPU`, OS ABI
+  `AMDGPU_HSA`) and its chip table has our three builds for Windows too, the generic ones included
+  ([hip_fatbin.cpp](https://github.com/ROCm/rocm-systems/blob/45dfe66ff051dd830b7dd3346e9bfc1bdf1f8a6c/projects/clr/hipamd/src/hip_fatbin.cpp#L217),
+  [device.cpp](https://github.com/ROCm/rocm-systems/blob/45dfe66ff051dd830b7dd3346e9bfc1bdf1f8a6c/projects/clr/rocclr/device/device.cpp)).
+  So the published files should run unchanged, as NVIDIA's do. Not tried.
+- 9 have host code and need a DLL per build (27 files): `dpt_fused`, `ffs_cutlass`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `gru_conv`,
+  `sr_conv`, `vit_gemm`. All 9 sources already build as DLLs for NVIDIA.
+- AMD's wheels for Windows have all that is needed: PyTorch 2.14 and 2.15 for ROCm 10.2, and in `rocm-sdk-core` (830 MB) `amdclang++.exe`,
+  the HIP headers, `amdhip64.lib` and `amdhip64_7.dll`. The C++ headers come from Visual Studio, which GitHub's Windows machines have.
+
+**Steps**
+
+| # | Step | Needs | Done when |
+|---|---|---|---|
+| 1 | Loader: find PyTorch's `amdhip64_7.dll` by its module handle instead of `/proc/self/maps` (`_open_hip`, `host_blocks._runtime`); let `platform_reason` accept Windows x64; `manifest.hip.windows.toml` for the 9 libraries; `doctor`'s texts | no GPU | unit tests with fake handles, on Linux and on GitHub's Windows machine |
+| 2 | DLLs: `build_hip_kernels.py` on Windows (`.def` file instead of a version script, static C runtime, `/Brepro`), as a workflow started by hand | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and system DLLs |
+| 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
+| 4 | Check: the GPU tests, then `tools/rocm_check.py` with the 61 models that load every library but SeedVR2's (it needs Windows paths and process handling) | the same PC, 33 GB of downloads | no miss that WSL2 does not have |
+| 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
+
+Until step 4 has passed, Windows stays `portable` in every release: step 1's rule goes in behind an environment variable for testers.
+
+**Risks**
+
+- Two copies of the runtime: AMD's driver may put an `amdhip64_7.dll` into System32 besides PyTorch's. A DLL of ours has to bind to
+  PyTorch's, or its streams are unknown there. Windows takes a loaded module of that name first; the gate checks the path.
+- Windows resets a card whose launch takes more than about 2 seconds. Our launches are far shorter; a large `portable` model may not be.
+- The runtime is another one below HIP (PAL instead of ROCr): private memory, launch costs and errors can differ. The hang check of
+  "Hangs under WSL2" belongs to WSL2's part and should not exist here.
+- A parameter over 4 KB (`mvsanywhere`) needed a Windows build of its own on NVIDIA.
+
+**Where to test**
+
+| Machine | Card | Price | Catch |
+|---|---|---|---|
+| Somebody's own Windows PC | RX 7000 or 9000 | free | one evening of their time: a script that runs steps 3 and 4 and writes a report |
+| A card for our Windows PC (RTX 5060 Ti) | RX 7600 or 9060 | the card | the only one that stays for later releases; two GPU drivers side by side, a free slot and enough power |
+| [Azure NV28adms V710 v5](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/nvadsv710-v5-series) | Radeon PRO V710 (`gfx1101`, 24 GB) | $3.69 an hour, spot $0.68 (US East, [price list](https://prices.azure.com/api/retail/prices), 2026-12-31) | new accounts often have to apply for GPUs; only Microsoft's drivers; AMD lists the V710 for Linux only, so the gate can fail for reasons of its own |
+| [Maximum Settings](https://maximumsettings.com/), Bare Metal | RX 7900 XTX or RX 9070 XT | 29.95 CAD a month, 8 hours a day | sold out, waiting list; Linux Mint on the machine itself (that would also be the missing test on native Linux), Windows only in a virtual machine with an own licence |
+
+Salad runs containers under WSL2 only. Steps 1 and 2 need none of these machines.
 
 ## Misses against the reference outputs (2026-12-28)
 
