@@ -518,17 +518,17 @@ class MlxMaskFormer:
 def load(ctx: Any, name: str, task_inputs: Sequence[int] = ()) -> MlxMaskFormer:  # noqa: ANN401 - a segmentation `Context`
     """The network `name` (`Mask2Former`, `OneFormer`) from the conversion cache (a first load converts the weights)."""
 
-    def build(how: str) -> Any:  # noqa: ANN401 - the network
+    def build(*, weights: bool) -> Any:  # noqa: ANN401 - the network
         from fastforks.shared import hf_net  # noqa: PLC0415 - imports torch: a first conversion only
         from fastforks.shared.maskformer import net  # noqa: PLC0415
 
-        return getattr(hf_net, how)(ctx, getattr(net, name))
+        return (hf_net.build if weights else hf_net.skeleton)(ctx, getattr(net, name))
 
     return mlx_port.recorded(
         ctx,
         LAYOUT,
         lambda net: MlxMaskFormer(net, ctx.dtype, task_inputs),
-        real=lambda: build("load"),
-        skeleton=lambda: build("skeleton"),
+        real=lambda: build(weights=True),
+        skeleton=lambda: build(weights=False),
         sources=SOURCES,
     )

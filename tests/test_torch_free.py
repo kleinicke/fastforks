@@ -636,7 +636,9 @@ def read(k):
     if name == "gaussians":  # splat goldens: "gaussians.<field>"
         return getattr(r.gaussians, i)
     return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
-got = {k: read(k) for k in spec["keys"]}
+got = {k: read(k) for k in spec["keys"] if k not in spec["encoded"]}
+if spec["encoded"]:  # image-text models: the texts' vectors
+    got["text"] = np.asarray(m.encode_text(spec["encoded"]["text"]))
 got = {k: np.asarray(v) for k, v in got.items() if v is not None}
 if "video_alpha" in spec["keys"]:  # video matting: `video` on the golden's clip, from the first-frame mask
     fastforks.set_outputs("numpy")
@@ -734,7 +736,7 @@ def _prompted(
 def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
-    from synth import clip, prompt_kwargs  # noqa: PLC0415
+    from synth import clip, prompt_kwargs, texts  # noqa: PLC0415
     from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
@@ -776,6 +778,7 @@ def test_mlx_without_torch(ref, tmp_path):
                 if task == "segmentation"
                 else {},
                 "keys": keys,
+                "encoded": {"text": texts()} if task == "retrieval" and m._runner.text else {},
                 "inputs": str(tmp_path / "in.npz"),
                 "outputs": str(tmp_path / "out.npz"),
             } | prompted

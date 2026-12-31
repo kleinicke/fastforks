@@ -1789,6 +1789,7 @@ def test_mlx_lwdetr_matches_torch(scales, hidden):
     config = {"backbone_config": bb, "projector_scale_factors": list(scales), "d_model": 64, "decoder_ffn_dim": 128,
               "decoder_cross_attention_heads": 4, "decoder_self_attention_heads": 2, "decoder_n_points": 2,
               "decoder_layers": 3, "num_queries": 30, "num_labels": 91}  # fmt: skip
+    bb |= {"use_absolute_position_embeddings": True, "num_windows_side": 4}  # in every checkpoint's config
     torch.manual_seed(0)
     net = LwDetr(read_config(config, LwDetr.DEFAULTS)).eval()
     with torch.no_grad():
@@ -2352,9 +2353,9 @@ def test_mlx_unik3d_matches_torch(monkeypatch, given):
     state = {k: v.detach().numpy() for k, v in net.state_dict().items()}
     engine = mlx_net.Engine(mlx_net.prepare(state), "float32")
     h, w = x.shape[-2:]
-    given_nhwc = None if rays is None else mx.array(rays.numpy().reshape(2, h, w, 3))
+    given_nhwc = None if rays is None else mx.array(rays.mT.numpy().reshape(2, h, w, 3))
     logr, logc, r = engine.network(mx.array(x.permute(0, 2, 3, 1).numpy()), given_nhwc)
-    got = (np.asarray(logr)[:, None], np.asarray(logc)[:, None], np.asarray(r).reshape(2, h * w, 3))
+    got = (np.asarray(logr)[:, None], np.asarray(logc)[:, None], np.asarray(r).reshape(2, h * w, 3).swapaxes(1, 2))
     for g, w_ in zip(got, want, strict=True):
         torch.testing.assert_close(torch.from_numpy(g), w_, atol=2e-4, rtol=2e-4)
 
@@ -3703,7 +3704,7 @@ def test_mlx_ben2_matches_torch(monkeypatch):
     from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.matting.models.ben2 import mlx_net  # noqa: PLC0415
     from fastforks.matting.models.ben2 import model as ben  # noqa: PLC0415
-    from fastforks.matting.models.ben2.net.ben2 import BEN_Base  # noqa: PLC0415
+    from fastforks.matting.models.ben2.net.ben2 import BEN_Base, fold_shallow  # noqa: PLC0415
     from fastforks.shared.swin_v1.net.swin_v1 import SwinTransformer  # noqa: PLC0415
 
     s = 512
@@ -3711,9 +3712,11 @@ def test_mlx_ben2_matches_torch(monkeypatch):
     net = BEN_Base()
     net.backbone = SwinTransformer(embed_dim=128, depths=[2, 2, 2, 2], num_heads=[4, 8, 16, 32], window_size=12)
     net = _randomise(net.eval())
+    folded = copy.deepcopy(net)
+    fold_shallow(folded)  # as the runner; the port folds the convs itself
     x = torch.randn(1, 3, s, s)
     with torch.no_grad():
-        want = net(x)
+        want = folded(x)
     scale = want.abs().max().item()
     mnet = mlx_net.network(net, "float32")
     got = to_torch(mnet(to_mx(x.permute(0, 2, 3, 1).contiguous()))).permute(0, 3, 1, 2)
@@ -3722,11 +3725,11 @@ def test_mlx_ben2_matches_torch(monkeypatch):
     torch.testing.assert_close(half, want, atol=3e-2 * max(scale, 1), rtol=0)
 
     runner = SimpleNamespace(
-        net=net,
+        net=folded,
         dtype=torch.float32,
         ctx=SimpleNamespace(params=SimpleNamespace(size=s), io=SimpleNamespace(input="imagenet")),
     )
-    runner._net = net
+    runner._net = folded
     image = torch.rand(1, 3, 301, 257)
     with torch.no_grad():
         want = ben._Matting.__call__(runner, image, None)["alpha"]

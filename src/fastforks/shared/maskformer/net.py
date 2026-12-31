@@ -38,12 +38,12 @@ LEVELS, POINTS = 3, 4  # fixed: of the pixel decoder
 class Positions(nn.Module):
     """DETR's sine positions of a map."""
 
-    temperature, normalize, scale = 10000.0, True, 2 * math.pi
-
     def __init__(self, width: int) -> None:
         """`width`: channels, half of them for each axis."""
         super().__init__()
         self.num_position_features = width // 2
+        # On the instance: `mlx_skeleton`, from which the MLX port reads them, stores no class attributes.
+        self.temperature, self.normalize, self.scale = 10000.0, True, 2 * math.pi
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`[1, H * W, C]` for the map `x`, in its dtype."""
