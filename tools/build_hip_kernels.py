@@ -161,7 +161,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     units = [str(p.relative_to(LIBS)) for p in compiled]
     if len(units) != 1 and not shared:
         sys.exit(f"{name}: {len(units)} .cu files; a code object is built from one")
-    exports = out / f".{name}-{build_id}.def"
+    exports = out / f".{name}-{build_id}.{'def' if WINDOWS else 'exports'}"  # its name gets into the library's symbols
     kind = ["--offload-device-only"]
     if shared:
         units.append("hip/scratch.cpp")
