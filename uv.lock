@@ -587,7 +587,7 @@ requires-dist = [
     { name = "scipy", marker = "extra == 'transformers'", specifier = ">=1.10" },
     { name = "tapirscan", marker = "extra == 'codes'", specifier = ">=2.0.1" },
     { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = ">=10.13" },
-    { name = "timm", marker = "extra == 'timm'", specifier = ">=1.0.30" },
+    { name = "timm", marker = "extra == 'timm'", specifier = ">=1.0.24" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2" },
     { name = "torch", specifier = ">=2.8" },
     { name = "torchvision", marker = "extra == 'torchvision'", specifier = ">=0.23" },

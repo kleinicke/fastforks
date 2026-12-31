@@ -7,7 +7,7 @@ uses = ["libnet"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/huggingface/pytorch-image-models"
-commit = "0df212b369a5385b16dfe513d5143a7311ea1ddc"  # timm v1.0.30: the network is built by the installed library
+commit = "b8ad33f27aa0a46ee015c24ba3f104249accaeec"  # timm v1.0.32: the network is built by the installed library
 
 [[upstream.official]]
 repo = "https://github.com/PaddlePaddle/PaddleClas"

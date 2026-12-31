@@ -71,15 +71,16 @@ def _block(block: Any, dtype: mx.Dtype) -> Callable:
 
 
 def _stem(stem: Any, dtype: mx.Dtype) -> Callable:
-    """`StemV2`: the 2x2 branch and a 2x2 / stride-1 max pool of the zero-padded map, concatenated."""
+    """`StemV2`: the 2x2 branch and a 2x2 / stride-1 max pool (its padding never wins), concatenated."""
     first, left, right, third, fourth = (
         _conv_bn_act(layer, dtype) for layer in (stem.stem1, stem.stem2a, stem.stem2b, stem.stem3, stem.stem4)
     )
     pad = [(0, 0), (0, 1), (0, 1), (0, 0)]
 
     def apply(x: mx.array) -> mx.array:
-        x = mx.pad(first(x), pad)  # F.pad(x, (0, 1, 0, 1)): zeros right and bottom
-        x2 = right(mx.pad(left(x), pad))
+        x = first(x)
+        x2 = right(mx.pad(left(mx.pad(x, pad)), pad))  # F.pad(x, (0, 1, 0, 1)): zeros right and bottom
+        x = mx.pad(x, pad, mode="edge")
         x1 = mx.maximum(mx.maximum(x[:, :-1, :-1], x[:, 1:, :-1]), mx.maximum(x[:, :-1, 1:], x[:, 1:, 1:]))
         return fourth(third(mx.concatenate([x1, x2], axis=-1)))
 

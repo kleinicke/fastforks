@@ -1282,7 +1282,7 @@ Commercial use: yes.
 
 <details><summary>Details</summary>
 
-- Original code: <https://github.com/huggingface/pytorch-image-models> at `0df212b369a5`
+- Original code: <https://github.com/huggingface/pytorch-image-models> at `b8ad33f27aa0`
 - Code licence: Apache-2.0 (permissive); files: 
 - Weights licence: Apache-2.0
 - Licence evidence: <https://huggingface.co/timm/hgnetv2_b0.ssld_stage2_ft_in1k/blob/9e0a904b210d65e4fcd6582f8ca6e0921fac2650/README.md>
@@ -1337,10 +1337,10 @@ CPU, float32: max |diff| <= 1.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hgnetv2_b0.ssld_stage2_ft_in1k` | 0.00474 / 0.01869 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `hgnetv2_b1.ssld_stage2_ft_in1k` | 0.00312 / 0.01114 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `hgnetv2_b2.ssld_stage2_ft_in1k` | 0.0016 / 0.0061 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
-| `hgnetv2_b3.ssld_stage2_ft_in1k` | 0.00175 / 0.00698 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `hgnetv2_b0.ssld_stage2_ft_in1k` | 0.00482 / 0.01891 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `hgnetv2_b1.ssld_stage2_ft_in1k` | 0.00275 / 0.00972 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `hgnetv2_b2.ssld_stage2_ft_in1k` | 0.00152 / 0.00539 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
+| `hgnetv2_b3.ssld_stage2_ft_in1k` | 0.00177 / 0.00639 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 | `hgnetv2_b4.ssld_stage2_ft_in1k` | 0.00087 / 0.00339 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 | `hgnetv2_b5.ssld_stage2_ft_in1k` | 0.00081 / 0.00336 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 | `hgnetv2_b6.ssld_stage2_ft_in1k` | 0.00113 / 0.00388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@27507137b78a:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_resize@fb9321baa96e:sm_120` |

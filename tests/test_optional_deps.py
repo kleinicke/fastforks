@@ -347,7 +347,7 @@ def test_unsupported_library_version_fails_before_weights(monkeypatch):
     assert "siglip2-b16-256-text" not in retrieval.list_models(runnable=True)
     _fake_versions(monkeypatch, tokenizers="0.22.2+cu1", timm="1.0.30")
     assert "siglip2-b16-256-text" in retrieval.list_models(runnable=True)
-    _fake_versions(monkeypatch, timm="1.0.29")
+    _fake_versions(monkeypatch, timm="1.0.23")
     assert classification.list_models(runnable=True) != classification.list_models()
 
 

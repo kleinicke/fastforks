@@ -56,7 +56,7 @@ onnx = ["onnx>=1.18", "onnxscript>=0.3", "onnxruntime>=1.23"]  # onnxruntime: th
 tensorrt = ["tensorrt>=10.13"]
 # fastforks.patch() on models built with these libraries, and the classification / segmentation families that
 # build their network with them.
-timm = ["timm>=1.0.30"]  # 1.0.30: the tested version
+timm = ["timm>=1.0.24"]  # all timm models give the same outputs with 1.0.24, 1.0.30 and 1.0.32
 torchvision = ["torchvision>=0.23"]
 dicom = ["nibabel>=5", "pydicom>=2.4"]  # fastforks.volume.read_dicom
 nifti = ["nibabel>=5"]  # fastforks.volume.read_nifti / write_nifti

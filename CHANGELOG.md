@@ -7,6 +7,9 @@
   CLIPSeg, EoMT, Mask2Former, OneFormer, SegFormer, Florence-2 and the text side of CLIP, BioCLIP and SigLIP 2 now run right after the
   install. SigLIP 2 and Florence-2 need `tokenizers`, which the ComfyUI packs install and ComfyUI has already. The `[transformers]`
   extra still exists and installs only that.
+- timm 1.0.24 is enough (it had to be 1.0.30). `hgnetv2` gives the same logits with every timm version: 0.5.1 changed with timm 1.0.32,
+  which corrects the padding of a pooling layer for B0 to B3. That correction is now built in (ImageNet top-1 on 10,000 images: B0
+  77.6 -> 77.9 %, B3 83.1 -> 83.0 %).
 - Portable mode: Florence-2 takes 166 -> 51 ms (`florence-2-base`), Mask2Former 70 -> 56 ms, OneFormer 85 -> 67 ms and
   `grounding-dino-tiny` 76 -> 63 ms on a 640 x 480 photo.
 - `detection`: Grounding DINO, MM-Grounding-DINO and LLMDet place the words of the text as the authors' code does. Transformers

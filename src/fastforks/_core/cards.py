@@ -57,7 +57,7 @@ LIBRARY_EXTRA: Mapping[str, str] = MappingProxyType(
 distributions' dependencies (`tools/build_dists.py`), the load-time check and `ModelCard.requires`."""
 
 LIBRARY_SPEC: Mapping[str, str] = MappingProxyType(
-    {"timm": ">=1.0.30", "torchvision": ">=0.23", "tokenizers": ">=0.21"}
+    {"timm": ">=1.0.24", "torchvision": ">=0.23", "tokenizers": ">=0.21"}
 )
 """Supported versions of the optional libs (`>=a.b` and `<c`); `tests/test_optional_deps.py` keeps them equal to the
 core pyproject extras, `registry.require` checks them against the installed metadata."""

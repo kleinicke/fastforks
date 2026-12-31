@@ -392,10 +392,9 @@ def plain_vit_block(mod: _Blk) -> bool:
         return False
     c = a.qkv.in_features
     return (
-        a.gate is None
+        getattr(a, "gate", None) is None  # timm >= 1.0.28
         and _is_id(a.q_norm)
         and _is_id(a.k_norm)
-        and a.num_heads * a.head_dim == a.attn_dim == c
         and a.qkv.out_features == 3 * c
         and a.proj.in_features == a.proj.out_features == c
         and m.fc1.in_features == m.fc2.out_features == c
@@ -582,7 +581,6 @@ def _eva_ok(blk: _Blk) -> bool:
     return (
         a.qkv is None
         and _own_forwards(blk, a, m)
-        and a.num_heads * a.head_dim == c
         and all(p.in_features == p.out_features == c for p in (a.q_proj, a.k_proj, a.v_proj))
         and a.proj.in_features == c
         and is_base(m.act, nn.SiLU)
@@ -705,8 +703,7 @@ def _pe_ok(blk: _Blk) -> bool:
         return False
     c = a.qkv.in_features
     return (
-        a.num_heads * a.head_dim == a.attn_dim == c
-        and getattr(a, "num_kv_heads", a.num_heads) == a.num_heads
+        getattr(a, "num_kv_heads", a.num_heads) == a.num_heads
         and a.qkv.out_features == 3 * c
         and a.proj.in_features == a.proj.out_features == c
         and m.fc1.in_features == m.fc2.out_features == c
