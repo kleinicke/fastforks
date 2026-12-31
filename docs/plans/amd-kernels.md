@@ -372,7 +372,7 @@ download. The 19 with restricted access ran on their own. Not checked: SeedVR2-7
   tiles are those of the RX 7900 XTX.
 - Open: `codeformer` gave one wrong picture in the full run. About 190 repeats, also after the same models and with an empty MIOpen list,
   were right.
-- The references of Grounding DINO, MM-Grounding-DINO and LLMDet (8 files) are not online yet; the check took them from our copies.
+- The check took the references of Grounding DINO, MM-Grounding-DINO and LLMDet (8 files) from our copies; they are online since 2026-12-31.
 - A rented PC can vanish: the first one did at model 600. The rows belong on another machine every few minutes. Measure a new one's
   downloads first: the next two had 11 and 278 MB/s.
 
@@ -408,11 +408,25 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
 | 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
 | 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
 | 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
-| 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
+| 5 | The DLLs are online (2026-12-31, all 27 match their hashes). Open the platform rule in a release, update the tables | step 4 | a release with `kernels` on Windows |
 
 8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as
 two Linux builds of it in different folders do. clang's defaults for Windows had changed it:
 `-fwrapv` and no strict aliasing, for the GPU's side too; the build sets both back. So what is open on Windows is AMD's runtime, not our kernels.
+
+**Where to run steps 3 and 4.** Best on a tester's own PC with an RX 7000 or RX 9000. The rented PCs of Salad give only Linux under WSL2.
+Azure rents Windows with a Radeon Pro V710 (`gfx1101`, our `gfx11-generic` build); nobody has tried it. Prices for Windows in East US
+from [Microsoft's price list](https://prices.azure.com/api/retail/prices), 2026-12-31:
+
+| Size | GPU | Per hour | Spot |
+|---|---|---:|---:|
+| `NV12ads_V710_v5` | half, 12 GB | $1.55 | $0.29 |
+| `NV24ads_V710_v5` | whole, 24 GB | $3.10 | $0.57 |
+
+Open there: only [Microsoft's own driver](https://learn.microsoft.com/en-us/azure/virtual-machines/windows/n-series-amd-driver-setup) (26.Q4) is
+allowed, and it is unknown whether AMD's PyTorch runs with it. AMD's
+[ROCm 10.2 table](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html) names the card, its
+[HIP page for Windows](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html) does not.
 
 Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_AMD_WINDOWS=1` switches the kernels on for testers.
 
