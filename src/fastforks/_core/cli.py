@@ -357,7 +357,7 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
         if reason := platform_reason(manifest):  # binaries for this machine: none it cannot load
             print(f"note: skipping {lib}: {reason}", file=sys.stderr)
             return []
-        if manifest.system == "hip":
+        if manifest.amd:
             target = gfx_target(manifest, default_gpu())
             return [(f"{manifest.tag}:{target}", manifest.files[target])]
         if reason := gpu_reason(torch.device("cuda")):

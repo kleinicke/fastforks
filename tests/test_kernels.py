@@ -17,6 +17,7 @@ import tomllib
 import types
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -158,6 +159,101 @@ def test_amd_loads_only_hip_builds(monkeypatch, tmp_path):
     _patch_gpu(monkeypatch, (13, 0))
     with pytest.raises(KernelUnavailableError, match="this build is for AMD GPUs"):
         kernels.device_target(hip, device)
+
+
+def _on_windows(monkeypatch):
+    monkeypatch.setattr(kernels, "_WINDOWS", True)
+    monkeypatch.setattr(kernels, "_host", lambda: "windows")
+    monkeypatch.setenv(kernels.AMD_WINDOWS_ENV, "1")
+
+
+def test_amd_on_windows_takes_code_objects_and_dlls(monkeypatch, tmp_path):
+    """The Linux code objects and the DLLs of `manifest.hip.windows.toml` run there; no `.so`, and nothing unasked."""
+    device = torch.device("cuda", 0)
+    _patch_amd(monkeypatch)
+    _on_windows(monkeypatch)
+    path = _hip_manifest(tmp_path)
+    cubin = read_manifest(path)
+    shared = dataclasses.replace(cubin, kind="shared")
+    assert kernels.platform_manifest(tmp_path / "manifest.toml") == path
+    assert kernels.device_target(cubin, device) == "gfx1100"
+    assert "no Windows DLL build for AMD GPUs" in kernels.platform_reason(shared)
+    own = tmp_path / "manifest.hip.windows.toml"
+    text = path.read_text(encoding="utf-8")
+    own.write_text(text.replace('"cubin"', '"shared"').replace('os = "hip"', 'os = "hip-windows"'), encoding="utf-8")
+    assert kernels.platform_manifest(tmp_path / "manifest.toml") == own
+    dlls = read_manifest(own)
+    assert dlls.amd
+    assert kernels.device_target(dlls, device) == "gfx1100"
+    monkeypatch.delenv(kernels.AMD_WINDOWS_ENV)
+    for m in (cubin, dlls):
+        assert "not tested on Windows yet" in kernels.platform_reason(m)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    assert kernels.platform_manifest(tmp_path / "manifest.toml") == path
+    assert kernels.platform_reason(shared) is None
+    assert "Windows build" in kernels.platform_reason(dlls)
+
+
+def test_amd_on_windows_uses_the_runtime_of_pytorch(monkeypatch):
+    """By the handle of the loaded DLL, for modules and page-locked memory; AMD's driver can have another copy."""
+    from fastforks.shared import host_blocks  # noqa: PLC0415
+
+    _patch_amd(monkeypatch)
+    _on_windows(monkeypatch)
+    monkeypatch.setattr(torch.cuda, "init", lambda: None)
+    handle, dll = Mock(return_value=5), Mock()
+    windll = types.SimpleNamespace(kernel32=types.SimpleNamespace(GetModuleHandleW=handle))
+    monkeypatch.setattr(kernels.ctypes, "windll", windll, raising=False)
+    monkeypatch.setattr(kernels.ctypes, "CDLL", dll)
+    assert kernels._open_hip().cuLaunchKernel is dll.return_value.hipModuleLaunchKernel
+    assert host_blocks._windows_runtime() is dll.return_value
+    assert {c.args for c in handle.call_args_list} == {("amdhip64_7.dll",)}
+    assert {(c.args, c.kwargs["handle"]) for c in dll.call_args_list} == {(("amdhip64_7.dll",), 5)}
+    handle.return_value = None
+    with pytest.raises(OSError, match=r"PyTorch has not loaded amdhip64_7\.dll"):
+        kernels._open_hip()
+
+
+AMD_DLLS = sorted(LIBS.glob("*/manifest.hip.windows.toml"))
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not torch.version.hip, reason="needs Windows and a ROCm PyTorch")
+def test_amd_dlls_load_next_to_pytorch():
+    """No GPU needed: PyTorch's runtime has the name we look for, and our DLLs take it, not a second copy."""
+    k32 = getattr(ctypes, "windll").kernel32  # noqa: B009 - Windows only
+    k32.K32GetModuleFileNameExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint]
+
+    def runtimes():
+        k32.K32EnumProcessModules.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p]
+        handles, size = (ctypes.c_void_p * 2048)(), ctypes.c_uint()
+        assert k32.K32EnumProcessModules(ctypes.c_void_p(-1), handles, ctypes.sizeof(handles), ctypes.byref(size))
+        name, found = ctypes.create_unicode_buffer(1024), []
+        for h in handles[: size.value // ctypes.sizeof(ctypes.c_void_p)]:
+            k32.K32GetModuleFileNameExW(ctypes.c_void_p(-1), h, name, len(name))
+            found += [name.value] if Path(name.value).name.lower() == kernels.hip_dll() else []
+        return found
+
+    torch.cuda.is_available()
+    before = runtimes()
+    assert len(before) == 1, before
+    assert "system32" not in before[0].lower(), before
+    assert kernels.loaded_dll(kernels.hip_dll()) is not None
+    tried = 0
+    for path in AMD_DLLS:
+        m = read_manifest(path)
+        for spec in m.files.values():
+            files = [f for d in kernels.search_path(kernels.KERNEL_PATH_ENV) if (f := d / m.name / spec.name).is_file()]
+            if files:
+                image = files[0].read_bytes()
+                assert hashlib.sha256(image).hexdigest() == spec.sha256
+                lib = kernels._load_dll_image(image, spec.name)
+                own = LIBS / m.name / f"{m.name}.hip.cu"
+                for function in () if own.is_file() else m.symbols:  # a `.hip.cu` can lack some of the CUDA functions
+                    assert hasattr(lib, function), f"{spec.name} lacks {function}"
+                assert hasattr(lib, "reserve_scratch")
+                tried += 1
+    assert runtimes() == before
+    assert tried or not kernels.search_path(kernels.KERNEL_PATH_ENV), "FASTFORKS_KERNEL_PATH has none of the DLLs"
 
 
 def test_amd_headers_repeat_the_shared_declarations():

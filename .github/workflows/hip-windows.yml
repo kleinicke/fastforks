@@ -1,0 +1,53 @@
+# The shared kernel libraries for AMD GPUs as Windows DLLs: `git push origin HEAD:refs/heads/build/hip-windows`, then
+# `gh run download`. No GPU: compile, link, and load every DLL next to AMD's PyTorch. docs/plans/amd-kernels.md
+name: hip-windows
+on:
+  push:
+    branches: [build/hip-windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      AMD: https://stable.repo.amd.com/rocm/whl-next/
+      LIBS: dpt_fused ffs_cutlass fvm_conv fvm_extra fvm_mb fvm_r3 gru_conv sr_conv vit_gemm
+      PYTHONPATH: src;tools
+      UV_NO_CACHE: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+      - name: AMD's PyTorch and compiler, the version of the Linux build
+        run: |
+          uv venv
+          uv pip install --index-url "$AMD" "torch==2.15.0+rocm10.2.0" "torchvision" "rocm-sdk-core==10.2.0"
+          uv pip install -e . --group dev
+          uv pip list | grep -i "torch\|rocm"
+      - name: Build
+        run: |
+          CLANG=$(ls -d "$PWD"/.venv/Lib/site-packages/_rocm_sdk_core/lib/llvm/bin/clang++.exe)
+          uv run --no-sync python tools/build_hip_kernels.py $LIBS --clang "$(cygpath -w "$CLANG")"
+      - name: Load every DLL
+        env:
+          FASTFORKS_KERNEL_PATH: build/kernels
+        run: uv run --no-sync pytest -rs -v -p no:cacheprovider tests/test_kernels.py -k "amd or hip"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hip-windows
+          path: |
+            build/kernels/**/*.dll
+            src/fastforks/kernels/*/manifest.hip.windows.toml
+          if-no-files-found: error
+          retention-days: 7

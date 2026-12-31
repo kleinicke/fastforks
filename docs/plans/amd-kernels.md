@@ -386,7 +386,7 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
 | 4 | Check: the GPU tests, then `tools/rocm_check.py` with the 61 models that load every library but SeedVR2's (it needs Windows paths and process handling) | the same PC, 33 GB of downloads | no miss that WSL2 does not have |
 | 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
 
-Until step 4 has passed, Windows stays `portable` in every release: step 1's rule goes in behind an environment variable for testers.
+Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_AMD_WINDOWS=1` switches the kernels on for testers.
 
 **Risks**
 

@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError, KernelUnavailableError, WeightsDownloadError, WeightsError
-from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
+from fastforks._core.files import FileSpec, cache_root, env_flag, locate, read_caches, search_path
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
@@ -56,6 +56,7 @@ else:
 log = logging.getLogger(__name__)
 
 KERNEL_PATH_ENV = "FASTFORKS_KERNEL_PATH"
+AMD_WINDOWS_ENV = "FASTFORKS_AMD_WINDOWS"  # try the AMD kernels on Windows, where nobody has tested them
 _TARGET = re.compile(r"(sm|compute)_(\d+)")
 _GFX = re.compile(r"gfx[0-9a-f]+(-[0-9]+)*(-generic)?")  # AMD: gfx1100, gfx11-generic, gfx9-4-generic
 
@@ -75,10 +76,10 @@ class KernelManifest:
             the function compiles to the same code, so a validation of it carries over.
         compat: Build of the same sources with an older toolkit (`manifest.compat.toml`), for older drivers.
         system: Host the build was made on: `"linux"` (x86-64, `manifest.toml`), `"windows"`
-            (`manifest.windows.toml`), `"linux-aarch64"` (Jetson, `manifest.aarch64.toml`) or `"hip"` (AMD GPUs on
-            x86-64 Linux, `manifest.hip.toml`; `toolkit` is the HIP version). A shared build runs on its own host only.
-            A Linux x86-64 cubin build also runs on Windows, a Windows cubin build on Windows only
-            (`platform_manifest`).
+            (`manifest.windows.toml`), `"linux-aarch64"` (Jetson, `manifest.aarch64.toml`), or for AMD GPUs `"hip"`
+            (x86-64 Linux, `manifest.hip.toml`) and `"hip-windows"` (DLLs, `manifest.hip.windows.toml`); there
+            `toolkit` is the HIP version. A shared build runs on its own host only. A Linux x86-64 cubin build also
+            runs on Windows, a Windows cubin build on Windows only (`platform_manifest`).
     """
 
     name: str
@@ -89,7 +90,12 @@ class KernelManifest:
     licence: str = "unknown"
     symbols: Mapping[str, str] = field(default_factory=dict)
     compat: KernelManifest | None = None
-    system: Literal["linux", "windows", "linux-aarch64", "hip"] = "linux"
+    system: Literal["linux", "windows", "linux-aarch64", "hip", "hip-windows"] = "linux"
+
+    @property
+    def amd(self) -> bool:
+        """Whether the build is for AMD GPUs."""
+        return self.system in {"hip", "hip-windows"}
 
     @property
     def tag(self) -> str:
@@ -118,8 +124,8 @@ def read_manifest(path: Path) -> KernelManifest:
         compat = path.with_name(path.name.removesuffix(".toml") + ".compat.toml")
         if (
             kind not in ("cubin", "shared")
-            or system not in ("linux", "windows", "linux-aarch64", "hip")
-            or not all((_GFX if system == "hip" else _TARGET).fullmatch(t) for t in files)
+            or system not in ("linux", "windows", "linux-aarch64", "hip", "hip-windows")
+            or not all((_GFX if system.startswith("hip") else _TARGET).fullmatch(t) for t in files)
         ):
             raise ValueError(kind, system)  # noqa: TRY301 - reported as a CardError below
         return KernelManifest(
@@ -224,9 +230,31 @@ class _HipDriver:
         self.error_name.restype = ctypes.c_char_p
 
 
+def loaded_dll(name: str) -> ctypes.CDLL | None:
+    """Windows: the DLL `name` that this process has loaded. Its handle: no search, and never another copy."""
+    get_handle = getattr(ctypes, "windll").kernel32.GetModuleHandleW  # noqa: B009 - Windows only
+    get_handle.argtypes, get_handle.restype = [ctypes.c_wchar_p], ctypes.c_void_p
+    handle = get_handle(name)
+    return ctypes.CDLL(name, handle=handle) if handle else None
+
+
+def hip_dll() -> str:
+    """Windows: the name of the HIP runtime that PyTorch's DLLs are linked to."""
+    return f"amdhip64_{(torch.version.hip or '').partition('.')[0]}.dll"
+
+
 def _open_hip() -> _HipDriver:
-    """The `libamdhip64` that PyTorch has loaded: another copy (a system ROCm) would not know PyTorch's streams."""
+    """The HIP runtime that PyTorch has loaded: another copy (a system ROCm) would not know PyTorch's streams.
+
+    AMD's Windows driver can have a copy of its own in System32. Windows gives everything that imports the name the
+    copy that is loaded already, so our DLLs get PyTorch's too.
+    """
     torch.cuda.init()
+    if _WINDOWS:
+        if (lib := loaded_dll(name := hip_dll())) is None:
+            msg = f"PyTorch has not loaded {name}"
+            raise OSError(msg)
+        return _HipDriver(lib)
     with open("/proc/self/maps", encoding="utf-8") as f:  # noqa: PTH123 - not a real file
         path = next((line.split(maxsplit=5)[5].rstrip("\n") for line in f if "libamdhip64.so" in line), None)
     if path is None:
@@ -438,7 +466,8 @@ def platform_manifest(path: Path) -> Path:
     """The manifest of `path`'s library for this host (a Windows or Jetson one if the library has it).
 
     That is `manifest.windows.toml` on Windows and `manifest.aarch64.toml` on aarch64 Linux. With a ROCm PyTorch it is
-    always `manifest.hip.toml`, also when the library has none: no NVIDIA build runs there.
+    always `manifest.hip.toml`, also when the library has none: no NVIDIA build runs there. On Windows a shared library
+    has its DLLs in `manifest.hip.windows.toml`.
 
     A cubin is a GPU binary, loaded by the driver API (`nvcuda.dll` / `libcuda.so.1`) the same way on every OS, so a
     cubin library usually has one manifest. The exception is a kernel parameter over 4 KB: its parameter metadata
@@ -447,7 +476,8 @@ def platform_manifest(path: Path) -> Path:
     built separately.
     """
     if torch.version.hip:
-        return path.with_name("manifest.hip.toml")
+        dlls = path.with_name("manifest.hip.windows.toml")
+        return dlls if _host() == "windows" and dlls.is_file() else path.with_name("manifest.hip.toml")
     name = {"windows": "manifest.windows.toml", "linux-aarch64": "manifest.aarch64.toml"}.get(_host() or "")
     if name:
         own = path.with_name(name)
@@ -469,15 +499,33 @@ def _load_manifest(path: Path) -> KernelManifest:
         raise KernelUnavailableError(path.parent.name, msg) from e
 
 
+def _amd_platform_reason(manifest: KernelManifest) -> str | None:
+    """`platform_reason` of a build for AMD GPUs.
+
+    Windows: nobody has run these kernels there yet, so they need `AMD_WINDOWS_ENV`. The code objects are the Linux
+    ones: AMD's runtime takes the same files on both systems.
+    """
+    host = _host()
+    if host == "windows":
+        if not env_flag(AMD_WINDOWS_ENV):
+            return f"the AMD kernels are not tested on Windows yet ({AMD_WINDOWS_ENV}=1 tries them); WSL2 runs them"
+        if manifest.kind == "shared" and manifest.system == "hip":
+            return "this library has no Windows DLL build for AMD GPUs yet (manifest.hip.windows.toml)"
+        return None
+    if host == "linux":
+        return None if manifest.system == "hip" else "this manifest is a Windows build; Linux loads manifest.hip.toml"
+    return f"the AMD kernels are built for x86-64, not {sys.platform} {platform.machine()}"
+
+
 def platform_reason(manifest: KernelManifest) -> str | None:
     """Why `manifest`'s binaries cannot run on this OS / CPU, or None.
 
     Linux x86-64 and Windows x64 run Linux cubin builds and the builds of their own OS; aarch64 Linux runs its own
     builds only (`platform_manifest`).
     """
+    if manifest.amd:
+        return _amd_platform_reason(manifest)
     host = _host()
-    if manifest.system == "hip":
-        return None if host == "linux" else f"the AMD kernels are built for Linux x86-64, not {sys.platform}"
     portable_cubin = host == "windows" and manifest.kind == "cubin" and manifest.system == "linux"
     if host is not None and (manifest.system == host or portable_cubin):
         return None
@@ -534,12 +582,12 @@ def device_target(manifest: KernelManifest, device: torch.device) -> str:
     name = manifest.name
     if device.type != "cuda":
         raise KernelUnavailableError(name, f"needs a CUDA device, got {device}")
-    if (manifest.system == "hip") != bool(torch.version.hip):
-        built, has = ("AMD", "is no ROCm build") if manifest.system == "hip" else ("NVIDIA", "is ROCm/HIP")
+    if manifest.amd != bool(torch.version.hip):
+        built, has = ("AMD", "is no ROCm build") if manifest.amd else ("NVIDIA", "is ROCm/HIP")
         raise KernelUnavailableError(name, f"this build is for {built} GPUs; torch {torch.__version__} {has}")
     if reason := platform_reason(manifest):
         raise KernelUnavailableError(name, reason)
-    if manifest.system == "hip":
+    if manifest.amd:
         return gfx_target(manifest, device)
     if not torch.cuda.is_available():
         driver = driver_with_gpu()
@@ -1038,7 +1086,7 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     """
     m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
-    if m.system == "hip":
+    if m.amd:
         _libhip()  # PyTorch's HIP runtime is loaded: the library binds to that one
     elif driver_version() < m.toolkit:
         _check_gpu_code(path.read_bytes() if image is None else image, m, cuda_device(device))
@@ -1052,7 +1100,7 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
             lib = _load_image(image, path.name)
     except OSError as e:
         raise KernelUnavailableError(m.name, f"cannot load {path.name}: {e}") from e
-    if m.system == "hip":
+    if m.amd:
         _reserve_scratch(lib, m.name, device)
     return lib, f"{m.tag}:{target}"
 
