@@ -139,6 +139,16 @@ def link_flags(exports: Path, compiled: list[str], cuda: list[str]) -> list[str]
     return [*SHARED, f"-Wl,--version-script={exports}"]
 
 
+def hash_build(compiled: list[Path], recipe: str) -> str:
+    """The build id: from the sources, the headers and the toolchain, for Windows also from the settings."""
+    build = hashlib.sha256(recipe.encode())
+    for path in (*compiled, *sorted(HEADERS.glob("*.h")), *HEADERS.glob("*.cpp")):
+        build.update(lf_bytes(path))
+    if WINDOWS:
+        build.update(repr(SHARED_WINDOWS).encode())
+    return build.hexdigest()[:12]
+
+
 def build_lib(name: str, clang: str, targets: list[str]) -> None:
     """Compile library `name` for every architecture of `targets` and write its manifest."""
     lib = LIBS / name
@@ -153,12 +163,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     src = hashlib.sha256(lf_bytes(config))
     for path in sources:
         src.update(lf_bytes(path))
-    build = hashlib.sha256(f"{RECIPE} {hip} {sorted(tools.items())} {src.hexdigest()}".encode())
-    for path in (*compiled, *sorted(HEADERS.glob("*.h")), *HEADERS.glob("*.cpp")):
-        build.update(lf_bytes(path))
-    if WINDOWS:  # other settings, other file names
-        build.update(repr(SHARED_WINDOWS).encode())
-    build_id = build.hexdigest()[:12]
+    build_id = hash_build(compiled, f"{RECIPE} {hip} {sorted(tools.items())} {src.hexdigest()}")
     out = ROOT / "build" / "kernels" / name
     out.mkdir(parents=True, exist_ok=True)
     flags = [flag for f in cfg["flags"] if (flag := FLAGS.get(f, f))]
