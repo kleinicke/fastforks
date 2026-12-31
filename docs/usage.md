@@ -1015,6 +1015,8 @@ allocation (GPU buffers only); on the CPU no memory.
 
 ## Supported platforms
 
+Per GPU generation and system, AMD included: [none, portable or kernels](OTHER_GPUS.md#overview-none-portable-or-kernels).
+
 | | portable | kernels (CUDA) |
 |---|---|---|
 | OS | Linux, macOS (Apple silicon, [MPS](apple.md#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.28), [Windows](windows.md#windows) x64; [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) |

@@ -111,6 +111,12 @@ def test_select_target_prefers_newest_ptx():
         (["gfx1100"], "gfx1101", None),
         (["gfx1100", "gfx11-generic"], "gfx1201", None),
         (["gfx90a"], "gfx90a:sramecc+:xnack-", "gfx90a"),
+        (["gfx11-generic", "gfx1100"], "gfx1100", "gfx1100"),
+        (["gfx11-generic", "gfx12-generic"], "gfx1151", "gfx11-generic"),
+        (["gfx11-generic", "gfx12-generic"], "gfx1201", "gfx12-generic"),
+        (["gfx11-generic", "gfx12-generic"], "gfx1170", None),  # generic targets of their own
+        (["gfx11-generic", "gfx12-generic"], "gfx1250", None),
+        (["gfx11-generic", "gfx12-generic"], "gfx1030", None),
     ],
 )
 def test_select_gfx(targets, arch, want):

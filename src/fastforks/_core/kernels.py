@@ -156,14 +156,25 @@ def select_target(targets: Iterable[str], arch: tuple[int, int]) -> str | None:
     return ptx[max(older_ptx)] if older_ptx else None
 
 
+_GENERIC_GFX = {
+    "gfx11-generic": {*(f"gfx110{i}" for i in range(4)), *(f"gfx115{i}" for i in range(5))},
+    "gfx12-generic": {"gfx1200", "gfx1201"},
+}
+"""The architectures each generic code object runs on (LLVM's AMDGPUUsage, "Generic Processors").
+
+Not every `gfx11xx` and `gfx12xx`: `gfx1170` to `gfx1172` and `gfx1250` to `gfx1260` have generic targets of their own.
+"""
+
+
 def select_gfx(targets: Iterable[str], arch: str) -> str | None:
-    """Pick the code object for the AMD architecture `arch`: its own, else its generation's generic one, else `None`.
+    """Pick the code object for the AMD architecture `arch`: its own, else a generic one that covers it, else `None`.
 
     `arch` is PyTorch's `gcnArchName`, which can carry features (`gfx90a:sramecc+:xnack-`).
     """
     arch = arch.partition(":")[0]
-    generic = f"gfx{arch.removeprefix('gfx')[:-2]}-generic"
-    return next((t for t in (arch, generic) if t in targets), None)
+    return next((t for t in targets if t == arch), None) or next(
+        (t for t in targets if arch in _GENERIC_GFX.get(t, ())), None
+    )
 
 
 _WINDOWS = sys.platform == "win32"

@@ -4,6 +4,67 @@ The reference times and parity checks in these docs come from one RTX 5060 Ti 16
 and RTX PRO 6000 pages are speed surveys, each result checked against the golden outputs. This page explains what runs on
 other hardware, how to check your setup, and how to measure your GPU and send us the numbers.
 
+## Overview: none, portable or kernels
+
+`mode="auto"` takes the best entry of your row by itself. **Bold**: tested on at least one such card. The others follow from our code
+and from the lists of NVIDIA, AMD and PyTorch (December 2026), nobody has tried them; for RTX 40, 30 and 20 the data center cards of the same
+generation passed (L4 and L40S, A10, T4). `none`: PyTorch cannot use the GPU there, so models run on
+the processor, in `portable`.
+
+| GPU | Linux | WSL2 | Windows |
+|---|---|---|---|
+| **NVIDIA, consumer and workstation** | | | |
+| RTX 50, RTX PRO Blackwell | **kernels** | **kernels** | **kernels** |
+| RTX 40, 30, 20 and the RTX workstation cards of their time | kernels | kernels | kernels |
+| GTX 16, T400 to T2000, MX450 | portable | portable | portable |
+| GTX 10, GTX 900, GTX 750 | portable (1) | portable (1) | portable (1) |
+| GTX 700 and older | none | none | none |
+| **NVIDIA, data center** | | | |
+| T4, A100, A10, L4, L40S, H100, B200 | **kernels** | kernels | kernels |
+| A30, A40, H200, B300 | kernels | kernels | kernels |
+| V100, P100, P40, M60 | portable (1) | portable (1) | portable (1) |
+| K80 and older | none | none | none |
+| Arm hosts: GH200, GB200, DGX Spark, Jetson Thor | kernels (2) | - | - |
+| Jetson Orin | **kernels** | - | - |
+| Jetson Xavier, TX2, Nano | none | - | - |
+| **AMD, consumer and workstation** | | | |
+| RX 9000, Radeon AI PRO R9000 (RDNA 4) | kernels | **kernels** | portable |
+| RX 7000, Radeon PRO W7000 (RDNA 3) | kernels | **kernels** (3) | portable |
+| Ryzen chips with RDNA 3 or 3.5 graphics | kernels | kernels (4) | portable |
+| RX 6000, Radeon PRO W6000 (RDNA 2) | portable (5) | none | portable (5) |
+| RX 5000 (RDNA 1) | portable (5) | none | portable (5) |
+| Vega, RX 500 and older | none | none | none |
+| **AMD, data center** | | | |
+| Instinct MI100 to MI355X | portable | none | none |
+| Radeon PRO V710 (RDNA 3) | kernels | none | none |
+| Radeon PRO V620 (RDNA 2) | portable | none | none |
+| **Others** | | | |
+| Processor only | **portable** | **portable** | **portable** |
+| Intel Arc | portable (6) | portable (6) | portable (6) |
+
+On a Mac with Apple silicon: **portable**, and **kernels** for some families ([Apple silicon](apple.md#apple-silicon-mps)). Intel Macs: none, PyTorch
+2.8 and newer has no build for them.
+
+1. Only up to PyTorch 2.14, in its CUDA 12.6 build. [PyTorch 2.15 dropped it](https://dev-discuss.pytorch.org/t/notice-cuda-12-6-wheels-will-no-longer-be-published-from-pytorch-2-15-drops-maxwell-pascal-volta/3432),
+   and with it NVIDIA drivers older than 580.
+2. The driver compiles them on the first load.
+3. AMD lists WSL2 for the RX 7900 and 7800 XT, and for the RX 9050, 7700 XT and 7600 only Linux and Windows
+   ([AMD's table](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html), ROCm 10.2). `kernels` run wherever PyTorch finds the card.
+4. AMD lists WSL2 for the Ryzen AI Max and most Ryzen AI, not for the Ryzen 100 and 200. AMD's
+   [release notes](https://rocm.docs.amd.com/en/latest/about/release-notes.html) report memory errors on these chips under WSL2 with ROCm 10.2.
+5. AMD offers [PyTorch packages](https://stable.repo.amd.com/rocm/whl-next/) for these chips. Of the cards, its table lists only the PRO W6800, on Linux.
+6. Only with `device="xpu"` and Intel's build of PyTorch. Without it, models run on the processor.
+
+What decides:
+
+- `kernels` need matrix units our code is written for: NVIDIA's tensor cores (since RTX 20 and T4) or the matrix instructions of
+  RDNA 3 and 4. Consumer or data center makes no difference on NVIDIA.
+- AMD's Instinct cards have matrix units of another kind and work in groups of 64 lanes instead of 32: they would need a port, not only
+  another build.
+- On Windows, the AMD kernels are missing because we have not built their Windows libraries yet. PyTorch for these cards exists there.
+
+`fastforks doctor` shows what your machine gets, and why.
+
 ## What runs where
 
 `portable` is plain PyTorch and runs wherever PyTorch runs (CPU, any CUDA GPU, MPS). `kernels` adds our CUDA kernels.

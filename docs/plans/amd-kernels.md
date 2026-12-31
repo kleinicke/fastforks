@@ -331,6 +331,7 @@ its generation's:
 | `gfx1100` | RX 7900 XTX, XT, GRE | tuned and measured |
 | `gfx11-generic` | RX 7800 XT, 7700 XT, 7600; laptop chips of RDNA 3 and 3.5 | right on an RX 7900 XTX, which runs these files too: the GPU tests and 61 models that load every library a model uses, but SeedVR2's. No such card was free to rent |
 | `gfx12-generic` | RX 9070 / XT, 9060 XT (RDNA 4) | right on an RX 9070 XT: the GPU tests and 60 of these models (not Grounding DINO) |
+| none, `portable` | newer chips with generic targets of their own (`gfx1170`, `gfx1250`): until 2026-12-31 `select_gfx` gave them the builds above, which cannot run there |
 | none, `portable` | RX 6000 (RDNA 2): no matrix instruction. Instinct MI200 to MI350 (CDNA): 64 lanes a wave, every shuffle changes | only if somebody asks |
 
 - **RDNA 4 has other matrix instructions.** A lane gives 8 values instead of 16 and gets consecutive rows instead of every other one.
