@@ -330,7 +330,7 @@ its generation's:
 |---|---|---|
 | `gfx1100` | RX 7900 XTX, XT, GRE | tuned and measured |
 | `gfx11-generic` | RX 7800 XT, 7700 XT, 7600; laptop chips of RDNA 3 and 3.5 | right on an RX 7900 XTX, which runs these files too: the GPU tests and 61 models that load every library a model uses, but SeedVR2's. No such card was free to rent |
-| `gfx12-generic` | RX 9070 / XT, 9060 XT (RDNA 4) | right on an RX 9070 XT: the GPU tests and 60 of these models (not Grounding DINO) |
+| `gfx12-generic` | RX 9070 / XT, 9060 XT (RDNA 4) | right on an RX 9070 XT: the GPU tests and 652 of 660 models ("The full check" below) |
 | none, `portable` | newer chips with generic targets of their own (`gfx1170`, `gfx1250`) | until 2026-12-31 `select_gfx` gave them the builds above, which cannot run there |
 | none, `portable` | RX 6000 (RDNA 2): no matrix instruction. Instinct MI200 to MI350 (CDNA): 64 lanes a wave, every shuffle changes | only if somebody asks |
 
@@ -351,6 +351,30 @@ its generation's:
   same, so comparing `.text` shows whether a change reached RDNA 3.
 - A PC with built-in graphics: PyTorch may list them first (RDNA 2, no matrix instruction), and `default_gpu()` skips them. On one
   rented PC even a plain PyTorch launch on the RX 9070 XT hung next to them. Test one before anything else.
+
+### The full check on the RX 9070 XT (2026-12-31)
+
+`tools/rocm_check.py` runs every model with kernels, compares it with its reference and, after a miss, tries `portable` too. It downloads
+beside the runs and deletes weights no other model needs, so 45 GB of disk are enough for the 397 GB of the 641 models that anybody can
+download. The 19 with restricted access ran on their own. Not checked: SeedVR2-7B, which hangs, and MediaPipe's two, which have no kernels.
+
+652 of 660 match. The others:
+
+| Model | Why |
+|---|---|
+| `mobile-sam`, `rtmpose-x-halpe26-384`, `depthsplat-small-re10k` | narrow misses that the RX 7900 XTX and NVIDIA cards have too |
+| `rtmo-t`, `efficientvit-sam-l1` | miss in `portable` as well |
+| `marigold-v2-depth` | 0.025 with kernels, 0.048 in `portable`; also misses on the L4 and L40S |
+| `depthfm-v1` | 0.023 (limit 0.02) on the reference's image only. On nine copies of it with noise of up to 2 grey levels kernels are closer to float32 than `portable` in every one: 0.003 to 0.009 against 0.006 to 0.014. The output is stretched between its smallest and largest pixel, so one pixel moves all of it |
+| `lw-detr-small-coco` | 1.5 % over a tight limit in some calls, not in others; `portable` varies as much |
+
+- 13 models timed in both modes: 1.13 (`parseq-tiny`) to 10.4 times as fast (`dfine-n-coco`), median 2.23. No rows for the website: the
+  tiles are those of the RX 7900 XTX.
+- Open: `codeformer` gave one wrong picture in the full run. About 190 repeats, also after the same models and with an empty MIOpen list,
+  were right.
+- The references of Grounding DINO, MM-Grounding-DINO and LLMDet (8 files) are not online yet; the check took them from our copies.
+- A rented PC can vanish: the first one did at model 600. The rows belong on another machine every few minutes. Measure a new one's
+  downloads first: the next two had 11 and 278 MB/s.
 
 Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [builtins](https://raw.githubusercontent.com/llvm/llvm-project/main/clang/include/clang/Basic/BuiltinsAMDGPU.td),
@@ -383,7 +407,7 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
 | 1 | done: the loader takes PyTorch's `amdhip64_7.dll` by its module handle, `manifest.hip.windows.toml` lists the DLLs of the 9 libraries | no GPU | unit tests with stand-ins; on GitHub's machine every DLL loads next to AMD's PyTorch |
 | 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
 | 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
-| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
+| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
 | 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
 
 8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as
