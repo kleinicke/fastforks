@@ -369,6 +369,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and ke
 - Kernels mode samples the global attention above 53,248 tokens (about 80 views of 512x336), as the authors' newer code does. Repeated runs can then differ slightly. Portable mode always reads every token.
 - The refinement runs until it settles, at most `max_steps` = 32 rounds, so the time depends on the scene: 96 photos of 480x640 that did not settle took 91 s (2.7 s per round, RTX 5060 Ti). Set `max_steps` to bound it.
 - The standalone TensorRT benchmark times the full eight-view call. TensorRT decodes depth in two groups of four views. PyTorch runs the encoder, adaptive loop and camera head. The full model uses data-dependent stopping. See tools/trt_debug/loopmap_depth.py.
+- Portable BF16 rounds more than the kernels' FP16: on the synthetic scene its focal length is up to 0.5 px of 122 from FP32's, the kernels' 0.05 px (Jetson Orin). Changing about 1% of the input values by 1/255 moves it by up to 0.3 px in FP32 too. dtype="float32" matches the original.
 - CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.
 - offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes run in portable mode only and disable cross-scene feature reuse.
 
