@@ -34,7 +34,7 @@ jobs:
           uv venv --seed
           # pip: uv refuses this wheel for its program `amdclang++` ("Invalid entry point name")
           uv run --no-sync python -m pip install -q --index-url "$AMD" "torch==2.14.0+rocm10.2.0" "torchvision==0.29.0+rocm10.2.0" "rocm-sdk-core==10.2.0"
-          uv pip install -e . --group dev
+          uv run --no-sync python -m pip install -q -e . --group dev --group vision  # as in docs/OTHER_GPUS.md
           uv pip list | grep -i "torch\|rocm"
       - name: Build
         run: |
@@ -46,6 +46,9 @@ jobs:
         run: |
           uv run --no-sync pytest -rs -v -p no:cacheprovider tests/test_kernels.py -k "amd or hip"
           uv run --no-sync python tools/rocm_check.py --cover --list
+          # the process that runs the models starts and answers: without a GPU, with an error
+          echo "anyline@1 kernels" | uv run --no-sync python tools/rocm_check.py --worker | tee answer.json
+          grep -q '"ref": "anyline@1"' answer.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

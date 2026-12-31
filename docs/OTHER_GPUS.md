@@ -156,8 +156,9 @@ a Ryzen with RDNA 3 graphics, an hour of it settles that. You need a current AMD
 git clone -b dev/v0.5.2 https://github.com/kleinicke/fastforks
 cd fastforks
 py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -U pip
 .venv\Scripts\python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1100]==2.14.0+rocm10.2.0" "torchvision[device-gfx1100]==0.29.0+rocm10.2.0"
-.venv\Scripts\python -m pip install -e ".[timm,tokenizers]" pytest transformers==5.19.0 scipy
+.venv\Scripts\python -m pip install -e . --group dev --group vision
 .venv\Scripts\python tools\rocm_check.py --cover --crashes 2
 ```
 
