@@ -26,6 +26,20 @@ def test_jobs_take_a_gated_model_by_name():
     assert [j.name for j in rocm_check.jobs(["dinov3-vits16"])] == ["dinov3-vits16"]
 
 
+def test_cover_loads_every_library_with_few_models():
+    from fastforks._core import registry  # noqa: PLC0415
+
+    def libs(jobs):
+        return {lib for j in jobs for lib in registry.resolve_any(j.ref)[0].cuda_kernel_libs((11, 0))}
+
+    every = rocm_check.jobs([])
+    few = rocm_check.cover(every)
+    assert libs(few) == libs(every)
+    assert len(few) < 80
+    assert [j.gb for j in few] == sorted(j.gb for j in few)
+    assert all(libs(few) != libs([j for j in few if j is not job]) for job in few)  # none too many
+
+
 def test_jobs_of_an_unknown_model():
     with pytest.raises(SystemExit, match="no golden of nonsense"):
         rocm_check.jobs(["nonsense"])

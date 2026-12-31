@@ -2,6 +2,7 @@
 
     python tools/rocm_check.py                     # every model without gated weights
     python tools/rocm_check.py resnet18.tv_in1k raft-small
+    python tools/rocm_check.py --cover             # the few models that load every kernel library between them
     python tools/rocm_check.py --list              # no GPU: how many models and how much to download
 
 For a new kernel build or a new card. tools/rocm_survey.py measures: it starts a process per model and downloads while
@@ -13,7 +14,7 @@ Prepare the machine with tools/rocm_survey.py (libraries, device entry), and und
 ends the process there after about 30 s (`hipErrorIllegalAddress`) and can take the card down with it: after `--crashes`
 of them the check stops. Gated weights are left out, because no Hugging Face token belongs on a stranger's machine. Name
 such a model to check it, with its files already in `--work`/cache/fastforks (made with temporary links, for instance).
-Results: `--work`/rows.jsonl; the same command goes on after the last one.
+Results: `--work`/rows.jsonl; the same command goes on after the last one. Native Windows: docs/OTHER_GPUS.md.
 """
 
 from __future__ import annotations
@@ -150,6 +151,7 @@ class Worker:
                 stdout=subprocess.PIPE,
                 stderr=log,
                 text=True,
+                encoding="utf-8",
                 env=self.env,
             )
         self.process, self.answers = p, queue.Queue()
@@ -200,6 +202,24 @@ def jobs(refs: list[str]) -> list[Job]:
     return sorted(out, key=lambda j: (j.gb, j.ref))
 
 
+def cover(todo: list[Job]) -> list[Job]:
+    """The smallest models of `todo` (smallest first) that load every kernel library which any of them loads."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    libs = {j.ref: set(registry.resolve_any(j.ref)[0].cuda_kernel_libs((11, 0))) for j in todo}  # (11, 0): AMD
+    have: set[str] = set()
+    out = []
+    for job in todo:
+        if libs[job.ref] - have:
+            out.append(job)
+            have |= libs[job.ref]
+    for job in reversed(out):  # a large model often loads all that a smaller one was taken for, or the other way round
+        rest = [j for j in out if j is not job]
+        if have == set().union(*(libs[j.ref] for j in rest)):
+            out = rest
+    return out
+
+
 def fetch(job: Job, golden: Path, env: dict[str, str]) -> str:
     """Golden and weights of `job` into the cache; why it failed, or an empty text."""
     why = ""
@@ -245,6 +265,8 @@ def environment(cache: Path, golden: Path) -> dict[str, str]:
     folders = {"FASTFORKS_CACHE": "fastforks", "HF_HOME": "hf", "TORCH_HOME": "torch"}
     own = {name: str(cache / folder) for name, folder in folders.items()}
     own |= {"FASTFORKS_GOLDEN_PATH": str(golden), "FASTFORKS_NONCOMMERCIAL": "1"}
+    if sys.platform == "win32":  # where the kernels are off until this check has passed
+        own |= {"FASTFORKS_AMD_WINDOWS": "1", "PYTHONUTF8": "1"}
     return rocm_survey.wsl_env() | os.environ | own
 
 
@@ -302,6 +324,7 @@ def main() -> int:
         return worker()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("refs", nargs="*", metavar="REF", help="only these models")
+    ap.add_argument("--cover", action="store_true", help="only the smallest models that load every kernel library")
     ap.add_argument("--list", action="store_true", help="print how many models and GB, then stop")
     ap.add_argument("--max-gb", type=float, default=12, help="largest weights of one model (default %(default)s)")
     ap.add_argument("--disk", type=float, default=45, help="GB of weights on the disk at once (default %(default)s)")
@@ -310,6 +333,7 @@ def main() -> int:
     a = ap.parse_args()
     a.work = a.work.expanduser().absolute()
     todo = [j for j in jobs(a.refs) if j.gb <= a.max_gb]
+    todo = cover(todo) if a.cover else todo
     files = {sha: gb for j in todo for sha, gb in j.files.items()}
     print(f"{len(todo)} models, {len(files)} files, {sum(files.values()):.0f} GB to download", flush=True)
     return 0 if a.list else run(todo, a)

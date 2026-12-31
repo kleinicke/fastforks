@@ -30,8 +30,9 @@ jobs:
           python-version: "3.13"
       - name: AMD's PyTorch and compiler, the version of the Linux build
         run: |
-          uv venv
-          uv pip install --index-url "$AMD" "torch==2.15.0+rocm10.2.0" "torchvision" "rocm-sdk-core==10.2.0"
+          uv venv --seed
+          # pip: uv refuses this wheel for its program `amdclang++` ("Invalid entry point name")
+          uv run --no-sync python -m pip install -q --index-url "$AMD" "torch==2.15.0+rocm10.2.0" "torchvision==0.29.0+rocm10.2.0" "rocm-sdk-core==10.2.0"
           uv pip install -e . --group dev
           uv pip list | grep -i "torch\|rocm"
       - name: Build
@@ -41,7 +42,9 @@ jobs:
       - name: Load every DLL
         env:
           FASTFORKS_KERNEL_PATH: build/kernels
-        run: uv run --no-sync pytest -rs -v -p no:cacheprovider tests/test_kernels.py -k "amd or hip"
+        run: |
+          uv run --no-sync pytest -rs -v -p no:cacheprovider tests/test_kernels.py -k "amd or hip"
+          uv run --no-sync python tools/rocm_check.py --cover --list
       - uses: actions/upload-artifact@v4
         if: always()
         with:
