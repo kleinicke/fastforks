@@ -72,7 +72,8 @@ def drop_files(files: Sequence[Path]) -> None:
             libc.madvise(ctypes.c_void_p(start), ctypes.c_size_t(end - start), _MADV_PAGEOUT)
     for path in paths:  # read ahead, but not mapped yet
         with contextlib.suppress(OSError), Path(path).open("rb", buffering=0) as f:
-            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)  # ty: ignore[unresolved-attribute] - Linux only
+            if sys.platform == "linux":  # always: `hidden_room` is 0 elsewhere
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
 
 
 @contextlib.contextmanager
