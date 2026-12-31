@@ -217,6 +217,19 @@ def test_amd_on_windows_uses_the_runtime_of_pytorch(monkeypatch):
 AMD_DLLS = sorted(LIBS.glob("*/manifest.hip.windows.toml"))
 
 
+def test_amd_dlls_are_as_new_as_the_linux_builds():
+    """Every shared library for AMD GPUs has DLLs for the same GPUs, built from the same sources."""
+
+    def builds(system):
+        found = map(read_manifest, sorted(LIBS.glob("*/manifest.hip*.toml")))
+        return {m.name: set(m.files) for m in found if m.kind == "shared" and m.system == system}
+
+    assert builds("hip-windows") == builds("hip")
+    for path in AMD_DLLS:
+        dll, so = (tomllib.loads(p.read_text(encoding="utf-8")) for p in (path, path.with_name("manifest.hip.toml")))
+        assert dll["sources_sha256"] == so["sources_sha256"], f"{path.parent.name}: push to build/hip-windows"
+
+
 @pytest.mark.skipif(sys.platform != "win32" or not torch.version.hip, reason="needs Windows and a ROCm PyTorch")
 def test_amd_dlls_load_next_to_pytorch():
     """No GPU needed: PyTorch's runtime has the name we look for, and our DLLs take it, not a second copy."""

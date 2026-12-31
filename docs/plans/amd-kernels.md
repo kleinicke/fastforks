@@ -407,7 +407,7 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
 | 1 | done: the loader takes PyTorch's `amdhip64_7.dll` by its module handle, `manifest.hip.windows.toml` lists the DLLs of the 9 libraries | no GPU | unit tests with stand-ins; on GitHub's machine every DLL loads next to AMD's PyTorch |
 | 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
 | 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
-| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
+| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
 | 5 | Upload the DLLs, open the platform rule in a release, update the tables | the maintainer's yes for the upload | anonymous downloads match their hashes |
 
 8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as

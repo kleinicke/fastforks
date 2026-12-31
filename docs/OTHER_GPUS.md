@@ -61,7 +61,7 @@ What decides:
   RDNA 3 and 4. Consumer or data center makes no difference on NVIDIA.
 - AMD's Instinct cards have matrix units of another kind and work in groups of 64 lanes instead of 32: they would need a port, not only
   another build.
-- On Windows, the AMD kernels are built but off until somebody has tested them there.
+- On Windows, the AMD kernels are built but off until somebody has [tested them](#help-test-amd-kernels-on-windows) there.
 
 `fastforks doctor` shows what your machine gets, and why.
 
@@ -145,6 +145,28 @@ If a PC has an AMD card and a processor with graphics, models load on the card u
 Under WSL2, ROCm 10.2 takes a pause of more than 30 s for a hung kernel, and the next launch can fail with `hipErrorIllegalAddress`.
 `import fastforks` turns that check off (`ROCR_DISABLE_WAIT_TIMEOUT=1`), if it comes before the first use of the GPU, which
 `torch.cuda.is_available()` already is. Otherwise a warning asks you to set the variable yourself.
+
+#### Help test: AMD kernels on Windows
+
+On Windows itself the AMD kernels are built but switched off: they have never run on such a PC. If you have an RX 7000, an RX 9000 or
+a Ryzen with RDNA 3 graphics, an hour of it settles that. You need a current AMD driver, [Python 3.13](https://www.python.org/downloads/), Git and
+60 GB of disk space; 40 GB are downloaded. In PowerShell:
+
+```powershell
+git clone -b dev/v0.5.2 https://github.com/kleinicke/fastforks
+cd fastforks
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -U pip
+.venv\Scripts\python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1100]==2.14.0+rocm10.2.0" "torchvision[device-gfx1100]==0.29.0+rocm10.2.0"
+.venv\Scripts\python -m pip install -e . --group dev --group vision
+.venv\Scripts\python tools\rocm_check.py --cover --crashes 2
+```
+
+Replace both `gfx1100` (RX 7900) by your card's: `gfx1101` RX 7800 XT and 7700 XT, `gfx1102` RX 7600, `gfx1201` RX 9070, `gfx1200` RX 9060, `gfx1151` Ryzen
+AI Max, `gfx1150` Ryzen AI 9, `gfx1103` Ryzen 7040 and 8040. The check runs 58 small models that load every kernel library and compares each with
+its reference. It starts with the smallest, stops after two crashes, and goes on where it was when you start it again. Please
+[send us](#contributing-numbers) its last lines and `rows.jsonl` and `worker.log` from the folder `ff-check` in your user folder.
+Afterwards delete that folder and the clone. To use the kernels before we switch them on for everybody, set `FASTFORKS_AMD_WINDOWS=1`.
 
 ### What each family runs on
 
