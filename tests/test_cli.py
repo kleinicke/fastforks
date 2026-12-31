@@ -342,6 +342,54 @@ def test_env_survives_a_broken_cudnn(nvidia_driver, capsys, monkeypatch):
     assert "unusable: OSError: libcudnn.so.9" in capsys.readouterr().out
 
 
+@pytest.fixture
+def amd_gpu(monkeypatch):
+    """`amd_gpu(arch)`: one AMD GPU behind a ROCm PyTorch on x86-64 Linux; no NVIDIA driver."""
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    def no_driver():
+        msg = "libcuda.so.1: cannot open shared object file"
+        raise OSError(msg)
+
+    def use(arch):
+        props = types.SimpleNamespace(gcnArchName=arch, is_integrated=False)
+        monkeypatch.setattr(kernels, "driver_version", no_driver)
+        monkeypatch.setattr(kernels, "_host", lambda: "linux")
+        monkeypatch.setattr(torch.version, "hip", "7.17.0")
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+        monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+        monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+        monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: "AMD Radeon")
+        monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (12, 0))
+        monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _d: props)
+        monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+
+    return use
+
+
+@pytest.mark.parametrize(("arch", "target"), [("gfx1201", "gfx12-generic"), ("gfx1100", "gfx1100")])
+def test_env_and_doctor_name_the_builds_of_an_amd_gpu(amd_gpu, capsys, arch, target):
+    """The architecture and AMD's builds; no compute capability, NVIDIA driver or cuDNN; no model lacks its kernels."""
+    amd_gpu(arch)
+    assert cli.main(["env"]) == 0
+    out = capsys.readouterr().out
+    assert f"AMD Radeon, {arch}\n" in out
+    assert f" {target}, " in out
+    assert not [word for word in ("sm_", "NVIDIA", "cuDNN", "CUDA") if word in out], out
+    assert cli._without_kernels() == {}
+
+
+def test_doctor_says_why_an_old_amd_gpu_has_no_kernels(amd_gpu, capsys):
+    amd_gpu("gfx1030")
+    assert cli.main(["env"]) == 0
+    assert (
+        "unusable here: no binary for gfx1030 (built: gfx11-generic, gfx1100, gfx12-generic)" in capsys.readouterr().out
+    )
+    ((reason, models),) = cli._without_kernels().items()
+    assert reason.startswith("no binary for gfx1030")
+    assert len(models) > 100
+
+
 def test_size_range_parser():
     assert cli._bounds("320x320:1088x1920") == ((320, 320), (1088, 1920))
     with pytest.raises(argparse.ArgumentTypeError, match="MINxMIN:MAXxMAX"):

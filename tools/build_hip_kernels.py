@@ -54,7 +54,7 @@ THREADS = "--gpu-max-threads-per-block=256"
 # A group's waves on one compute unit: they share its cache and get all of its shared memory's bandwidth
 COMMON = (THREADS, "-mcumode", "-include", "hip/cuda_runtime.h")  # nvcc includes its own by itself
 SHARED = ("-shared", "-fPIC", "-Wl,--strip-all", "-fno-rtlib-add-rpath")
-# clang turns both off for Windows, for the GPU's code too. With them the GPU's code is that of the Linux build, byte by byte
+# For Windows clang's defaults are the opposite, also in the GPU's code. So it is byte by byte that of the Linux build
 AS_ON_LINUX = ("-fstrict-aliasing", "-fno-wrapv")
 # The C runtime is linked in, so a DLL needs nothing but the HIP runtime and Windows. /Brepro: no time stamps
 SHARED_WINDOWS = ("-shared", *AS_ON_LINUX, "-fms-runtime-lib=static", "-fuse-ld=lld", "-Wl,/Brepro", "-Wl,/NOIMPLIB")

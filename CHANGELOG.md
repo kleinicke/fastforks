@@ -27,6 +27,7 @@
   the first launch after a pause of 30 s.
   Windows itself stays on portable mode: nobody has run the kernels there yet. `FASTFORKS_AMD_WINDOWS=1` tries them
   ([how to help](docs/OTHER_GPUS.md#help-test-amd-kernels-on-windows)).
+  `fastforks env` and `fastforks doctor` name the AMD card's architecture, its kernel builds, and why a card has none.
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
   or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano.
   Convolutions with few output channels got tiles that were too wide there: RAFT-large 536 -> 461 ms and `realesr-general-wdn-x4v3`
