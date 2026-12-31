@@ -4,6 +4,7 @@ import torch.nn.functional as F
 from functools import partial
 from copy import deepcopy
 
+from fastforks._core.small_linalg import inverse  # fastforks: on the host on a Jetson (was torch.inverse)
 from .layers.conv_head import ConvHead
 from fastforks.shared.pi3.net.camera_head import CameraHead
 from fastforks.shared.pi3.net.dinov2.layers import Mlp, PatchEmbed
@@ -300,7 +301,7 @@ class Pi3X(nn.Module):
                         rays = torch.zeros((B, N, H, W, 2), device=imgs.device)
                     else:
                         pix = torch.from_numpy(get_pixel(H, W).T.reshape(H, W, 3)).to(device).float()[None].repeat(B, 1, 1, 1)
-                        rays = torch.einsum('bnij, bhwj -> bnhwi', torch.inverse(intrinsics), pix)[..., :2]
+                        rays = torch.einsum('bnij, bhwj -> bnhwi', inverse(intrinsics), pix)[..., :2]
                         # rays = F.normalize(rays, dim=-1).reshape(B, N, H, W, 3)                   # don't normalize, so the pred['xy'] is the same as input rays
 
                 if poses is None:

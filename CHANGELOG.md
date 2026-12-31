@@ -33,6 +33,8 @@
   FILM at 1080p 147 -> 41 s, GIMM-VFI 49 -> 24 s. Pose, homography,
   calibration and plane fitting run on the board: PyTorch's CUDA solvers do not load there, so these small systems are solved
   on the CPU.
+- Jetson: `unidepth-v2-vitl14`, `unik3d-vitl` and `pi3x` failed with given `intrinsics` (JetPack's cuSOLVER is too old for PyTorch).
+  They invert them on the processor there now.
 - `c-foundationstereo-s` and `mvsanywhere` run without a CUDA graph on a Jetson: the driver there crashes the process while it
   records a kernel launch with more than about 4 KB of arguments.
 - Large models on a Jetson no longer run out of memory by chance: its driver refuses memory that Linux still uses for cached files. A

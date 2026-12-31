@@ -19,6 +19,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.mlx_cast import to_run_dtype
+from fastforks._core.small_linalg import inverse
 from fastforks._core.upload import device_tensor
 from fastforks.shared.depth_anything_v2 import vit_large
 
@@ -59,7 +60,7 @@ def pinhole_rays(k: torch.Tensor, h: int, w: int) -> torch.Tensor:
     """Unit rays `[B, 3, H, W]` of pinhole intrinsics `[B, 3, 3]` (upstream `Pinhole.get_rays`, float32)."""
     uv = coords_grid(h, w, k.device).reshape(2, -1)
     uv = torch.cat([uv, torch.ones_like(uv[:1])])
-    xyz = torch.inverse(k.float()) @ uv
+    xyz = inverse(k.float()) @ uv
     xyz = xyz / xyz[:, -1:].clip(min=1e-4)
     xyz = xyz.reshape(-1, 3, h, w)
     return xyz / torch.norm(xyz, dim=1, keepdim=True).clamp(min=1e-4)
