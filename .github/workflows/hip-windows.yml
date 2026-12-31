@@ -32,7 +32,7 @@ jobs:
         run: |
           uv venv --seed
           # pip: uv refuses this wheel for its program `amdclang++` ("Invalid entry point name")
-          uv run --no-sync python -m pip install -q --index-url "$AMD" "torch==2.15.0+rocm10.2.0" "torchvision==0.29.0+rocm10.2.0" "rocm-sdk-core==10.2.0"
+          uv run --no-sync python -m pip install -q --index-url "$AMD" "torch==2.14.0+rocm10.2.0" "torchvision==0.29.0+rocm10.2.0" "rocm-sdk-core==10.2.0"
           uv pip install -e . --group dev
           uv pip list | grep -i "torch\|rocm"
       - name: Build
