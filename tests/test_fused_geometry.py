@@ -89,6 +89,7 @@ def test_tile_of_each_regime(
         assert choice() != ACC32 + 8
 
 
+@pytest.mark.gpu
 @pytest.mark.parametrize("act", [False, True])
 @pytest.mark.parametrize("bias", [False, True])
 def test_strips_of_columns_are_the_same_bits(monkeypatch: pytest.MonkeyPatch, *, act: bool, bias: bool) -> None:

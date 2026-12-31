@@ -89,6 +89,7 @@ def test_linear_pairs_rows_of_8i_plus_4_channels(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(conv_ops, "_PAIR_MIN", (0, 0))
     monkeypatch.setattr(conv_ops, "_PAIR_ROWS", 16)
     monkeypatch.setattr(conv_ops, "torch_linear", None)  # nothing falls back
+    monkeypatch.setattr(conv_ops, "_lin_timed", lambda _: False)  # a Jetson times cuBLAS too
     layer = nn.Linear(k, n).cuda().half()
     layer.bias = nn.Parameter(torch.randn(n + 4, device="cuda").half()[4:])  # a slice at 8 bytes past a multiple of 16
     x = torch.randn(2, 35, k, device="cuda").half()
@@ -117,6 +118,8 @@ def test_lin_refuses_unaligned_weights() -> None:
 def test_small_products_and_patches_of_models_with_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
     """`every`: products of 2 M multiply-adds run on the kernel too; `route_patches`: plain patch embeddings do."""
     calls = []
+    monkeypatch.setattr(conv_ops, "_lin_timed", lambda _: False)  # a Jetson launches the paths it times too
+    monkeypatch.setattr(cudnn_hacc.CudnnHalfConv, "_fused_wins", lambda *_, **__: True)
     for name in ("lin", "conv_fused"):
         fn = getattr(conv_ops, name)
         monkeypatch.setattr(conv_ops, name, lambda *a, fn=fn, name=name, **k: calls.append(name) or fn(*a, **k))
