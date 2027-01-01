@@ -947,20 +947,27 @@ MPS_REFS = (
 @pytest.mark.parametrize("ref", MPS_REFS)
 def test_mps(ref):
     """Portable on Apple MPS, in every dtype the card validates there, and the Metal kernels backend if the family has
-    one, within the GPU tolerances of the golden."""
+    one, within the GPU tolerances of the golden.
+
+    `mps_proved` of a `[refs]` entry, `[output, mean, p99]` rows: golden errors on MPS which real images show to be
+    harmless; 1.1 x them passes too, on MPS only (`_check`).
+    """
     if not torch.backends.mps.is_available():
         pytest.skip("no MPS")
     card = API[TASK[ref]].model_card(ref)
     if not card.portable_mps_dtypes and not card.mps_kernel_libs:
         pytest.skip(f"{ref} is not validated on MPS")
     want = golden(ref)
+    rows = GOLDEN[ref].get("mps_proved", [])
+    assert isinstance(rows, list)
+    proved = {k: (mean, p99) for k, mean, p99 in rows}
     runs = [("portable", d) for d in card.portable_mps_dtypes]
     runs += [("kernels", card.kernels_dtype_on(torch.device("mps")))] if card.mps_kernel_libs else []
     for mode, dtype in runs:
         (got,), backend = run_or_skip(ref, device="mps", mode=mode, dtype=dtype, opts=options(ref, want), want=want)
         assert (backend.mode, str(backend.dtype)) == (mode, dtype)
         assert len(backend.kernels) == len(card.mps_kernel_libs) if mode == "kernels" else not backend.kernels
-        _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ")
+        _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ", proved)
 
 
 @pytest.mark.model

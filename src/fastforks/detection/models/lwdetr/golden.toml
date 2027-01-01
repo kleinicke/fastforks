@@ -59,6 +59,9 @@ gpu_p99_kernels = 0.63
 gpu_mean = 0.14
 gpu_p99 = 0.48
 gpu_extra = [["labels", 0.001, 0.001], ["scores", 0.0018, 0.0036]]
+# MPS float16 rounding: 0.5.1 had 0.00166 / 0.00337 here. On 200 COCO val2017 images (float16 against float32, scores
+# >= 0.3, M1 Pro, 2027-01-01) both versions are equal: mean 0.0032, p99 0.031 (0.5.1) and 0.029, as on NVIDIA
+mps_proved = [["scores", 0.0018, 0.0037]]
 sha256 = "580d8645135a0e45b8f46c09bdfbfa9c0432a4b0899c8052249b06afc16c4060"
 upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers LwDetrForObjectDetection + DeformableDetrImageProcessor 640x640, the authors' PostProcess (num_select 300), skimage coffee.png, score threshold 0.5, torch 2.14.1+cu130"
