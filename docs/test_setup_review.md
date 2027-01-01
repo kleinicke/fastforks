@@ -149,10 +149,10 @@ the right unit settings. `docs/contributing.md` gets the three commands and the 
 
 | rank | improvement | evidence | est. saving | risk | effort | status |
 |---|---|---|---|---|---|---|
-| 1 | GPU suite chunks by estimated seconds, per-test timeout, re-queue timeouts alone | 79 of 90 bad = timeouts | removes false failures; reruns | low | S | proposed (gpu_suite owner) |
+| 1 | GPU suite chunks by estimated seconds, per-test timeout, re-queue timeouts alone | 79 of 90 bad = timeouts | removes false failures; reruns | low | S | done 2027-01-01, by seconds measured per test |
 | 2 | Fold fp16-BatchNorm check into `test_gpu` / `test_cpu_portable` loads (R2) | 9 054 s of 25 400 s (36 %) serial GPU; 135 CPU builds | ~ 8 000 s GPU suite, ~ 5-10 min CPU | low-medium (the CPU forced-fp16 path needs a small replacement test) | M | done 2026-12-25: `tests/loaded_checks.py`, called by `test_gpu` on the model it has loaded |
 | 3 | `family_smoke`: drop `portable` (or keep `auto` only) where golden covers it (R1) | 5 982 s, 121 of 121 covered | 2 000 - 4 000 s | low-medium (keeps `auto` + 256 px) | S | done 2026-12-25: the same two calls in `test_gpu` (portable and kernels); `auto` is covered by `test_auto_mode` |
-| 4 | One ref-blocked GPU module sharing a load for `no_duplicate_weights` / `size_stream` / `kernels_structure` / `fp16_identity` (R3) | 3 764 s + 119-ref loads x 4 | ~ 2 500 s | medium | M | partly done 2026-12-25: `no_duplicate_weights` is part of `test_gpu`; the other three still load their models |
+| 4 | One ref-blocked GPU module sharing a load for `no_duplicate_weights` / `size_stream` / `kernels_structure` / `fp16_identity` (R3) | 3 764 s + 119-ref loads x 4 | ~ 2 500 s | medium | M | partly done 2026-12-25: `no_duplicate_weights` is part of `test_gpu`; `fp16_identity` shares the load of `test_gpu` since 2027-01-01; `size_stream` needs a load of its own (graphs from the second call) |
 | 5 | Timings file in all runners (`FF_TEST_TIMINGS`) and a weekly top-20 report | CPU log has no times | enables everything else | none | S | implemented in tests; runners to wire |
 | 6 | Marker consistency: central mlx / mps skip, marker policy test, 140 marks | 0 of 118 mlx/mps tests pass on Linux; CUDA holes found | clearer `-m`, 2 tests rescued for the GPU suite | none | S | implemented |
 | 7 | Group xdist modules only when they need a module-scoped fixture / `LOAD_ONCE` | `fp16_batchnorm` 708 of 840 items on gw0, `fp16_identity` 174 on gw0 | up to ~ 20 % CPU wall (4 workers) | medium (hidden module state) | S | needs a measured run |

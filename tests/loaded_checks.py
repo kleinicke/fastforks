@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import ctypes
 import dataclasses
 import gc
@@ -18,6 +19,7 @@ import family_smoke
 from fastforks._core.bench import bench_inputs
 from fastforks._core.errors import InputError
 from fastforks.shared.cuda_graphs import graph_request
+from fp16_identity import final_tensors, materialize, original_weights
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,6 +34,49 @@ HOLDS_MORE = {
 }
 _PORTABLE: dict[str, int] = {}  # ref -> bytes the portable model holds, measured earlier in this process
 _DEFAULTS = {model_id for _task, model_id in family_smoke.default_models()}
+
+
+class FirstRun:
+    """What `test_fp16_identity` compares the float16 copies with, taken from the run of `test_golden.test_gpu`.
+
+    Does nothing unless that test of the same model and mode is selected too. `KEPT` holds it until then.
+    """
+
+    KEPT: dict[tuple[str, str], tuple[dict[str, Any], dict[str, torch.Tensor]]] = {}  # noqa: RUF012 - shared
+
+    def __init__(self, request: Any, ref: str, mode: str) -> None:
+        self.key = (ref, mode)
+        self.tensors: dict[str, Any] = {}
+        self.wanted = any(
+            i.name.startswith("test_float16_copy_is_bit_identical[")
+            and (i.callspec.params["ref"], i.callspec.params["mode"]) == self.key
+            and i.get_closest_marker("skip") is None
+            for i in request.session.items
+        )
+
+    def weights(self) -> contextlib.AbstractContextManager[None]:
+        """The model loads its original weights, also if the float16 copy is on this machine."""
+        return original_weights() if self.wanted else contextlib.nullcontext()
+
+    def model(self, model: Any) -> None:
+        """Right after the calls of the golden: other calls leave other buffers."""
+        if self.wanted:
+            materialize(model)
+            self.tensors = final_tensors(model, digest=True)
+
+    def outputs(self, calls: list[dict[str, Any]]) -> None:
+        if self.wanted:
+            self.KEPT[self.key] = self.tensors, output_maps(calls)
+
+
+def output_maps(calls: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
+    """The output maps of each call, on the CPU."""
+    return {
+        f"{i}.{key}": tensor.detach().cpu()
+        for i, call in enumerate(calls)
+        for key, tensor in call.items()
+        if torch.is_tensor(tensor)
+    }
 
 
 def held_modules(obj: Any, depth: int = 3, seen: set[int] | None = None) -> list[nn.Module]:

@@ -154,6 +154,29 @@ def _skip_missing_optional():
         raise
 
 
+def _repository_modules() -> list[str]:
+    """The loaded modules of this repository, as paths relative to its root."""
+    root = Path(__file__).resolve().parents[1]
+    files_ = (getattr(m, "__file__", None) for m in list(sys.modules.values()))
+    paths = {Path(f).resolve() for f in files_ if f}
+    return sorted(p.relative_to(root).as_posix() for p in paths if p.is_relative_to(root) and ".venv" not in p.parts)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    """`FF_TEST_FILES=<file>`: append the modules loaded before and after each test (`tools/test_results.py`)."""
+    path = os.environ.get("FF_TEST_FILES")
+    if not path:
+        return (yield)
+    import json  # noqa: PLC0415
+
+    before = _repository_modules()
+    done = yield
+    with Path(path).open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": item.nodeid, "before": before, "after": _repository_modules()}) + "\n")
+    return done
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call():
     return (yield from _skip_missing_optional())

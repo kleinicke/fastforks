@@ -39,16 +39,23 @@ Read: `files.locate(half=)`, `tools/convert_fp16.py`, `flatten_checkpoint.py`, `
   offline never fetches the copy; sizes and SHA-256 are verified for every file (stamp cache for repeats).
 - 2026-12-08 — `dev/v0.4.1`: parallel CPU suite: `FF_WORKERS=4 review/cpu_tests.sh <worktree> <unit> [args]` runs pytest-xdist (`-n 4 --dist loadgroup`, still one 20 GB unit and one CPU slot, OMP/MKL threads 16/N); `tests/conftest.py` puts every ref block of a `LOAD_ONCE` module in one `xdist_group` (each model loads once) and every other module in one group per module; `FF_DESELECT_FILE=<file of node ids>` skips tests that already passed in an earlier run. Measured with the slow tests: 15 240 tests (8711 passed, 6529 skipped, 2 failed) in 30 min 26 s on 4 workers vs about 1.5 h serial (and the serial run had only reached 12 % in that time); worker RSS up to 5.6 GB, cgroup anon about 11-12 GB of the 20 GB cap, no OOM. The run came after a stopped serial run: its 3987 passed/skipped tests (7b465ee84) were deselected, not rerun; later changes (e826585d7 test-only, xdist/conftest/script, nlf grid_sample) cannot affect them except via the conftest hook. Failures: nlf `F.grid_sample` now uses the shared sampler (lint test); gem-x-body@1 golden file in `golden/` is the CPU self-reference from d117dc1fb while `golden.toml` has the sha of the NVIDIA-code golden (merge ec8459c32): needs regenerating from NVIDIA's code, open.
 
-## GPU suite runner (2026-12-08)
+## GPU suite runner (2026-12-08, kept passes 2027-01-01)
 
-`review/gpu_suite.sh <worktree> <unit> --log <log> [--skip-done <old log>] [--workers 6] [--only <regex>]` runs every
-`-m gpu --slow` test of a worktree with `tools/gpu_suite.py` as one systemd unit (MemoryMax 26G, swap 2G, TMPDIR on the
-SSD). Small tests run in up to 6 pytest processes at once (VRAM budget 11 GB, RAM guard 21 GB, threads = cores/workers);
-big refs (> 3 GB peak, from `peak_reserved_mb` in `docs/data/*.jsonl`) and timed / measured tests (files using
-perf_counter, peak-memory or graph APIs, plus `tools/gpu_suite_classes.toml`) run one at a time afterwards; whatever failed
-in parallel is rerun alone (`DIFF-PASSED` = failed parallel, passes alone). One GPU lock per group of ~4 min.
-The log has one `PASSED|FAILED|ERROR|SKIPPED <nodeid>` line per test plus unit/group lines with peak RAM / VRAM;
-units are sized by estimated seconds (`--times`/`--skip-done` logs give seconds per test, `--chunk-sec` 150) and get a timeout of 3x their estimate (min 420 s, max 1800 s); a timed-out test is `TIMEOUT`, not a failure, and is rerun alone with its measured time. Correctness-only files (`correctness_files` in the toml) run big refs in the parallel lane with a capped VRAM estimate. `--skip-done LOG` (repeatable) resumes (a bare `tests/x.py` line skips the file). `--dry-run` prints the classification.
+`review/gpu_suite.sh <worktree> <name> [--dry-run] [--only <regex>] [paths]` runs the `-m gpu --slow` tests of a worktree
+with `tools/gpu_suite.py` as one systemd unit (MemoryMax 20G, TMPDIR on the SSD). Before a release it runs without options on
+the final commit; after a stop or a crash the same command continues.
+
+- **Only what has not passed yet.** A pass is stored with a digest of what the test used (`tools/test_results.py`): the
+  modules its process had loaded, the data files of their packages (weights, references and kernel binaries are pinned there by
+  SHA-256), GPU, driver, Python and package versions. While the digest is the same the pass counts (`KEPT` in the log). A change
+  in one family reruns that family, one in shared code every model that uses it, a new PyTorch or driver everything. 3 % of
+  the kept passes, drawn at random, run again each time; if one fails, every test runs. Skipped tests are never stored, and no
+  pass is stored if the worktree is edited during the run. `--fresh` ignores the store.
+- **One load for two checks.** `test_fp16_identity` compares the float16 copies with the run `test_golden.test_gpu` has just
+  made of the float32 file, and converts a file once for both modes. Alone it still loads the model itself.
+- **Two processes** for tests that are neither timed nor of a very big model (weights over 4 GB); the rest runs alone. What fails
+  next to another test runs once more alone (`DIFF-PASSED`).
+- **Blocks of the GPU lock:** units start for about 27 min per lock, then other jobs get a turn.
 
 ## Fused Swin MLP kernel (2026-12-09)
 

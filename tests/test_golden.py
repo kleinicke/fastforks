@@ -824,22 +824,27 @@ def test_gpu(ref, mode, request, monkeypatch, caplog):
     weights: list[Any] = []
     operations: collections.Counter[str] = collections.Counter()
 
+    first = loaded_checks.FirstRun(request, ref, mode)
+
     def called(model: Any) -> None:
+        first.model(model)
         problems.extend(loaded_checks.problems(model))
         weights.extend(loaded_checks.weights(model))
         if mode == "kernels":
             operations.update(_operations(ref, model, want, monkeypatch, record=record))
 
-    calls, backend = run_or_skip(
-        ref,
-        mode=mode,
-        device="cuda",
-        opts=options(ref, want),
-        want=want,
-        built=gpu_built(ref, mode),
-        loaded=lambda _: problems.extend(loaded_checks.memory_problems(ref, mode, base)),
-        called=called,
-    )
+    with first.weights():
+        calls, backend = run_or_skip(
+            ref,
+            mode=mode,
+            device="cuda",
+            opts=options(ref, want),
+            want=want,
+            built=gpu_built(ref, mode),
+            loaded=lambda _: problems.extend(loaded_checks.memory_problems(ref, mode, base)),
+            called=called,
+        )
+    first.outputs(calls)
     problems.extend(loaded_checks.leaked(weights))
     logged = (r.getMessage() for r in caplog.get_records("call"))
     problems.extend(m for m in logged if "graph capture failed" in m and "OutOfMemoryError" not in m)

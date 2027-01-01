@@ -1,11 +1,11 @@
 """A card's float16 weights copy changes nothing: the float16 network built from it equals the one built from float32.
 
 For every `fp16` copy a card serves, on CUDA and in each mode of the card: load the model once with the float32 file
-only (cast on load, as always), then with only the float16 copies available. For bundles also test each conversion
-on its own with the remaining originals. Compare every tensor the runner holds bit for bit
-(`tools/fp16_identity.py`,
-which also finds what a float32-only tensor, a folded norm or a repacked kernel weight would change), then the golden
-call's outputs bit for bit. A model for which this fails must not carry `fp16` (reconvert with `--keep`).
+only (cast on load, as always; the run of `test_golden.test_gpu` if that test runs first in the same process), then with
+only the float16 copies available. For bundles also test each conversion on its own with the remaining originals.
+Compare the digest of every tensor the runner holds (`tools/fp16_identity.py`, which also finds what a float32-only
+tensor, a folded norm or a repacked kernel weight would change), then the golden call's outputs bit for bit. A model for
+which this fails must not carry `fp16` (reconvert with `--keep`).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import contextlib
 import gc
 import hashlib
 import json
+import os
 import shutil
 import tomllib
 import types
@@ -25,13 +26,14 @@ from typing import TYPE_CHECKING
 import pytest
 import torch
 
+import loaded_checks
 import test_golden as tg
 from convert_fp16 import convert, read, sha256
 from fastforks._core import registry
 from fastforks._core.errors import WeightsDownloadError
 from fastforks._core.files import locate
 from fastforks._core.registry import WEIGHTS_PATH_ENV as ENV
-from fp16_identity import compare, final_tensors, materialize, original_weights
+from fp16_identity import compare, compare_digests, final_tensors, materialize, original_weights
 
 if TYPE_CHECKING:
     from fastforks._core.cards import FileSpec
@@ -60,19 +62,43 @@ def test_some_card_is_wired():
     assert WIRED, "no card carries an fp16 copy: this file's GPU tests would pass without testing anything"
 
 
+@pytest.fixture(scope="module")
+def copies(tmp_path_factory):
+    """`ref -> folder` for its float16 copies: both modes use them, the next model removes them (GBs)."""
+    kept: dict[str, Path] = {}
+
+    def folder(ref: str) -> Path:
+        if ref not in kept:
+            clear()
+            kept[ref] = tmp_path_factory.mktemp("copies")
+        return kept[ref]
+
+    def clear() -> None:
+        while kept:
+            shutil.rmtree(kept.popitem()[1], ignore_errors=True)
+
+    yield folder
+    clear()
+
+
 def _float16_file(spec: FileSpec, family: str, tmp: Path) -> Path:
     """The published float16 copy of `spec`: its header from the Hub and the tensors converted here, or a download.
+
+    Made once in `tmp`.
 
     The SHA-256 of the card proves that this is the published file. A download of every copy is 80 GB per mode.
     """
     half = spec.fp16
     assert half is not None
     assert half.url is not None
+    local = tmp / half.sha256
+    if local.exists():
+        return local
     with contextlib.suppress(WeightsDownloadError):
         return locate(half, group=family, env_var=ENV, allow_download=False)
     recipe = REPOS.get(half.url.split("/")[4], {})
     if "folded" not in recipe and spec.name.endswith(".safetensors"):
-        source, made, local = locate(spec, group=family, env_var=ENV), tmp / "converted", tmp / "published"
+        source, made, draft = locate(spec, group=family, env_var=ENV), tmp / "converted", tmp / "draft"
         tables = recipe.get("cast_token_embeddings", False)
         convert(source, made, tuple(recipe.get("keep", ())), cast_token_embeddings=tables)
         with urllib.request.urlopen(half.url) as r:  # noqa: S310 - the card's https URL; closed after the header
@@ -80,28 +106,24 @@ def _float16_file(spec: FileSpec, family: str, tmp: Path) -> Path:
             raw += r.read(int.from_bytes(raw, "little"))
         ours, data = read(made)
         layout = {k: v["data_offsets"] for k, v in json.loads(raw[8:]).items() if k != "__metadata__"}
-        with local.open("wb") as f:
+        with draft.open("wb") as f:
             f.write(raw)
             for k in sorted(layout, key=layout.__getitem__):
                 f.write(data[slice(*ours[k]["data_offsets"])] if k in ours else b"")
-        if sha256(local) == half.sha256:
-            return local
-    return locate(half, group=family, env_var=ENV)
+        made.unlink()
+        if sha256(draft) == half.sha256:
+            return draft.rename(local)
+    os.link(locate(half, group=family, env_var=ENV).resolve(), local)  # the download is in this test's own cache
+    return local
 
 
-def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-    """The runner's tensors and the golden call's output maps of `ref` (CPU copies)."""
+def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, tuple], dict[str, torch.Tensor]]:
+    """The digests of the runner's tensors and the golden call's output maps of `ref` (CPU copies)."""
     m = tg.API[tg.TASK[ref]].load(ref, mode=mode, device="cuda", **tg.options(ref, want))
     try:
         calls, _ = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, mode))
         materialize(m)
-        outputs = {
-            f"{i}.{key}": tensor.detach().cpu()
-            for i, call in enumerate(calls)
-            for key, tensor in call.items()
-            if torch.is_tensor(tensor)
-        }
-        return final_tensors(m), outputs
+        return final_tensors(m, digest=True), loaded_checks.output_maps(calls)
     finally:
         del m
         gc.collect()
@@ -113,7 +135,7 @@ def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], d
 @pytest.mark.gpu
 @pytest.mark.parametrize("mode", ["portable", "kernels"])
 @pytest.mark.parametrize(("ref", "family", "task"), WIRED)
-def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkeypatch, request):  # noqa: PLR0913, PLR0917
+def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkeypatch, request, copies):  # noqa: PLR0913, PLR0917
     request.addfinalizer(lambda: shutil.rmtree(tmp_path, ignore_errors=True))  # copies + cache are up to GBs per case
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
@@ -121,8 +143,10 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
     if mode not in card.modes:
         pytest.skip(f"{ref} has no {mode}")
     want = tg.golden(ref)
-    with original_weights():
-        a_tensors, a_out = _loaded(ref, mode, want)
+    original = loaded_checks.FirstRun.KEPT.pop((ref, mode), None)
+    if original is None:
+        with original_weights():
+            original = _loaded(ref, mode, want)
     variant = next(v for _, v in registry.cards(task).values() if v.ref == ref)
     pins = [i for i, spec in enumerate(variant.weights) if spec.fp16 is not None]
     assert pins, f"{ref}: no converted checkpoint"
@@ -141,7 +165,7 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
                 assert spec.fp16 is not None
             dest = folder / (spec.fp16 if half else spec).name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            source = _float16_file(spec, family, tmp_path) if half else locate(spec, group=family, env_var=ENV)
+            source = _float16_file(spec, family, copies(ref)) if half else locate(spec, group=family, env_var=ENV)
             dest.symlink_to(source.resolve())
             expected.append(dest.name)
         with monkeypatch.context() as mp:
@@ -154,15 +178,15 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
             served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
             assert served == expected, f"{ref}: expected {expected}, served {served}"
             actual = _loaded(ref, mode, want)
-        _assert_identical(ref, mode, (a_tensors, a_out), actual)
+        _assert_identical(ref, mode, original, actual)
         del actual
 
 
 def _assert_identical(ref, mode, original, converted):
     a_tensors, a_out = original
     b_tensors, b_out = converted
-    result = compare(a_tensors, b_tensors)
-    assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first']}"
+    differ = compare_digests(a_tensors, b_tensors)
+    assert not differ, f"{ref} {mode}: {len(differ)} tensors differ, e.g. {differ[:6]}"
     assert a_out.keys() == b_out.keys()
     for k, x in a_out.items():
         y = b_out[k]

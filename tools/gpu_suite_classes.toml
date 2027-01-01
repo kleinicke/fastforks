@@ -17,9 +17,9 @@ serial_files = [
 # Also size_stream (torch.cuda.memory_allocated deltas: per process, not changed by other processes).
 parallel_ok_files = ["tests/test_kernels.py", "tests/test_size_stream.py"]
 
-# Correctness-only files (bit identity, determinism, structure, golden-style compares): no timing, so big refs also run
-# in the parallel lane with the VRAM estimate capped (the live nvidia-smi check and the serial rerun of failures guard it).
-correctness_cap_gb = 4.0
+# Correctness-only files (bit identity, determinism, structure, golden-style compares): no timing and small inputs, so they
+# run next to another test unless the model's weights are larger than `very_big_gb`. The other files: `--big-gb` of VRAM.
+very_big_gb = 4.0
 correctness_files = [
   "tests/test_golden.py",
   "tests/test_fp16_identity.py", "tests/test_portable_determinism.py",
@@ -28,3 +28,27 @@ correctness_files = [
   "tests/test_igevpp_kernels.py", "tests/test_pose_intrinsics.py", "tests/test_restoration_nafnet.py",
   "tests/test_promptable_segmentation_models.py",
 ]
+
+# Files whose tests of one model run in one process, in this order: test_fp16_identity compares with the run of test_golden.
+by_model_files = ["tests/test_golden.py", "tests/test_fp16_identity.py"]
+
+[seconds]  # measured 2026-12 and 2027-01, per test, until it has run once on this machine; 1 s for the files not named here
+"tests/test_convnext_features.py" = 5
+"tests/test_flash64_guard.py" = 3
+"tests/test_fp16_identity.py" = 8
+"tests/test_golden.py" = 5
+"tests/test_matching_lightglue.py" = 6
+"tests/test_nninteractive_compile.py" = 30
+"tests/test_ocr_parseq.py" = 4
+"tests/test_pose_intrinsics.py" = 5
+"tests/test_promptable_segmentation_models.py" = 6
+"tests/test_promptable_segmentation_video.py" = 5
+"tests/test_release.py" = 3
+"tests/test_restoration_lama.py" = 5
+"tests/test_restoration_seedvr2.py" = 5
+"tests/test_sam2_graphs.py" = 12
+"tests/test_seg_labels.py" = 10
+"tests/test_shape_caches.py" = 17
+"tests/test_size_stream.py" = 4
+"tests/test_tapnext_compile.py" = 35
+"tests/test_tracking_tapnext.py" = 7
