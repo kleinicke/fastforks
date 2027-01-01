@@ -179,7 +179,7 @@ def _rows(slug: str, mode: str) -> dict[str, dict[str, Any]]:
 def wsl_env() -> dict[str, str]:
     """The workers ask for expandable segments; AMD's WSL2 driver rejects them (hipErrorInvalidValue on first use).
 
-    A download longer than 30 s is no hang (fastforks._core.wsl), also for a worker that asks for the GPU first.
+    A download longer than 30 s is no hang (fastforks._core.amd_runtime), also for a worker that asks for the GPU first.
     """
     pauses = {"ROCR_DISABLE_WAIT_TIMEOUT": "1"}
     return {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:False"} | pauses if is_wsl() else {}

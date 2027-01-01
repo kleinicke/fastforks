@@ -502,7 +502,7 @@ compilation in MIOpen, or a user who thinks. PyTorch alone shows it on the RX 90
 after 33 s it fails within 0.1 s, and Python then does not exit but keeps a core busy. Short launches (0.09 s) got through after 33 s.
 With `ROCR_DISABLE_WAIT_TIMEOUT=1` it runs at its normal speed after 33 s, 3 of 3.
 
-`import fastforks` sets that variable under WSL2 (`_core/wsl.py`) and warns if AMD's runtime is already running, which reads it once;
+`import fastforks` sets that variable under WSL2 (`_core/amd_runtime.py`) and warns if AMD's runtime is already running, which reads it once;
 `torch.cuda.is_available()` is enough to start it. The price: a kernel that really hangs is never reported. AMD waits 5 minutes since
 [#15432](https://github.com/ROCm/rocm-systems/pull/15432) (2026-11-16, not in 10.2); ROCm 10.1 and 7.14 do not have this thread.
 
