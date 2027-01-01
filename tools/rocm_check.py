@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 TOOLS = Path(__file__).resolve().parent
-CALLS = 3  # the first call builds plans, the second captures, the third replays
+CALLS = 5  # the first builds plans; a graph is captured on the 2nd or 4th (`cudnn_hacc.CAPTURE_AFTER`), the 5th replays
 ANSWER_S = 240  # a model that says nothing for so long hangs
 LOADERS = 4
 FATAL = ("hipError", "HSA_")  # after one of these the process has no usable GPU context

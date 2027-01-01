@@ -417,7 +417,13 @@ two Linux builds of it in different folders do. clang's defaults for Windows had
 **What the test found** (Radeon PRO V710, half a card with 12 GB, Windows Server 2025, Microsoft's driver 32.0.31019.6049, PyTorch
 2.14.0+rocm10.2.0, 2027-01-01)
 
-- 58 of 58 models match their references with `kernels`. On the later calls, which replay recorded graphs, the results stay the same.
+- 58 of 58 models match their references with `kernels`, on three calls each. Many models record their graph only on the 4th call, so that
+  check did not reach their replays (`tools/rocm_check.py` makes five calls now; not run on Windows since).
+- A second run compared the first call with a later one, without references. Almost all models that could be compared stay the same.
+  `edgetam` and `rt-monster-plusplus-mix-all` move by up to 1.1e-3. **Open:** `resplat-small-dl3dv` changes on exactly the 4th call, when it
+  records its graph, and stays there: depth by up to 0.01, rotations by up to 2 (the sign of a quaternion). That is less than `kernels` and
+  `portable` differ (0.033 on average in depth). Probably a capture, which cannot time convolutions, takes another one; not proven, and not
+  compared with Linux.
 - Three DLLs (`fvm_conv`, `fvm_mb`, `fvm_r3`) lacked up to eight functions: the export list named only the functions of the `.hip.cu` itself,
   not those of a `.cu` it includes. Repaired in `a1a0bd3e1`; a test now compares every DLL with the whole API.
 - **The runtime's copy engine loses data.** HIP 7.17 for Windows copies to and from the GPU on a separate engine that does not always wait for the
@@ -425,9 +431,10 @@ two Linux builds of it in different folders do. clang's defaults for Windows had
   picture in 10 of 16 runs; both in `portable` too. The 58 models had passed by luck of timing. With `PAL_DISABLE_SDMA=1` 32 of 32 and 64 of 64
   were right. `_core/amd_runtime.py` sets it at import, the ComfyUI packs in `prestartup_script.py`. Not reported to AMD yet.
 - Speed there, for orientation only: over 53 of the 58 models `kernels` is 4.5 times as fast as `portable` (median; 1.2 to 33 times), none is slower.
-- The GPU tests fail where they fail on Linux: bit equality where AMD's kernels round differently, and NVIDIA's routing. New on Windows:
+- The GPU tests (run before the switch; the graph test of DepthSplat, which failed, was not repeated) fail where they fail on Linux: bit equality where AMD's kernels round differently, and NVIDIA's routing. New on Windows:
   `sam3_preprocess`, `mapanything` and one `realesrgan` case, all by single values at a rounding tie.
-- `gimm-vfi-r` ends in `hipErrorLaunchFailure` in `portable`, inside AMD's PyTorch; with `kernels` it is right. Such an error takes the GPU from
+- `gimm-vfi-r` ends in `hipErrorLaunchFailure` in `portable`, inside AMD's PyTorch, also with the switch (one of two
+  runs; the other got through at least two calls); with `kernels` it is right. Such an error takes the GPU from
   every process on the PC, so run the tests one process at a time.
 
 **Where it ran.** Azure rents Windows with a Radeon PRO V710 (`gfx1101`, our `gfx11-generic` build): `NV12ads_V710_v5`, $1.55 per hour, $0.29 as
