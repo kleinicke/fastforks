@@ -1,0 +1,257 @@
+{"ref": "florence-2-base-ft@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "florence-2-base@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "florence-2-large-ft@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "florence-2-large@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "grounding-dino-base@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "grounding-dino-tiny@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "llmdet-base@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "llmdet-large@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "llmdet-tiny@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "lw-detr-large-coco@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "lw-detr-medium-coco@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "lw-detr-small-coco@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "lw-detr-tiny-coco@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "lw-detr-xlarge-coco@1", "commit": "6061412986f8", "kernels": [], "miss": "MPS float16 scores p99 0.00368, limit 0.0036; float32 and MLX pass", "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "mask2former-swinl-ade20k@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "mm-grounding-dino-base@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "mm-grounding-dino-large@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "mm-grounding-dino-tiny@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "mvsanywhere@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "oneformer-swinl-ade20k@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "segformer-b0-ade20k@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "segformer-b2-clothes@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "segformer-b5-ade20k@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "segformer-b5-face-parsing@1", "commit": "6061412986f8", "kernels": [], "source": "reference tests on an M1 Pro, MPS and MLX"}
+{"ref": "anycalib-pinhole@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "geocalib-pinhole@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "alexnet.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "coatnet_0_rw_224.sw_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "convnext_base.fb_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "convnextv2_base.fcmae_ft_in22k_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "davit_base.msft_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "deit_base_patch16_224.fb_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "densenet121.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dinov2_vitl14_lc@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "docling-figure-classifier-v2.5@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "efficientformer_l1.snap_dist_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "efficientformerv2_l.snap_dist_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "efficientnet_b0.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "efficientnet_v2_s.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "efficientvit_b2.r288_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "fastvit_sa24.apple_dist_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "focalnet_base_lrf.ms_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "hgnetv2_b0.ssld_stage2_ft_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "inception_v3.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mobilenetv1_100.ra4_e3600_r224_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mobilenet_v2.tv2_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mobilenet_v3_large.tv2_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mobilenetv4_conv_medium.e500_r256_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "falconsai-nsfw-vit@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "pplcnet-doc-ori@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "regnety_160.tv2_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "repvit_m0_9.dist_300e_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "resnet152.tv2_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "shufflenet_v2_x1_0.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "shvit_s1.in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vit_so400m_patch14_siglip_378.webli_ft_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "squeezenet1_1.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "starnet_s1.in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "tiny_vit_11m_224.dist_in22k_ft_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vgg16.tv_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vit_base_patch16_224.augreg2_in21k_ft_in1k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "wd-convnext-tagger-v3@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "any2full-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "da3-base@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "depth-anything-v2-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "depth-pro@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "depthfm-v1@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lingbot-depth-dc@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lotus-normal-d-v1-1@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "marigold-depth-v1-1@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "marigold-normals-lcm-v0-1@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "marigold-v2-depth@1", "commit": "4f520fff6110", "kernels": [], "miss": "not run, 16 GB", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "metric3d-vit-large@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "midas-dpt-beit-large-512@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "moge-2-vitb-normal@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "omni-dc@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "pointdit-b-512@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "prompt-depth-anything-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sapiens2-normal-0.4b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "stablenormal-turbo@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "unidepth-v2-vitl14@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "unik3d-vitl@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "video-depth-anything-metric-s@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "zipdepth-base-npu@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "zoedepth-nk@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "cellpose-sam@1", "commit": "4f520fff6110", "kernels": [], "miss": "MPS box error 0.026, limit 0.02", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "deepforest-bird@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "detr-r101-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "deim-l-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "grounding-dino-base@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lw-detr-large-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "owlv2-b16@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "faster-rcnn-r50-fpn-3x-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rf-detr-l-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rtdetrv2-l-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rtmdet-l-coco@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "tatr-detection@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "yolox-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "anyline@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "hed@1", "commit": "4f520fff6110", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lineart-coarse@1", "commit": "4f520fff6110", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lineart-anime@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mlsd@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "pidinet@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "teed@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "bioclip-2@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "c-radio-v3-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "clip-b16-laion2b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "convnext_base.fb_in22k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dinov2-vitb14-reg@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dinov3-vitb16@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dinov3-convnext-base@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "pe-core-b16-224@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "siglip2-b16-256@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "tipsv2-b14@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vjepa2-vitg-fpc64-256@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "flowformer-small-chairs@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "flowseek-t-things-notartan@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gmflow-scale1-mixdata@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "megaflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "memflow-kitti@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "memfof-kitti@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "neuflow-v2-sintel@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "raft-large-kitti@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "recover-cx@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sea-raft-m-kitti@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "waft-a1-kitti@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "ema-vfi-small-t@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "film@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gimm-vfi-r-p@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rife-4.25-lite@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dedode-v2-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "aliked-flexglue@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "aliked-lightglue@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "loftr-indoor@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "loma-b128@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "romav1@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "romav2@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "xfeat-lighterglue@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "ben2@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "birefnet-hr-matting@1", "commit": "4f520fff6110", "kernels": [], "miss": "float32 on MPS out of memory at 16 GB", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "inspyrenet-fast@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "isnet-general-use@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "matanyone@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "u2net-human-seg@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vitmatte-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "anysplat@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "da3-base-multiview@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "depthsplat-small-dl3dv@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lingbot-map@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "loopmap@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mapanything-apache@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mvsanywhere@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mvsplat-re10k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "patchmatchnet@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "pi3@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "pi3x@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "resplat-base-re10k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "triposr@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vggt-1b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vggt-omega-1b-512@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "parseq-tiny@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "ppocrv5-mobile@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "ppocrv6-medium@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gem-x-body@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gnm-head@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gnm-landmarks-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "hrnet-w32-384@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mediapipe-face-landmarker@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mediapipe-hand-landmarker@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "nlf-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "retinaface-mobilenet0.25@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rf-detr-keypoint-preview@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rtmo-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dwpose-l-384@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sam-3d-body-dinov3-h@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sapiens2-pose-0.4b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "vitpose-base-simple@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "yunet-n@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "clipseg@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "edgetam@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "efficientvit-sam-l0@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "insid3-vitl16@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mobile-sam@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sam-vit-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sam2.1-hiera-base-plus@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sam3.1@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sam-hq-vit-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "codeformer@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "realesr-animevideov3@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dat-2-x4@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "drct-l-x4@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gfpgan-v1.4@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "hat-s-x4@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "big-lama@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "nafnet-gopro@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "realesrgan-x2plus@1", "commit": "4f520fff6110", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "realplksr-nomoswebphoto-x4@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "restormer-deblur@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "seedvr2-3b@1", "commit": "4f520fff6110", "kernels": [], "miss": "not run, 16 GB", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "span-x2@1", "commit": "4f520fff6110", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "swin2sr-x2@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "swinir-l-x4-real@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "uvdoc@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "boq-dinov2@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "bioclip-2-text@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "lvface-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "megaloc@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "bisenet-face-parsing@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dinov2-b-linear-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "eomt-l-dinov2-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mask2former-swinl-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "deeplabv3-r101-d8-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "oneformer-swinl-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sapiens-seg-0.3b-goliath@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "sapiens2-seg-0.4b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "segformer-b0-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "segnext-mscan-b-ade20k@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "aanet-plus-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "bridgedepth-rvc-pretrain@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "c-fast-foundationstereo@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "cas-gwcnet-c-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "cfnet-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "crestereo-eth3d@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "defom-stereo-vitl-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "dlnr-middlebury@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "fast-acvnet-generalization@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "foundationstereo-vit-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "great-igev-eth3d@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "gwcnet-g-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "hitnet-eth3d@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "igev-plusplus-eth3d@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "igev-stereo-eth3d@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "las2-h@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "mocha-v1-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "monster-mix-all@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "monster-plusplus-mix-all@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "nmrf-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "psmnet-sceneflow@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "raft-stereo-eth3d@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "rt-monster-plusplus-mix-all@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "s2m2-l@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "selective-igev-eth3d-finetune@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "waft-stereo-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "alltracker-tiny@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "cotracker3-offline@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "locotrack-b@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "bootstapir@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "tapnext-pp@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "track-on-r@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "florence-2-base-ft@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "nnfoundation-cnn@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "nninteractive@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "totalsegmentator-total-3mm@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "realesr-general-wdn-x4v3@1", "commit": "4f520fff6110", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}

@@ -14,7 +14,8 @@ Prepare the machine with tools/rocm_survey.py (libraries, device entry), and und
 ends the process there after about 30 s (`hipErrorIllegalAddress`) and can take the card down with it: after `--crashes`
 of them the check stops. Gated weights are left out, because no Hugging Face token belongs on a stranger's machine. Name
 such a model to check it, with its files already in `--work`/cache/fastforks (made with temporary links, for instance).
-Results: `--work`/rows.jsonl; the same command goes on after the last one. Native Windows: docs/OTHER_GPUS.md.
+Results: `--work`/rows.jsonl; the same command goes on after the last one. Keep them for the next release with
+`tools/platform_check.py add amd rows.jsonl`, which says what a release has to check. Windows: docs/OTHER_GPUS.md.
 """
 
 from __future__ import annotations
@@ -81,6 +82,11 @@ class Room:
             self.changed.notify_all()
 
 
+def _commit() -> str:
+    git = ["git", "-C", str(rocm_survey.ROOT), "rev-parse", "--short=12", "HEAD"]
+    return subprocess.run(git, capture_output=True, text=True, check=False).stdout.strip()
+
+
 def check(tg: Any, ref: str, mode: str) -> dict[str, Any]:  # noqa: ANN401 - the tests/test_golden.py module
     """`CALLS` calls of `ref` against its golden, with the limits of the golden tests."""
     from fastforks._core import kernels  # noqa: PLC0415
@@ -90,7 +96,8 @@ def check(tg: Any, ref: str, mode: str) -> dict[str, Any]:  # noqa: ANN401 - the
     kernels.reset_fallbacks()
     calls = [tg.forward(model, ref, want) for _ in range(CALLS)]
     err = tg.gpu_parity(ref, mode, want, [out for out, _ in calls], calls[-1][1])
-    return {"ok": True, "mean": round(float(err.mean()), 6)}
+    used = {"commit": _commit(), "kernels": sorted(calls[-1][1].kernels)}  # tools/platform_check.py reads them
+    return {"ok": True, "mean": round(float(err.mean()), 6), **used}
 
 
 def worker() -> int:
