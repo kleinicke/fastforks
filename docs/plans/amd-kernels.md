@@ -424,6 +424,7 @@ two Linux builds of it in different folders do. clang's defaults for Windows had
   kernels before the copy, nor they for it. DepthSplat gave NaN, or a depth up to 3.5 off; the ComfyUI Depth node showed parts of the last
   picture in 10 of 16 runs; both in `portable` too. The 58 models had passed by luck of timing. With `PAL_DISABLE_SDMA=1` 32 of 32 and 64 of 64
   were right. `_core/amd_runtime.py` sets it at import, the ComfyUI packs in `prestartup_script.py`. Not reported to AMD yet.
+- Speed there, for orientation only: over 53 of the 58 models `kernels` is 4.5 times as fast as `portable` (median; 1.2 to 33 times), none is slower.
 - The GPU tests fail where they fail on Linux: bit equality where AMD's kernels round differently, and NVIDIA's routing. New on Windows:
   `sam3_preprocess`, `mapanything` and one `realesrgan` case, all by single values at a rounding tie.
 - `gimm-vfi-r` ends in `hipErrorLaunchFailure` in `portable`, inside AMD's PyTorch; with `kernels` it is right. Such an error takes the GPU from
