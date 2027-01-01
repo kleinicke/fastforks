@@ -165,11 +165,11 @@ def test_amd_loads_only_hip_builds(monkeypatch, tmp_path):
 def _on_windows(monkeypatch):
     monkeypatch.setattr(kernels, "_WINDOWS", True)
     monkeypatch.setattr(kernels, "_host", lambda: "windows")
-    monkeypatch.setenv(kernels.AMD_WINDOWS_ENV, "1")
+    monkeypatch.delenv(kernels.AMD_WINDOWS_ENV, raising=False)
 
 
 def test_amd_on_windows_takes_code_objects_and_dlls(monkeypatch, tmp_path):
-    """The Linux code objects and the DLLs of `manifest.hip.windows.toml` run there; no `.so`, and nothing unasked."""
+    """The code objects of Linux and the DLLs of `manifest.hip.windows.toml` run there; RDNA 4 only on request."""
     device = torch.device("cuda", 0)
     _patch_amd(monkeypatch)
     _on_windows(monkeypatch)
@@ -186,10 +186,15 @@ def test_amd_on_windows_takes_code_objects_and_dlls(monkeypatch, tmp_path):
     dlls = read_manifest(own)
     assert dlls.amd
     assert kernels.device_target(dlls, device) == "gfx1100"
+    _patch_amd(monkeypatch, "gfx1201")  # RDNA 4: only on request
+    newer = dataclasses.replace(cubin, files={"gfx12-generic": cubin.files["gfx1100"]})
+    with pytest.raises(KernelUnavailableError, match="not tested on Windows with gfx1201"):
+        kernels.device_target(newer, device)
+    monkeypatch.setenv(kernels.AMD_WINDOWS_ENV, "1")
+    assert kernels.device_target(newer, device) == "gfx12-generic"
     monkeypatch.delenv(kernels.AMD_WINDOWS_ENV)
-    for m in (cubin, dlls):
-        assert "not tested on Windows yet" in kernels.platform_reason(m)
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    assert kernels.device_target(newer, device) == "gfx12-generic"
     assert kernels.platform_manifest(tmp_path / "manifest.toml") == path
     assert kernels.platform_reason(shared) is None
     assert "Windows build" in kernels.platform_reason(dlls)

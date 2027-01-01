@@ -28,15 +28,15 @@ the processor, in `portable`.
 | Jetson Orin | **kernels** | - | - |
 | Jetson Xavier, TX2, Nano | none | - | - |
 | **AMD, consumer and workstation** | | | |
-| RX 9000, Radeon AI PRO R9000 (RDNA 4) | kernels | **kernels** | portable |
-| RX 7000, Radeon PRO W7000 (RDNA 3) | kernels | **kernels** (3) | portable |
-| Ryzen chips with RDNA 3 or 3.5 graphics | kernels | kernels (4) | portable |
+| RX 9000, Radeon AI PRO R9000 (RDNA 4) | kernels | **kernels** | portable (7) |
+| RX 7000, Radeon PRO W7000 (RDNA 3) | kernels | **kernels** (3) | kernels |
+| Ryzen chips with RDNA 3 or 3.5 graphics | kernels | kernels (4) | kernels |
 | RX 6000, Radeon PRO W6000 (RDNA 2) | portable (5) | none | portable (5) |
 | RX 5000 (RDNA 1) | portable (5) | none | portable (5) |
 | Vega, RX 500 and older | none | none | none |
 | **AMD, data center** | | | |
 | Instinct MI100 to MI355X | portable | none | none |
-| Radeon PRO V710 (RDNA 3) | kernels | none | none |
+| Radeon PRO V710 (RDNA 3) | kernels | none | **kernels** |
 | Radeon PRO V620 (RDNA 2) | portable | none | none |
 | **Others** | | | |
 | Processor only | **portable** | **portable** | **portable** |
@@ -54,6 +54,7 @@ On a Mac with Apple silicon: **portable**, and **kernels** for some families ([A
    [release notes](https://rocm.docs.amd.com/en/latest/about/release-notes.html) report memory errors on these chips under WSL2 with ROCm 10.2.
 5. AMD offers [PyTorch packages](https://stable.repo.amd.com/rocm/whl-next/) for these chips. Of the cards, its table lists only the PRO W6800, on Linux.
 6. Only with `device="xpu"` and Intel's build of PyTorch. Without it, models run on the processor.
+7. The kernels are built, but not tested there yet: `FASTFORKS_AMD_WINDOWS=1` [tries them](#help-test-amd-kernels-on-windows).
 
 What decides:
 
@@ -61,7 +62,7 @@ What decides:
   RDNA 3 and 4. Consumer or data center makes no difference on NVIDIA.
 - AMD's Instinct cards have matrix units of another kind and work in groups of 64 lanes instead of 32: they would need a port, not only
   another build.
-- On Windows, the AMD kernels are built but off until somebody has [tested them](#help-test-amd-kernels-on-windows) there.
+- On Windows, the AMD kernels run on RDNA 3. On RDNA 4 they are off until somebody has [tested them](#help-test-amd-kernels-on-windows) there.
 
 `fastforks doctor` shows what your machine gets, and why.
 
@@ -129,14 +130,13 @@ falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with 
 ### AMD GPUs
 
 `kernels` runs on AMD graphics cards of the generation RDNA 3 (RX 7000) or newer, with a ROCm build of PyTorch on x86-64
-Linux or WSL2; tested with ROCm 10.2 and PyTorch 2.14 (the image `rocm/pytorch`). Older cards (RX 6000 and before) lack the matrix
-instructions our kernels are built on and run `portable`, and so do the Instinct cards for data centers and PyTorch under
-Windows itself. `mode="auto"` picks the right one.
+Linux, WSL2 or Windows (there RDNA 3 only, so far); tested with ROCm 10.2 and PyTorch 2.14. Older cards (RX 6000 and before) lack the matrix
+instructions our kernels are built on and run `portable`, and so do the Instinct cards for data centers. `mode="auto"` picks the right one.
 
 | architecture | example GPUs | `kernels` uses | tested |
 |---|---|---|---|
 | gfx1100 | RX 7900 XTX, XT, GRE | gfx1100 | RX 7900 XTX under WSL2: 641 models, median 2.1x faster than `portable` |
-| other RDNA 3 and 3.5 (gfx11) | RX 7800 XT, 7700 XT, 7600, laptop chips | gfx11-generic | the files yes, on an RX 7900 XTX: 61 models match their references; none of these cards yet |
+| other RDNA 3 and 3.5 (gfx11) | RX 7800 XT, 7700 XT, 7600, laptop chips | gfx11-generic | Radeon PRO V710 (gfx1101, the chip of the RX 7800 XT) under Windows: 58 of 58 models match their references |
 | RDNA 4 (gfx12) | RX 9070 XT, 9070, 9060 XT | gfx12-generic | RX 9070 XT under WSL2: 652 of 660 models match their references; not tuned, median of 13 models 2.2x faster than `portable` |
 | older, or Instinct (gfx9) | RX 6000, MI200 to MI350 | not available, `portable` only | no |
 
@@ -146,10 +146,14 @@ Under WSL2, ROCm 10.2 takes a pause of more than 30 s for a hung kernel, and the
 `import fastforks` turns that check off (`ROCR_DISABLE_WAIT_TIMEOUT=1`), if it comes before the first use of the GPU, which
 `torch.cuda.is_available()` already is. Otherwise a warning asks you to set the variable yourself.
 
+On Windows, AMD's runtime copies to and from the GPU on an engine that does not always wait for the calculation: results then hold old or
+missing data, with any PyTorch program. `import fastforks` switches that engine off (`PAL_DISABLE_SDMA=1`), and so do our ComfyUI nodes
+when ComfyUI starts. If your program uses the GPU before it imports fastforks, set the variable yourself before Python starts.
+
 #### Help test: AMD kernels on Windows
 
-On Windows itself the AMD kernels are built but switched off: they have never run on such a PC. If you have an RX 7000, an RX 9000 or
-a Ryzen with RDNA 3 graphics, an hour of it settles that. You need a current AMD driver, [Python 3.13](https://www.python.org/downloads/), Git and
+On Windows the kernels are tested on one RDNA 3 card, a Radeon PRO V710. On RDNA 4 they are built but switched off: they have never run on
+such a PC. If you have an RX 9000, an hour of it settles that; an RX 7000 or a Ryzen with RDNA 3 graphics helps too. You need a current AMD driver, [Python 3.13](https://www.python.org/downloads/), Git and
 60 GB of disk space; 40 GB are downloaded. In PowerShell:
 
 ```powershell

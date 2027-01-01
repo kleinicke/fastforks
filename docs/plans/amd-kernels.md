@@ -383,10 +383,10 @@ Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 [PyTorch on ROCm](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html),
 [Steam survey](https://store.steampowered.com/hwsurvey/videocard/).
 
-## Native Windows (built, not run yet, 2026-12-31)
+## Native Windows (RDNA 3 tested 2027-01-01)
 
-Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. Today they
-get `portable`. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
+Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. RDNA 3 does; RDNA 4
+stays `portable` until somebody has tested it. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
 
 **What is known**
 
@@ -394,7 +394,7 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
   `AMDGPU_HSA`) and its chip table has our three builds for Windows too, the generic ones included
   ([hip_fatbin.cpp](https://github.com/ROCm/rocm-systems/blob/45dfe66ff051dd830b7dd3346e9bfc1bdf1f8a6c/projects/clr/hipamd/src/hip_fatbin.cpp#L217),
   [device.cpp](https://github.com/ROCm/rocm-systems/blob/45dfe66ff051dd830b7dd3346e9bfc1bdf1f8a6c/projects/clr/rocclr/device/device.cpp)).
-  So the published files should run unchanged, as NVIDIA's do. Not tried.
+  So the published files run unchanged, as NVIDIA's do.
 - 9 have host code and need a DLL per build (27 files): `dpt_fused`, `ffs_cutlass`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `gru_conv`,
   `sr_conv`, `vit_gemm`. All 9 sources already build as DLLs for NVIDIA.
 - AMD's wheels for Windows have all that is needed: PyTorch 2.14 and 2.15 for ROCm 10.2, and in `rocm-sdk-core` (830 MB) `amdclang++.exe`,
@@ -406,29 +406,32 @@ get `portable`. Only correctness is checked there; tuning and the website's timi
 |---|---|---|---|
 | 1 | done: the loader takes PyTorch's `amdhip64_7.dll` by its module handle, `manifest.hip.windows.toml` lists the DLLs of the 9 libraries | no GPU | unit tests with stand-ins; on GitHub's machine every DLL loads next to AMD's PyTorch |
 | 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
-| 3 | Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
-| 4 | Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
-| 5 | The DLLs are online (2026-12-31, all 27 match their hashes). Open the platform rule in a release, update the tables | step 4 | a release with `kernels` on Windows |
+| 3 | passed on a Radeon PRO V710 (2027-01-01). Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
+| 4 | passed on the same PC. Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
+| 5 | The platform rule is open for RDNA 3. The 27 DLLs of 2026-12-31 are to be replaced by those of `a1a0bd3e1` (below) | step 4 | a release with `kernels` on Windows |
 
 8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as
 two Linux builds of it in different folders do. clang's defaults for Windows had changed it:
 `-fwrapv` and no strict aliasing, for the GPU's side too; the build sets both back. So what is open on Windows is AMD's runtime, not our kernels.
 
-**Where to run steps 3 and 4.** Best on a tester's own PC with an RX 7000 or RX 9000. The rented PCs of Salad give only Linux under WSL2.
-Azure rents Windows with a Radeon Pro V710 (`gfx1101`, our `gfx11-generic` build); nobody has tried it. Prices for Windows in East US
-from [Microsoft's price list](https://prices.azure.com/api/retail/prices), 2026-12-31:
+**What the test found** (Radeon PRO V710, half a card with 12 GB, Windows Server 2025, Microsoft's driver 32.0.31019.6049, PyTorch
+2.14.0+rocm10.2.0, 2027-01-01)
 
-| Size | GPU | Per hour | Spot |
-|---|---|---:|---:|
-| `NV12ads_V710_v5` | half, 12 GB | $1.55 | $0.29 |
-| `NV24ads_V710_v5` | whole, 24 GB | $3.10 | $0.57 |
+- 58 of 58 models match their references with `kernels`. On the later calls, which replay recorded graphs, the results stay the same.
+- Three DLLs (`fvm_conv`, `fvm_mb`, `fvm_r3`) lacked up to eight functions: the export list named only the functions of the `.hip.cu` itself,
+  not those of a `.cu` it includes. Repaired in `a1a0bd3e1`; a test now compares every DLL with the whole API.
+- **The runtime's copy engine loses data.** HIP 7.17 for Windows copies to and from the GPU on a separate engine that does not always wait for the
+  kernels before the copy, nor they for it. DepthSplat gave NaN, or a depth up to 3.5 off; the ComfyUI Depth node showed parts of the last
+  picture in 10 of 16 runs; both in `portable` too. The 58 models had passed by luck of timing. With `PAL_DISABLE_SDMA=1` 32 of 32 and 64 of 64
+  were right. `_core/amd_runtime.py` sets it at import, the ComfyUI packs in `prestartup_script.py`. Not reported to AMD yet.
+- The GPU tests fail where they fail on Linux: bit equality where AMD's kernels round differently, and NVIDIA's routing. New on Windows:
+  `sam3_preprocess`, `mapanything` and one `realesrgan` case, all by single values at a rounding tie.
+- `gimm-vfi-r` ends in `hipErrorLaunchFailure` in `portable`, inside AMD's PyTorch; with `kernels` it is right. Such an error takes the GPU from
+  every process on the PC, so run the tests one process at a time.
 
-Open there: only [Microsoft's own driver](https://learn.microsoft.com/en-us/azure/virtual-machines/windows/n-series-amd-driver-setup) (26.Q4) is
-allowed, and it is unknown whether AMD's PyTorch runs with it. AMD's
-[ROCm 10.2 table](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html) names the card, its
-[HIP page for Windows](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html) does not.
-
-Until step 4 has passed, Windows stays `portable` in every release: `FASTFORKS_AMD_WINDOWS=1` switches the kernels on for testers.
+**Where it ran.** Azure rents Windows with a Radeon PRO V710 (`gfx1101`, our `gfx11-generic` build): `NV12ads_V710_v5`, $1.55 per hour, $0.29 as
+spot, a quota request away (approved in 90 s). Microsoft's driver extension works with AMD's PyTorch. A fresh server lacks the root certificates
+of download.pytorch.org: `pip install certifi` and `SSL_CERT_FILE`. The V620 (RDNA 2) was refused in all seven regions that list it.
 
 **Risks**
 
