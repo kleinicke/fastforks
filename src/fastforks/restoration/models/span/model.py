@@ -137,8 +137,8 @@ def _conv_args(m: Conv3XC) -> tuple[torch.Tensor, torch.Tensor]:
 
 def _span_features(m: SPAN, x: torch.Tensor, cat: torch.Tensor) -> None:
     """conv_cat's four inputs written straight into their slices of `cat`."""
-    capped = hasattr(m.block_1, "caps")
     lib = sr_conv.load(x.device)
+    separate = hasattr(m.block_1, "caps") and not lib.caps  # an older build, whose fused gate has no caps
     c = cat.shape[1] // 4
     base, mid, first, tap = (cat[:, i * c : (i + 1) * c] for i in range(4))
 
@@ -146,18 +146,18 @@ def _span_features(m: SPAN, x: torch.Tensor, cat: torch.Tensor) -> None:
     cudnn_hacc.conv_half_acc((x - m.mean) * m.img_range, *_conv_args(m.conv_1), (1, 1), (1, 1), out=base)
     # dense scratch (tap / mid slices as scratch: -30 % peak, +6 % time); the gate in place from block 3 on
     t1, t2, ya = (torch.empty_like(base, memory_format=torch.channels_last) for _ in range(3))
-    y = ya.copy_(base) if capped else base
+    y = ya.copy_(base) if separate else base
     for i, block in enumerate(_blocks(m)):
         a = tap if i == 5 else t1  # noqa: PLR2004 - the last block's first activation feeds conv_cat
         lib.conv(y, *_conv_args(block.c1_r), a, silu=True)
         lib.conv(a, *_conv_args(block.c2_r), t2, silu=True)
-        if capped:  # the fused gate has no caps: the plain conv, the caps and the gate in place, one pass each
+        if separate:  # the plain conv, the caps and the gate in place, one pass each
             out = lib.conv(t2, *_conv_args(block.c3_r), t1, scale=1.0).clamp_(*block.get_buffer("caps"))
             y, t1 = sr_ops.residual(out, y, attention=True), y
             if i == 0:
                 first.copy_(y)
         else:  # each element's gate read before it is written
-            y = lib.conv(t2, *_conv_args(block.c3_r), ya if i else first, gate=y)
+            y = lib.conv(t2, *_conv_args(block.c3_r), ya if i else first, gate=y, caps=getattr(block, "caps", None))
     lib.conv(y, *_conv_args(m.conv_2), mid, scale=1.0)  # leaky slope 1: bias only
 
 

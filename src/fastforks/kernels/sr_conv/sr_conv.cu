@@ -12,6 +12,7 @@
 //   mode 2: d[p*ds + n] = v < 0 ? v r[n] : v              (conv + bias + per-channel PReLU, slopes r)
 //   mode 3: d[p*ds + n] = v sigmoid(v)                    (conv + bias + SiLU, SPAN)
 //   mode 4: d[p*ds + n] = (v + r[p*rs + n]) (sigmoid(v) - 0.5)   (SPAN's gated residual)
+//   mode 5: mode 4 with v first held within the channel's caps r2[n] .. r2[K + n]   (SPAN's `stable`; NaN stays NaN)
 //   d2 != null: the result is also stored to d2[p*d2s + n] (the next RRDB's input, kept for its residual)
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -48,9 +49,16 @@ DEVICE void store(EpiArgs const& a, long long p, int n, int N, float (&v)[8]) {
         for (int k = 0; k < 8; ++k) v[k] = v[k] < 0.f ? (a.mode ? slope[k] : a.scale) * v[k] : v[k];
     } else {
         float g[8];
+        if (a.mode == 5) {
+            float lo[8] = {}, hi[8] = {};
+            add(lo, at8(a.r2 + n));
+            add(hi, at8(a.r2 + N + n));
 #pragma unroll
-        for (int k = 0; k < 8; ++k) g[k] = sigmoid(v[k]) - (a.mode == 4 ? .5f : 0.f);
-        if (a.mode == 4) add(v, at8(a.r + p * a.rs + n));
+            for (int k = 0; k < 8; ++k) v[k] = v[k] < lo[k] ? lo[k] : v[k] > hi[k] ? hi[k] : v[k];
+        }
+#pragma unroll
+        for (int k = 0; k < 8; ++k) g[k] = sigmoid(v[k]) - (a.mode > 3 ? .5f : 0.f);
+        if (a.mode > 3) add(v, at8(a.r + p * a.rs + n));
 #pragma unroll
         for (int k = 0; k < 8; ++k) v[k] *= g[k];
     }
@@ -58,6 +66,9 @@ DEVICE void store(EpiArgs const& a, long long p, int n, int N, float (&v)[8]) {
     put8(a.d + p * a.ds + n, y);
     if (a.d2) put8(a.d2 + p * a.d2s + n, y);
 }
+
+// The highest mode of this build (builds before mode 5 do not export it).
+extern "C" int sr_conv_modes() { return 5; }
 
 // x: [N, H, W, >= C] fp16 with pixel stride xs; w: [K, 3, 3, C] packed; output [N, H, W, K] (3x3, padding 1, stride 1)
 extern "C" int sr_conv3x3(int cfg, const void* x, long long xs, const void* w, int N, int H, int W, int C, int K,

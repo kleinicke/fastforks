@@ -75,6 +75,14 @@ def test_sr_conv_silu_and_gate_match_unfused(c: int, side: int) -> None:
         rtol=0.002,
         atol=0.002,
     )
+    if lib.caps:
+        caps = torch.stack((-torch.rand(c), torch.rand(c))).to(dev, torch.float16)
+        bias[0] = torch.nan  # stays NaN
+        capped = lib.conv(x, weight, bias, out(), scale=1.0).clamp(*caps[:, :, None, None])
+        got = lib.conv(x, weight, bias, out(), gate=skip, caps=caps)
+        want = sr_ops.residual(capped, skip, attention=True)
+        assert got[:, 0].isnan().all()
+        torch.testing.assert_close(got, want, rtol=0.002, atol=0.002, equal_nan=True)
     with pytest.raises(ValueError, match=r"."):
         lib.conv(x, weight, bias, out(), silu=True, gate=skip)
 

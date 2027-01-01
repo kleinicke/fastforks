@@ -84,6 +84,7 @@ class SrConvs:
 
     Attributes:
         tag: `name@build_id:target`.
+        caps: Whether `conv` takes `caps` (builds before 0.5.2 do not).
     """
 
     def __init__(self, device: torch.device) -> None:
@@ -94,6 +95,7 @@ class SrConvs:
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
         self.device = cuda_device(device)
+        self.caps = hasattr(self.lib, "sr_conv_modes")
         self.lib.sr_conv3x3.argtypes = [
             ctypes.c_int,
             ctypes.c_void_p,
@@ -140,12 +142,14 @@ class SrConvs:
         prelu: torch.Tensor | None = None,
         silu: bool = False,
         gate: torch.Tensor | None = None,
+        caps: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """`out = leaky(conv(x) + bias, scale)` (`scale` 0: ReLU), PReLU (with `prelu`) or a residual epilogue.
 
         With `residual`: `o = scale (conv(x) + bias) + residual`, then `outer_scale o + outer` with `outer`; `copy`: a
         second destination of the result. `prelu`: `[K]` fp16 slopes. `silu`: SiLU instead of the leaky ReLU; `gate`:
-        SPAN's gated residual `(v + gate) * (sigmoid(v) - 0.5)`. fp32 up to the one rounding of the result.
+        SPAN's gated residual `(v + gate) * (sigmoid(v) - 0.5)`, with `caps` (fp16, the K lower, then the K upper ones)
+        for `v` held within them. fp32 up to the one rounding of the result.
 
         `x`, `out`, `residual`, `outer`: fp16 NHWC views (channel slices of packed buffers allowed) of one batch and
         size; `weight` `[K, C, 3, 3]` fp16 channels-last, `bias` `[K]` fp16. `out` must not overlap `x`; it may be
@@ -167,6 +171,8 @@ class SrConvs:
             or (prelu is not None and (not prelu.is_contiguous() or prelu.data_ptr() % 16))
             or sum((residual is not None, prelu is not None, silu, gate is not None)) > 1
             or (gate is not None and gate.shape != out.shape)
+            or (caps is not None and (gate is None or not self.caps or caps.numel() != 2 * k or caps.dtype != x.dtype))
+            or (caps is not None and (caps.device != self.device or caps.data_ptr() % 16))
         ):
             msg = f"sr_conv: unsupported conv {tuple(x.shape)} * {tuple(weight.shape)} -> {tuple(out.shape)}"
             raise ValueError(msg)
@@ -181,6 +187,8 @@ class SrConvs:
             e.mode = 3
         if gate is not None:
             e.mode, e.r, e.rs = 4, gate.data_ptr(), _pixel_stride(gate, self.device)
+        if caps is not None:
+            e.mode, e.r2 = 5, caps.data_ptr()
         if copy is not None:
             e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy, self.device)
         cfg = tile(n * h * w, k, c, self.device.index, taps=9)
