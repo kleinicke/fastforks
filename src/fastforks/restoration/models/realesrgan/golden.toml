@@ -25,6 +25,8 @@ upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae3
 settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (BasicSR RRDBNet @8d56e3a0) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
 
 [refs."realesrgan-x4plus@1"]
+# MLX float16 (M1 Pro, 2027-01-01); 8 COCO val2017 crops, float16 against float32: worst p99 0.0051, PSNR 57 dB
+mlx_proved = [["image", 0.0018, 0.0118]]
 sha256 = "b2db1aade4c6fc9a9cdf859ea7cccb44fc4278c9529ea998114ee2c171675924"
 upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae324608821e27"
 settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (BasicSR RRDBNet @8d56e3a0) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
