@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GPU test suite: runs what has not passed with this code yet, two small tests at once, resumable.
 
-    python3 tools/gpu_suite.py --log suite.log --lock gpulock            # in a memory-capped unit
+    python3 tools/gpu_suite.py --log suite.log --lock LOCK_COMMAND       # in a memory-capped unit
     python3 tools/gpu_suite.py --log suite.log --no-lock --dry-run       # what would run, and about how long
 
 A pass is kept in `--store` and counts again while the test's code, kernels, weights, reference, GPU, driver and
