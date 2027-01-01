@@ -86,8 +86,8 @@ builds and goldens can be tested end to end before they are published.
 
 `python tools/platform_check.py` says what a release still has to test on AMD, Jetson, Windows and Mac, and why: new kernel
 builds, code only that platform runs, and families that never passed there. Test those models on the device, then store
-the passes with `python tools/platform_check.py add amd rows.jsonl` (rows of `tools/rocm_check.py`; for a Mac the log of
-`pytest -v`) and commit `docs/data/checks/`. A Jetson or AMD build can stay older than the sources: that release then
+the passes with `python tools/platform_check.py add amd rows.jsonl` (rows of `tools/rocm_check.py`; for a Mac, and for unit
+tests it lists, the log of `pytest -v`) and commit `docs/data/checks/`. A Jetson or AMD build can stay older than the sources: that release then
 ships the files tested last.
 
 For a kernel release, collect the build directories from each platform. For example, run

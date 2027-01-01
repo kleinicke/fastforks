@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import os
 import subprocess
 
 import pytest
@@ -12,6 +14,7 @@ from platform_check import History, Plan
 
 A, B = "src/fastforks/depth/models/a", "src/fastforks/depth/models/b"
 LIB, SHARED = "src/fastforks/kernels/lib", "src/fastforks/shared/block.py"
+CLOCK = itertools.count()
 CARD = """
 [modes.kernels]
 kernels = ["lib"]
@@ -30,7 +33,8 @@ def _write(repo, file: str, text: str) -> None:
 def _git(repo, *args: str) -> str:
     who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
     git = ["git", *who, *args]
-    return subprocess.run(git, cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    env = os.environ | {"GIT_COMMITTER_DATE": f"{1_800_000_000 + next(CLOCK)} +0000"}  # no two commits at one time
+    return subprocess.run(git, cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
 
 
 def _manifest(repo, build: str) -> None:
@@ -132,7 +136,8 @@ def test_add_keeps_the_passes_of_a_log(repo):
     _write(
         repo,
         "pytest.log",
-        "tests/t.py::test_mps[b-s@1-float16] PASSED [ 50%]\ntests/t.py::test_mps[a-s@1] FAILED [100%]\n",
+        "tests/test_golden.py::test_mps[b-s@1-float16] PASSED [ 50%]\n"
+        "tests/test_golden.py::test_mps[a-s@1] FAILED [100%]\n",
     )
     platform_check.add(History(repo), "mac", repo / "pytest.log")
     assert [json.loads(x)["ref"] for x in (repo / "docs/data/checks/mac.jsonl").read_text().splitlines()] == ["b-s@1"]
@@ -148,3 +153,46 @@ def test_a_mac_runs_code_of_its_own(repo):
     _write(repo, f"{A}/mlx_net.py", "x = 2\n")
     assert Plan(History(repo), "mac").models == ["a-s@1"]
     assert _plan(repo).models == []
+
+
+def test_a_shared_file_goes_to_the_family_it_is_named_after_or_that_imports_it(repo):
+    _write(repo, "src/fastforks/shared/net.py", "def b_s():\n    from fastforks.shared import mlx_b, deep\n")
+    for name in ("mlx_b", "deep"):
+        _write(repo, f"src/fastforks/shared/{name}.py", "x = 1\n")
+    _write(repo, f"{A}/model.py", "from fastforks.shared import net\n")
+    _write(repo, f"{B}/model.py", "from fastforks.shared import net, deep\n")
+    history = History(repo)
+    assert history.nearest("src/fastforks/shared/net.py", {"a", "b"}) == {"a", "b"}
+    assert history.nearest("src/fastforks/shared/deep.py", {"a", "b"}) == {"b"}
+    (repo / B).rename(repo / "src/fastforks/depth/models/bnet")
+    assert History(repo).nearest("src/fastforks/shared/mlx_bnet.py", {"a", "bnet"}) == {"bnet"}
+
+
+def test_functions_beside_the_models_need_their_unit_tests(repo):
+    pose, test = "src/fastforks/depth/pose.py", "tests/test_pose.py"
+    _write(repo, pose, "x = 1\n")
+    _write(repo, "src/fastforks/depth/__init__.py", "from fastforks.depth import pose\n")
+    _write(repo, test, "from fastforks.depth import pose\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "2")
+    _git(repo, "tag", "v1")
+    _results(repo, {"a-s@1": {}, "b-s@1": {}})
+    _write(repo, pose, "x = is_amd(device)\n")
+    _git(repo, "commit", "-qam", "3")
+    plan = _plan(repo)
+    assert (plan.models, plan.tests) == ([], {pose: [test]})
+    _write(repo, "pytest.log", f"{test}::test_x PASSED [ 50%]\n{test}::test_y[a 1] PASSED [100%]\n")
+    platform_check.add(History(repo), "amd", repo / "pytest.log")
+    assert not _plan(repo).tests
+
+
+def test_a_miss_after_the_change_is_known(repo):
+    with (repo / A / "model.py").open("a") as f:
+        f.write("y = is_amd(device)\n")
+    _git(repo, "commit", "-qam", "2")
+    assert _plan(repo).models == ["a-s@1"]
+    row = {"ref": "a-s@1", "commit": "HEAD", "kernels": [], "miss": "too slow"}
+    with (repo / "docs/data/checks/amd.jsonl").open("a") as f:
+        f.write(json.dumps(row) + "\n")
+    plan = _plan(repo)
+    assert (plan.models, list(plan.known)) == ([], ["a-s@1 missed on its last run"])
