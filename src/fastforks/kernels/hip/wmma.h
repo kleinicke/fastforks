@@ -74,7 +74,7 @@ DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) {
     const Uint8 rows = __builtin_bit_cast(Uint8, a), columns = __builtin_bit_cast(Uint8, b);
     unsigned x[8], y[8];
 #pragma unroll
-    for (int j = 0; j < 8; ++j) x[j] = in_upper(__builtin_amdgcn_update_dpp(0u, rows[j], 0x161, 15, 15, true), rows[j]), y[j] = columns[j];
+    for (int j = 0; j < 8; ++j) x[j] = in_upper<unsigned>(__builtin_amdgcn_update_dpp(0u, rows[j], 0x161, 15, 15, true), rows[j]), y[j] = columns[j];
     return Float8{dot_row<0>(x, y, c[0]), dot_row<1>(x, y, c[1]), dot_row<2>(x, y, c[2]), dot_row<3>(x, y, c[3]),
                   dot_row<4>(x, y, c[4]), dot_row<5>(x, y, c[5]), dot_row<6>(x, y, c[6]), dot_row<7>(x, y, c[7])};
 }
