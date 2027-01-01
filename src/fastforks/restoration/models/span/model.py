@@ -4,6 +4,8 @@ Upstream's `Conv3XC` re-fuses its training branches (1 x 1 -> 3 x 3 -> 1 x 1 + 1
 eval forward; here they are fused once at load (`update_params`, upstream's own code) and the forward is the fused 3 x 3
 conv (+ leaky ReLU where upstream has one). The input mean is a plain attribute upstream (`type_as` per call), here a
 buffer of the network's dtype and device.
+
+Not upstream's: with `stable` (the default) each block's last conv is capped (`params.caps`).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from fastforks.shared.cuda_graphs import TunableUpscaler
 
 from .net import SPAN
 from .net.span_arch import SPAB, Conv3XC
-from .params import Params
+from .params import Params, caps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,6 +37,19 @@ def _fused(m: Conv3XC, x: torch.Tensor) -> torch.Tensor:
     """`Conv3XC.forward` in eval mode, without re-fusing the weights."""
     out = m.eval_conv(x)
     return F.leaky_relu(out, negative_slope=0.05) if m.has_relu else out
+
+
+def _capped(m: SPAB, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`SPAB.forward` with its last convolution's output held within the block's caps."""
+    out1 = m.c1_r(x)
+    lo, hi = m.get_buffer("caps")
+    out3 = m.c3_r(m.act1(m.c2_r(m.act1(out1)))).clamp(lo, hi)
+    att = torch.sigmoid(out3) - 0.5
+    return (out3 + x) * att, out1, att
+
+
+def _blocks(m: SPAN) -> tuple[SPAB, ...]:
+    return m.block_1, m.block_2, m.block_3, m.block_4, m.block_5, m.block_6
 
 
 def _skeleton(p: Params) -> SPAN:
@@ -68,6 +83,11 @@ class Portable(TunableUpscaler[SPAN], Runner):
             if isinstance(m, Conv3XC):
                 del m.sk, m.conv  # training branches, folded into eval_conv
                 override(m, _fused)
+        limits = caps(ctx.params, self.net.conv_1.eval_conv.get_parameter("bias").detach().numpy())
+        if limits is not None:
+            for i, b in enumerate(_blocks(self.net)):
+                b.register_buffer("caps", torch.from_numpy(limits[:, i, :, None, None].copy()), persistent=False)
+                override(b, _capped)
         mean = self.net.mean
         del self.net.mean
         self.net.register_buffer("mean", mean, persistent=False)
@@ -92,7 +112,10 @@ def _span_block(m: SPAB, x: torch.Tensor, *, keep_tap: bool = False) -> tuple[to
     second = m.act1(m.c2_r(first))
     tap = first if keep_tap else None
     del first
-    return sr_ops.residual(m.c3_r(second), x, attention=True), tap
+    branch = m.c3_r(second)
+    if hasattr(m, "caps"):
+        branch.clamp_(*m.get_buffer("caps"))
+    return sr_ops.residual(branch, x, attention=True), tap
 
 
 def _span(m: SPAN, x: torch.Tensor) -> torch.Tensor:
@@ -114,6 +137,7 @@ def _conv_args(m: Conv3XC) -> tuple[torch.Tensor, torch.Tensor]:
 
 def _span_features(m: SPAN, x: torch.Tensor, cat: torch.Tensor) -> None:
     """conv_cat's four inputs written straight into their slices of `cat`."""
+    capped = hasattr(m.block_1, "caps")
     lib = sr_conv.load(x.device)
     c = cat.shape[1] // 4
     base, mid, first, tap = (cat[:, i * c : (i + 1) * c] for i in range(4))
@@ -122,14 +146,18 @@ def _span_features(m: SPAN, x: torch.Tensor, cat: torch.Tensor) -> None:
     cudnn_hacc.conv_half_acc((x - m.mean) * m.img_range, *_conv_args(m.conv_1), (1, 1), (1, 1), out=base)
     # dense scratch (tap / mid slices as scratch: -30 % peak, +6 % time); the gate in place from block 3 on
     t1, t2, ya = (torch.empty_like(base, memory_format=torch.channels_last) for _ in range(3))
-    y = base
-    for i, (block, out) in enumerate(
-        ((m.block_1, first), *((b, ya) for b in (m.block_2, m.block_3, m.block_4, m.block_5, m.block_6)))
-    ):
+    y = ya.copy_(base) if capped else base
+    for i, block in enumerate(_blocks(m)):
         a = tap if i == 5 else t1  # noqa: PLR2004 - the last block's first activation feeds conv_cat
         lib.conv(y, *_conv_args(block.c1_r), a, silu=True)
         lib.conv(a, *_conv_args(block.c2_r), t2, silu=True)
-        y = lib.conv(t2, *_conv_args(block.c3_r), out, gate=y)  # each element's gate read before it is written
+        if capped:  # the fused gate has no caps: the plain conv, the caps and the gate in place, one pass each
+            out = lib.conv(t2, *_conv_args(block.c3_r), t1, scale=1.0).clamp_(*block.get_buffer("caps"))
+            y, t1 = sr_ops.residual(out, y, attention=True), y
+            if i == 0:
+                first.copy_(y)
+        else:  # each element's gate read before it is written
+            y = lib.conv(t2, *_conv_args(block.c3_r), ya if i else first, gate=y)
     lib.conv(y, *_conv_args(m.conv_2), mid, scale=1.0)  # leaky slope 1: bias only
 
 
@@ -158,11 +186,7 @@ def _packable(net: SPAN) -> bool:
     """Every 3 x 3 conv on the feature maps has no LeakyReLU and 8-aligned channels (the release models)."""
     convs = [
         net.conv_2,
-        *(
-            getattr(b, f"c{i}_r")
-            for b in (net.block_1, net.block_2, net.block_3, net.block_4, net.block_5, net.block_6)
-            for i in (1, 2, 3)
-        ),
+        *(getattr(b, f"c{i}_r") for b in _blocks(net) for i in (1, 2, 3)),
     ]
     return all(
         not cv.has_relu

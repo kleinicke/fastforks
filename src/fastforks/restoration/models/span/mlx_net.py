@@ -3,8 +3,8 @@
 The network of `model.Portable` (every `Conv3XC` its fused 3 x 3 `eval_conv`): `(x - mean) * 255`, `conv_1`, six SPABs
 (`c1` -> SiLU -> `c2` -> SiLU -> `c3`, then `(c3 + x) * (sigmoid(c3) - 0.5)`), `conv_2` of the last, the 1 x 1
 `conv_cat` over `[conv_1, conv_2, block 1, block 6's SiLU(c1)]`, the pixel-shuffle upsampler. Each conv is one
-compiled step (`_steps`). Kernels mode: the wide 3 x 3 convs through `conv_mlx`'s Winograd kernel, as the graph
-translation's kernels mode.
+compiled step (`_steps`). With `cap`, `c3` is held within `params.caps` first. Kernels mode: the wide 3 x 3 convs
+through `conv_mlx`'s Winograd kernel, as the graph translation's kernels mode.
 """
 
 # ruff: noqa: ANN401 - the network's torch modules
@@ -21,6 +21,8 @@ from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import numpy as np
 
     from .net import SPAN
 
@@ -51,6 +53,8 @@ def _steps(scale: int) -> tuple[Callable[..., Any], ...]:
 
     def gate(t: mx.array, x: mx.array, p: _Conv) -> mx.array:
         c3 = cnn.conv(t, p)
+        if "lo" in p:
+            c3 = mx.clip(c3, p["lo"], p["hi"])
         return (c3 + x) * (mx.sigmoid(c3) - 0.5)
 
     def cat(f: mx.array, b6: mx.array, b1: mx.array, tap: mx.array, p: _Conv) -> mx.array:
@@ -80,6 +84,11 @@ class Network:
         self.mean = swin.arr(net.mean.reshape(-1), mx.float32)
         self.rng = mx.array(float(net.img_range), mx.float32)
         self.scale = int(net.upsampler[1].upscale_factor)
+
+    def cap(self, limits: np.ndarray) -> None:
+        """Hold each block's `c3` within `limits` (`[2, blocks, channels]`)."""
+        for i, (_, _, c3) in enumerate(self.blocks):
+            c3["lo"], c3["hi"] = (mx.array(v[i]).astype(self.dtype) for v in limits)
 
     def forward(self, x: mx.array) -> mx.array:
         """The network on `[B, 3, H, W]` float32 (the steps)."""

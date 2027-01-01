@@ -1,16 +1,21 @@
-"""SPAN: the card's variants, the once-fused network against upstream's per-call fusion, export."""
+"""SPAN: the card's variants, the once-fused network against upstream's, export, the caps of `stable`."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
+import synth
 from fastforks import restoration
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_image
+from fastforks._core.errors import KernelUnavailableError, WeightsError
 from fastforks.restoration.models.span.net import SPAN
+from fastforks.restoration.models.span.params import CAPS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,8 +52,6 @@ def test_fused_once_matches_upstream_eval(tmp_path: Path, ref: str) -> None:
 @pytest.mark.parametrize(("c", "side"), [(48, 16), (48, 37), (64, 128)])
 def test_sr_conv_silu_and_gate_match_unfused(c: int, side: int) -> None:
     """SPAN's conv epilogues: `silu=` equals conv + bias then SiLU; `gate=` equals sr_ops' span_gate residual."""
-    import torch.nn.functional as F  # noqa: PLC0415
-
     from fastforks.kernels import sr_conv, sr_ops  # noqa: PLC0415
 
     torch.manual_seed(c + side)
@@ -74,3 +77,82 @@ def test_sr_conv_silu_and_gate_match_unfused(c: int, side: int) -> None:
     )
     with pytest.raises(ValueError, match=r"."):
         lib.conv(x, weight, bias, out(), silu=True, gate=skip)
+
+
+def _load(ref: str, **kw: object) -> restoration.RestorationModel:
+    try:
+        registry.weights(*registry.resolve("restoration", ref), allow_download=False)
+        return restoration.load(ref, **kw)
+    except (WeightsError, KernelUnavailableError) as e:
+        pytest.skip(str(e))
+
+
+def _photo() -> np.ndarray:
+    """The goldens' image: the authors' network turns some spots of it into noise."""
+    return synth.image(101, 151)
+
+
+def _noise(image: torch.Tensor, scale: int) -> int:
+    """Input pixels whose upscaled pixels do not average back to them (0.2 off): noise, not detail."""
+    x = torch.from_numpy(_photo()).permute(2, 0, 1).float() / 255
+    return int(
+        ((F.avg_pool2d(image.cpu().float().reshape(-1, *image.shape[-2:]), scale) - x).abs().amax(0) > 0.2).sum()
+    )
+
+
+def test_caps_file() -> None:
+    with np.load(CAPS) as z:
+        assert sorted(z) == sorted(k for ref in VARIANTS for k in (ref, f"{ref}/bias"))
+        for ref in VARIANTS:
+            lo, hi = z[ref]
+            assert lo.shape == hi.shape == (6, 48)
+            assert (lo < hi).all()
+
+
+@pytest.mark.model
+@pytest.mark.parametrize("ref", sorted(VARIANTS))
+def test_stable_removes_the_noise(ref: str) -> None:
+    """Also for the released file loaded by its path; `stable=False` is the authors' network."""
+    m = _load(ref, device="cpu", dtype="float32")
+    got, scale = m(_photo()).image, VARIANTS[ref]
+    exact = restoration.load(ref, device="cpu", dtype="float32", stable=False)(_photo()).image
+    assert _noise(got, scale) * 20 <= _noise(exact, scale)
+    path = registry.weights(*registry.resolve("restoration", ref), allow_download=False)[0]
+    by_path = restoration.load(path, device="cpu", dtype="float32")(_photo()).image
+    torch.testing.assert_close(by_path, got, rtol=0, atol=0)
+
+
+def _close_to_cpu(ref: str, **kw: object) -> None:
+    """The capped network on a device against float32 on the CPU, within the family's GPU limits (golden.toml)."""
+    m = _load(ref, **kw)
+    image = m(_photo()).image
+    got = image.cpu() if isinstance(image, torch.Tensor) else torch.from_numpy(np.array(image))
+    want = restoration.load(ref, device="cpu", dtype="float32")(_photo()).image
+    err = (got.float() - want).abs().flatten()
+    mean, p99 = float(err.mean()), float(err.quantile(0.99))
+    assert mean < 0.0034, (kw, mean, p99)
+    assert p99 < 0.036, (kw, mean, p99)
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+@pytest.mark.parametrize("ref", sorted(VARIANTS))
+def test_stable_on_the_gpu(ref: str, mode: str) -> None:
+    _close_to_cpu(ref, device="cuda", mode=mode)
+
+
+@pytest.mark.model
+@pytest.mark.mps
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+@pytest.mark.parametrize("ref", sorted(VARIANTS))
+def test_stable_on_mps(ref: str, dtype: str) -> None:
+    _close_to_cpu(ref, device="mps", mode="portable", dtype=dtype)
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+@pytest.mark.parametrize(("mode", "dtype"), [("portable", "float32"), ("portable", "float16"), ("kernels", "float16")])
+@pytest.mark.parametrize("ref", sorted(VARIANTS))
+def test_stable_on_mlx(ref: str, mode: str, dtype: str) -> None:
+    _close_to_cpu(ref, device="mlx", mode=mode, dtype=dtype)

@@ -797,7 +797,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 
 ## SPAN
 
-SPAN (Wan et al., NTIRE 2024 efficient SR winner): a small, fast x4 / x2 upscaler for clean (bicubic) images, convolutions with parameter-free attention. Apache-2.0 code and weights.
+SPAN (Wan et al., NTIRE 2024 efficient SR winner): a small, fast x4 / x2 upscaler for clean (bicubic) images, convolutions with parameter-free attention. Its values are capped against noise on fine texture (`stable=False`: without). Apache-2.0 code and weights.
 
 Commercial use: yes.
 
@@ -813,6 +813,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/hongyuanyu/SPAN/blob/c77a5917759f09e66fbc7124220c5afc5ee221e5/LICENSE.txt ; https://github.com/hongyuanyu/SPAN/blob/c77a5917759f09e66fbc7124220c5afc5ee221e5/README.md
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (Paper Sec. 4.1: DF2K (DIV2K + Flickr2K) HR images, bicubic-downsampled.)
+- Options: `stable` = True
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `sr_ops`, `sr_conv`
 - Variants: `span-x4`, `span-x2`
 - Outputs: image
@@ -845,6 +846,11 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 |---|---|---|---|
 | `span-x4` | 0.00033 / 0.00126 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 | `span-x2` | 0.00147 / 0.01693 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+
+### Limitations
+
+- Made for clean images: on sharp, fine texture (stripes, fur, sand) the authors' network is unstable and writes patches of coloured noise.
+- `stable` (the default) caps the values inside the network, which removes nearly all of these patches; `stable=False` gives the authors' exact output. Other SPAN files (`load(path)`) run without caps.
 
 </details>
 

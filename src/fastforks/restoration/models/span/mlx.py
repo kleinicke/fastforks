@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from fastforks.restoration._runner import Runner
 
-from .params import Params
+from .params import Params, caps
 
 if TYPE_CHECKING:
     import numpy as np
@@ -39,6 +39,8 @@ class MlxPortable(Runner):
     def __init__(self, ctx: Context) -> None:
         """The MLX network from the conversion cache (the first load converts and fuses the checkpoint's weights)."""
         super().__init__(ctx)
+        import numpy as np  # noqa: PLC0415
+
         from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
 
         from . import mlx_net  # noqa: PLC0415 - imports mlx
@@ -52,6 +54,9 @@ class MlxPortable(Runner):
             skeleton=lambda: _blank(ctx.params),
             sources=mlx_net.SOURCES,
         )
+        limits = caps(ctx.params, np.array(self.mlx.first["b"]))
+        if limits is not None:
+            self.mlx.cap(limits)
         self.net = None
         if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
             from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only

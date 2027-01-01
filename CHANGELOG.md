@@ -20,6 +20,10 @@
 - ComfyUI, security: "Prepare Gaussian splatting dataset" and "Localize" refuse a COLMAP model whose image names are absolute or contain
   `..`. With such a model the dataset node read and wrote image files outside ComfyUI's folders (0.5.1 and before).
 - `insid3-vitl16` decomposes the features of its black image in float64: right on AMD GPUs too, whose float32 SVD is not exact enough.
+- `span-x2` and `span-x4` no longer write patches of coloured noise on sharp, fine texture (stripes, fur, sand). The authors' network is
+  unstable there, in float32 as well; the values inside it are now capped. Of 239 photos, 31 had such
+  patches with `span-x2` and 18 with `span-x4`; now 6 and 3 have a few such pixels. `stable=False` gives the authors' exact output.
+  Other SPAN files (`load(path)`) run as before.
 - Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
   file is corrupt.
 - AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with PyTorch for ROCm 10.0 or newer on x86-64 Linux, WSL2 and Windows, on RDNA 3

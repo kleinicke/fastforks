@@ -10,6 +10,7 @@ gpu_mean = 0.0034
 gpu_p99 = 0.036
 
 [refs."span-x2@1"]
+options = [["stable", false]]  # the authors' network; tests/test_restoration_span.py covers the caps
 # MLX float16 (M1 Pro, 2027-01-01): the network is unstable in spots, where it makes noise in float32 too. 1 % of the
 # input values one 8-bit step off give p99 up to 0.049 on the CPU in float32; outside these spots MLX float16 has 0.0035
 mlx_proved = [["image", 0.0032, 0.0483]]
@@ -18,6 +19,7 @@ upstream = "https://github.com/hongyuanyu/SPAN@c77a5917759f09e66fbc7124220c5afc5
 settings = "CPU float32, upstream SPAN eval mode, net(lq) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
 
 [refs."span-x4@1"]
+options = [["stable", false]]
 sha256 = "6b30936463be5085b468fc32bf7fa6989deb07045ed9134aabc48b575bb71783"
 upstream = "https://github.com/hongyuanyu/SPAN@c77a5917759f09e66fbc7124220c5afc5ee221e5"
 settings = "CPU float32, upstream SPAN eval mode, net(lq) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
