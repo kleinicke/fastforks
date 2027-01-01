@@ -498,11 +498,20 @@ def _load_manifest(path: Path) -> KernelManifest:
         raise KernelUnavailableError(path.parent.name, msg) from e
 
 
+_OLDEST_HIP = (7, 15)  # ROCm 10.0. With 7.2.1 (HIP 7.2) some kernels return wrong results: docs/plans/amd-kernels.md
+
+
 def _amd_platform_reason(manifest: KernelManifest) -> str | None:
-    """`platform_reason` of a build for AMD GPUs.
+    """`platform_reason` of a build for AMD GPUs: also a PyTorch whose ROCm is too old.
 
     Windows runs the code objects of Linux, and DLLs of its own for the libraries with host code.
     """
+    hip = tuple(int(v) for v in re.findall(r"\d+", torch.version.hip or "")[:2])
+    if hip and hip < _OLDEST_HIP:  # empty: a PyTorch for other GPUs, `device_target` names that
+        return (
+            f"the AMD kernels need PyTorch for ROCm 10.0 or newer, this one (torch {torch.__version__}) has HIP "
+            f"{hip[0]}.{hip[1]}; mode='portable' runs"
+        )
     host = _host()
     if host == "windows":
         if manifest.kind == "shared" and manifest.system == "hip":

@@ -167,6 +167,20 @@ def _on_windows(monkeypatch):
     monkeypatch.setattr(kernels, "_host", lambda: "windows")
 
 
+@pytest.mark.parametrize(("hip", "runs"), [("7.2.53211-158bd99533", False), ("7.15.26333", True), ("8.0.1", True)])
+def test_amd_kernels_need_rocm_10(monkeypatch, tmp_path, hip, runs):
+    """ROCm 7.2, in ComfyUI's package for AMD, returned wrong results: there `auto` is portable."""
+    _patch_amd(monkeypatch)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    monkeypatch.setattr(torch.version, "hip", hip)
+    manifest = read_manifest(_hip_manifest(tmp_path))
+    if runs:
+        assert kernels.device_target(manifest, torch.device("cuda", 0)) == "gfx1100"
+    else:
+        with pytest.raises(KernelUnavailableError, match=r"need PyTorch for ROCm 10\.0 or newer.* HIP 7\.2;"):
+            kernels.device_target(manifest, torch.device("cuda", 0))
+
+
 def test_amd_on_windows_takes_code_objects_and_dlls(monkeypatch, tmp_path):
     """The code objects of Linux and the DLLs of `manifest.hip.windows.toml` run there, on RDNA 3 and 4."""
     device = torch.device("cuda", 0)

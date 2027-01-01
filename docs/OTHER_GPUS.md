@@ -129,7 +129,9 @@ falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with 
 ### AMD GPUs
 
 `kernels` runs on AMD graphics cards of the generation RDNA 3 (RX 7000) or newer, with a ROCm build of PyTorch on x86-64
-Linux, WSL2 or Windows; tested with ROCm 10.2 and PyTorch 2.14. Older cards (RX 6000 and before) lack the matrix
+Linux, WSL2 or Windows. It needs ROCm 10.0 or newer (`torch.version.hip` 7.15): most tests ran with ROCm 10.2 and PyTorch 2.14, 58 models
+on Windows also with ROCm 10.0 and PyTorch 2.13. With ROCm 7.2 some kernels returned wrong results, so models run `portable` there. That
+includes ComfyUI's portable package for AMD (v0.50.0 has ROCm 7.2.1). Older cards (RX 6000 and before) lack the matrix
 instructions our kernels are built on and run `portable`, and so do the Instinct cards for data centers. `mode="auto"` picks the right one.
 
 | architecture | example GPUs | `kernels` uses | tested |

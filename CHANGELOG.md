@@ -22,7 +22,7 @@
 - `insid3-vitl16` decomposes the features of its black image in float64: right on AMD GPUs too, whose float32 SVD is not exact enough.
 - Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
   file is corrupt.
-- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux, WSL2 and Windows, on RDNA 3
+- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with PyTorch for ROCm 10.0 or newer on x86-64 Linux, WSL2 and Windows, on RDNA 3
   and RDNA 4 cards (RX 7000 and RX 9000). They are tuned for the RX 7900 XTX: there 641 models are 2.1 times as fast as in portable mode
   (median), none is slower. RDNA 3 is the minimum: older cards run portable mode.
   Without `device=` a model loads on the AMD card, not on the processor's built-in graphics, which PyTorch can list first.
