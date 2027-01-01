@@ -255,3 +255,17 @@
 {"ref": "nninteractive@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
 {"ref": "totalsegmentator-total-3mm@1", "commit": "4f520fff6110", "kernels": [], "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
 {"ref": "realesr-general-wdn-x4v3@1", "commit": "4f520fff6110", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti", "source": "reference tests of 0.5.1 on an M1 Pro, MPS and MLX: the first variant of each family"}
+{"ref": "hgnetv2_b0.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "hgnetv2_b1.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "hgnetv2_b2.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "hgnetv2_b3.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "hgnetv2_b4.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "hgnetv2_b5.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "hgnetv2_b6.ssld_stage2_ft_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "insid3-vitl16@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "lw-detr-xlarge-coco@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "nmrf-sceneflow@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "raft-small@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "segnext-mscan-t-ade20k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "squeezenet1_1.tv_in1k@1", "commit": "32258ee29e84", "kernels": []}
+{"ref": "realesrgan-x4plus-anime-6b@1", "commit": "32258ee29e84", "kernels": [], "miss": "MLX float16 over the limit measured on an RTX 5060 Ti (p99 0.0143, limit 0.011); output identical to 0.5.1"}
