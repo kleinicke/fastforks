@@ -346,7 +346,7 @@ NVIDIA (CUDA) and AMD (ROCm / HIP) GPUs, one file per library, build and GPU arc
 downloads them on demand and checks each against the SHA-256 in the library's manifest; nothing here is loaded without
 that check.
 
-The builds marked "HIP ..., Windows" are tested on RDNA 3 and, until somebody has run them there, off by default on RDNA 4
+The builds marked "HIP ..., Windows" are tested on RDNA 3. On RDNA 4 they are off by default until somebody has run them
 ([how to help](https://github.com/kleinicke/fastforks/blob/dev/v0.5.2/docs/OTHER_GPUS.md#help-test-amd-kernels-on-windows)).
 
 Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers (until v0.5.1) also contain CUTLASS
