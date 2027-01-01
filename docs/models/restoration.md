@@ -39,8 +39,8 @@ Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3
 | [`restormer-sidd`](#restormer) | yes | 76.2, 2.9x | 682, 0.48x |
 | [`seedvr2-3b`](#seedvr2) | yes | 939, 14.0x | 2208, 0.14x |
 | [`seedvr2-7b`](#seedvr2) | yes | 1404 | 2590 |
-| [`span-x2`](#span) | yes | 5.24, 4.7x | 182, 0.28x |
-| [`span-x4`](#span) | yes | 5.61, 4.8x | 182, 0.28x |
+| [`span-x2`](#span) | yes | 5.36, 4.6x | 182, 0.28x |
+| [`span-x4`](#span) | yes | 5.78, 4.7x | 182, 0.28x |
 | [`swin2sr-x2`](#swin2sr) | yes | 239, 10.7x | 692, 0.44x |
 | [`swin2sr-x4`](#swin2sr) | yes | 249, 11.7x | 1594, 0.74x |
 | [`swin2sr-x4-real`](#swin2sr) | yes | 250, 10.1x | 754, 0.28x |
@@ -516,9 +516,9 @@ CPU, float32: max |diff| <= 5e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesr-general-x4v3` | 0.00042 / 0.00176 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
-| `realesr-general-wdn-x4v3` | 0.00048 / 0.00199 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
-| `realesr-animevideov3` | 0.00032 / 0.00136 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesr-general-x4v3` | 0.00042 / 0.00176 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesr-general-wdn-x4v3` | 0.00048 / 0.00199 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesr-animevideov3` | 0.00032 / 0.00136 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 
 </details>
 
@@ -578,9 +578,9 @@ CPU, float32: max |diff| <= 8e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesrgan-x4plus` | 0.00065 / 0.00343 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
-| `realesrgan-x2plus` | 0.00125 / 0.00545 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
-| `realesrgan-x4plus-anime-6b` | 0.00062 / 0.00395 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesrgan-x4plus` | 0.00065 / 0.00343 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesrgan-x2plus` | 0.00125 / 0.00545 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesrgan-x4plus-anime-6b` | 0.00062 / 0.00395 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 
 </details>
 
@@ -803,8 +803,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `span-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>17.6<br>5.61<br>13.2<br>8.28 | 611 / 648<br>487 / 522<br>173 / 182<br>204 / 222<br>319 / 346 |
-| `span-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>17.0<br>5.24<br>13.2<br>7.98 | 611 / 648<br>487 / 522<br>173 / 182<br>204 / 222<br>243 / 266 |
+| `span-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>19.0<br>5.78<br>13.8<br>8.50 | 611 / 648<br>487 / 502<br>173 / 182<br>204 / 222<br>259 / 268 |
+| `span-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>18.1<br>5.36<br>13.1<br>8.16 | 611 / 648<br>487 / 502<br>173 / 182<br>204 / 222<br>223 / 228 |
 
 <details><summary>Details</summary>
 
@@ -819,12 +819,12 @@ Commercial use: yes.
 - Outputs: image
 - Input size: any H x W >= 4, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `span-x4` 1988x2880 (12.9 GiB peak allocated, 14.0 reserved); `span-x2` 1988x2880 (12.9 GiB peak allocated, 14.0 reserved)
-- `span-x4` 512x512, first call: portable + torch.compile 5 s (cold Inductor cache), TensorRT fp16 10 s (ONNX + engine).
-- `span-x2` 512x512, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 10 s (ONNX + engine).
+- `span-x4` 512x512, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 13 s (ONNX + engine).
+- `span-x2` 512x512, first call: portable + torch.compile 6 s (cold Inductor cache), TensorRT fp16 13 s (ONNX + engine).
 - `span-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream SPAN eval mode, float32, net(lq) clamped
 - `span-x2` original 512x512: .half() on 1 modules, fp16 inputs; upstream SPAN eval mode, float32, net(lq) clamped
-- `span-x4` load / first call: original 0.45 s / 0.585 s, portable 0.24 s / 0.07 s, kernels 0.27 s / 0.072 s
-- `span-x2` load / first call: original 0.23 s / 0.322 s, portable 0.15 s / 0.132 s, kernels 0.18 s / 0.045 s
+- `span-x4` load / first call: original 0.45 s / 0.585 s, portable 0.5 s / 0.141 s, kernels 1.07 s / 0.112 s
+- `span-x2` load / first call: original 0.23 s / 0.322 s, portable 0.34 s / 0.096 s, kernels 0.36 s / 0.059 s
 - Protocol, first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
 
 ### Measured
@@ -844,8 +844,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `span-x4` | 0.00033 / 0.00126 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
-| `span-x2` | 0.00147 / 0.01693 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@e0a7779386ec:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `span-x4` | 0.00033 / 0.00126 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `span-x2` | 0.00147 / 0.01693 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@27507137b78a:sm_120`, `sr_conv@181c0786f113:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 
 ### Limitations
 

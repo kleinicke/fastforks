@@ -902,8 +902,8 @@ Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 1.3 | 7.6x vs original (512x512) | 37 |
-| [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 17.0 | 5.2 | 4.7x vs original (512x512) | 173 |
-| [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 17.6 | 5.6 | 4.8x vs original (512x512) | 173 |
+| [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 18.1 | 5.4 | 4.6x vs original (512x512) | 173 |
+| [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 19.0 | 5.8 | 4.7x vs original (512x512) | 173 |
 | [`realesr-animevideov3`](models/restoration.md#real-esrgan-compact) | yes | – | 16.0 | 6.3 | 2.5x vs portable | 76 |
 | [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 20.4 | 8.9 | 2.5x vs original (512x512) | 336 |
 | [`big-lama`](models/restoration.md#lama-big-lama-inpainting) | yes | 38.0 (512x512) | 26.1 | 10.8 | 3.5x vs original (512x512) | 217 |
