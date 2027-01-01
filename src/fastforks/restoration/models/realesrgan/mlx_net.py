@@ -114,7 +114,7 @@ class Network:
             for b in net.body
         ]
         self.body_conv = c(net.conv_body)
-        self.ups = [c(conv) for conv in net.ups()]
+        self.ups = [c(getattr(net, f"conv_up{i + 1}")) for i in range(net.num_up)]  # a stored net has no `ups()`
         self.tail_p = {"hr": c(net.conv_hr), "last": c(net.conv_last)}
         self.unshuffle = int(net.unshuffle)
         self.feat = int(net.conv_hr.in_channels)
