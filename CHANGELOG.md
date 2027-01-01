@@ -22,13 +22,13 @@
 - `insid3-vitl16` decomposes the features of its black image in float64: right on AMD GPUs too, whose float32 SVD is not exact enough.
 - Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
   file is corrupt.
-- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux and WSL2, on RDNA 3 and
-  RDNA 4 cards (RX 7000 and RX 9000), and on Windows itself on RDNA 3. They are tuned for the RX 7900 XTX: there 641 models are 2.1 times as fast as in portable mode
+- AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with ROCm PyTorch 2.14 on x86-64 Linux, WSL2 and Windows, on RDNA 3
+  and RDNA 4 cards (RX 7000 and RX 9000). They are tuned for the RX 7900 XTX: there 641 models are 2.1 times as fast as in portable mode
   (median), none is slower. RDNA 3 is the minimum: older cards run portable mode.
   Without `device=` a model loads on the AMD card, not on the processor's built-in graphics, which PyTorch can list first.
   Under WSL2, `import fastforks` sets `ROCR_DISABLE_WAIT_TIMEOUT=1`: without it, ROCm 10.2 can fail with `hipErrorIllegalAddress` on
   the first launch after a pause of 30 s.
-  On Windows, RDNA 4 stays on portable mode: nobody has run the kernels there yet. `FASTFORKS_AMD_WINDOWS=1` tries them
+  On Windows they are tested on RDNA 3; on RDNA 4 nobody has run them there yet
   ([how to help](docs/OTHER_GPUS.md#help-test-amd-kernels-on-windows)).
   On Windows, AMD's runtime copies to and from the GPU on an engine that does not always wait for the calculation: results
   then hold old or missing data, in portable mode too. `import fastforks` and the ComfyUI nodes switch that engine off

@@ -91,7 +91,7 @@ newer and for Macs. On other machines install PyTorch first:
 | --- | --- |
 | Windows, driver 580 or newer | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130` |
 | Driver 525 to 575, or a GTX 10 / V100 GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126` |
-| AMD GPU, Linux or WSL2 | the ROCm build of PyTorch: see [AMD's guide](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/) |
+| AMD GPU, Linux, WSL2 or Windows | the ROCm build of PyTorch: see [AMD's guide](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/) |
 | No NVIDIA or AMD GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu` |
 
 `nvidia-smi` shows the driver version. Then:
@@ -151,7 +151,7 @@ handles your Hugging Face token.
 FastForks requires Python >= 3.10 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide).
 Desktop CUDA kernels need Linux or Windows on x86-64 and an NVIDIA GPU with tensor cores: RTX 20 series,
 T4 and later (GTX 16 cards have none). On Linux the NVIDIA driver must be 525 or newer, on Windows 580 or newer.
-AMD kernels need Linux x86-64 or WSL2, a ROCm build of PyTorch and an RX 7000 card or newer (RDNA 3).
+AMD kernels need Linux or Windows on x86-64, a ROCm build of PyTorch and an RX 7000 card or newer (RDNA 3).
 `fastforks doctor` names the models that run without their kernels on your machine, and why, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send
 us the numbers.

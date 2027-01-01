@@ -275,8 +275,8 @@ def environment(cache: Path, golden: Path) -> dict[str, str]:
     folders = {"FASTFORKS_CACHE": "fastforks", "HF_HOME": "hf", "TORCH_HOME": "torch"}
     own = {name: str(cache / folder) for name, folder in folders.items()}
     own |= {"FASTFORKS_GOLDEN_PATH": str(golden), "FASTFORKS_NONCOMMERCIAL": "1"}
-    if sys.platform == "win32":  # where the kernels are off on RDNA 4 until this check has passed
-        own |= {"FASTFORKS_AMD_WINDOWS": "1", "PAL_DISABLE_SDMA": "1", "PYTHONUTF8": "1"}  # `_core.amd_runtime`
+    if sys.platform == "win32":
+        own |= {"PAL_DISABLE_SDMA": "1", "PYTHONUTF8": "1"}  # `_core.amd_runtime`
     return rocm_survey.wsl_env() | os.environ | own
 
 

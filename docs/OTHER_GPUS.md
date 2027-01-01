@@ -28,7 +28,7 @@ the processor, in `portable`.
 | Jetson Orin | **kernels** | - | - |
 | Jetson Xavier, TX2, Nano | none | - | - |
 | **AMD, consumer and workstation** | | | |
-| RX 9000, Radeon AI PRO R9000 (RDNA 4) | kernels | **kernels** | portable (7) |
+| RX 9000, Radeon AI PRO R9000 (RDNA 4) | kernels | **kernels** | kernels (7) |
 | RX 7000, Radeon PRO W7000 (RDNA 3) | kernels | **kernels** (3) | kernels |
 | Ryzen chips with RDNA 3 or 3.5 graphics | kernels | kernels (4) | kernels |
 | RX 6000, Radeon PRO W6000 (RDNA 2) | portable (5) | none | portable (5) |
@@ -54,7 +54,7 @@ On a Mac with Apple silicon: **portable**, and **kernels** for some families ([A
    [release notes](https://rocm.docs.amd.com/en/latest/about/release-notes.html) report memory errors on these chips under WSL2 with ROCm 10.2.
 5. AMD offers [PyTorch packages](https://stable.repo.amd.com/rocm/whl-next/) for these chips. Of the cards, its table lists only the PRO W6800, on Linux.
 6. Only with `device="xpu"` and Intel's build of PyTorch. Without it, models run on the processor.
-7. The kernels are built, but not tested there yet: `FASTFORKS_AMD_WINDOWS=1` [tries them](#help-test-amd-kernels-on-windows).
+7. Not tested there yet: the same kernels are right on RDNA 4 under WSL2, and on RDNA 3 under Windows. [Help test them](#help-test-amd-kernels-on-windows).
 
 What decides:
 
@@ -62,7 +62,6 @@ What decides:
   RDNA 3 and 4. Consumer or data center makes no difference on NVIDIA.
 - AMD's Instinct cards have matrix units of another kind and work in groups of 64 lanes instead of 32: they would need a port, not only
   another build.
-- On Windows, the AMD kernels run on RDNA 3. On RDNA 4 they are off until somebody has [tested them](#help-test-amd-kernels-on-windows) there.
 
 `fastforks doctor` shows what your machine gets, and why.
 
@@ -130,7 +129,7 @@ falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with 
 ### AMD GPUs
 
 `kernels` runs on AMD graphics cards of the generation RDNA 3 (RX 7000) or newer, with a ROCm build of PyTorch on x86-64
-Linux, WSL2 or Windows (there RDNA 3 only, so far); tested with ROCm 10.2 and PyTorch 2.14. Older cards (RX 6000 and before) lack the matrix
+Linux, WSL2 or Windows; tested with ROCm 10.2 and PyTorch 2.14. Older cards (RX 6000 and before) lack the matrix
 instructions our kernels are built on and run `portable`, and so do the Instinct cards for data centers. `mode="auto"` picks the right one.
 
 | architecture | example GPUs | `kernels` uses | tested |
@@ -152,8 +151,8 @@ when ComfyUI starts. If your program uses the GPU before it imports fastforks, s
 
 #### Help test: AMD kernels on Windows
 
-On Windows the kernels are tested on one RDNA 3 card, a Radeon PRO V710. On RDNA 4 they are built but switched off: they have never run on
-such a PC. If you have an RX 9000, an hour of it settles that; an RX 7000 or a Ryzen with RDNA 3 graphics helps too. You need a current AMD driver, [Python 3.13](https://www.python.org/downloads/), Git and
+On Windows the kernels are tested on one RDNA 3 card, a Radeon PRO V710. On RDNA 4 they are on, but have never run on such a PC. If you have
+an RX 9000, an hour of it settles that; an RX 7000 or a Ryzen with RDNA 3 graphics helps too. You need a current AMD driver, [Python 3.13](https://www.python.org/downloads/), Git and
 60 GB of disk space; 40 GB are downloaded. In PowerShell:
 
 ```powershell
@@ -170,7 +169,7 @@ Replace both `gfx1100` (RX 7900) by your card's: `gfx1101` RX 7800 XT and 7700 X
 AI Max, `gfx1150` Ryzen AI 9, `gfx1103` Ryzen 7040 and 8040. The check runs 58 small models that load every kernel library and compares each with
 its reference. It starts with the smallest, stops after two crashes, and goes on where it was when you start it again. Please
 [send us](#contributing-numbers) its last lines and `rows.jsonl` and `worker.log` from the folder `ff-check` in your user folder.
-Afterwards delete that folder and the clone. To use the kernels before we switch them on for everybody, set `FASTFORKS_AMD_WINDOWS=1`.
+Afterwards delete that folder and the clone. If a model is wrong or crashes, `mode="portable"` runs it without our kernels.
 
 ### What each family runs on
 

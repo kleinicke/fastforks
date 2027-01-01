@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError, KernelUnavailableError, WeightsDownloadError, WeightsError
-from fastforks._core.files import FileSpec, cache_root, env_flag, locate, read_caches, search_path
+from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
@@ -56,7 +56,6 @@ else:
 log = logging.getLogger(__name__)
 
 KERNEL_PATH_ENV = "FASTFORKS_KERNEL_PATH"
-AMD_WINDOWS_ENV = "FASTFORKS_AMD_WINDOWS"  # try the AMD kernels on Windows on RDNA 4, not tested there
 _TARGET = re.compile(r"(sm|compute)_(\d+)")
 _GFX = re.compile(r"gfx[0-9a-f]+(-[0-9]+)*(-generic)?")  # AMD: gfx1100, gfx11-generic, gfx9-4-generic
 
@@ -560,14 +559,11 @@ def gfx_target(manifest: KernelManifest, device: torch.device) -> str:
     """The target of the AMD build `manifest` that `device` loads.
 
     Raises:
-        KernelUnavailableError: No binary for this architecture, or RDNA 4 on Windows without `AMD_WINDOWS_ENV`.
+        KernelUnavailableError: No binary for this architecture.
     """
     gfx = gfx_arch(device)
     if (target := select_gfx(manifest.files, gfx)) is None:
         raise KernelUnavailableError(manifest.name, f"no binary for {gfx} (built: {', '.join(sorted(manifest.files))})")
-    if _host() == "windows" and target.startswith("gfx12") and not env_flag(AMD_WINDOWS_ENV):
-        msg = f"the kernels are not tested on Windows with {gfx} (RDNA 4) yet ({AMD_WINDOWS_ENV}=1 tries them)"
-        raise KernelUnavailableError(manifest.name, msg)
     return target
 
 

@@ -385,8 +385,8 @@ Sources: [LLVM, AMDGPU targets](https://llvm.org/docs/AMDGPUUsage.html),
 
 ## Native Windows (RDNA 3 tested 2027-01-01)
 
-Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. RDNA 3 does; RDNA 4
-stays `portable` until somebody has tested it. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
+Goal: RX 7000, RX 9000 and Ryzen AI graphics run `kernels` on Windows without WSL2, picked by `mode="auto"` as everywhere. RDNA 3 is tested.
+RDNA 4 is on too, untested there (user, 2027-01-01): its code is right under WSL2, and what was wrong on Windows did not depend on the card. Only correctness is checked there; tuning and the website's timings stay on the RX 7900 XTX under WSL2.
 
 **What is known**
 
