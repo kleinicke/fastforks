@@ -408,7 +408,7 @@ RDNA 4 is on too, untested there (user, 2027-01-01): its code is right under WSL
 | 2 | done: `build_hip_kernels.py` on Windows, workflow `hip-windows` (push to `build/hip-windows`, or by hand) | GitHub's Windows machine, free for a public repository | 27 DLLs that import only `amdhip64_7.dll` and `KERNEL32.dll` |
 | 3 | passed on a Radeon PRO V710 (2027-01-01). Gate, one hour: one code object, one DLL, `reserve_scratch`, one launch in PyTorch's queue, ResNet-18 in both modes | Windows PC with RDNA 3 or 4 | the same result as under WSL2; else stop and look again |
 | 4 | passed on the same PC. Check: the GPU tests, then `tools/rocm_check.py --cover`: the 58 models that load every library but SeedVR2's, smallest first ([for testers](../OTHER_GPUS.md#help-test-amd-kernels-on-windows)) | the same PC, 40 GB of downloads | no miss that WSL2 does not have |
-| 5 | The platform rule is open for RDNA 3. The 27 DLLs of 2026-12-31 are to be replaced by those of `a1a0bd3e1` (below) | step 4 | a release with `kernels` on Windows |
+| 5 | done but for the release: the platform rule is open for RDNA 3 and 4, and the 27 DLLs of `a1a0bd3e1` are online (2027-01-01) | step 4 | a release with `kernels` on Windows |
 
 8 of the 9 DLLs hold the GPU code of the Linux build, function by function the same bytes. `fvm_r3` differs in 16 to 19 of 71 functions, as
 two Linux builds of it in different folders do. clang's defaults for Windows had changed it:
@@ -417,13 +417,11 @@ two Linux builds of it in different folders do. clang's defaults for Windows had
 **What the test found** (Radeon PRO V710, half a card with 12 GB, Windows Server 2025, Microsoft's driver 32.0.31019.6049, PyTorch
 2.14.0+rocm10.2.0, 2027-01-01)
 
-- 58 of 58 models match their references with `kernels`, on three calls each. Many models record their graph only on the 4th call, so that
-  check did not reach their replays (`tools/rocm_check.py` makes five calls now; not run on Windows since).
-- A second run compared the first call with a later one, without references. Almost all models that could be compared stay the same.
-  `edgetam` and `rt-monster-plusplus-mix-all` move by up to 1.1e-3. **Open:** `resplat-small-dl3dv` changes on exactly the 4th call, when it
-  records its graph, and stays there: depth by up to 0.01, rotations by up to 2 (the sign of a quaternion). That is less than `kernels` and
-  `portable` differ (0.033 on average in depth). Probably a capture, which cannot time convolutions, takes another one; not proven, and not
-  compared with Linux.
+- 58 of 58 models match their references with `kernels`, on five calls each. Many models record their graph on the 4th call, so the last two
+  are replays. A first run with three calls had not reached those.
+- `resplat-small-dl3dv` changes on exactly the 4th call, when it records its graph, and stays there: depth by up to 0.01, which is less than
+  `kernels` and `portable` differ (0.033 on average), and all five calls are within its limits. Probably a capture, which cannot time
+  convolutions, takes another one; not proven. `edgetam` and `rt-monster-plusplus-mix-all` move by up to 1.1e-3.
 - Three DLLs (`fvm_conv`, `fvm_mb`, `fvm_r3`) lacked up to eight functions: the export list named only the functions of the `.hip.cu` itself,
   not those of a `.cu` it includes. Repaired in `a1a0bd3e1`; a test now compares every DLL with the whole API.
 - **The runtime's copy engine loses data.** HIP 7.17 for Windows copies to and from the GPU on a separate engine that does not always wait for the
@@ -436,6 +434,24 @@ two Linux builds of it in different folders do. clang's defaults for Windows had
 - `gimm-vfi-r` ends in `hipErrorLaunchFailure` in `portable`, inside AMD's PyTorch, also with the switch (one of two
   runs; the other got through at least two calls); with `kernels` it is right. Such an error takes the GPU from
   every process on the PC, so run the tests one process at a time.
+
+**Older ROCm versions** (same card, 2027-01-01). ComfyUI offers AMD users two Windows installs, and neither has ROCm 10.2:
+
+| PyTorch | Who has it | 58 models with `kernels` | ComfyUI, 10 nodes |
+|---|---|---|---|
+| 2.14.0, ROCm 10.2 (HIP 7.17) | ours | 58 right | right |
+| 2.13.0, ROCm 10.0 (HIP 7.15) | ComfyUI's manual install | 56 right; `gimm-vfi-r` and `aliked-flexglue` end in `miopenStatusUnknownError`, in `portable` too | right |
+| 2.9.1, ROCm 7.2.1 (HIP 7.2) | ComfyUI's portable package, v0.50.0 | 5 of 39 wrong, the other 19 not tried | right in `portable`, which `auto` takes; before the attention rule below at least 5 failed |
+
+- So the kernels need HIP 7.15 (`_OLDEST_HIP` in `_core/kernels.py`); below it `auto` is `portable`.
+- Wrong on 7.2.1: `loma-b64`, `aliked-lightglue`, `rf-detr-seg-n-coco`, `dlnr-middlebury`, `resplat-small-dl3dv`. A repeat gave the
+  same numbers, and so did four of the five without `PAL_DISABLE_SDMA`, so it is not the copy engine. With `HIP_LAUNCH_BLOCKING=1` `loma-b64`
+  is wrong in the same way and the others crash. No library is common to the five. Cause not searched further.
+- `portable` on 7.2.1 is not solid either: 9 of 13 models ran; `gmflow-scale1-mixdata` and `edgetam` crashed the process, `lineart-coarse`
+  and `loma-b64` ran out of memory (GMFlow passed in two later runs). After a few crashes PyTorch sees no GPU and Windows disables the card: a
+  restart is not enough, `pnputil /enable-device` and `/restart-device` bring it back.
+- ComfyUI sets `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1` for gfx1101. On 7.2.1 flash and memory-efficient attention then fail with "HIP
+  error: invalid argument", often only in a later operation. `shared/sdpa.py` takes math attention there. On 10.0 and 10.2 all are right.
 
 **Where it ran.** Azure rents Windows with a Radeon PRO V710 (`gfx1101`, our `gfx11-generic` build): `NV12ads_V710_v5`, $1.55 per hour, $0.29 as
 spot, a quota request away (approved in 90 s). Microsoft's driver extension works with AMD's PyTorch. A fresh server lacks the root certificates

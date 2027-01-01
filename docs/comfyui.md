@@ -41,6 +41,9 @@ family). For the commercial-only pack link `integrations/comfyui-commercial` ins
 `integrations/comfyui` next to it). Installing the repository URL with ComfyUI-Manager's "Install via Git URL" clones
 the root, which is not a node pack.
 
+AMD GPUs: our AMD kernels need PyTorch for ROCm 10.0 or newer (and an RX 7000 card or newer). ComfyUI's manual install has that. Its
+portable package for AMD (v0.50.0) has ROCm 7.2.1, where the nodes run in the slower portable mode and some models can crash.
+
 The packs work with every version of transformers: no model uses it. (Up to 0.5.1 Grounding DINO, OWLv2, LW-DETR, CLIPSeg,
 EoMT, Mask2Former, OneFormer, SegFormer, Florence-2 and Text query needed transformers >= 5.19.)
 

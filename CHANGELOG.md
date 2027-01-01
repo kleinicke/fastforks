@@ -33,6 +33,7 @@
   On Windows, AMD's runtime copies to and from the GPU on an engine that does not always wait for the calculation: results
   then hold old or missing data, in portable mode too. `import fastforks` and the ComfyUI nodes switch that engine off
   (`PAL_DISABLE_SDMA=1`). A program that uses the GPU before it imports fastforks has to set the variable itself.
+  With an older ROCm, as in ComfyUI's portable package for AMD (7.2.1), `auto` is portable mode: some kernels returned wrong results there.
   `fastforks env` and `fastforks doctor` name the AMD card's architecture, its kernel builds, and why a card has none.
 - Jetson Orin has kernel builds again (JetPack 6), and `pip` installs this version there. A convolution takes our fused kernel
   or cuDNN's, whichever is faster on its first call: `dfine-s-coco` 11.3 -> 10.5 ms on an Orin Nano. The choice can differ
