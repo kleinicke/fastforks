@@ -281,3 +281,6 @@
 {"ref": "span-x4@1", "commit": "ac788089ea21", "kernels": []}
 {"ref": "realesrgan-x4plus@1", "commit": "ac788089ea21", "kernels": [], "miss": "MLX portable float16 over the limit measured on an RTX 5060 Ti (p99 0.0117, limit 0.011)"}
 {"ref": "realesrgan-x4plus@1", "commit": "d32ae0d22609", "kernels": []}
+{"ref": "span-x2@1", "kernels": [], "commit": "8c9e3959709a"}
+{"ref": "span-x4@1", "kernels": [], "commit": "8c9e3959709a"}
+{"test": "tests/test_restoration_span.py", "commit": "8c9e3959709a"}
