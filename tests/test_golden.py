@@ -942,39 +942,41 @@ MPS_REFS = (
 )
 
 
+def apple_proved(ref: str, device: str) -> dict[str, tuple[float, float]]:
+    """`mps_proved` / `mlx_proved` of a `[refs]` entry, `[output, mean, p99]` rows: golden errors on that device only,
+    which real images show to be harmless. `_check` lets 1.1 x them pass."""
+    rows = GOLDEN[ref].get(f"{device}_proved", [])
+    assert isinstance(rows, list)
+    return {k: (mean, p99) for k, mean, p99 in rows}
+
+
 @pytest.mark.model
 @pytest.mark.mps
 @pytest.mark.parametrize("ref", MPS_REFS)
 def test_mps(ref):
     """Portable on Apple MPS, in every dtype the card validates there, and the Metal kernels backend if the family has
-    one, within the GPU tolerances of the golden.
-
-    `mps_proved` of a `[refs]` entry, `[output, mean, p99]` rows: golden errors on MPS which real images show to be
-    harmless; 1.1 x them passes too, on MPS only (`_check`).
-    """
+    one, within the GPU tolerances of the golden (or `mps_proved`)."""
     if not torch.backends.mps.is_available():
         pytest.skip("no MPS")
     card = API[TASK[ref]].model_card(ref)
     if not card.portable_mps_dtypes and not card.mps_kernel_libs:
         pytest.skip(f"{ref} is not validated on MPS")
     want = golden(ref)
-    rows = GOLDEN[ref].get("mps_proved", [])
-    assert isinstance(rows, list)
-    proved = {k: (mean, p99) for k, mean, p99 in rows}
     runs = [("portable", d) for d in card.portable_mps_dtypes]
     runs += [("kernels", card.kernels_dtype_on(torch.device("mps")))] if card.mps_kernel_libs else []
     for mode, dtype in runs:
         (got,), backend = run_or_skip(ref, device="mps", mode=mode, dtype=dtype, opts=options(ref, want), want=want)
         assert (backend.mode, str(backend.dtype)) == (mode, dtype)
         assert len(backend.kernels) == len(card.mps_kernel_libs) if mode == "kernels" else not backend.kernels
-        _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ", proved)
+        _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ", apple_proved(ref, "mps"))
 
 
 @pytest.mark.model
 @pytest.mark.mlx
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
 def test_mlx(ref):
-    """Apple MLX (`device="mlx"`): every mode and dtype the card declares, within the GPU tolerances of the golden."""
+    """Apple MLX (`device="mlx"`): every mode and dtype the card declares, within the GPU tolerances of the golden
+    (or `mlx_proved`)."""
     card = API[TASK[ref]].model_card(ref)
     runs = [(mode, d) for mode in ("portable", "kernels") for d in card.mlx_dtypes(mode)]
     if not runs:
@@ -986,7 +988,7 @@ def test_mlx(ref):
         (got,), backend = run_or_skip(ref, device="mlx", mode=mode, dtype=dtype, opts=options(ref, want), want=want)
         assert (backend.mode, backend.device, str(backend.dtype)) == (mode, "mlx", dtype)
         assert len(backend.kernels) == len(card.mlx_kernel_libs) if mode == "kernels" else not backend.kernels
-        _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ")
+        _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ", apple_proved(ref, "mlx"))
 
 
 @pytest.mark.model

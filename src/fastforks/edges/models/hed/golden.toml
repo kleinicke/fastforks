@@ -10,6 +10,8 @@ gpu_mean = 0.0001
 gpu_p99 = 0.001
 
 [refs."hed@1"]
+# MLX float16 (M1 Pro, 2027-01-01); 8 COCO val2017 crops, float16 against float32: worst p99 0.0033, PSNR 62 dB
+mlx_proved = [["edges", 9.1e-05, 0.00146]]
 sha256 = "7241aa837b04a960a4eddf318a95648a56a080ad831d75628b25fac6d79ee6cf"
 upstream = "https://github.com/huggingface/controlnet_aux@b1aac318b15c4e65a21bc516dc236ad4bf593d46"
 settings = "CPU float32, controlnet_aux hed in float (cv2 resize_image, no 8-bit rounding), resolution 512, coffee.png, torch 2.14.1+cu130"

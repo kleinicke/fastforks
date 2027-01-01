@@ -11,11 +11,15 @@ gpu_mean = 0.0026
 gpu_p99 = 0.011
 
 [refs."realesrgan-x2plus@1"]
+# MLX float16 (M1 Pro, 2027-01-01); 8 COCO val2017 crops, float16 against float32: worst p99 0.0039, PSNR 59 dB
+mlx_proved = [["image", 0.0036, 0.016]]
 sha256 = "167a68f8caf2d5071bd7cfaa60224a5adf7cb1aa3dd330d75c4edaddad06b948"
 upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae324608821e27"
 settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (BasicSR RRDBNet @8d56e3a0) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
 
 [refs."realesrgan-x4plus-anime-6b@1"]
+# MLX float16 (M1 Pro, 2027-01-01); 8 COCO val2017 crops, float16 against float32: worst p99 0.0062, PSNR 57 dB
+mlx_proved = [["image", 0.0016, 0.0143]]
 sha256 = "ddfca0df856c4fd145cd0d39f6593021f6cc60502aaf9faa3701f66df79643a7"
 upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae324608821e27"
 settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (BasicSR RRDBNet @8d56e3a0) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"

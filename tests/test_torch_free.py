@@ -737,7 +737,7 @@ def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
     from synth import clip, prompt_kwargs, texts  # noqa: PLC0415
-    from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
+    from test_golden import API, TASK, _check, apple_proved, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
         pytest.skip("no mlx")
@@ -787,7 +787,7 @@ def test_mlx_without_torch(ref, tmp_path):
                 got = {k: torch.from_numpy(z[k]).float() for k in z.files}
             if task == "segmentation" and m._runner.probabilities:  # the golden holds the probabilities
                 got["logits"] = got["logits"].exp()
-            _check(ref, mode, compare, got, f"{mode} {dtype} without torch: ")
+            _check(ref, mode, compare, got, f"{mode} {dtype} without torch: ", apple_proved(ref, "mlx"))
 
 
 # calibrated stereo (a rig with lens distortion, both views) as one call and as `run_many`; `ref` is also run with torch
