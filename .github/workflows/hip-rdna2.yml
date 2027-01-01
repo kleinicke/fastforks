@@ -24,11 +24,11 @@ jobs:
           python-version: "3.13"
       - name: Compiler and headers
         run: |
-          python -m pip install -q --index-url "$AMD" "rocm-sdk-core==10.2.0"
+          python -m pip install -q --index-url "$AMD" "rocm[devel]==10.2.0"
           python -m pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -q -e .
-          SDK=$(python -c "import _rocm_sdk_core,os;print(os.path.dirname(_rocm_sdk_core.__file__))")
-          ls "$SDK" "$SDK/lib/llvm/bin" | head -60
+          SDK=$(rocm-sdk path --root)
+          printf '#include <hip/hip_version.h>\nHIP_VERSION_MAJOR.HIP_VERSION_MINOR\n' | "$SDK/lib/llvm/bin/clang++" -x hip --offload-device-only --offload-arch=gfx1100 -E -P - | tail -1
           echo "SDK=$SDK" >> "$GITHUB_ENV"
       - name: Build
         run: |
@@ -36,7 +36,7 @@ jobs:
           one() { python tools/build_hip_kernels.py "$1" --clang "$SDK/lib/llvm/bin/clang++" --targets $TARGET > "log/$1.txt" 2>&1 && echo "ok $1" || echo "FAILED $1"; }
           export -f one
           ls src/fastforks/kernels/*/manifest.hip.toml | xargs -n1 dirname | xargs -n1 basename | xargs -P 4 -I{} bash -c 'one {}' | sort > result.txt
-          grep -c ^ok result.txt; grep FAILED result.txt || true
+          grep -c ^ok result.txt || true; grep FAILED result.txt || true
           for l in $(sed -n 's/^FAILED //p' result.txt | head -12); do echo "== $l"; grep -m3 "error" "log/$l.txt" || tail -3 "log/$l.txt"; done
       - name: The matrix product
         run: |
