@@ -139,13 +139,27 @@ def link_flags(exports: Path, compiled: list[str], cuda: list[str]) -> list[str]
     return [*SHARED, f"-Wl,--version-script={exports}"]
 
 
+def compiled_sources(lib: Path, sources: list[str]) -> list[Path]:
+    """The `.cu` files among `sources`, each replaced by its `.hip.cu` if there is one."""
+    paths = [lib / s for s in sources if s.endswith(".cu")]
+    return [h if (h := p.with_suffix(".hip.cu")).is_file() else p for p in paths]
+
+
+def functions(lib: Path, compiled: list[Path]) -> list[str]:
+    """The C API of the sources `compiled`, with that of the `.cu` files they include (a `.hip.cu` its `.cu`)."""
+    names = [p.name for p in compiled]
+    for path in compiled:
+        names += re.findall(r"^#include \"(\w+\.cu)\"", path.read_text(encoding="utf-8"), re.MULTILINE)
+    return c_exports(lib, {"sources": names})
+
+
 def hash_build(compiled: list[Path], recipe: str) -> str:
-    """The build id: from the sources, the headers and the toolchain, for Windows also from the settings."""
+    """The build id: from the sources, the headers and the toolchain, for Windows also from settings and C API."""
     build = hashlib.sha256(recipe.encode())
     for path in (*compiled, *sorted(HEADERS.glob("*.h")), *HEADERS.glob("*.cpp")):
         build.update(lf_bytes(path))
     if WINDOWS:
-        build.update(repr(SHARED_WINDOWS).encode())
+        build.update(repr((SHARED_WINDOWS, functions(compiled[0].parent, compiled))).encode())
     return build.hexdigest()[:12]
 
 
@@ -159,7 +173,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
         sys.exit(f"{name}: a code object, build it on Linux; Windows runs the same file")
     hip, tools = toolchain(clang)
     sources = [lib / s for s in cfg["sources"]]
-    compiled = [h if (h := s.with_suffix(".hip.cu")).is_file() else s for s in sources if s.suffix == ".cu"]
+    compiled = compiled_sources(lib, cfg["sources"])
     src = hashlib.sha256(lf_bytes(config))
     for path in sources:
         src.update(lf_bytes(path))
@@ -174,7 +188,7 @@ def build_lib(name: str, clang: str, targets: list[str]) -> None:
     kind = ["--offload-device-only"]
     if shared:
         units.append("hip/scratch.cpp")
-        kind = link_flags(exports, c_exports(lib, {"sources": [p.name for p in compiled]}), c_exports(lib, cfg))
+        kind = link_flags(exports, functions(lib, compiled), c_exports(lib, cfg))
     suffix = "dll" if WINDOWS else "so" if shared else "hsaco"
     code = out / f".{name}-{build_id}"  # the kernels directory, translated
     for path in (*LIBS.glob("*.h"), *LIBS.glob("hip/*.cpp"), *LIBS.glob("*/*.h"), *lib.glob("*.cu")):

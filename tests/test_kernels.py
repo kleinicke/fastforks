@@ -22,6 +22,7 @@ from unittest.mock import Mock
 import pytest
 import torch
 
+import build_hip_kernels
 import build_kernels
 from fastforks import KernelUnavailableError
 from fastforks._core import kernels, registry
@@ -230,6 +231,19 @@ def test_amd_dlls_are_as_new_as_the_linux_builds():
         assert dll["sources_sha256"] == so["sources_sha256"], f"{path.parent.name}: push to build/hip-windows"
 
 
+def amd_functions(lib):
+    """The C API that the AMD build of a shared library exports: a DLL has only what this names."""
+    sources = tomllib.loads((lib / "build.toml").read_text(encoding="utf-8"))["sources"]
+    return build_hip_kernels.functions(lib, build_hip_kernels.compiled_sources(lib, sources)), sources
+
+
+@pytest.mark.parametrize("path", AMD_DLLS, ids=lambda p: p.parent.name)
+def test_amd_dlls_export_the_whole_api(path):
+    """A `.hip.cu` that includes its `.cu` exports that file's functions too (three DLLs lacked them)."""
+    exported, sources = amd_functions(path.parent)
+    assert set(exported) >= set(build_kernels.c_exports(path.parent, {"sources": sources}))
+
+
 @pytest.mark.skipif(sys.platform != "win32" or not torch.version.hip, reason="needs Windows and a ROCm PyTorch")
 def test_amd_dlls_load_next_to_pytorch():
     """No GPU needed: PyTorch's runtime has the name we look for, and our DLLs take it, not a second copy."""
@@ -260,10 +274,8 @@ def test_amd_dlls_load_next_to_pytorch():
                 image = files[0].read_bytes()
                 assert hashlib.sha256(image).hexdigest() == spec.sha256
                 lib = kernels._load_dll_image(image, spec.name)
-                own = LIBS / m.name / f"{m.name}.hip.cu"
-                for function in () if own.is_file() else m.symbols:  # a `.hip.cu` can lack some of the CUDA functions
+                for function in (*amd_functions(LIBS / m.name)[0], "reserve_scratch"):
                     assert hasattr(lib, function), f"{spec.name} lacks {function}"
-                assert hasattr(lib, "reserve_scratch")
                 tried += 1
     assert runtimes() == before
     assert tried or not kernels.search_path(kernels.KERNEL_PATH_ENV), "FASTFORKS_KERNEL_PATH has none of the DLLs"
