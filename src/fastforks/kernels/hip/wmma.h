@@ -58,6 +58,26 @@ DEVICE Half8 own_rows(Half16 a) {
 DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) {
     return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(own_rows(a), own_half(b), c);
 }
+#elif defined(__GFX10__)
+// RDNA 2 has no matrix instruction. Its dot product of 2 halfs takes one factor from another lane of the 16 in the same instruction:
+// 8 rows x 8 pairs are 64 of them, as many as the products need. The upper lanes first take the rows of their neighbours: then
+// lane 2 e has the row 2 e + (lane >> 4) in both halves. (In C the compiler moves each pair in an instruction of its own.)
+template <int E>
+DEVICE float dot_row(const unsigned (&a)[8], const unsigned (&b)[8], float sum) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j)
+        asm("v_dot2c_f32_f16_dpp %0, %1, %2 row_share:%3 row_mask:0xf bank_mask:0xf" : "+v"(sum) : "v"(a[j]), "v"(b[j]), "n"(2 * E));
+    return sum;
+}
+DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) {
+    typedef unsigned Uint8 __attribute__((vector_size(32)));
+    const Uint8 rows = __builtin_bit_cast(Uint8, a), columns = __builtin_bit_cast(Uint8, b);
+    unsigned x[8], y[8];
+#pragma unroll
+    for (int j = 0; j < 8; ++j) x[j] = in_upper(__builtin_amdgcn_update_dpp(0u, rows[j], 0x161, 15, 15, true), rows[j]), y[j] = columns[j];
+    return Float8{dot_row<0>(x, y, c[0]), dot_row<1>(x, y, c[1]), dot_row<2>(x, y, c[2]), dot_row<3>(x, y, c[3]),
+                  dot_row<4>(x, y, c[4]), dot_row<5>(x, y, c[5]), dot_row<6>(x, y, c[6]), dot_row<7>(x, y, c[7])};
+}
 #else
 DEVICE Float8 multiply(Half16 a, Half16 b, Float8 c) { return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a, b, c); }
 #endif
@@ -107,6 +127,8 @@ DEVICE Half8 own_columns(Half16 row) {
     for (int i = 0; i < 16; ++i) one[i] = i == lane ? (_Float16)1 : (_Float16)0;
 #ifdef __GFX12__
     return __builtin_amdgcn_wmma_f16_16x16x16_f16_w32_gfx12(own_rows(row), own_half(one), Half8{});
+#elif defined(__GFX10__)
+    return __builtin_convertvector(multiply(row, one, Float8{}), Half8);
 #else
     const Half16 v = __builtin_amdgcn_wmma_f16_16x16x16_f16_w32(row, one, Half16{}, false);
     return __builtin_shufflevector(v, v, 0, 2, 4, 6, 8, 10, 12, 14);

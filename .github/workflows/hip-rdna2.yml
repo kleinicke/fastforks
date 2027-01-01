@@ -1,0 +1,56 @@
+# Trial: which kernel libraries compile for RDNA 2 (RX 6000)? `git push origin HEAD:refs/heads/build/hip-rdna2`. No GPU.
+name: hip-rdna2
+on:
+  push:
+    branches: [build/hip-rdna2]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AMD: https://stable.repo.amd.com/rocm/whl-next/
+      PYTHONPATH: src:tools
+      TARGET: gfx10-3-generic
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Compiler and headers
+        run: |
+          python -m pip install -q --index-url "$AMD" "rocm-sdk-core==10.2.0"
+          python -m pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -q -e .
+          SDK=$(python -c "import _rocm_sdk_core,os;print(os.path.dirname(_rocm_sdk_core.__file__))")
+          ls "$SDK" "$SDK/lib/llvm/bin" | head -60
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          mkdir -p log
+          one() { python tools/build_hip_kernels.py "$1" --clang "$SDK/lib/llvm/bin/clang++" --targets $TARGET > "log/$1.txt" 2>&1 && echo "ok $1" || echo "FAILED $1"; }
+          export -f one
+          ls src/fastforks/kernels/*/manifest.hip.toml | xargs -n1 dirname | xargs -n1 basename | xargs -P 4 -I{} bash -c 'one {}' | sort > result.txt
+          grep -c ^ok result.txt; grep FAILED result.txt || true
+          for l in $(sed -n 's/^FAILED //p' result.txt | head -12); do echo "== $l"; grep -m3 "error" "log/$l.txt" || tail -3 "log/$l.txt"; done
+      - name: The matrix product
+        run: |
+          f=$(ls build/kernels/swin_mlp/*.hsaco | head -1); "$SDK/lib/llvm/bin/llvm-objdump" -d "$f" > dis.txt
+          grep -oE "^\s+v_[a-z0-9_]+" dis.txt | sort | uniq -c | sort -rn | head -25
+          grep -m12 -A10 "v_dot2c_f32_f16_dpp" dis.txt | head -24
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hip-rdna2
+          path: |
+            build/kernels/**/*.hsaco
+            build/kernels/**/*.so
+            src/fastforks/kernels/*/manifest.hip.toml
+            log
+            result.txt
+          retention-days: 7
