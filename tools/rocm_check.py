@@ -84,7 +84,10 @@ class Room:
 
 def _commit() -> str:
     git = ["git", "-C", str(rocm_survey.ROOT), "rev-parse", "--short=12", "HEAD"]
-    return subprocess.run(git, capture_output=True, text=True, check=False).stdout.strip()
+    try:
+        return subprocess.run(git, capture_output=True, text=True, check=False).stdout.strip()
+    except FileNotFoundError:  # a PC without git, the code from a zip file: fill it in before `platform_check.py add`
+        return ""
 
 
 def check(tg: Any, ref: str, mode: str) -> dict[str, Any]:  # noqa: ANN401 - the tests/test_golden.py module
