@@ -18,6 +18,9 @@ Policy (`FASTFORKS_SDPA`, read at each call):
   1080p 0.93 -> 0.34 s) and is no faster there (birefnet 126.6 -> 124.2 ms, inspyrenet-fast 18.5 -> 16.0 ms; RTX
   5060 Ti, Windows; docs/plans/windows-kernels.md, decision 9). OneFormer's Swin backbone (`shared.maskformer`) does
   the same (first 1024 x 2048 call 0.95 -> 0.45 s).
+  On AMD GPUs PyTorch's order, but math alone where a ROCm before 10.0 meets `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL`.
+  ComfyUI sets that variable for some cards, and its package has ROCm 7.2.1, whose flash and memory-efficient attention
+  then fail with "HIP error: invalid argument", often only in a later operation (docs/plans/amd-kernels.md).
 - `torch`: PyTorch's own order everywhere (fastforks changes nothing).
 - a comma-separated priority list of `flash`, `cudnn`, `efficient`, `math`, e.g. `cudnn,efficient,math` (cuDNN
   where it supports the call, else memory-efficient, else math): only those backends, in that order. PyTorch
@@ -38,6 +41,7 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
+from fastforks._core import kernels
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
@@ -53,6 +57,7 @@ __all__ = ["ENV", "backends", "policy"]
 
 ENV = "FASTFORKS_SDPA"
 NAMES = {"flash": "FLASH_ATTENTION", "cudnn": "CUDNN_ATTENTION", "efficient": "EFFICIENT_ATTENTION", "math": "MATH"}
+_AOTRITON = "TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL"  # lets PyTorch use AMD's attention on cards AMD did not test
 NO_FLASH = ("cudnn", "efficient", "math")  # `auto` without flash
 
 
@@ -74,9 +79,19 @@ def backends(auto: str | None = None) -> tuple[SDPBackend, ...] | None:
         ValueError: `FASTFORKS_SDPA` names an unknown backend or is empty.
     """
     value = os.environ.get(ENV, "auto").strip().lower() or "auto"
+    if value == "auto" and os.environ.get(_AOTRITON) and kernels.old_hip():
+        return _amd_math()
     if auto is not None and value == "auto" and not torch.backends.cuda.is_flash_attention_available():
         return _runner_order(auto)
     return _resolve(value)
+
+
+@functools.cache
+def _amd_math() -> tuple[SDPBackend, ...]:
+    logging.getLogger("fastforks").info(
+        "SDPA: attention uses math, since this ROCm's other kernels fail with %s (%s=auto)", _AOTRITON, ENV
+    )
+    return (_backend("math"),)
 
 
 @functools.cache

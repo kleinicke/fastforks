@@ -53,6 +53,27 @@ def test_unknown_backend_raises(monkeypatch: pytest.MonkeyPatch, value: str) -> 
         sdpa.backends()
 
 
+@pytest.mark.parametrize(
+    ("hip", "experimental", "math"),
+    [("7.2.53211", "1", True), ("7.2.53211", None, False), ("7.15.26333", "1", False), (None, "1", False)],
+)
+def test_old_rocm_in_comfyui_takes_math(
+    monkeypatch: pytest.MonkeyPatch,
+    hip: str | None,
+    experimental: str | None,
+    math: bool,  # noqa: FBT001
+) -> None:
+    """ROCm 7.2.1 with the switch ComfyUI sets: every other attention failed on a Radeon PRO V710."""
+    monkeypatch.delenv(sdpa.ENV, raising=False)
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(torch.backends.cuda, "is_flash_attention_available", lambda: True)
+    if experimental:
+        monkeypatch.setenv(sdpa._AOTRITON, experimental)
+    else:
+        monkeypatch.delenv(sdpa._AOTRITON, raising=False)
+    assert sdpa.backends("efficient,cudnn,math") == ((SDPBackend.MATH,) if math else None)
+
+
 def test_policy_only_on_cuda(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(sdpa.ENV, "math")
     assert isinstance(sdpa.policy(torch.device("cpu")), contextlib.nullcontext)
