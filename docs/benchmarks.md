@@ -52,7 +52,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 662 models, 1324 rows, measured 2026-12-15 to 2027-01-01.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 662 models, 1324 rows, measured 2026-12-15 to 2027-01-02.
 
 ### Across devices
 
@@ -767,8 +767,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`restormer-sidd`](models/restoration.md#restormer) | 1112 ms · portable fp32 | 547 ms · portable fp16 | 198 ms · kernels fp16 | 66.1 ms · kernels fp16 | 129 ms · kernels fp16 | 739 ms · kernels fp16 |
 | [`seedvr2-3b`](models/restoration.md#seedvr2) | unsupported | 14044 ms · portable fp16 | 1360 ms · kernels bf16 | 708 ms · kernels bf16 | 1031 ms · kernels bf16 | failed |
 | [`seedvr2-7b`](models/restoration.md#seedvr2) | unsupported | 24123 ms · portable fp16 | 1985 ms · kernels bf16 | 1406 ms · kernels bf16 | 1274 ms · kernels bf16 | – |
-| [`span-x2`](models/restoration.md#span) | 74.0 ms · portable fp16 | 62.7 ms · kernels fp16 | 14.9 ms · kernels fp16 | 3.97 ms · kernels fp16 | 11.8 ms · kernels fp16 | 67.1 ms · kernels fp16 |
-| [`span-x4`](models/restoration.md#span) | 89.0 ms · portable fp16 | 67.3 ms · kernels fp16 | 15.7 ms · kernels fp16 | 4.17 ms · kernels fp16 | 12.3 ms · kernels fp16 | 70.3 ms · kernels fp16 |
+| [`span-x2`](models/restoration.md#span) | 74.0 ms · portable fp16 | 62.7 ms · kernels fp16 | 14.9 ms · kernels fp16 | 3.97 ms · kernels fp16 | 11.8 ms · kernels fp16 | 46.4 ms · kernels fp16 |
+| [`span-x4`](models/restoration.md#span) | 89.0 ms · portable fp16 | 67.3 ms · kernels fp16 | 15.7 ms · kernels fp16 | 4.17 ms · kernels fp16 | 12.3 ms · kernels fp16 | 49.6 ms · kernels fp16 |
 | [`swin2sr-x2`](models/restoration.md#swin2sr) | 4607 ms · portable fp16 | 3577 ms · portable fp16 | 1000 ms · kernels fp16 | 287 ms · kernels fp16 | 634 ms · kernels fp16 | 2574 ms · kernels fp16 |
 | [`swin2sr-x4`](models/restoration.md#swin2sr) | 4690 ms · portable fp16 | 3764 ms · portable fp16 | 1056 ms · kernels fp16 | 301 ms · kernels fp16 | 663 ms · kernels fp16 | 2642 ms · kernels fp16 |
 | [`swin2sr-x4-real`](models/restoration.md#swin2sr) | 4751 ms · portable fp16 | 3849 ms · portable fp16 | 1023 ms · kernels fp16 | 301 ms · kernels fp16 | 670 ms · kernels fp16 | 2682 ms · kernels fp16 |

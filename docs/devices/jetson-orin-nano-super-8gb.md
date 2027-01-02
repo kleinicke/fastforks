@@ -10,7 +10,7 @@
 | hardware | Ampere, sm_87, 6-core Arm CPU, 25 W power mode |
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
-| measured | 2026-12-15 to 2027-01-01 |
+| measured | 2026-12-15 to 2027-01-02 |
 | rows | 1324 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
@@ -876,8 +876,8 @@ Note: the card has no kernels mode.
 | [`restormer-derain`](../models/restoration.md#restormer) | 1433 | – | 739 | – | 1.9x | 700 / 720 | 551 / 620 |
 | [`restormer-sidd`](../models/restoration.md#restormer) | 1364 | – | 739 | – | 1.8x | 700 / 720 | 551 / 622 |
 | [`seedvr2-3b`](../models/restoration.md#seedvr2) | – | failed | – | failed | – | – | – |
-| [`span-x2`](../models/restoration.md#span) | 110 | – | 67.1 | – | 1.6x | 487 / 502 | 181 / 202 |
-| [`span-x4`](../models/restoration.md#span) | 114 | – | 70.3 | – | 1.6x | 487 / 502 | 181 / 202 |
+| [`span-x2`](../models/restoration.md#span) | 110 | – | 46.4 | – | 2.4x | 487 / 502 | 181 / 202 |
+| [`span-x4`](../models/restoration.md#span) | 114 | – | 49.6 | – | 2.3x | 487 / 502 | 182 / 202 |
 | [`swin2sr-x2`](../models/restoration.md#swin2sr) | 6641 | – | 2574 | – | 2.6x | 1436 / 1616 | 624 / 750 |
 | [`swin2sr-x4`](../models/restoration.md#swin2sr) | 6817 | – | 2642 | – | 2.6x | 1436 / 1696 | 1281 / 1650 |
 | [`swin2sr-x4-real`](../models/restoration.md#swin2sr) | 6919 | – | 2682 | – | 2.6x | 1436 / 1618 | 624 / 752 |

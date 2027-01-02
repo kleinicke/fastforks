@@ -655,3 +655,13 @@ predated 0585e95cd) and the 158 affected rows are re-profiled.
   What is left is the ViT-L itself (GEMMs ~460 ms, flash attention 247 ms) and the descriptor convs (~470 ms).
 - Dead ends: ViT GEMMs at 257 rows (CLS + 16 x 16) gain nothing from re-tiling, cuBLAS already picks the best
   128 x 128 tile. BoQ: the fp32 aggregator still misses at 0.0289, so the error comes from the FastViT backbone.
+
+## SPAN with capped values (512x512, x2 and x4)
+
+- The caps as separate passes cost 21 ms (45.5 -> 67.1 ms, x4 48.6 -> 70.3). Inside `sr_conv`'s gate: 46.4 and 49.6 ms, the
+  same 202 MB. On ten hard textures (stripes, sand, noise, a zone plate) kernels have as many noisy pixels as fp32 on
+  the CPU within 8 % (or 3 pixels); seven calls in a row give the same bits.
+- What is left: 19 `sr_conv` convs of 48 -> 48 channels, 1.95 ms each and 2.38 with the gate, 40 of the 46 ms. Tile
+  192 x 48 is the fastest of all 13; the next one takes 2.5 ms. The caps are 0.14 ms per gate.
+- No gain: pixel shuffle and clamp of x4 (3.5 ms) as one planar copy or with the clamp first. Not tried: Winograd. Its
+  separate passes move about 5 times the memory of the conv, and it rounds worse.
