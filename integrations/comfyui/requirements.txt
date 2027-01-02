@@ -1,4 +1,4 @@
-fastforks-core[nc,timm,tokenizers,torchvision]>=0.5.1
+fastforks-core[nc,timm,tokenizers,torchvision]>=0.5.2
 pycolmap>=3.12; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'darwin' and platform_machine == 'arm64')
 nibabel>=5
 tapirscan>=2.0.1
