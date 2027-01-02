@@ -284,3 +284,6 @@
 {"ref": "span-x2@1", "kernels": [], "commit": "8c9e3959709a"}
 {"ref": "span-x4@1", "kernels": [], "commit": "8c9e3959709a"}
 {"test": "tests/test_restoration_span.py", "commit": "8c9e3959709a"}
+{"test": "tests/test_matching_sfm.py", "commit": "4f0fa1d36e74"}
+{"test": "tests/test_mlx_pose.py", "commit": "4f0fa1d36e74"}
+{"test": "tests/test_relative_pose.py", "commit": "4f0fa1d36e74"}
