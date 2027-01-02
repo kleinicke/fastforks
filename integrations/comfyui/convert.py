@@ -184,7 +184,7 @@ class Batch:
 
     So the GPU holds the maps of one model call, not of the whole clip. A map is an image `[3, H, W]` or a mask
     `[H, W]` in `[0, 1]` (clamped), or with `clamp=False` an optical flow `[2, H, W]`. A download goes through pinned
-    memory while the next image runs; maps above `_PIN_MAX` bytes are copied directly.
+    memory in pieces of at most `_PIN_MAX` bytes, the last one while the next image runs.
     """
 
     def __init__(self, count: int, device: torch.device | str = "cpu", *, clamp: bool = True) -> None:
@@ -206,13 +206,15 @@ class Batch:
             raise ValueError(msg)
         slot = self._out[self._used]
         self._used += 1
-        if x.device.type != "cuda" or slot.device.type != "cpu" or x.numel() * x.element_size() > _PIN_MAX:
+        if x.device.type != "cuda" or slot.device.type != "cpu":
             slot.copy_(x)
             return
-        pinned = torch.empty(x.shape, pin_memory=True).copy_(x, non_blocking=True)
-        done = torch.cuda.current_stream(x.device).record_event()
-        self._land()
-        self._flight = (slot, pinned, done)
+        rows = max(1, _PIN_MAX // (x[0].numel() * x.element_size()))
+        for part, to in zip(x.split(rows), slot.split(rows), strict=True):
+            pinned = torch.empty(part.shape, pin_memory=True).copy_(part, non_blocking=True)
+            done = torch.cuda.current_stream(x.device).record_event()
+            self._land()
+            self._flight = (to, pinned, done)
 
     def _land(self) -> None:
         if self._flight is not None:

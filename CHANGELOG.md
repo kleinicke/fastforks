@@ -24,6 +24,8 @@
   unstable there, in float32 as well; the values inside it are now capped. Of 239 photos, 31 had such
   patches with `span-x2` and 18 with `span-x4`; now 6 and 3 have a few such pixels. `stable=False` gives the authors' exact output.
   Other SPAN files (`load(path)`) run as before.
+- ComfyUI on NVIDIA: nodes that return large images (above about 2400 x 2400 pixels) fetch them from the GPU faster. 24 frames of
+  1280 x 720 upscaled 4x with `realesrgan-x4plus-anime-6b` take 8.1 -> 5.9 s in the Upscale node (RTX 5060 Ti).
 - Weights from Google Drive: after too many downloads of a file Drive sends a web page. The error says so now, and no longer that the
   file is corrupt.
 - AMD GPUs have kernels: `mode="auto"` and `mode="kernels"` run them with PyTorch for ROCm 10.0 or newer on x86-64 Linux, WSL2 and Windows, on RDNA 3

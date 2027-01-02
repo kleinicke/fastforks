@@ -508,11 +508,14 @@ def test_nodes_let_go_of_each_calls_results(pack: Any, monkeypatch: pytest.Monke
 
 
 @pytest.mark.gpu
-def test_batch_of_cuda_maps(pack: Any) -> None:
+@pytest.mark.parametrize("pin_max", [None, 5000, 1])  # whole maps, pieces of a few rows, row by row
+def test_batch_of_cuda_maps(pack: Any, monkeypatch: pytest.MonkeyPatch, pin_max: int | None) -> None:
     """`Batch` fills its slots in order from the GPU (pinned copies in flight) as from the CPU."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     c = pack.convert
+    if pin_max:
+        monkeypatch.setattr(c, "_PIN_MAX", pin_max)
     maps = torch.rand(5, 3, 64, 48) * 3 - 1
     assert torch.equal(c.to_image(list(maps.cuda())), c.to_image(list(maps)))
     masks = maps[:, 0] > 0
